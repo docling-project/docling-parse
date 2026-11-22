@@ -2740,13 +2740,6 @@ namespace pdflib
 
 	    fold_symbol_font_private_use();
 	  }
-	else if(qpdf_obj.isString())
-	  {
-	    std::string message = "qpdf_obj.isString(): " + qpdf_object::debug(qpdf_obj);
-
-	    LOG_S(ERROR) << message;
-	    throw std::logic_error(message);
-	  }
 	else if(qpdf_obj.isName())
 	  {
 	    std::string message = "qpdf_obj.isName(): " + qpdf_object::debug(qpdf_obj);
@@ -2756,10 +2749,11 @@ namespace pdflib
 	  }    
 	else
 	  {
-	    std::string message = "qpdf_obj is unknown: " + qpdf_object::debug(qpdf_obj);
+	    // any other /ToUnicode object is ignored, so the font decodes as if it had none
+	    LOG_S(WARNING) << "ignoring a /ToUnicode that is not a stream: " << qpdf_object::debug(qpdf_obj);
 
-	    LOG_S(ERROR) << message;
-	    throw std::logic_error(message);
+	    cmap_initialized = false;
+	    return;
 	  }
 
         /*
