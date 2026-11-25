@@ -1,0 +1,18 @@
+**Verdict: APPROVE WITH CHANGES.** The removal matches §12.1. I found no blocking code defect; the remaining changes are minor documentation cleanup.
+
+1. **Minor — incorrect CMake compatibility claim.** [step1a-implementation-report.md:78](<repo>/docs/plans/review/step1a-implementation-report.md:78) says `add_dependencies` on an INTERFACE library requires CMake 3.19. The installed CMake documentation explicitly dates this support to **3.3** (`.venv/lib/python3.15/site-packages/cmake/data/share/cmake-4.4/Help/command/add_dependencies.rst:20–21`). **Fix:** correct D2 and remove its claimed mismatch with the declared 3.12 minimum. No CMake code change is needed for this point.
+
+2. **Minor — another stale legacy declaration remains.** [cmap.h:75–79](<repo>/src/parse/pdf_resources/page_font/cmap.h:75) contains a commented declaration of the obsolete multi-argument `populate_range_mapping`, immediately above the current three-argument declaration. This is additional to the acknowledged stale call at lines 778–779. It predates this series and causes no runtime defect. **Fix:** delete those five commented lines in the planned fix-up round.
+
+I checked `238dc17..321e0b5` against §12.1 and inspected HEAD `4acb46a6a8701206e5dbdb7ab17789c12dd56df3`. The later changes are confined to planning and review documents.
+
+- **Completeness and preservation:** every listed deletion and edit is present. `get_thread_safe_page_buffer` and its factory caller remain unchanged. Every retained dependency CMake file and its system branch is unchanged. The `run_scaling.exe` target block remains intact.
+- **CMake and includes:** `docling_pdf_core` is INTERFACE; both former `parse` consumers link it. Dependency links and build ordering propagate through it. The cxxopts include follows `parse.h`, preserving JSON-first ordering. Adding `<unordered_set>` is justified by the four uses in `src/parse/utils/string.h`.
+- **qpdf semantics:** all 13 retained wrapper sites are mechanically unwrapped. I inspected the shim at `445de0d` and the locally available upstream **v11.8.0** headers: both stream APIs return `std::shared_ptr<Buffer>`. The removed helper is a passthrough for these calls, so ownership and exception behavior are preserved.
+- **Other removals:** `NAIVE` is gone; `BLEND2D` and its consumers remain. Baseline searches show no remaining callers of the deleted legacy methods. Exactly three timing bindings disappear; the C++ method and concurrency-test caller remain.
+- **Exit checks:** the exact §14 grep command returned **no output, exit 1** at HEAD. `git ls-files` returned nothing for every listed deleted path. `git diff --check` passed.
+- **Integration and scope:** no additional dangling reference to a removed file or target surfaced in build, packaging, workflows, scripts or user documentation. `ci.yml` no longer names `rhel-build`; the manifest prune is correctly placed. The expanded README subsection removal and commit grouping are justified. D4 is a disclosed process deviation, with subsequent verification logs present.
+- **Recorded validation:** I read the existing baseline/final build and test logs. They support the reported successful builds, ctest 9/9, and matching pytest totals and failure identities. These are existing execution records, not tests independently rerun by this review.
+
+Not checked: no builds, tests or file writes were performed; Linux, Windows, CI, mypy and sanitizer execution were not independently verified.
+Risk remaining: the full RHEL 10 system-library build is unverified, although its preserved wiring and qpdf 11.8 stream types check out statically.
