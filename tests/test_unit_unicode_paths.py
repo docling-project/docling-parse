@@ -12,7 +12,7 @@ goes through the ANSI codepage instead, so any path with characters outside it
 fails to load (docling-parse#324).
 
 The renderer's font resolver takes its scan directories from the environment
-(LOCALAPPDATA, DOCLING_PARSE_*_FALLBACK_FONT); a narrow getenv() there broke
+(LOCALAPPDATA, DOCLING_PDF_*_FALLBACK_FONT); a narrow getenv() there broke
 every threaded render under a non-ASCII user profile (docling-parse#354).
 
 The installed package can also live under a non-ASCII directory. Its glyph,
@@ -224,7 +224,7 @@ def test_renderer_starts_with_non_ascii_fallback_font_override(tmp_path):
     font_dir.mkdir()
 
     proc = _render_in_fresh_process(
-        tmp_path, DOCLING_PARSE_FALLBACK_FONT=str(font_dir / "missing.ttf")
+        tmp_path, DOCLING_PDF_FALLBACK_FONT=str(font_dir / "missing.ttf")
     )
 
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")

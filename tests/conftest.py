@@ -67,7 +67,7 @@ def pytest_sessionstart(session) -> None:
     if not _selection_needs_corpus(session.config):
         return
 
-    force = os.getenv("DOCLING_PARSE_TEST_DATA_FORCE_DOWNLOAD", "").lower() in {
+    force = os.getenv("DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD", "").lower() in {
         "1",
         "true",
         "yes",

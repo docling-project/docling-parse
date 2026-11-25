@@ -1841,8 +1841,8 @@ def test_incomplete_recovery_rejects_incompatible_resume_settings(
     elif change == "memory":
         override = {"mode": "profile", "interval_ms": 50}
     else:
-        meta["environment"] = {"DOCLING_PARSE_FALLBACK_FONT": "original-font.ttf"}
-        monkeypatch.delenv("DOCLING_PARSE_FALLBACK_FONT", raising=False)
+        meta["environment"] = {"DOCLING_PDF_FALLBACK_FONT": "original-font.ttf"}
+        monkeypatch.delenv("DOCLING_PDF_FALLBACK_FONT", raising=False)
     (source / "metadata.json").write_text(json.dumps(meta))
     output = tmp_path / "out"
     output.mkdir()

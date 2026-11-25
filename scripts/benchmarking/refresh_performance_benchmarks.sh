@@ -374,8 +374,8 @@ metadata = {
     },
     "platform": platform.platform(), "machine": platform.machine(), "python": sys.version,
     "environment": {key: os.environ.get(key) for key in (
-        "SDKROOT", "OMP_NUM_THREADS", "DOCLING_NUM_THREADS", "DOCLING_PARSE_FALLBACK_FONT",
-        "DOCLING_PARSE_CJK_FALLBACK_FONT", "DOCLING_PARSE_ARABIC_FALLBACK_FONT",
+        "SDKROOT", "OMP_NUM_THREADS", "DOCLING_NUM_THREADS", "DOCLING_PDF_FALLBACK_FONT",
+        "DOCLING_PDF_CJK_FALLBACK_FONT", "DOCLING_PDF_ARABIC_FALLBACK_FONT",
     )},
     "source_revision": git("rev-parse", "HEAD"),
     "source_diff_sha256": hashlib.sha256(git("diff", "HEAD").encode()).hexdigest(),

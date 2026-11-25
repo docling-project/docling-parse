@@ -1,7 +1,7 @@
 # cmake_minimum_required(VERSION 3.12..3.26)
 cmake_minimum_required(VERSION 3.12)
 
-project(docling_pdf VERSION 1.0.0 LANGUAGES CXX C)
+project(docling_pdf VERSION 0.1.0 LANGUAGES CXX C)
 #set(CMAKE_VERBOSE_MAKEFILE off)
 
 message(STATUS "cmake osx-deployment: " ${CMAKE_OSX_DEPLOYMENT_TARGET})
@@ -200,16 +200,16 @@ target_include_directories(docling_pdf_core INTERFACE ${DEPENDENCIES})
 
 target_link_libraries(docling_pdf_core INTERFACE ${DEPENDENCIES} ${LIB_LINK})
 
-option(DOCLING_PARSE_BUILD_STRUCTURE_TESTS "Build the native structure concurrency harness" OFF)
-if(DOCLING_PARSE_BUILD_STRUCTURE_TESTS)
+option(DOCLING_PDF_BUILD_STRUCTURE_TESTS "Build the native structure concurrency harness" OFF)
+if(DOCLING_PDF_BUILD_STRUCTURE_TESTS)
     add_executable(structure_concurrency tests/cpp/test_structure_concurrency.cpp)
     set_property(TARGET structure_concurrency PROPERTY CXX_STANDARD 20)
     add_dependencies(structure_concurrency ${DEPENDENCIES})
     target_link_libraries(structure_concurrency PRIVATE ${DEPENDENCIES} ${LIB_LINK})
 endif()
 
-option(DOCLING_PARSE_BUILD_MEMORY_PROBE "Build the native line-memory probe and regression tests" OFF)
-if(DOCLING_PARSE_BUILD_MEMORY_PROBE)
+option(DOCLING_PDF_BUILD_MEMORY_PROBE "Build the native line-memory probe and regression tests" OFF)
+if(DOCLING_PDF_BUILD_MEMORY_PROBE)
     add_executable(test_memory_on_lines tests/cpp/test_memory_on_lines.cpp)
     add_dependencies(test_memory_on_lines ${DEPENDENCIES})
     target_link_libraries(test_memory_on_lines PRIVATE ${DEPENDENCIES} ${LIB_LINK})
@@ -224,7 +224,7 @@ if(DOCLING_PARSE_BUILD_MEMORY_PROBE)
     add_executable(stream_state_lifetime_regression tests/cpp/test_stream_state_lifetimes.cpp)
     add_dependencies(stream_state_lifetime_regression ${DEPENDENCIES})
     target_link_libraries(stream_state_lifetime_regression PRIVATE ${DEPENDENCIES} ${LIB_LINK})
-    target_compile_definitions(stream_state_lifetime_regression PRIVATE DOCLING_PARSE_STATE_LIFETIME_TESTING=1)
+    target_compile_definitions(stream_state_lifetime_regression PRIVATE DOCLING_PDF_STATE_LIFETIME_TESTING=1)
     add_test(NAME stream_state_lifetime_regression COMMAND stream_state_lifetime_regression)
     set_tests_properties(stream_state_lifetime_regression PROPERTIES TIMEOUT 30)
 
@@ -237,8 +237,8 @@ endif()
 
 # Test the native library directly: the renderer's curve-flattening workaround
 # (#407) otherwise bypasses the stroker routines patched for #396/#400/#401.
-option(DOCLING_PARSE_BUILD_BLEND2D_TESTS "Build native Blend2D patch regression tests" OFF)
-if(DOCLING_PARSE_BUILD_BLEND2D_TESTS)
+option(DOCLING_PDF_BUILD_BLEND2D_TESTS "Build native Blend2D patch regression tests" OFF)
+if(DOCLING_PDF_BUILD_BLEND2D_TESTS)
     enable_testing()
     add_executable(blend2d_patch_regression tests/cpp/test_blend2d_patches.cpp)
     target_link_libraries(blend2d_patch_regression PRIVATE blend2d)
@@ -266,8 +266,8 @@ target_compile_definitions(pdf_parsers PRIVATE VERSION_INFO=${CMAKE_PROJECT_VERS
 
 target_link_libraries(pdf_parsers PRIVATE docling_pdf_core)
 
-option(DOCLING_PARSE_BUILD_THREADED_TESTS "Build native threaded parser tests" OFF)
-if(DOCLING_PARSE_BUILD_THREADED_TESTS)
+option(DOCLING_PDF_BUILD_THREADED_TESTS "Build native threaded parser tests" OFF)
+if(DOCLING_PDF_BUILD_THREADED_TESTS)
     add_executable(threaded_cancellation tests/cpp/test_threaded_cancellation.cpp)
     target_link_libraries(threaded_cancellation PRIVATE docling_pdf_core pybind11::embed)
     set(threaded_test_python "${Python_EXECUTABLE}")

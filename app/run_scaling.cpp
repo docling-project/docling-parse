@@ -1198,7 +1198,7 @@ namespace
 
   cli_options parse_cli(int argc, char* argv[], pdflib::decode_config& decode_config)
   {
-    cxxopts::Options options("run_scaling", "Thread-scaling benchmark for docling-parse C++");
+    cxxopts::Options options("run_scaling", "Thread-scaling benchmark for docling-pdf C++");
     options.add_options()
       ("input", "Local PDF file or directory", cxxopts::value<std::string>())
       ("mode", "Benchmark stage: parse-without-bitmaps, parse-with-bitmaps, render, default, or all", cxxopts::value<std::string>()->default_value("default"))

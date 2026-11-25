@@ -204,9 +204,9 @@ FreeType can open, is skipped rather than fatal:
 
 | Variable | Used for |
 |---|---|
-| `DOCLING_PARSE_FALLBACK_FONT` | the general fallback, when a font name resolves to nothing |
-| `DOCLING_PARSE_CJK_FALLBACK_FONT` | requests for a CJK family (`/Batang`, `/SimSun`, `/MS Gothic`, ...) |
-| `DOCLING_PARSE_ARABIC_FALLBACK_FONT` | runs of Arabic script |
+| `DOCLING_PDF_FALLBACK_FONT` | the general fallback, when a font name resolves to nothing |
+| `DOCLING_PDF_CJK_FALLBACK_FONT` | requests for a CJK family (`/Batang`, `/SimSun`, `/MS Gothic`, ...) |
+| `DOCLING_PDF_ARABIC_FALLBACK_FONT` | runs of Arabic script |
 
 Setting them is also how a render is made reproducible across machines: pin the
 same file everywhere and the substituted typeface stops being a property of the

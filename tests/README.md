@@ -63,7 +63,7 @@ because the renderer currently flattens stroked cubics (#407), which bypasses
 the native stroker defects covered by the PDF fixtures:
 
 ```bash
-cmake -S . -B build -DDOCLING_PARSE_BUILD_BLEND2D_TESTS=ON
+cmake -S . -B build -DDOCLING_PDF_BUILD_BLEND2D_TESTS=ON
 cmake --build build --target blend2d_patch_regression --parallel 2
 ctest --test-dir build --output-on-failure -R '^blend2d_'
 ```
@@ -111,7 +111,7 @@ The test suite downloads regression data automatically at pytest session start.
 To force a fresh download of the pinned Hugging Face snapshot:
 
 ```bash
-DOCLING_PARSE_TEST_DATA_FORCE_DOWNLOAD=1 uv run pytest
+DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1 uv run pytest
 ```
 
 ## Page Selection
@@ -154,7 +154,7 @@ Groundtruth JSON and text-line artifacts are written compact and gzipped
 gzipped one when both are present, so a dataset revision can be migrated one
 artifact family at a time and an old checkout keeps working.
 
-`DOCLING_PARSE_GT_FORMAT` steers writes only:
+`DOCLING_PDF_GT_FORMAT` steers writes only:
 
 | value | writes |
 |---|---|
@@ -190,7 +190,7 @@ helpers rather than `open()` when touching groundtruth:
 from tests.groundtruth_io import (
     groundtruth_exists,  # true for either encoding
     load_groundtruth_json,  # read, auto-detecting encoding
-    dump_groundtruth_json,  # write, following DOCLING_PARSE_GT_FORMAT
+    dump_groundtruth_json,  # write, following DOCLING_PDF_GT_FORMAT
     load_segmented_page,  # SegmentedPdfPage from either encoding
     read_groundtruth_text,
     write_groundtruth_text,
@@ -319,17 +319,17 @@ To run them locally the way CI does, install a CJK font and pin it:
 ```sh
 # Debian / Ubuntu
 sudo apt-get install -y fonts-noto-cjk
-export DOCLING_PARSE_CJK_FALLBACK_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+export DOCLING_PDF_CJK_FALLBACK_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
 
 # Fedora / RHEL  (the package WITHOUT -vf-: Blend2D cannot read CFF2 outlines)
 sudo dnf install -y google-noto-sans-cjk-fonts
-export DOCLING_PARSE_CJK_FALLBACK_FONT=/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
+export DOCLING_PDF_CJK_FALLBACK_FONT=/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
 ```
 
-`DOCLING_PARSE_FALLBACK_FONT` and `DOCLING_PARSE_ARABIC_FALLBACK_FONT` pin the
+`DOCLING_PDF_FALLBACK_FONT` and `DOCLING_PDF_ARABIC_FALLBACK_FONT` pin the
 Latin and Arabic substitutions the same way; see the "System fonts" section of
 the top-level [README](../README.md). `.github/workflows/checks.yml` installs
-the packages and sets `DOCLING_PARSE_CJK_FALLBACK_FONT` so a runner-image
+the packages and sets `DOCLING_PDF_CJK_FALLBACK_FONT` so a runner-image
 change cannot quietly become a rendering change.
 
 ### Bitmap artifacts
@@ -522,7 +522,7 @@ Current behavior:
 - `tests/data` is created locally if missing.
 - The pinned dataset snapshot is downloaded with `huggingface_hub.snapshot_download`.
 - If `tests/data` already contains files, it is reused.
-- `DOCLING_PARSE_TEST_DATA_FORCE_DOWNLOAD=1` forces a redownload.
+- `DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1` forces a redownload.
 
 `tests/data` is intentionally not treated as source code in this repository.
 It is populated from the external dataset and ignored by the main repository.
@@ -560,7 +560,7 @@ bitmaps/<pdf-name>.page_no_<n>.bitmaps.json.gz
 bitmap_data/<pdf-name>.page_no_<n>.bitmap_<i>.<png|jpg|bin>
 ```
 
-The `.gz` suffix is present under the default `DOCLING_PARSE_GT_FORMAT=gz`; the
+The `.gz` suffix is present under the default `DOCLING_PDF_GT_FORMAT=gz`; the
 `.png`, `.jpg` and `.bin` payloads and the parser textline exports are never
 gzipped.
 
@@ -606,7 +606,7 @@ signal to stop and look, not to publish.
 
 There is no local undo -- the manifest says what changed but restores nothing.
 Recovery is a re-download of the still-pinned revision
-(`DOCLING_PARSE_TEST_DATA_FORCE_DOWNLOAD=1`), which is cheaper than keeping a
+(`DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1`), which is cheaper than keeping a
 copy of a multi-gigabyte tree. Alternatively, use a managed local checkout of
 the Hugging Face dataset when doing larger dataset updates.
 

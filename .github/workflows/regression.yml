@@ -39,7 +39,7 @@ jobs:
           fc-cache -f
           fc-list :lang=ko file
           if [ ! -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ]; then
-            echo "NotoSansCJK-Regular.ttc is not where DOCLING_PARSE_CJK_FALLBACK_FONT expects it:"
+            echo "NotoSansCJK-Regular.ttc is not where DOCLING_PDF_CJK_FALLBACK_FONT expects it:"
             dpkg -L fonts-noto-cjk | grep -E '\.(ttc|otf|ttf)$' || true
             exit 1
           fi
@@ -72,6 +72,6 @@ jobs:
           key: ${{ steps.hf-regression-cache.outputs.cache-primary-key }}
       - name: Regression tests
         env:
-          DOCLING_PARSE_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
         run: |
           /usr/bin/time -v uv run pytest -v -n 2 --dist loadfile tests/test_regression_*.py

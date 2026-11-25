@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Manual native memory experiment for issues #448 and #345 (macOS/Linux).
-// Build: cmake -S . -B build -DDOCLING_PARSE_BUILD_MEMORY_PROBE=ON
+// Build: cmake -S . -B build -DDOCLING_PDF_BUILD_MEMORY_PROBE=ON
 //        cmake --build build --target test_memory_on_lines -j2
 // Generate PDFs in a SEPARATE process so generation cannot affect peak RSS:
 //   test_memory_on_lines generate dash-each 8000 /tmp/lines.pdf

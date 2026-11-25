@@ -395,7 +395,7 @@ namespace pdflib
                        << " font installed; glyphs will render as .notdef boxes."
                        << " Install e.g. fonts-noto-cjk (Debian/Ubuntu) or"
                        << " google-noto-sans-cjk-fonts (Fedora/RHEL), or point"
-                       << " DOCLING_PARSE_CJK_FALLBACK_FONT at a CJK font file."
+                       << " DOCLING_PDF_CJK_FALLBACK_FONT at a CJK font file."
                        << " selected_key=`" << cache_key << "`";
       }
 
@@ -686,7 +686,7 @@ namespace pdflib
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
 
-    if (auto override_path = getenv_path("DOCLING_PARSE_FALLBACK_FONT"))
+    if (auto override_path = getenv_path("DOCLING_PDF_FALLBACK_FONT"))
       {
         paths.push_back(*override_path);
       }
@@ -802,7 +802,7 @@ namespace pdflib
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
 
-    if (auto override_path = getenv_path("DOCLING_PARSE_ARABIC_FALLBACK_FONT"))
+    if (auto override_path = getenv_path("DOCLING_PDF_ARABIC_FALLBACK_FONT"))
       {
         paths.push_back(*override_path);
       }
@@ -1165,7 +1165,7 @@ namespace pdflib
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
 
-    if (auto override_path = getenv_path("DOCLING_PARSE_CJK_FALLBACK_FONT"))
+    if (auto override_path = getenv_path("DOCLING_PDF_CJK_FALLBACK_FONT"))
       {
         paths.push_back(*override_path);
       }
@@ -1852,7 +1852,7 @@ namespace pdflib
                                        " static build of this font, e.g."
                                        " fonts-noto-cjk or"
                                        " google-noto-sans-cjk-fonts, or point"
-                                       " DOCLING_PARSE_CJK_FALLBACK_FONT at one)"
+                                       " DOCLING_PDF_CJK_FALLBACK_FONT at one)"
                                      : "");
               }
             LOG_S(INFO) << "blend2d font resolver: failed to inspect font face"

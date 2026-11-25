@@ -48,7 +48,7 @@ jobs:
           # listing is what tells the next person where the files went.
           fc-list :lang=ko file
           if [ ! -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ]; then
-            echo "NotoSansCJK-Regular.ttc is not where DOCLING_PARSE_CJK_FALLBACK_FONT expects it:"
+            echo "NotoSansCJK-Regular.ttc is not where DOCLING_PDF_CJK_FALLBACK_FONT expects it:"
             dpkg -L fonts-noto-cjk | grep -E '\.(ttc|otf|ttf)$' || true
             exit 1
           fi
@@ -77,14 +77,14 @@ jobs:
           # renderer groundtruth is compared against this typeface at this
           # weight; a package change should not quietly become a rendering
           # change. Documented in tests/README.md.
-          DOCLING_PARSE_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+          DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
         run: |
           uv run pytest -v tests/test_unit_*.py
       - name: Test native threaded cancellation
         if: matrix.python-version == '3.12'
         run: |
           uv run --no-sync cmake -S . -B build \
-            -DDOCLING_PARSE_BUILD_THREADED_TESTS=ON -DPYBIND11_FINDPYTHON=ON \
+            -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DPYBIND11_FINDPYTHON=ON \
             "-DPython_EXECUTABLE=$(uv run --no-sync python -c 'import sys; print(sys.executable)')" \
             "-Dpybind11_DIR=$(uv run --no-sync python -m pybind11 --cmakedir)"
           uv run --no-sync cmake --build build --target threaded_cancellation --parallel 2

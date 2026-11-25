@@ -92,7 +92,7 @@ namespace pdflib
       bool original_decoding;
     };
 
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     friend struct stream_state_lifetime_test_access;
     // Only the dedicated native regression target has this fault checkpoint.
     inline static thread_local void (*interpretation_test_hook)(pdf_decoder<STREAM>&) = nullptr;
@@ -514,7 +514,7 @@ namespace pdflib
 
   void pdf_decoder<STREAM>::begin_interpretation()
   {
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     if(interpretation_test_hook) { interpretation_test_hook(*this); }
 #endif
     // Pattern space is anchored to the space in effect at the START of this

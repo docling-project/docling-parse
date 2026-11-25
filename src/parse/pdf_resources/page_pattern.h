@@ -85,7 +85,7 @@ namespace pdflib
     // Parsed once and cached: a hatch pattern is painted once per filled
     // region, and a CAD sheet has thousands of them.
     const std::vector<qpdf_stream_instruction>& parse_stream() const;
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     bool has_parsed_stream() const { return stream_parsed_; }
 #endif
 
@@ -94,7 +94,7 @@ namespace pdflib
 
   private:
 
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     friend struct stream_state_lifetime_test_access;
     inline static thread_local void (*parse_test_hook)(std::vector<qpdf_stream_instruction>&) = nullptr;
 #endif
@@ -216,7 +216,7 @@ namespace pdflib
 
     try
       {
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
         if(parse_test_hook) { parse_test_hook(insts); }
 #endif
         qpdf_stream_decoder decoder(insts);

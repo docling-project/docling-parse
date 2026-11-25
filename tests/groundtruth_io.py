@@ -34,13 +34,13 @@ StrPath = Union[str, "os.PathLike[str]"]
 # indent=2, uncompressed form byte for byte. Reads auto-detect either way, so
 # this only steers writes -- which is what lets a content-only groundtruth
 # refresh stay byte-comparable with the published revision (run it under
-# DOCLING_PARSE_GT_FORMAT=plain) and the re-encoding land as a separate,
+# DOCLING_PDF_GT_FORMAT=plain) and the re-encoding land as a separate,
 # reviewable revision.
-GROUNDTRUTH_FORMAT = os.environ.get("DOCLING_PARSE_GT_FORMAT", "gz").strip().lower()
+GROUNDTRUTH_FORMAT = os.environ.get("DOCLING_PDF_GT_FORMAT", "gz").strip().lower()
 
 if GROUNDTRUTH_FORMAT not in ("gz", "plain"):
     raise ValueError(
-        f"DOCLING_PARSE_GT_FORMAT must be 'gz' or 'plain', got {GROUNDTRUTH_FORMAT!r}"
+        f"DOCLING_PDF_GT_FORMAT must be 'gz' or 'plain', got {GROUNDTRUTH_FORMAT!r}"
     )
 
 COMPRESS_ON_WRITE = GROUNDTRUTH_FORMAT == "gz"
@@ -62,7 +62,7 @@ NEVER_COMPRESS_SUFFIXES = (".char.txt", ".word.txt", ".line.txt", ".delta.txt")
 def compresses(path: StrPath) -> bool:
     """Whether a write to `path` is gzipped.
 
-    False under DOCLING_PARSE_GT_FORMAT=plain, and false for the families in
+    False under DOCLING_PDF_GT_FORMAT=plain, and false for the families in
     NEVER_COMPRESS_SUFFIXES regardless of format.
     """
     if not COMPRESS_ON_WRITE:
