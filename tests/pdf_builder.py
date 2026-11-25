@@ -165,17 +165,104 @@ def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
     raise AssertionError(f"page {page_no} produced no render result")
 
 
+def parse_results(
+    source,
+    *,
+    decode_config=None,
+    content_config=None,
+    boundary_type=None,
+    password: str | None = None,
+    page_numbers: list[int] | None = None,
+) -> dict:
+    """Decode a PDF on the threaded parser and return its results by page number.
+
+    `source` is PDF bytes, a path or a BytesIO; only `page_numbers` are decoded
+    when given. A page that failed is a result with `success == False`, and its
+    `get_page()` raises. The parser is unloaded before returning; the results
+    keep what the tests need.
+    """
+    from io import BytesIO
+
+    from docling_core.types.doc.page import PdfPageBoundaryType
+
+    from docling_parse.pdf_parser import (
+        DoclingThreadedPdfParser,
+        ThreadedPdfParserConfig,
+    )
+
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(
+            loglevel="fatal",
+            threads=1,
+            boundary_type=boundary_type or PdfPageBoundaryType.CROP_BOX,
+            page_content_config=content_config,
+        ),
+        decode_config=decode_config,
+    )
+    if isinstance(source, bytes):
+        source = BytesIO(source)
+    key = parser.load(source, password=password, page_numbers=page_numbers)
+    try:
+        return {result.page_number: result for result in parser.iterate_results()}
+    finally:
+        parser.unload(key)
+
+
+def loaded_page_count(source, *, password: str | None = None) -> int:
+    """The page count the threaded parser reports once `source` is loaded.
+
+    No page is decoded. `source` is PDF bytes, a path or a BytesIO.
+    """
+    from io import BytesIO
+
+    from docling_parse.pdf_parser import (
+        DoclingThreadedPdfParser,
+        ThreadedPdfParserConfig,
+    )
+
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
+    )
+    if isinstance(source, bytes):
+        source = BytesIO(source)
+    key = parser.load(source, password=password)
+    try:
+        return parser.page_count(key)
+    finally:
+        parser.unload(key)
+
+
+def parse_annotations(source, *, password: str | None = None):
+    """The annotations of a PDF (form, metadata, outline, structure tree), read
+    through the threaded parser without decoding a page."""
+    from io import BytesIO
+
+    from docling_parse.pdf_parser import (
+        DoclingThreadedPdfParser,
+        ThreadedPdfParserConfig,
+    )
+
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
+    )
+    if isinstance(source, bytes):
+        source = BytesIO(source)
+    key = parser.load(source, password=password)
+    try:
+        return parser.get_annotations(key)
+    finally:
+        parser.unload(key)
+
+
 def parse_page(
     pdf_bytes: bytes, *, page_no: int = 1, do_char_normalization: bool = True
 ):
     """Parse one page of an in-memory PDF without rendering it."""
-    from io import BytesIO
+    from docling_parse.pdf_parser import DecodeConfig
 
-    from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        BytesIO(pdf_bytes),
+    results = parse_results(
+        pdf_bytes,
+        page_numbers=[page_no],
         decode_config=DecodeConfig(
             do_sanitization=True,
             do_char_normalization=do_char_normalization,
@@ -183,4 +270,4 @@ def parse_page(
             keep_qpdf_warnings=False,
         ),
     )
-    return doc.get_page(page_no)
+    return results[page_no].get_page()
