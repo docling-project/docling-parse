@@ -123,5 +123,4 @@ Replacing a publication removes obsolete files owned by its manifest; Git retain
 history. Publish selected refreshes because replacing binary assets still grows Git history.
 
 See [the benchmarking tools README](../scripts/benchmarking/README.md) for build,
-pinned datasets, standalone report generation and failed-run recovery. Earlier
-V1/V2 measurements remain in [legacy performance benchmarks](legacy/legacy_performance_benchmarks.md).
+pinned datasets, standalone report generation and failed-run recovery.
