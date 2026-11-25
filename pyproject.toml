@@ -1,6 +1,6 @@
 [project]
-name = "docling-parse"
-version = "7.28.0"
+name = "docling-pdf"
+version = "0.1.0"
 description = "Simple package to extract text with coordinates from programmatic PDFs"
 license = "MIT"
 keywords = ["docling", "pdf", "parser"]
@@ -13,7 +13,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Programming Language :: C++",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -28,7 +27,7 @@ authors = [
     {name = "Panos Vagenas", email = "pva@zurich.ibm.com"},
     {name = "Maxim Lysak", email = "mly@zurich.ibm.com"},
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "pillow>=10.0.0,<14.0.0",
     "pydantic>=2.0.0",
@@ -36,15 +35,14 @@ dependencies = [
     "pywin32>=305; sys_platform == 'win32'",
 ]
 [project.urls]
-Homepage = "https://github.com/docling-project/docling-parse"
-Repository = "https://github.com/docling-project/docling-parse"
+Homepage = "https://github.com/docling-project/docling-pdf"
+Repository = "https://github.com/docling-project/docling-pdf"
 
 [build-system]
 requires = [
     "setuptools>=77.0.3",
     "pybind11>=2.13.6",
-    "cibuildwheel>=2.19.2,<3.0.0; python_version < '3.11'",
-    "cibuildwheel>=4.3.0,<5.0.0; python_version >= '3.11'",
+    "cibuildwheel>=4.3.0,<5.0.0",
     "wheel>=0.43.0,<1.0.0",
     "delocate>=0.11.0,<1.0.0",
     "cmake>=3.27.0,<5.0.0; sys_platform != 'win32'",
@@ -56,8 +54,7 @@ build-backend = "setuptools.build_meta"
 build = [
     "setuptools>=77.0.3",
     "pybind11>=2.13.6",
-    "cibuildwheel>=2.19.2,<3.0.0; python_version < '3.11'",
-    "cibuildwheel>=4.3.0,<5.0.0; python_version >= '3.11'",
+    "cibuildwheel>=4.3.0,<5.0.0",
     "wheel>=0.43.0,<1.0.0",
     "delocate>=0.11.0,<1.0.0",
     "cmake>=3.27.0,<5.0.0; sys_platform != 'win32'",
@@ -98,7 +95,6 @@ default-groups = "all"
 include-package-data = true
 
 [tool.setuptools.packages.find]
-where = [".", "docling_pdf*"]
 include = ["docling_pdf*"]
 
 [tool.setuptools.package-data]
