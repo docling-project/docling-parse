@@ -5,11 +5,9 @@ Thread-scaling benchmark for docling-parse.
 Runs DoclingThreadedPdfParser at increasing thread counts and prints a
 scaling table.  Five modes are supported:
 
-  parse-without-bitmap  — decode-only (render_config=None); always includes a
-                          single-threaded DoclingPdfParser baseline and sets
+  parse-without-bitmap  — decode-only (render_config=None); sets
                           include_bitmap_bytes=False.
-  parse-with-bitmap     — decode-only (render_config=None); always includes a
-                          single-threaded DoclingPdfParser baseline and sets
+  parse-with-bitmap     — decode-only (render_config=None); sets
                           include_bitmap_bytes=True.
   render                — decode + rasterise (RenderConfig.scale=...).
   default               — runs parse-without-bitmap and render.
@@ -161,18 +159,15 @@ def filter_pdf_selection(pdf_paths: List[Path], selection: str) -> List[Path]:
 
 
 def page_counts(pdf_paths: List[Path]) -> List[Tuple[Path, int]]:
-    """Count pages per PDF using DoclingPdfParser."""
-    from docling_parse.pdf_parser import DoclingPdfParser
+    """Count pages per PDF without loading it; unreadable PDFs are left out."""
+    from docling_parse import pdf_parsers  # type: ignore[attr-defined]
 
-    parser = DoclingPdfParser(loglevel="fatal")
+    pdf_parsers.set_loglevel("fatal")
     counts: List[Tuple[Path, int]] = []
     for pdf_path in ProgressBar(pdf_paths, desc="counting pages", unit="doc"):
-        try:
-            d = parser.load(str(pdf_path), lazy=True)
-            counts.append((pdf_path, d.number_of_pages()))
-            d.unload()
-        except Exception:
-            pass
+        count = pdf_parsers.get_number_of_pages(str(pdf_path))
+        if count >= 0:
+            counts.append((pdf_path, count))
     return counts
 
 
@@ -609,43 +604,6 @@ def _stage_timings(result) -> Dict[str, float]:
 
 
 # -------- Baselines --------
-
-
-def run_sequential_parse(
-    pdf_schedule: List[Tuple[Path, List[int] | None]],
-    decode_options: dict[str, bool],
-    materialization_options: dict[str, bool],
-) -> float:
-    """Sequential DoclingPdfParser decode (no render). Returns wall time in seconds."""
-    from docling_parse.pdf_parser import DoclingPdfParser
-
-    config = _decode_config()
-    config.do_thread_safe = False  # no need for isolated QPDF per page
-    content_config = _content_config(decode_options, materialization_options)
-
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    t0 = time.perf_counter()
-    for pdf_path, page_numbers in ProgressBar(
-        pdf_schedule, desc="  sequential parse", unit="doc", leave=False
-    ):
-        try:
-            doc = parser.load(
-                str(pdf_path),
-                lazy=True,
-                decode_config=config,
-                content_config=content_config,
-            )
-            if page_numbers is None:
-                for _, _ in doc.iterate_pages():
-                    pass
-            else:
-                for page_number in page_numbers:
-                    _ = doc.get_page(page_number)
-            doc.unload()
-        except Exception as e:
-            print(f"  sequential error on {pdf_path}: {e}")
-    return time.perf_counter() - t0
 
 
 def run_pypdfium_parse(
@@ -2052,12 +2010,12 @@ def _print_table(
     """Print one unified table.
 
     `baselines` is a list of (label, wall_time) for non-threaded reference
-    runs (sequential docling, plus selected 3rd-party backends).
+    runs (the selected 3rd-party backends).
     `threaded_results` is a list of (num_threads, wall_time) for the docling
     threaded scaling sweep.
 
     Columns: backend, threads, wall_time, speedup vs the threaded baseline, efficiency, one
-    `vs <baseline>` column per baseline (sequential docling and each selected
+    `vs <baseline>` column per baseline (each selected
     `--other`), then pages/sec and ms/page.  All `vs X` values are
     `X_time / row_time`, so higher means the row is faster than X.
 
@@ -2130,7 +2088,6 @@ def _run_one_mode(
     decode_options: dict[str, bool],
     materialization_options: dict[str, bool],
     bytesio: bool,
-    sequential: bool,
     collected_runs: List[BackendRun],
     checkpoints: BenchmarkCheckpoints | None = None,
     resume: bool = False,
@@ -2139,19 +2096,6 @@ def _run_one_mode(
     memory_directory: Path | None = None,
 ) -> Tuple[List[Tuple[str, float]], List[Tuple[int, float]]]:
     baselines: List[Tuple[str, float]] = []
-
-    # Sequential docling baseline is only meaningful for parse mode
-    # (DoclingPdfParser has no rendering path).
-    if sequential and not render:
-        print("Running sequential (DoclingPdfParser) ...")
-        t = run_sequential_parse(
-            pdf_schedule,
-            decode_options,
-            materialization_options,
-        )
-        print(f"  sequential: {t:.3f}s")
-        baselines.append(("sequential docling (1t)", t))
-        print()
 
     task = TASK_RENDER if render else TASK_PARSE
 
@@ -2441,9 +2385,9 @@ def main(argv: List[str]) -> int:
         "--only-threaded",
         action="store_true",
         help=(
-            "Skip the single-threaded DoclingPdfParser parse baseline. "
-            "Third-party references remain controlled by "
-            "--3rd-party-backends."
+            "No effect, kept for recorded command lines: the sequential "
+            "single-threaded parse baseline it skipped was removed. "
+            "Third-party references are controlled by --3rd-party-backends."
         ),
     )
     ap.add_argument(
@@ -2620,7 +2564,6 @@ def main(argv: List[str]) -> int:
             decode_options=decode_options,
             materialization_options=mode_materialization_options,
             bytesio=args.bytesio,
-            sequential=not args.only_threaded,
             collected_runs=collected_runs,
             checkpoints=checkpoints,
             resume=args.resume,

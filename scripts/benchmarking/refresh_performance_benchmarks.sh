@@ -319,20 +319,17 @@ snapshot = Path(snapshot_download(
 root = snapshot / "pdf"
 docling_only = sys.argv[5] == "-1"
 if docling_only:
-    from docling_parse.pdf_parser import DoclingPdfParser
+    from docling_parse import pdf_parsers
 
-    parser = DoclingPdfParser()
+    pdf_parsers.set_loglevel("fatal")
 else:
     import pypdfium2
 
 files = []
 for path in tqdm(sorted(root.rglob("*.pdf")), desc="Verify PDFs and count pages", unit="PDF"):
     if docling_only:
-        document = parser.load(path)
-        try:
-            pages = document.number_of_pages()
-        finally:
-            document.unload()
+        # -1 for an unreadable PDF, which the check below rejects
+        pages = pdf_parsers.get_number_of_pages(str(path))
     else:
         with pypdfium2.PdfDocument(path) as document:
             pages = len(document)

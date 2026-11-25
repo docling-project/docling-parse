@@ -153,15 +153,13 @@ def scheduled_pages(
         if page_numbers is None and known_page_counts is not None:
             page_numbers = list(range(1, known_page_counts[pdf_path] + 1))
         if page_numbers is None:
-            from docling_parse.pdf_parser import DoclingPdfParser
+            from docling_parse import pdf_parsers  # type: ignore[attr-defined]
 
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(str(pdf_path), lazy=True)
-            try:
-                page_numbers = list(range(1, doc.number_of_pages() + 1))
-            finally:
-                with contextlib.suppress(Exception):
-                    doc.unload()
+            pdf_parsers.set_loglevel("fatal")
+            count = pdf_parsers.get_number_of_pages(str(pdf_path))
+            if count < 0:
+                raise RuntimeError(f"cannot read the page count of {pdf_path}")
+            page_numbers = list(range(1, count + 1))
         pages.extend(
             ScheduledPage(pdf_path, page_number) for page_number in page_numbers
         )

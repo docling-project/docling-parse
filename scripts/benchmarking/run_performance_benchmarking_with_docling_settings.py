@@ -91,11 +91,11 @@ from PIL import Image
 from rtree import index
 from tqdm import tqdm
 
+from docling_parse import pdf_parsers  # type: ignore[attr-defined]
 from docling_parse.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     PageParseResult,
     RenderConfig,
@@ -1576,8 +1576,10 @@ def main():
         flush=True,
     )
     total_pages = 0
-    page_counter = DoclingPdfParser() if args.backend == "threaded" else None
-    if page_counter is None:
+    count_with_docling = args.backend == "threaded"
+    if count_with_docling:
+        pdf_parsers.set_loglevel("fatal")
+    else:
         import pypdfium2 as pdfium
 
     for name, pages in ProgressBar(
@@ -1585,12 +1587,11 @@ def main():
     ):
         if pages is not None:
             total_pages += len(pages)
-        elif page_counter is not None:
-            document = page_counter.load(name)
-            try:
-                total_pages += document.number_of_pages()
-            finally:
-                document.unload()
+        elif count_with_docling:
+            count = pdf_parsers.get_number_of_pages(name)
+            if count < 0:
+                raise RuntimeError(f"cannot read the page count of {name}")
+            total_pages += count
         else:
             with pypdfium2_lock:
                 with pdfium.PdfDocument(name) as pdfium_document:

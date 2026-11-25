@@ -242,7 +242,7 @@ def run(
     pinned = pinned or input_name == HF_DATASET_REPO_ID
     paths, root = resolve_input(input_name, pinned, recursive)
     output.mkdir(parents=True, exist_ok=histograms_only)
-    pdf_parsers.pdf_parser("fatal")
+    pdf_parsers.set_loglevel("fatal")
     results: dict[PdfExtractionMode, list[Row]] = {mode: [] for mode in MODES}
     scores: dict[PdfExtractionMode, list[float]] = {mode: [] for mode in MODES}
     for path in ProgressBar(paths, desc="Comparing PDFs", unit="doc"):

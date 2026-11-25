@@ -236,8 +236,8 @@ Python process. With memory off, comparisons retain their historical shared
 process. This changes cache isolation as well as enabling meaningful individual
 peaks; do not attribute timing differences between these modes solely to the
 sampler. The standalone comparison runner accepts the same two flags. Its
-optional sequential parse baseline is timing-only; the measured series are
-the registered reference backends and threaded Docling configurations.
+measured series are the registered reference backends and threaded Docling
+configurations.
 
 Outputs include:
 
@@ -434,8 +434,9 @@ Supported flags include:
 
 - `--3rd-party-backends`: `all`, `none`, or a semicolon-separated list of
   `pymupdf;pypdfium2;pdfplumber;pdfminer.six;pypdf`.
-- `--only-threaded`: skip the sequential Docling parse baseline. Reference
-  packages remain controlled by `--3rd-party-backends`.
+- `--only-threaded`: no effect; kept so recorded command lines still run (the
+  sequential Docling parse baseline it skipped was removed). Reference
+  packages are controlled by `--3rd-party-backends`.
 - `--threads`, `--scale`, `--max-concurrent-results`, `--max-pages`,
   `--pdf-selection`, `--bytesio`, `--output-dir`.
 - `--keep-char-cells`, `--create-word-cells`, `--create-line-cells`,

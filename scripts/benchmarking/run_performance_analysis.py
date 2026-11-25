@@ -34,14 +34,12 @@ from pathlib import Path
 from typing import Dict, List
 
 from _common import TASK_RENDER, PageRow, ensure_parent_dir, read_page_rows
-from docling_core.types.doc.page import PdfPageBoundaryType
 from tabulate import tabulate
 
 from docling_parse.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
-    DoclingPdfParser,
     Timings,
     get_decode_page_timing_keys,
     get_static_timing_keys,
@@ -301,18 +299,6 @@ def print_effective_config(
 # -------------- Timing extraction --------------
 
 
-def extract_timings_for_page(
-    doc,
-    page_number: int,
-) -> Timings:
-    """Run docling-parse on the given page and return Timings object."""
-    try:
-        _, timings = doc.get_page_with_timings(page_number)
-        return timings
-    except Exception:
-        return Timings()
-
-
 def _resolve_render_scale(csv_path: Path, args) -> float | None:
     """Render replay scale, or None to analyse decode-only.
 
@@ -342,20 +328,20 @@ def _resolve_render_scale(csv_path: Path, args) -> float | None:
     return None
 
 
-def analyze_pages_render(
+def analyze_pages_threaded(
     pages_by_file: Dict[str, List[PageRow]],
     decode_config: DecodeConfig,
     content_config: ContentConfig,
-    scale: float,
+    scale: float | None,
     loglevel: str,
 ) -> List[PageTimings]:
-    """Re-run the selected pages through the *render* pipeline.
+    """Re-run the selected pages through the threaded parser, one worker.
 
-    DoclingPdfParser has no render path, so a render CSV analysed through it
-    reports only decoding and leaves rasterisation -- the majority of the time
-    in that CSV -- unaccounted. The threaded parser is the API that renders, so
-    use it with a single worker: the per-page timings are per-page either way,
-    and one thread keeps them free of contention.
+    With `scale`, through the *render* pipeline: analysing a render CSV
+    without rendering reports only decoding and leaves rasterisation -- the
+    majority of the time in that CSV -- unaccounted. Without it, decode only,
+    and the timings are the page decoder's own. One worker keeps the per-page
+    timings free of contention.
     """
     from docling_parse.pdf_parsers import RenderConfig  # type: ignore[import]
 
@@ -364,8 +350,10 @@ def analyze_pages_render(
         ThreadedPdfParserConfig,
     )
 
-    render_config = RenderConfig()
-    render_config.scale = scale
+    render_config = None
+    if scale is not None:
+        render_config = RenderConfig()
+        render_config.scale = scale
 
     results: List[PageTimings] = []
     for filename, pages in pages_by_file.items():
@@ -399,7 +387,11 @@ def analyze_pages_render(
             timings = Timings()
             if result.success:
                 try:
-                    timings = result.get_decoder_timings()
+                    timings = (
+                        result.get_timings()
+                        if render_config is None
+                        else result.get_decoder_timings()
+                    )
                 except Exception:
                     timings = Timings()
             results.append(
@@ -456,58 +448,9 @@ def analyze_pages(
 
     # A render CSV has to be replayed through the render pipeline, or the
     # rasterisation it measured stays invisible.
-    if render_scale is not None:
-        return analyze_pages_render(
-            pages_by_file, decode_config, content_config, render_scale, loglevel
-        )
-
-    parser = DoclingPdfParser(loglevel=loglevel)
-    results: List[PageTimings] = []
-
-    for filename, pages in pages_by_file.items():
-        # Sort pages descending by original elapsed (for determinism)
-        pages.sort(key=lambda r: r.elapsed_s, reverse=True)
-        try:
-            doc = parser.load(
-                filename,
-                lazy=True,
-                boundary_type=PdfPageBoundaryType.CROP_BOX,
-                decode_config=decode_config,
-                content_config=content_config,
-            )
-        except Exception:
-            # Unable to load document; record empty timings for its pages
-            for r in pages:
-                results.append(
-                    PageTimings(
-                        filename=r.doc_key,
-                        page_number=r.page_number,
-                        elapsed_original=r.elapsed_s,
-                    )
-                )
-            continue
-
-        for r in pages:
-            timings = extract_timings_for_page(
-                doc,
-                r.page_number,
-            )
-            results.append(
-                PageTimings(
-                    filename=r.doc_key,
-                    page_number=r.page_number,
-                    elapsed_original=r.elapsed_s,
-                    timings=timings,
-                )
-            )
-
-        # Best-effort unload
-        try:
-            doc.unload()
-        except Exception:
-            pass
-
-    return results
+    return analyze_pages_threaded(
+        pages_by_file, decode_config, content_config, render_scale, loglevel
+    )
 
 
 # -------------- Output: --top mode (CSV with static timings) --------------

@@ -105,8 +105,12 @@ def main() -> None:
         parser.error(
             "samples and iterations must be positive, and sizes must be at least 2"
         )
-    # Use the same logging and font initialization on both revisions.
-    pdf_parsers.pdf_parser("fatal")
+    # Use the same logging and font initialization on both revisions: the
+    # first editor of a process loads the font resources, so build one before
+    # any workload is timed.
+    pdf_parsers.set_loglevel("fatal")
+    with PdfEditor(loglevel="fatal"):
+        pass
     if args.worker:
         if args.fixture is None:
             parser.error("a worker needs a fixture")
