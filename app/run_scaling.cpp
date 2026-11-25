@@ -4,6 +4,10 @@
 #include "parse.h"
 #include "render.h"
 
+// NOTE: json.hpp (included by parse.h) must be included *before* cxxopts.hpp.
+// See https://github.com/docling-project/docling-parse/pull/248 for details.
+#include <cxxopts.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
