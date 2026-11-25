@@ -35,6 +35,7 @@ originating conversation.
 
 | ID | Date | Decision | Reasoning | Status |
 |----|------|----------|-----------|--------|
+| L11 | 2026-11-25 | **Keep the system-library build option (`USE_SYSTEM_DEPS`)** in docling-pdf. Overrides rev 3's deletion of it (a drafter judgment call). To apply in rev 3 after the Step 0b review, together with: re-checking E's related DECIDE item (qpdf-10 compat shim, RHEL build script) and whether the removed RHEL CI job should become a real system-deps build job. Which library versions must be supported depends on the RHEL release targeted (open, Q13). | RHEL AI ships docling (hence docling-parse/docling-pdf) and mandates that no static copies of a library are bundled when a system library is available. | user decision |
 | L10 | 2026-11-25 | Accepted as recommended: Q5 pypdf shims = sole 0-based exception (pypdf-named submodule; amends U8) · Q6 `PdfEditor` is the editor class name in every language · Q7 = **L9** canonical page content is native owned storage exposed through C ABI descriptors; `PageData`/FlatBuffers is persistence only · Q8 drop CLI apps `render`, `parse`, `analyse`, `parse_fonts`; keep `run_scaling` · Q9 transitional Docling-side adapter allowed, labelled non-U2 · Q10 `PageData` persistence deferred out of v1 · Q11 no free-threaded wheels in v1 · Q12 Windows amd64 on MSVC `/MD`. Plus accepted review changes R1–R7, M1 (see Open questions section). | Validated external review (`review/step0-external-review-validation.md`). | user decision |
 | L6 | 2026-11-25 | **Flips L2: the C ABI is in v1 and is the single stable boundary.** Layering: native core → **C ABI** (opaque handles, explicit ownership/release, error codes + typed load-error categories, page content exposed as columnar buffers by pointer+length, no per-field calls on hot paths) → **header-only C++ SDK** (RAII, exceptions, 1-based API, the "public C++ SDK classes") → **nanobind Python** binds those SDK classes. Rust/Java/others bind the C ABI. | U9 (Rust soon, no duct-tape) + U1. Designing the C ABI after the C++ SDK would let the SDK use types that cannot cross a C boundary (exceptions, templates, `std::` containers, callbacks, shared ownership) and force a retrofit. With the SDK built on the C ABI, every language hits the same entry points, the uniform API is structural, a prebuilt shared library is consumable across toolchains (MSVC/MinGW, libstdc++/libc++), and the C ABI is exercised by Python's full test suite from day one. Cost: the C ABI must exist before Python works; indirection is negligible because bulk data crosses as buffers. This is review D's recommended layering. | host pick, delegated by user |
 | L7 | 2026-11-25 | nanobind binds the **public C++ SDK classes**, not core internals (Q1a). | User confirmation. Keeps core refactors from breaking Python; one object model for C++ and Python. | user decision |
@@ -113,6 +114,10 @@ at rename (M2b), ABI struct versioning (M3b), persistence trust-boundary tests (
 
 **All of Q5–Q12 accepted by the user as recommended (2026-11-25)** → decision L10. U8 is amended: the pypdf
 compat shims, in a pypdf-named submodule, are the single 0-based exception.
+
+Open after L11:
+- **Q13** Which RHEL (AI) releases must the system-library build support? Decides whether the qpdf-10 compat shim
+  stays (RHEL 9 ships qpdf 10.x) and which dependency versions the CMake floor must accept.
 
 Q5–Q12 as asked (recommendation in brackets, all accepted):
 - **Q5** Amend U8: pypdf shims are the single 0-based exception, in a pypdf-named submodule [yes].
