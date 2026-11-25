@@ -48,7 +48,7 @@ originating conversation.
 
 | Step | Status | Summary | Artifacts |
 |------|--------|---------|-----------|
-| 0 — Plan scrutiny | investigations A–F done; decisions L3–L8 taken; **awaiting external review** | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
+| 0 — Plan scrutiny | A–F done; L3–L8 taken; external review **APPROVE WITH CHANGES** (`review/step0-external-review.md`), validated (`review/step0-external-review-validation.md`: 10 legitimate, 13 minor, 5 over-engineered, 0 wrong, 12 noise); **awaiting user decisions Q5–Q12**, then rev 3 | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
 
 ### Step 0 synthesis (host, 2026-11-25)
 
@@ -95,10 +95,29 @@ amended to rev 3 before any architectural work. Findings corroborated by more th
 
 ## Open questions for the user
 
-Answered 2026-11-25 → see L3–L8 (Q1a → L7, Q4a → L5). Still open:
-- **Q5** pypdf compat shims as the single 0-based exception to U8 (host proposal, L8)?
-- **Q6** `PdfEditor` as the uniform editor class name in all languages (host proposal, L5)?
-- Gate: external review of Step 0 (prompt in `review/step0-external-review-prompt.md`) before rev 3 drafting.
+Answered 2026-11-25 → see L3–L8 (Q1a → L7, Q4a → L5).
+
+Changes accepted from the validated external review, to be applied in rev 3 (IDs from the validation file):
+R1 Docling-side adapter is transitional, not U2-compliant; U2 milestone owned by Docling · R2 L4 ports the
+groundtruth *writer* to the threaded path (no truth regeneration; `test_regression_threaded_parse.py:197–210`
+already checks the threaded path) · R3 `app/render.cpp:631` uses the NAIVE renderer, so E's REMOVE-NOW item
+must drop `render.exe` in the same commit · R4 views hold ref-counted handles; `close()` drops only the wrapper's
+reference · R5 B's S1–S17 superseded; facade removal keeps `has_tasks`/`get_task` (used by `iterate_results`) ·
+R6 proposed **L9**: canonical page content = native owned storage + C ABI descriptors; `PageData`/FlatBuffers is
+explicit persistence only · R7 rev 3 inventories every 0-based page reference (editor, raw decoder,
+destinations, widget lists) · M1 the review's six-step serial order, with a plain-C consumer test instead of an
+early Rust smoke client. Rejected as over-engineered: MinGW/custom Windows backend (NB1/NB4), full artifact matrix
+at rename (M2b), ABI struct versioning (M3b), persistence trust-boundary tests (M3e), free-threading matrix (M4c).
+
+Open (validator's recommendation in brackets):
+- **Q5** Amend U8: pypdf shims are the single 0-based exception, in a pypdf-named submodule [yes].
+- **Q6** `PdfEditor` is the editor class name in every language [yes].
+- **Q7** L9: canonical content = native owned storage [yes].
+- **Q8** Drop CLI apps `render`, `parse`, `analyse`, `parse_fonts`; keep only `run_scaling` (benchmarks) [yes].
+- **Q9** Allow a transitional Docling adapter, labelled non-U2 [yes].
+- **Q10** `PageData` persistence in v1 [defer].
+- **Q11** Free-threaded wheels in v1 [no].
+- **Q12** Windows amd64 on MSVC `/MD` [yes].
 
 Original blocking questions (asked 2026-11-25):
 - **Q1** Python layering: through C++ SDK → C ABI (D's recommendation) vs nanobind directly on the core.
