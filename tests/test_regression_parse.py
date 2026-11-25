@@ -13,6 +13,7 @@ from docling_core.types.doc.page import (
     BitmapResource,
     PdfDestinationKind,
     PdfHyperlink,
+    PdfMetaData,
     PdfPageBoundaryType,
     PdfShape,
     PdfTableOfContents,
@@ -22,6 +23,7 @@ from docling_core.types.doc.page import (
     TextCell,
     TextCellUnit,
 )
+from docling_parse.pdf_parsers import get_number_of_pages  # type: ignore[import]
 from pydantic import TypeAdapter
 
 from docling_parse.pdf_parser import (
@@ -31,6 +33,7 @@ from docling_parse.pdf_parser import (
     DoclingPdfParser,
     DoclingThreadedPdfParser,
     PdfDocument,
+    ThreadedPdfParserConfig,
 )
 from tests.constants import PARSER_PAGE_RESTRICTIONS, SAMPLE_PDF
 from tests.data_utils import PARSER_GROUNDTRUTH_DELTA_DIR, PARSER_GROUNDTRUTH_DIR
@@ -593,9 +596,6 @@ def verify_SegmentedPdfPage(
 
 def test_reference_documents_from_filenames(update_groundtruth: bool):
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    # parser = DoclingPdfParser(loglevel="info")
-
     pdf_docs = sorted(glob.glob(REGRESSION_FOLDER))
 
     assert len(pdf_docs) > 0, "len(pdf_docs)==0 -> nothing to test"
@@ -611,27 +611,36 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
         rname = os.path.basename(pdf_doc_path)
         print(f"parsing {pdf_doc_path}")
 
-        try:
-            pdf_doc: PdfDocument = parser.load(
-                path_or_stream=pdf_doc_path,
+        # One parser per document: it decodes only the pages verified below, so
+        # the pages of big pdf's that are not verified are never touched.
+        parser = DoclingThreadedPdfParser(
+            parser_config=ThreadedPdfParserConfig(
+                loglevel="fatal",
+                threads=4,
                 boundary_type=PdfPageBoundaryType.CROP_BOX,  # default: CROP_BOX
-                lazy=True,
-                decode_config=config,
-            )
-            assert pdf_doc is not None
+            ),
+            decode_config=config,
+        )
+
+        # don't do all pages of big pdf's
+        requested = PARSER_PAGE_RESTRICTIONS.get(rname)
+        if requested is None:
+            page_numbers = None
+        else:
+            n_pages = get_number_of_pages(pdf_doc_path)
+            page_numbers = sorted(p for p in requested if 1 <= p <= n_pages)
+
+        try:
+            key = parser.load(pdf_doc_path, page_numbers=page_numbers)
         except Exception as exc:
             results.append((rname, "N/A", "parser", False, str(exc)))
             continue
 
-        # don't do all pages of big pdf's. pdf_doc is lazy, so decoding only the
-        # pages that are actually verified means the rest is never touched.
-        n_pages = pdf_doc.number_of_pages()
-        requested = PARSER_PAGE_RESTRICTIONS.get(rname)
+        n_pages = parser.page_count(key)
 
         if requested is None:
             page_numbers = list(range(1, n_pages + 1))
         else:
-            page_numbers = sorted(p for p in requested if 1 <= p <= n_pages)
             for page_no in sorted(set(requested) - set(page_numbers)):
                 results.append(
                     (
@@ -644,6 +653,10 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
                     )
                 )
 
+        page_results = {
+            result.page_number: result for result in parser.iterate_results()
+        }
+
         for page_no in page_numbers:
             fname = os.path.join(
                 GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json"
@@ -654,8 +667,10 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
             page_failed = False
 
             try:
-                # PdfDocument.get_page() populates this page only
-                pred_page = pdf_doc.get_page(page_no)
+                if page_no not in page_results:
+                    raise AssertionError(f"no result for page {page_no}")
+                # raises with the error message when the page failed to decode
+                pred_page = page_results[page_no].get_page()
                 print(f" -> Page {page_no} has {len(pred_page.textline_cells)} cells.")
 
                 if update_groundtruth or (not groundtruth_exists(fname)):
@@ -745,10 +760,12 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
             except Exception as exc:
                 results.append((rname, str(page_no), "page", False, str(exc)))
 
-            # print(f"unloading page: {page_no}")
-            pdf_doc.unload_pages(page_range=(page_no, page_no + 1))
-
-        _toc: PdfTableOfContents | None = pdf_doc.get_table_of_contents()
+        # the outline and the metadata are read (and the metadata parsed) as a
+        # smoke test, as before; they have no groundtruth here
+        annotations = parser.get_annotations(key)
+        _toc: PdfTableOfContents | None = (
+            annotations.table_of_contents if annotations is not None else None
+        )
         """
         if toc is not None:
             data = toc.export_to_dict()
@@ -757,7 +774,9 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
             print(f"toc: {toc}")
         """
 
-        pdf_doc.get_meta()
+        if annotations is not None and isinstance(annotations.meta_xml, str):
+            meta = PdfMetaData(xml=annotations.meta_xml)
+            meta.initialise()
         """
         if meta is not None:
             for key, val in meta.data.items():
@@ -765,6 +784,8 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
         else:
             print(f"meta: {meta}")
         """
+
+        parser.unload(key)
 
     # --- results table ---
     from tabulate import tabulate
