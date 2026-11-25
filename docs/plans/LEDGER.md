@@ -9,6 +9,8 @@ picking this up cold, or reviewing any step independently, starts here.
   [standalone-multilanguage-bindings.md](standalone-multilanguage-bindings.md) — rev 2, copied verbatim from
   `docling-parse/docs/plans/` on 2026-11-25 (it was never committed there). Rev 1 kept alongside.
 - Step reports live in [review/](review/).
+- Host conversation bootstrap prompt (rules for orchestration, subagents, review gate, commits):
+  [HOST-PROMPT.md](HOST-PROMPT.md). Each new host conversation starts from it.
 
 ## Review protocol
 
