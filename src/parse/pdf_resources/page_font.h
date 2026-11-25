@@ -7,7 +7,6 @@
 #include <parse/utils/ccitt/ccitt_utils.h>
 #include <parse/pdf_resources/page_font/symbol_glyph_indices.h>
 
-#include <parse/qpdf/qpdf_compat.h>
 
 namespace pdflib
 {
@@ -1825,7 +1824,7 @@ namespace pdflib
     // doubles the memory per font; the renderer only needs decoded bytes.
     // try
     //   {
-    //     font_program.raw_data = to_shared_ptr(stream_obj.getRawStreamData());
+    //     font_program.raw_data = stream_obj.getRawStreamData();
     //     if(font_program.raw_data)
     //       {
     //         font_program.raw_size = font_program.raw_data->getSize();
@@ -1839,7 +1838,7 @@ namespace pdflib
 
     try
       {
-        font_program.decoded_data = to_shared_ptr(stream_obj.getStreamData(qpdf_dl_all));
+        font_program.decoded_data = stream_obj.getStreamData(qpdf_dl_all);
         if(font_program.decoded_data)
           {
             font_program.decoded_size = font_program.decoded_data->getSize();

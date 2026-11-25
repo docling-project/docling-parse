@@ -1261,7 +1261,7 @@ namespace pdflib
     std::shared_ptr<Buffer> buffer;
     try
       {
-        buffer = to_shared_ptr(shading.getStreamData(qpdf_dl_all));
+        buffer = shading.getStreamData(qpdf_dl_all);
       }
     catch(const std::exception& e)
       {

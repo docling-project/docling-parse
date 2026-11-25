@@ -11,7 +11,6 @@
 
 #include <parse/utils/color/icc_utils.h>
 #include <parse/utils/jpeg/jpeg_utils.h>
-#include <parse/qpdf/qpdf_compat.h>
 #include <parse/qpdf/stream_filters.h>
 
 namespace pdflib
@@ -54,7 +53,7 @@ namespace pdflib
 
       try
         {
-          auto profile = to_shared_ptr(icc_stream.getStreamData());
+          auto profile = icc_stream.getStreamData();
           if(not profile or profile->getSize() < 20)
             {
               LOG_S(WARNING) << context << ": ICC profile too small to inspect";
@@ -532,7 +531,7 @@ namespace pdflib
                             auto icc_stream = base_obj.getArrayItem(1);
                             if(icc_stream.isStream())
                               {
-                                auto profile_buf = to_shared_ptr(icc_stream.getStreamData());
+                                auto profile_buf = icc_stream.getStreamData();
                                 if(profile_buf and profile_buf->getSize() > 0)
                                   {
                                     auto const* ptr = reinterpret_cast<const uint8_t*>(
@@ -684,7 +683,7 @@ namespace pdflib
                           }
                         else if(lookup_obj.isStream())
                           {
-                            auto stream_buf = to_shared_ptr(lookup_obj.getStreamData());
+                            auto stream_buf = lookup_obj.getStreamData();
                             if(stream_buf)
                               {
                                 const auto* ptr = reinterpret_cast<const uint8_t*>(
@@ -1036,7 +1035,7 @@ namespace pdflib
                   {
                     try
                       {
-                        jbig2_globals_data = to_shared_ptr(globals_stream.getStreamData());
+                        jbig2_globals_data = globals_stream.getStreamData();
                         LOG_S(INFO) << "JBIG2Globals source=decoded for xobject_key="
                                     << xobject_key;
                         LOG_S(INFO) << "JBIG2Globals size: "
@@ -1049,7 +1048,7 @@ namespace pdflib
                                        << e.what() << " -- falling back to raw stream data";
                         try
                           {
-                            jbig2_globals_data = to_shared_ptr(globals_stream.getRawStreamData());
+                            jbig2_globals_data = globals_stream.getRawStreamData();
                             LOG_S(INFO) << "JBIG2Globals source=raw for xobject_key="
                                         << xobject_key;
                             LOG_S(INFO) << "JBIG2Globals size: "
@@ -1124,7 +1123,7 @@ namespace pdflib
 
     try
       {
-        raw_stream_data = to_shared_ptr(qpdf_xobject.getRawStreamData());
+        raw_stream_data = qpdf_xobject.getRawStreamData();
         LOG_S(INFO) << "raw stream size: " << raw_stream_data->getSize() << " bytes";
       }
     catch(std::exception const& e)
@@ -1138,7 +1137,7 @@ namespace pdflib
         // qpdf_dl_specialized adds /RunLengthDecode to the lossless filters
         // QPDF undoes by default; at the default level the stream is reported
         // unfilterable and the image is not drawn.
-        decoded_stream_data = to_shared_ptr(qpdf_xobject.getStreamData(qpdf_dl_specialized));
+        decoded_stream_data = qpdf_xobject.getStreamData(qpdf_dl_specialized);
         LOG_S(INFO) << "decoded stream size: " << decoded_stream_data->getSize() << " bytes";
       }
     catch(std::exception const& e)
