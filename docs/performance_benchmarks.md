@@ -29,7 +29,7 @@ bounds, and queries separator geometry. It follows selected backend operations
 from pinned Docling revision `07154cdc82500058ad9377bac92beed3de820458`.
 It excludes OCR, layout/table inference and Docling framework construction.
 Exact parity with the full Docling backend has not been independently established.
-PDFium renders at 1.5 times the requested scale and resizes; docling-parse renders
+PDFium renders at 1.5 times the requested scale and resizes; docling-pdf renders
 at the requested scale and converts to RGB. Equal dimensions do not establish
 equal pixels or text segmentation.
 

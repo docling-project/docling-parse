@@ -264,9 +264,9 @@ def test_timeline_rejects_inconsistent_samples(tmp_path: Path, damage):
 def test_missing_memory_is_unavailable_and_mixed_modes_are_rejected(tmp_path: Path):
     def measurement(repetition, memory):
         return SimpleNamespace(
-            group=("native", "docling-parse", "render", 1),
+            group=("native", "docling-pdf", "render", 1),
             workload="native",
-            backend="docling-parse",
+            backend="docling-pdf",
             task="render",
             threads=1,
             repetition=repetition,

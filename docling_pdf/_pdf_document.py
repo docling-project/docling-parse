@@ -939,7 +939,7 @@ class _PdfDocument:
 
     @property
     def javascript(self) -> dict[str, str]:
-        """The document-level scripts by name. They are data: docling-parse
+        """The document-level scripts by name. They are data: docling-pdf
         never runs them."""
         with _native_errors():
             return self._native.javascript()
@@ -1634,7 +1634,7 @@ class _PdfEditing(_PdfDocument):
         tooltip: str | None = None,
     ) -> None:
         """Add an empty signature field over `rect`, for a signing
-        application to fill. docling-parse does not sign."""
+        application to fill. docling-pdf does not sign."""
         spec = {"kind": "signature", "name": name, "rect": _rect(rect)}
         self._add_field(page_number, spec, False, required, tooltip)
 
@@ -1789,7 +1789,7 @@ class _PdfEditing(_PdfDocument):
 
     def _add_js(self, javascript: str, name: str | None = None) -> None:
         """Add a document-level script, which a viewer runs when it opens
-        the document. docling-parse stores the script and never runs it."""
+        the document. docling-pdf stores the script and never runs it."""
         with _native_errors():
             self._native.add_javascript(name, javascript)
 

@@ -186,7 +186,7 @@ def write_report(output: Path, results: dict[PdfExtractionMode, list[Row]]) -> P
                 "",
                 f"{len(scores)} scored pages · {len(rows) - len(scores)} unavailable",
                 "",
-                "| F1 ↓ | docling-parse | pypdf | File | Page | PDF |",
+                "| F1 ↓ | docling-pdf | pypdf | File | Page | PDF |",
                 "|---:|---|---|---|---:|---|",
             ]
         )

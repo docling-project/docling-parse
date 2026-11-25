@@ -1,7 +1,7 @@
 # Test Suite
 
 This directory contains the parser, renderer, threading, font, locale, and
-bitmap tests for `docling-parse`.
+bitmap tests for `docling-pdf`.
 
 ## Naming Convention
 
@@ -435,7 +435,7 @@ Comparison images are written to:
 tests/data/visualizations/delta_<mean_abs_error>_<pdf-name>.page_no_<n>.png
 ```
 
-Left to right, the panels are pypdfium2, docling-parse, and their difference
+Left to right, the panels are pypdfium2, docling-pdf, and their difference
 amplified by `DIFFERENCE_AMPLIFICATION`. Each panel carries a label whose font
 scales with the page width, so the image stays readable when the full
 three-panel png is scaled down to fit on screen.
@@ -480,9 +480,9 @@ What is left in the report is mostly one of three things:
   `complex_invisible_fonts_01` at 24.80 is a full-page photograph that differs
   only by that offset.
 - Content one renderer draws and the other does not. `right_to_left_02` (45.28)
-  is a tiling pattern that docling-parse paints over the whole page.
+  is a tiling pattern that docling-pdf paints over the whole page.
   `device_n_black` used to be the other direction — pypdfium2 drew a
-  gradient-filled banner that docling-parse left blank — because the banner's
+  gradient-filled banner that docling-pdf left blank — because the banner's
   `sh` shading sits under a hexagonal clip and the renderer only honoured
   rectangular clips. It now fills the clip outline, and with the DeviceCMYK
   conversion replaced the page is down from 48.37 to 0.79. `form_fields` and
@@ -640,7 +640,7 @@ PR_BRANCH=fix/example
 PR_NUMBER=123
 
 # Add the remote once; skip this if it already exists.
-git remote add "$FORK_OWNER" "git@github.com:$FORK_OWNER/docling-parse.git"
+git remote add "$FORK_OWNER" "git@github.com:$FORK_OWNER/docling-pdf.git"
 git fetch "$FORK_OWNER"
 git switch -c "pr-$PR_NUMBER-regression" --track "$FORK_OWNER/$PR_BRANCH"
 ```

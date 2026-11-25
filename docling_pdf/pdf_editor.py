@@ -1,4 +1,4 @@
-"""PdfEditor: the preferred docling-parse API for working with PDFs.
+"""PdfEditor: the preferred docling-pdf API for working with PDFs.
 
 PdfReader and PdfWriter support migration from pypdf.
 

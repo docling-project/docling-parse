@@ -5,7 +5,7 @@
 The streams of the array are one content stream, divided at token boundaries
 (PDF 32000-1, 7.8.2): a token can begin in one stream and end in the next. A
 producer can therefore end a stream with the `[` of a `TJ` array and start the
-next one with its strings. docling-parse used to tokenize each stream on its
+next one with its strings. docling-pdf used to tokenize each stream on its
 own, and so lost the text of every such `TJ`.
 
 These tests build the document they are about.

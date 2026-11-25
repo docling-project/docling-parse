@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Analyze slowest pages from a per-page CSV and extract detailed timings
-from docling-parse to help identify bottlenecks.
+from docling-pdf to help identify bottlenecks.
 
 Input is a per-page CSV written by `scripts/benchmarking/run_performance_benchmarking.py --pages-csv`.  Rows
 carry `backend`, `task` and `threads`, so `--backend`/`--task`/`--threads`
@@ -9,7 +9,7 @@ narrow a mixed file down to the series worth drilling into.
 
 What this script does:
   1) Reads a CSV and finds the top N slowest successful pages.
-  2) Loads those documents with docling-parse via the typed pipeline.
+  2) Loads those documents with docling-pdf via the typed pipeline.
   3) Retrieves detailed stage timings from the underlying parser.
   4) Outputs results based on mode:
      --top: CSV with static timings per pdf-page, plus an aggregate breakdown

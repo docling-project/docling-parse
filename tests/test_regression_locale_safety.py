@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Tests for locale-independent PDF coordinate parsing.
 
-Validates that docling-parse produces correct results regardless of
+Validates that docling-pdf produces correct results regardless of
 the system's LC_NUMERIC setting — specifically for locales that use
 ',' as the decimal separator (French, German, Portuguese, etc.).
 

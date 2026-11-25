@@ -74,7 +74,7 @@ def test_report_links_raw_files_and_sorts_scores(tmp_path, monkeypatch):
         (layout, ["1.0000", "0.0000", "N/A"]),
         (plain, ["1.0000", "0.5000", "N/A"]),
     ):
-        assert "| F1 ↓ | docling-parse | pypdf | File | Page | PDF |" in section
+        assert "| F1 ↓ | docling-pdf | pypdf | File | Page | PDF |" in section
         rows = [line for line in section.splitlines() if "[docling.txt]" in line]
         assert [line.split("|")[1].strip() for line in rows] == scores
         for row, page in zip(rows, (2, 1, 3)):

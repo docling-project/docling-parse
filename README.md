@@ -1,25 +1,25 @@
-# Docling Parse
+# Docling PDF
 
-[![PyPI version](https://img.shields.io/pypi/v/docling-parse)](https://pypi.org/project/docling-parse/)
-[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-parse)](https://pypi.org/project/docling-parse/)
+[![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/)
+[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Pybind11](https://img.shields.io/badge/build-pybind11-blue)](https://github.com/pybind/pybind11/)
-[![Platforms](https://img.shields.io/badge/platform-macos%20|%20linux%20|%20windows-blue)](https://github.com/docling-project/docling-parse/)
-[![License MIT](https://img.shields.io/github/license/docling-project/docling-parse)](https://opensource.org/licenses/MIT)
+[![Platforms](https://img.shields.io/badge/platform-macos%20|%20linux%20|%20windows-blue)](https://github.com/docling-project/docling-pdf/)
+[![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://opensource.org/licenses/MIT)
 
-Simple package to extract text, paths and bitmap images with coordinates from programmatic PDFs. This package is used in the [Docling](https://github.com/docling-project/docling) PDF conversion.
+Simple package to extract text, paths and bitmap images with coordinates from programmatic PDFs. This package is used in the [Docling](https://github.com/docling-project/docling) PDF conversion. docling-pdf is a fork of [docling-parse](https://github.com/docling-project/docling-parse).
 
 ## Quick start
 
 Install the package from PyPI:
 
 ```sh
-pip install docling-parse
+pip install docling-pdf
 ```
 
 ### Decode and content configs
 
-`docling-parse` v7 split page parsing into two public configs:
+Page parsing takes two public configs:
 
 - `DecodeConfig`: how to compute pages. This is fixed when a document is opened.
 - `ContentConfig`: what to keep or materialize per page. This can be overridden per page.
@@ -144,19 +144,6 @@ consumed or discarded and the workers have already exited. The check leaves
 batch startup to `has_tasks()`. Destroying the parser discards queued work and
 unread results across the batch and joins the workers.
 
-Use the CLI
-
-```sh
-$ docling-parse -h
-usage: docling-parse [-h] -p PDF
-
-Process a PDF file.
-
-options:
-  -h, --help         show this help message and exit
-  -p PDF, --pdf PDF  Path to the PDF file
-```
-
 ## PDF reading and editing
 
 Use `PdfEditor` for PDF inspection, text extraction, editing and output.
@@ -214,7 +201,7 @@ host. Run with `loglevel="info"` to see which file was chosen for each font.
 
 ## Performance Benchmarks
 
-[`docs/performance_benchmarks.md`](./docs/performance_benchmarks.md) compares `docling-parse` against the other widely used PDF packages on parsing and rendering, with the methodology and the commands to reproduce it.
+[`docs/performance_benchmarks.md`](./docs/performance_benchmarks.md) compares `docling-pdf` against the other widely used PDF packages on parsing and rendering, with the methodology and the commands to reproduce it.
 
 The tooling behind it lives under [`scripts/benchmarking/`](./scripts/benchmarking/README.md):
 
@@ -266,7 +253,7 @@ uv run pytest ./tests -v -s
 
 ## Contributing
 
-Please read [Contributing to Docling Parse](https://github.com/docling-project/docling-parse/blob/main/CONTRIBUTING.md) for details.
+Please read [Contributing to Docling PDF](https://github.com/docling-project/docling-pdf/blob/main/CONTRIBUTING.md) for details.
 
 ## References
 
@@ -287,12 +274,12 @@ If you use Docling in your projects, please consider citing the following:
 
 ## License
 
-The Docling Parse codebase is under MIT license.
+The Docling PDF codebase is under MIT license.
 For individual model usage, please refer to the model licenses found in the original packages.
 
 ## LF AI & Data
 
-Docling (and also docling-parse) is hosted as a project in the [LF AI & Data Foundation](https://lfaidata.foundation/projects/).
+Docling (and also docling-pdf) is hosted as a project in the [LF AI & Data Foundation](https://lfaidata.foundation/projects/).
 
 ### IBM ❤️ Open Source AI
 

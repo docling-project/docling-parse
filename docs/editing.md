@@ -1,6 +1,6 @@
 # PDF reading and editing
 
-`PdfEditor` is the preferred docling-parse API for reading, extracting text
+`PdfEditor` is the preferred docling-pdf API for reading, extracting text
 from, editing and writing PDFs. Use `PdfReader` and `PdfWriter` when migrating
 existing pypdf code that uses the [supported workflows](#migrate-from-pypdf).
 
@@ -159,13 +159,13 @@ with PdfReader("document.pdf") as reader, PdfWriter() as writer:
 | Workflow | Compatibility calls covered by tests | Contract |
 |---|---|---|
 | Open, count and select pages | `PdfReader(source)`, `get_num_pages()`, `get_page(0)`, `pages[-1]`, `pages[:2]` | Reader and Writer page indices and page numbers are zero-based. |
-| Extract text | `page.extract_text()`, `page.extract_text(extraction_mode="layout")` | Returns docling-parse text in the selected mode. |
+| Extract text | `page.extract_text()`, `page.extract_text(extraction_mode="layout")` | Returns docling-pdf text in the selected mode. |
 | Assemble and write | `add_page`, `insert_page`, `append`, `merge`, `add_blank_page`, `insert_blank_page`, `remove_page`, `write` | `write` returns `(opened_by_writer, stream)`. A Writer bound to a new or empty target writes at context exit. |
 | Compose pages | `writer.pages[i].merge_page(page2, expand=False, over=True)` | Positional arguments follow pypdf. The source is clipped to its CropBox. Expansion grows the destination MediaBox. |
 | Inspect forms | `get_fields`, `get_form_text_fields`, `get_pages_showing_field` | Fields are detached Python dictionaries. |
 | Encrypt output | `writer.encrypt(..., algorithm=...)` | Accepts pypdf's algorithm and permission flags. |
 
-Metadata, outlines, destinations and annotations return docling-parse's
+Metadata, outlines, destinations and annotations return docling-pdf's
 inspection data. `add_attachment` and `add_named_destination` return
 `None`. Use the Editor for form authoring, TOC generation, image import,
 text drawing and output options.

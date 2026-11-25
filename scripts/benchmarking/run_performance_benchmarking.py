@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Thread-scaling benchmark for docling-parse.
+Thread-scaling benchmark for docling-pdf.
 
 Runs DoclingThreadedPdfParser at increasing thread counts and prints a
 scaling table.  Five modes are supported:
@@ -216,7 +216,7 @@ def apply_max_pages(
 # Packages whose versions are pinned into every benchmark report, so a table
 # row can always be traced back to the exact stack that produced it.
 REPORTED_PACKAGES = [
-    "docling-parse",
+    "docling-pdf",
     "pymupdf",
     "pypdfium2",
     "pdfplumber",
@@ -841,7 +841,7 @@ def parse_other_arg(arg: str) -> List[str]:
 # tabulates and the only shape from which median / p95 / p99 per page mean
 # anything.
 #
-# docling-parse is measured once per requested thread count, because decoding
+# docling-pdf is measured once per requested thread count, because decoding
 # pages in parallel is precisely what sets it apart: none of the third-party
 # backends expose a thread-safe multi-page pipeline, so they are measured
 # single-threaded and reported with `threads = 1`.
@@ -852,7 +852,7 @@ def parse_other_arg(arg: str) -> List[str]:
 #   * the per-page distribution is the *cost of one page*, so it stays roughly
 #     flat as threads increase while `total time` drops.  For third-party
 #     backends it is a wall-clock timer around each page's work (document
-#     open/close excluded); for docling-parse it is the C++-reported page
+#     open/close excluded); for docling-pdf it is the C++-reported page
 #     timing, since under concurrency no wall-clock interval belongs to a
 #     single page.
 #   * `parse` means "extract text with position for every page", so each
@@ -1021,7 +1021,7 @@ def cmp_docling(
     bytesio: bool = False,
     **_: object,
 ) -> BackendRun:
-    """docling-parse via DoclingThreadedPdfParser at `threads` worker threads.
+    """docling-pdf via DoclingThreadedPdfParser at `threads` worker threads.
 
     The threaded parser is the only docling API with a render path, so both
     tasks go through it and thread counts stay comparable across tasks.  Loads
@@ -1057,7 +1057,7 @@ def cmp_docling(
     )
 
     c = _Collector(
-        "docling-parse",
+        "docling-pdf",
         TASK_RENDER if render else TASK_PARSE,
         total_pages,
         threads=threads,
@@ -1328,7 +1328,7 @@ def cmp_pypdf(
 # Registry for the comparison suite: name -> (runner, supported tasks).
 # Insertion order is the row order of the generated markdown table.
 COMPARISON_BACKENDS: Dict[str, Tuple[object, Tuple[str, ...]]] = {
-    "docling-parse": (cmp_docling, (TASK_PARSE, TASK_RENDER)),
+    "docling-pdf": (cmp_docling, (TASK_PARSE, TASK_RENDER)),
     "pymupdf": (cmp_pymupdf, (TASK_PARSE, TASK_RENDER)),
     "pypdfium2": (cmp_pypdfium2, (TASK_PARSE, TASK_RENDER)),
     "pdfplumber": (cmp_pdfplumber, (TASK_PARSE, TASK_RENDER)),
@@ -1339,23 +1339,21 @@ COMPARISON_BACKENDS: Dict[str, Tuple[object, Tuple[str, ...]]] = {
 # The threaded Docling runner belongs in COMPARISON_BACKENDS because the
 # collector helpers also use it.  The public CLI selects only third parties.
 THIRD_PARTY_BACKENDS = {
-    name: value
-    for name, value in COMPARISON_BACKENDS.items()
-    if name != "docling-parse"
+    name: value for name, value in COMPARISON_BACKENDS.items() if name != "docling-pdf"
 }
 
-# Only docling-parse has a thread-safe multi-page pipeline; every other backend
+# Only docling-pdf has a thread-safe multi-page pipeline; every other backend
 # is driven single-threaded and reported as such.
-THREADED_COMPARISON_BACKENDS = {"docling-parse"}
+THREADED_COMPARISON_BACKENDS = {"docling-pdf"}
 
 # Bare `--compare` reproduces the script's long-standing default pairing:
-# docling-parse measured against pypdfium2.
-DEFAULT_COMPARE = "docling-parse;pypdfium2"
+# docling-pdf measured against pypdfium2.
+DEFAULT_COMPARE = "docling-pdf;pypdfium2"
 
 # Ground truth for the rendered canvas, most-preferred first. PDFium is the
 # reference because it is the rasteriser three of the six packages ultimately
 # rely on, so its page geometry is the one to agree with.
-RENDER_SIZE_REFERENCE_ORDER = ("pypdfium2", "docling-parse", "pymupdf")
+RENDER_SIZE_REFERENCE_ORDER = ("pypdfium2", "docling-pdf", "pymupdf")
 
 # Row order of the printed and generated tables: registry order, then threads.
 _BACKEND_ORDER = {name: index for index, name in enumerate(COMPARISON_BACKENDS)}
@@ -2227,7 +2225,7 @@ def _run_one_mode(
                 bytesio=bytesio,
             )
 
-        run = obtain("docling-parse", n, measure_threaded)
+        run = obtain("docling-pdf", n, measure_threaded)
         collected_runs.append(run)
         threaded_results.append((n, run.wall_s))
         print(f"  threads={n}: {run.wall_s:.3f}s")
@@ -2240,7 +2238,7 @@ def _run_one_mode(
 
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(
-        description="Thread-scaling benchmark for docling-parse (parse and/or render)"
+        description="Thread-scaling benchmark for docling-pdf (parse and/or render)"
     )
     ap.add_argument(
         "input",
@@ -2393,7 +2391,7 @@ def main(argv: List[str]) -> int:
     ap.add_argument(
         "--bytesio",
         action="store_true",
-        help="(docling-parse only) Read PDFs into memory and load them as BytesIO",
+        help="(docling-pdf only) Read PDFs into memory and load them as BytesIO",
     )
     ap.add_argument(
         "--suppress-config",

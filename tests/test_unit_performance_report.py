@@ -231,8 +231,8 @@ def test_docling_only_bundle_reports_and_recovers_without_pdfium(tmp_path: Path)
 
     measurements = inputs.load()
     assert [(m.workload, m.backend) for m in measurements] == [
-        ("native", "docling-parse"),
-        ("native", "docling-parse"),
+        ("native", "docling-pdf"),
+        ("native", "docling-pdf"),
         ("replay", "threaded"),
     ]
     report = "\n".join(_REPORT.figure_sections(inputs.metadata, measurements, []))
@@ -267,7 +267,7 @@ def test_native_profile_speedups_use_their_own_baselines(
 ):
     measurements = [
         _REPORT.Measurement(
-            "native", "docling-parse", profile, threads, 1, wall, 2, 1, "log", "wall"
+            "native", "docling-pdf", profile, threads, 1, wall, 2, 1, "log", "wall"
         )
         for profile, threads, wall in [
             ("render-only", thread_count, 5),
@@ -465,7 +465,7 @@ def test_profiled_report_figures_captions_and_phase_exports(
     timing_rows = [
         line
         for line in tables.splitlines()
-        if line.startswith(("| docling-parse |", "| pypdfium2 |"))
+        if line.startswith(("| docling-pdf |", "| pypdfium2 |"))
     ]
     assert [line.split("|")[3].strip() for line in timing_rows] == [
         "Render",
@@ -548,13 +548,13 @@ def test_ideal_throughput_uses_lowest_thread_baseline_and_zero_origin(
     assert throughput_ax.get_ylim()[0] == 0
     assert 0 in throughput_ax.get_xticks()
     curves = {line.get_label(): line for line in throughput_ax.lines}
-    assert list(curves["docling-parse"].get_ydata()) == (
+    assert list(curves["docling-pdf"].get_ydata()) == (
         [10, 33, 50] if has_one_thread else [33, 50]
     )
     assert list(curves["pypdfium2"].get_ydata()) == [8]
     assert "pypdfium2 ideal" not in curves
     assert not any("linear fit" in label for label in curves)
-    ideal = curves["docling-parse ideal"]
+    ideal = curves["docling-pdf ideal"]
     assert ideal.get_linestyle() == "--"
     assert list(ideal.get_xdata()) == [0, 8]
     assert list(ideal.get_ydata()) == pytest.approx([0, 80 if has_one_thread else 66])
@@ -628,7 +628,7 @@ def _checkpointed_comparison(
         stream.writelines(lines if stream.tell() == 0 else lines[1:])
         temporary.unlink()
     log = directory / "run.log"
-    label = "docling threaded 1" if backend == "docling-parse" else f"{backend} (1t) -"
+    label = "docling threaded 1" if backend == "docling-pdf" else f"{backend} (1t) -"
     with log.open("a") as stream:
         if stream.tell() == 0:
             stream.write("=== COMPARISON ===\n")
@@ -642,7 +642,7 @@ def _checkpointed_comparison(
 )
 def test_reference_failure_is_reported_without_relaxing_integrity(tmp_path: Path, case):
     inputs = _inputs(tmp_path)
-    backend = "docling-parse" if case == "native-failure" else "pypdf"
+    backend = "docling-pdf" if case == "native-failure" else "pypdf"
     path, store = _checkpointed_comparison(inputs, backend, failed=True)
     csv_path, state_path = store.paths(backend, "parse", 1)
     state = json.loads(state_path.read_text())
@@ -709,7 +709,7 @@ def test_report_preserves_failed_reference_audit_without_performance_metrics(
             shutil.copytree(parent / "r1", parent / "r2")
     for repetition in range(1, repeats + 1):
         for backend in (
-            "docling-parse",
+            "docling-pdf",
             "pymupdf",
             "pypdfium2",
             "pdfplumber",
@@ -864,7 +864,7 @@ def test_native_scaling_uses_corpus_wall_not_summed_worker_time(tmp_path: Path):
     assert sum(measurement.durations) == 6
     parallel = _REPORT.Measurement(
         "native",
-        "docling-parse",
+        "docling-pdf",
         "render",
         4,
         1,
@@ -885,7 +885,7 @@ def test_native_scaling_uses_corpus_wall_not_summed_worker_time(tmp_path: Path):
 def test_replay_speedup_baselines_are_separate_from_native():
     measurements = [
         _REPORT.Measurement(
-            "native", "docling-parse", "render", 1, 1, 100, 2, 1, "log", "wall"
+            "native", "docling-pdf", "render", 1, 1, 100, 2, 1, "log", "wall"
         ),
         _REPORT.Measurement(
             "replay", "pdfium", "render", 1, 1, 40, 2, 1, "json", "wall"
@@ -909,7 +909,7 @@ def test_replay_speedup_baselines_are_separate_from_native():
     assert reference["speedup_vs_docling_1t"] == 0.5
     assert reference["speedup_vs_pypdfium2"] == 1
     assert reference["efficiency_pct"] is None
-    assert rows["native", "docling-parse", 1]["speedup_vs_pypdfium2"] is None
+    assert rows["native", "docling-pdf", 1]["speedup_vs_pypdfium2"] is None
 
 
 def test_native_rejects_appended_duplicate_pages(tmp_path: Path):

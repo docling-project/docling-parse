@@ -35,7 +35,7 @@ NATIVE_PROFILES = {
     "render-only": {"create_word_cells": False, "create_line_cells": False},
     "render-with-text": {"create_word_cells": True, "create_line_cells": True},
 }
-BACKEND_LABELS = {"pdfium": "pypdfium2", "threaded": "docling-parse"}
+BACKEND_LABELS = {"pdfium": "pypdfium2", "threaded": "docling-pdf"}
 
 
 def committed_source_matches(
@@ -212,7 +212,7 @@ class ReportInputs:
         return value
 
     def package_version(self, backend: str, workload: str) -> str:
-        package = {"threaded": "docling-parse", "pdfium": "pypdfium2"}.get(
+        package = {"threaded": "docling-pdf", "pdfium": "pypdfium2"}.get(
             backend, backend
         )
         provenance = (
@@ -333,7 +333,7 @@ class ReportInputs:
             result.append(
                 Measurement(
                     "native",
-                    "docling-parse",
+                    "docling-pdf",
                     task,
                     t,
                     self.repetition(path),
@@ -344,7 +344,7 @@ class ReportInputs:
                     "native wall_s; includes collection/CSV; excludes document preload",
                     stages,
                     durations[t],
-                    package_version=self.package_version("docling-parse", "native"),
+                    package_version=self.package_version("docling-pdf", "native"),
                     memory=self.memory(path.with_suffix(".memory.json")),
                 )
             )
@@ -531,7 +531,7 @@ class ReportInputs:
                 line,
             )
             if native:
-                walls["docling-parse", int(native[1])] = seconds(native[2])
+                walls["docling-pdf", int(native[1])] = seconds(native[2])
             if reference:
                 walls[reference[1], 1] = seconds(reference[2])
         seen: dict[tuple[str, int], set[tuple[str, int]]] = defaultdict(set)
@@ -558,7 +558,7 @@ class ReportInputs:
                 durations[group].append(seconds(row["elapsed_s"]))
                 if row["success"] == "0":
                     require(
-                        provenance is not None and row["backend"] != "docling-parse",
+                        provenance is not None and row["backend"] != "docling-pdf",
                         f"Unsuccessful comparison page: {path}: {group}: {identity}",
                     )
                     errors[group][identity] = (
@@ -711,11 +711,11 @@ class ReportInputs:
         for r in range(1, self.metadata["repeats"] + 1):
             for t in self.metadata["threads"]:
                 for profile in self.native_profiles:
-                    expected.add((("native", "docling-parse", profile, t), r))
+                    expected.add((("native", "docling-pdf", profile, t), r))
                 expected.add((("replay", "threaded", "render", t), r))
                 if self.metadata["comparison"] and include_comparison:
                     for task in ("parse", "parse+render"):
-                        expected.add((("comparison", "docling-parse", task, t), r))
+                        expected.add((("comparison", "docling-pdf", task, t), r))
             if self.metadata.get("pdfium_replay", True):
                 expected.add((("replay", "pdfium", "render", 1), r))
             if self.metadata["comparison"] and include_comparison:
@@ -765,7 +765,7 @@ def summarize(measurements: list[Measurement]) -> list[dict[str, Any]]:
     }
     baseline_counts: dict[tuple[str, str], int] = {}
     for workload, backend, task, threads in sorted(medians):
-        docling_backend = "threaded" if workload == "replay" else "docling-parse"
+        docling_backend = "threaded" if workload == "replay" else "docling-pdf"
         if backend == docling_backend:
             baseline_counts.setdefault((workload, task), threads)
 
@@ -777,7 +777,7 @@ def summarize(measurements: list[Measurement]) -> list[dict[str, Any]]:
         )
         workload, backend, task, threads = key
         wall = medians[key]
-        docling_backend = "threaded" if workload == "replay" else "docling-parse"
+        docling_backend = "threaded" if workload == "replay" else "docling-pdf"
         baseline_threads = baseline_counts.get((workload, task))
         baseline = (
             medians[(workload, docling_backend, task, baseline_threads)]
@@ -887,7 +887,7 @@ def python_experiment_explanation(summary: list[dict[str, Any]]) -> list[str]:
         "the underlying work. Both render profiles decode the image content needed to draw a page, "
         "even when exporting bitmap bytes or bitmap bounding-box models is disabled.",
         "",
-        "Text geometry is also different **within** the cross-package experiment: docling-parse "
+        "Text geometry is also different **within** the cross-package experiment: docling-pdf "
         "materializes character cells; PDFium returns text rectangles; PyMuPDF returns `rawdict` "
         "character data; pdfplumber exposes `page.chars`; pdfminer.six walks `LTChar` objects; "
         "and pypdf's visitor exposes text-chunk positions. Its speedups compare these selected API "
@@ -953,7 +953,7 @@ def python_experiment_explanation(summary: list[dict[str, Any]]) -> list[str]:
             row
             for row in summary
             if row["workload"] == "comparison"
-            and row["backend"] == "docling-parse"
+            and row["backend"] == "docling-pdf"
             and row["task"] == "parse"
         ),
         key=lambda row: row["threads"],
@@ -1043,7 +1043,7 @@ def write_report(
         "Values are medians across repetitions, with observed minimum-maximum ranges. "
         "One repetition is a single observation, not a variability estimate. "
         "Speedup vs pypdfium2 uses its one-worker median wall time divided by the row's wall time. "
-        "Speedup vs docling-parse uses its median at the lowest measured thread count "
+        "Speedup vs docling-pdf uses its median at the lowest measured thread count "
         "for that workload and task. Efficiency divides the speedup by the ratio "
         "of the row's thread count to that baseline.",
         "",
@@ -1128,7 +1128,7 @@ def write_report(
             "",
             "| Backend | Version | Task | Threads | Runs | Wall median (s) | Min-max (s) | Pages/s | "
             + ("Speedup vs pypdfium2 (1t) | " if workload != "native" else "")
-            + "Speedup vs docling-parse baseline | Efficiency |",
+            + "Speedup vs docling-pdf baseline | Efficiency |",
             "|---|---|---|---:|---:|---:|---:|---:|"
             + ("---:|" if workload != "native" else "")
             + "---:|---:|",
@@ -1371,7 +1371,7 @@ def figure_sections(
                 description = (
                     "This profile follows Docling settings: it creates RGB page-images, consumes word/line "
                     "text geometry, materializes bitmap bounding boxes and queries reading-order "
-                    "separators. Text segmentation differs between PDFium and docling-parse. "
+                    "separators. Text segmentation differs between PDFium and docling-pdf. "
                     "The timer includes per-document parser construction/loading, processing and unloading."
                 )
             else:

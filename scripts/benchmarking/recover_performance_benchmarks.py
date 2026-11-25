@@ -68,7 +68,7 @@ def validate_environment(metadata: dict[str, Any], provenance: dict[str, Any]) -
     version = re.search(r'^#\s*define QPDF_VERSION "([^"+]+)"', header, re.M)
     if version is None or version[1] != metadata["qpdf"]:
         raise ValueError("Bundled QPDF version differs from the original run")
-    for package in ("docling-parse", "docling-core", "pypdfium2", "pillow", "rtree"):
+    for package in ("docling-pdf", "docling-core", "pypdfium2", "pillow", "rtree"):
         if metadata["packages"][package] != provenance["packages"][package]:
             raise ValueError(
                 f"Core package {package} changed; collect a fresh full bundle"
@@ -86,7 +86,7 @@ class CoreJob:
     @property
     def key(self) -> tuple:
         backend = (
-            "docling-parse"
+            "docling-pdf"
             if self.workload == "native"
             else ("pdfium" if self.profile == "pdfium" else "threaded")
         )

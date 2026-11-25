@@ -30,7 +30,7 @@ If you think you've identified a security issue in any Docling project repositor
 **We strongly encourage you to use GitHub's Private Vulnerability Reporting feature**, which provides a secure and streamlined process for disclosing security issues:
 
 1. Navigate to the **Security tab** of the specific Docling repository where the vulnerability exists (e.g., `https://github.com/docling-project/<repository-name>/security`)
-   - For example: [docling](https://github.com/docling-project/docling/security), [docling-core](https://github.com/docling-project/docling-core/security), [docling-parse](https://github.com/docling-project/docling-parse/security), etc.
+   - For example: [docling](https://github.com/docling-project/docling/security), [docling-core](https://github.com/docling-project/docling-core/security), [docling-pdf](https://github.com/docling-project/docling-pdf/security), etc.
 2. Click on "Report a vulnerability"
 3. Fill out the vulnerability report form with as many details as possible
 4. Submit the report

@@ -1,4 +1,4 @@
-"""docling-parse: Extract text with coordinates from programmatic PDFs."""
+"""docling-pdf: Extract text with coordinates from programmatic PDFs."""
 
 import locale as _locale
 import logging as _logging
@@ -30,7 +30,7 @@ def _ensure_safe_numeric_locale() -> None:
         if conv.get("decimal_point", ".") != ".":
             _locale.setlocale(_locale.LC_NUMERIC, "C")
             _log.info(
-                "docling-parse: overrode LC_NUMERIC from %s to 'C' "
+                "docling-pdf: overrode LC_NUMERIC from %s to 'C' "
                 "to prevent PDF coordinate corruption",
                 current,
             )

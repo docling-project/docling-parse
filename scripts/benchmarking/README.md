@@ -493,7 +493,7 @@ uv run --group perf python scripts/benchmarking/run_performance_eval.py \
   scratch-comparison-new-run/COMPARISON.csv --viz-dir scratch-comparison-plots
 
 uv run --group perf python scripts/benchmarking/run_performance_analysis.py \
-  scratch-comparison-new-run/COMPARISON.csv --backend docling-parse \
+  scratch-comparison-new-run/COMPARISON.csv --backend docling-pdf \
   --task 'parse+render' --threads 8 --top 20 --render 1.0
 ```
 
@@ -517,7 +517,7 @@ and content/decode flags explicitly; defaults may differ from the original run.
 ```sh
 uv run --group perf python scripts/benchmarking/run_quality_benchmarking.py ./pdfs
 uv run --group perf python scripts/benchmarking/run_quality_benchmarking.py ./pdfs \
-  --compare render --reference-renderer pypdfium2 --renderers docling-parse,pymupdf
+  --compare render --reference-renderer pypdfium2 --renderers docling-pdf,pymupdf
 ```
 
 The default input is the pinned regression dataset in `tests.constants`.

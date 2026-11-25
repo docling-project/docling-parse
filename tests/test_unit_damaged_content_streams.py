@@ -7,7 +7,7 @@ with a checksum mismatch and a garbled tail. Either way the operators in
 front of the damage are intact, and that is what a reader should keep. mupdf
 and poppler both log the bad operator and carry on.
 
-docling-parse used to lose the whole page in four places, all hit by the
+docling-pdf used to lose the whole page in four places, all hit by the
 file in docling-project/docling-parse#160: an operator with too few operands
 threw, `Tj` with a number where its string belongs threw, a zlib error in the
 middle of the data made QPDF throw before a single token reached the parser,

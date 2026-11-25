@@ -96,7 +96,7 @@ without a password while still setting owner permissions.
 Editor permission arguments are `allow_print`, `allow_modify`, `allow_extract`,
 `allow_annotate`, `allow_fill_forms`, `allow_accessibility` and `allow_assemble`.
 Printing accepts `True`, `False` or `"low"`. Defaults allow all permissions.
-Conforming viewers interpret the flags; docling-parse reports them and does
+Conforming viewers interpret the flags; docling-pdf reports them and does
 not enforce them as access control. Older encryption revisions cannot represent
 all newer permission distinctions.
 

@@ -7,7 +7,7 @@ two renderers are independent implementations, so the per-page numbers are a
 report and not a contract: this test never fails on pixel differences. It only
 fails when there is nothing to compare at all.
 
-Three-panel visualizations (pypdfium2 | docling-parse | amplified difference)
+Three-panel visualizations (pypdfium2 | docling-pdf | amplified difference)
 are written to `tests/data/visualizations`; `--render-visualizations` selects
 whether that happens for every page, only for pages above tolerance, or never.
 The same folder gets `histogram_delta.png` and `histogram_mean_abs_error.png`,

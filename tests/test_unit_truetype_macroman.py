@@ -2,7 +2,7 @@
 """A declared /MacRomanEncoding decides the meaning of the codes of a text font.
 
 Quartz (macOS PDFContext) writes subsetted TrueType fonts such as ArialMT with
-/Encoding /MacRomanEncoding. The metrics resources of docling-parse carry the
+/Encoding /MacRomanEncoding. The metrics resources of docling-pdf carry the
 Microsoft text fonts (Arial, Times New Roman, Georgia, ...) with the AFM label
 `EncodingScheme FontSpecific`, although their codes are laid out in WinAnsi
 order. That label made the curated table win over the declared encoding, so

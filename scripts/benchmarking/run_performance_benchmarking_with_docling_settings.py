@@ -12,7 +12,7 @@
 # Setting                         | Docling-default workload
 # Requested page-image scale      | 1.0
 # PDFium rendering                | scale * 1.5, copy PIL image, resize to request
-# docling-parse rendering         | enabled; native defaults, scale 1.0; RGB conversion
+# docling-pdf rendering         | enabled; native defaults, scale 1.0; RGB conversion
 # Character cells                 | compute; do not materialize character models
 # Word and line cells             | compute and materialize both
 # Shapes                          | compute while rendering; do not materialize
@@ -708,7 +708,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
         Served from the per-type list kept by ``_get_object_bucket``, so repeated
         calls do not re-walk the page. With ``skip_invisible_text``, text objects
         drawn in a rendering mode that paints no ink are left out, matching what
-        docling-parse does natively.
+        docling-pdf does natively.
         """
         for bbox, invisible in self._get_object_bucket(obj_type):
             if skip_invisible_text and invisible:
@@ -734,10 +734,10 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
     ) -> bool | None:
         """Best-effort content-intersection test built from page-object bboxes.
 
-        pypdfium2 exposes no clip state, so this approximates the docling-parse query: an
+        pypdfium2 exposes no clip state, so this approximates the docling-pdf query: an
         object counts as intersecting when its bounding box does, even if the object is
         clipped away or fully transparent. Text rendering mode is the one visibility signal
-        it does expose, and invisible text is skipped just like docling-parse does.
+        it does expose, and invisible text is skipped just like docling-pdf does.
         """
         import pypdfium2.raw as pdfium_c
 
@@ -773,7 +773,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
     ) -> List[BoundingBox] | None:
         """Best-effort connected shape regions, merged from path-object bboxes.
 
-        Unlike the docling-parse implementation this sees neither clip state nor stroke
+        Unlike the docling-pdf implementation this sees neither clip state nor stroke
         width, so the regions are the union of raw path bounding boxes.
         """
         import pypdfium2.raw as pdfium_c
@@ -811,7 +811,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
         if not self.valid:
             return None
 
-        # Cached like the docling-parse backends do: rebuilding meant re-running
+        # Cached like the docling-pdf backends do: rebuilding meant re-running
         # the whole text extraction, and callers reach for this once per table.
         if self._seg_page is None:
             text_cells = self._compute_text_cells()
@@ -942,7 +942,7 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
                 *seg_page.word_cells,
             ):
                 tc.to_top_left_origin(page_height)
-                # docling-parse emits U+0000 for a glyph it cannot map to Unicode.
+                # docling-pdf emits U+0000 for a glyph it cannot map to Unicode.
                 # U+FFFD keeps the loss visible and counted by is_broken_text_layer,
                 # and does not truncate text in C-string based storage.
                 tc.text = tc.text.replace("\x00", "\ufffd")
@@ -1029,7 +1029,7 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
 
         page_height = self.get_size().height
         boxes = []
-        # docling-parse exposes the individual painted paths only through its
+        # docling-pdf exposes the individual painted paths only through its
         # page decoder; get_connected_shape_bounding_boxes merges them first.
         for shape in self._result._require_page_decoder().get_page_shapes():
             xs, ys = list(shape.get_x()), list(shape.get_y())
@@ -1186,7 +1186,7 @@ def provenance():
     pdfium_spec = importlib.util.find_spec("pypdfium2")
 
     packages = {}
-    for name in ("docling-parse", "docling-core", "pypdfium2", "pillow", "rtree"):
+    for name in ("docling-pdf", "docling-core", "pypdfium2", "pillow", "rtree"):
         packages[name] = version(name)
     return {
         "python": sys.version,
@@ -1634,7 +1634,7 @@ def main():
         label = (
             "  pypdfium2-render"
             if backend == "pdfium"
-            else f"  docling-parse-render ({count} thread{'s' if count != 1 else ''})"
+            else f"  docling-pdf-render ({count} thread{'s' if count != 1 else ''})"
         )
         with (
             rows_path.open("w") as output,

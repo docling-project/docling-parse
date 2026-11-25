@@ -18,14 +18,14 @@ uv run --group perf python scripts/benchmarking/run_text_extraction_quality.py \
 
 ## Rendering quality
 
-Rendering quality of `docling-parse` measured against **pypdfium2** on the
+Rendering quality of `docling-pdf` measured against **pypdfium2** on the
 regression corpus: 143 pages across 110 documents, rasterised twice and compared
 pixel by pixel.
 
 PDFium is the reference because it is an independent, widely deployed
 implementation of the same specification — not because it is correct by
 definition. A difference is a question to investigate, not automatically a bug
-in `docling-parse`. Nothing on this page is a CI gate; the numbers are a report.
+in `docling-pdf`. Nothing on this page is a CI gate; the numbers are a report.
 
 ### Reproducing
 
@@ -67,7 +67,7 @@ Each PNG holds three panels of the same page:
 | panel | content |
 | --- | --- |
 | left | `pypdfium2` — the reference render |
-| centre | `docling-parse` — the Blend2D render |
+| centre | `docling-pdf` — the Blend2D render |
 | right | the per-pixel absolute difference of the two |
 
 The difference panel carries **no brightness scaling**. A grey level of 40 means
@@ -118,7 +118,7 @@ The remaining columns are the raw quantities it is derived from:
 
 | column | meaning |
 | --- | --- |
-| `canvas` | render size in pixels; `pypdfium2` and `docling-parse` agreed exactly on all 143 pages |
+| `canvas` | render size in pixels; `pypdfium2` and `docling-pdf` agreed exactly on all 143 pages |
 | `mean_abs_error` | mean absolute per-channel deviation over RGBA, in 0–255 units. Alpha is constant, so this saturates at 191.25 rather than 255 |
 | `changed_pixels_ratio` | fraction of pixels whose luma-weighted difference exceeds 12 |
 | `max_abs_error` | largest single-channel deviation anywhere on the page |

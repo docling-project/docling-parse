@@ -383,7 +383,7 @@ metadata = {
     "native_sha256": digest("build/run_scaling.exe"),
     "extension": extension, "extension_sha256": digest(extension),
     "packages": {name: importlib.metadata.version(name) for name in
-                 ["docling-parse", "docling-core", "pypdfium2", "pillow", "rtree",
+                 ["docling-pdf", "docling-core", "pypdfium2", "pillow", "rtree",
                   "pymupdf", "pdfplumber", "pdfminer.six", "pypdf", "matplotlib"]},
     "script_sha256": {str(p): digest(p) for p in Path("scripts/benchmarking").glob("*.py")},
     "launcher_sha256": digest("scripts/benchmarking/refresh_performance_benchmarks.sh"),
@@ -491,7 +491,7 @@ for (( repetition=1; repetition<=REPEATS; repetition++ )); do
   fi
   for count in "${thread_counts[@]}"; do
     run_experiment "$replay_dir/t$count.log" \
-      "Repetition $repetition/$REPEATS: Python backend replay, docling-parse, $count thread(s)" \
+      "Repetition $repetition/$REPEATS: Python backend replay, docling-pdf, $count thread(s)" \
       "${replay_runner[@]}" \
       "$PDF_ROOT" --backend threaded --threads "$count" \
       --dataset-revision "$DATASET_REVISION" --output-dir "$replay_dir/t$count"

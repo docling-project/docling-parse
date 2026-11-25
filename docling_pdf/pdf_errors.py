@@ -1,4 +1,4 @@
-"""Exceptions raised by docling-parse when a PDF cannot be loaded or edited.
+"""Exceptions raised by docling-pdf when a PDF cannot be loaded or edited.
 
 This module imports nothing but the standard library, so the reader, writer
 and editor can raise the same load errors as `docling_pdf.pdf_parser`
@@ -12,7 +12,7 @@ from enum import Enum
 
 
 class PdfLoadErrorCategory(str, Enum):
-    """Why docling-parse could not load a document.
+    """Why docling-pdf could not load a document.
 
     The values are the categories the native loader reports, see
     `src/parse/qpdf/load_error.h`.
@@ -30,7 +30,7 @@ class PdfLoadErrorCategory(str, Enum):
 
 
 class PdfLoadError(RuntimeError):
-    """docling-parse could not load a document.
+    """docling-pdf could not load a document.
 
     A RuntimeError, so handlers written for the former generic error keep
     working, and the message keeps its former prefix. `category` says what

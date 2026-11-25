@@ -1,4 +1,4 @@
-<!-- Thank you for contributing to docling-parse!
+<!-- Thank you for contributing to docling-pdf!
      See "Submitting pull requests" in CONTRIBUTING.md for what each item asks for. -->
 
 <!-- Describe the change. Name the issue it resolves, if any:

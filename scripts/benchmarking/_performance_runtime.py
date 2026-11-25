@@ -19,7 +19,7 @@ from _common import read_page_rows, safe_name, write_page_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = (
-    "docling-parse",
+    "docling-pdf",
     "docling-core",
     "pypdfium2",
     "pillow",
@@ -51,7 +51,7 @@ def runtime_provenance() -> dict[str, Any]:
 
     spec = importlib.util.find_spec("docling_pdf.pdf_parsers")
     if spec is None or spec.origin is None:
-        raise RuntimeError("The installed docling-parse extension could not be located")
+        raise RuntimeError("The installed docling-pdf extension could not be located")
     packages = {}
     for name in PACKAGES:
         try:

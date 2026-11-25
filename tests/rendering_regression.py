@@ -838,7 +838,7 @@ def write_comparison_visualization(
     delta: float,  # normalized_delta of the pair, used in the name and the label
     *,
     reference_label: str = "pypdfium2",
-    actual_label: str = "docling-parse",
+    actual_label: str = "docling-pdf",
     folder: Path = RENDER_VISUALIZATION_FOLDER,
     gap: int = 8,
 ) -> Path:

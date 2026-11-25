@@ -14,7 +14,7 @@ Examples:
   python scripts/benchmarking/run_quality_benchmarking.py ./pdfs
   python scripts/benchmarking/run_quality_benchmarking.py ./pdfs --compare parse
   python scripts/benchmarking/run_quality_benchmarking.py ./pdfs \
-      --reference-renderer pypdfium2 --renderers docling-parse,pymupdf
+      --reference-renderer pypdfium2 --renderers docling-pdf,pymupdf
   python scripts/benchmarking/run_quality_benchmarking.py \
       docling-project/performance-dataset-bo767 --max-pages 100
 """
@@ -205,7 +205,7 @@ def resolve_quality_pdf_inputs(
 
 @dataclass(frozen=True)
 class DoclingRenderOptions:
-    """The docling-parse render switches, as one picklable bundle."""
+    """The docling-pdf render switches, as one picklable bundle."""
 
     scale: float = DEFAULT_SCALE
     threads: int = 1
@@ -250,14 +250,14 @@ class DoclingPageDecode:
         self.expect(image=True)
         self._decode()
         if self._image is None:
-            raise RuntimeError("docling-parse produced no render result")
+            raise RuntimeError("docling-pdf produced no render result")
         return self._image
 
     def text(self) -> str:
         self.expect(text=True)
         self._decode()
         if self._text is None:
-            raise RuntimeError("docling-parse produced no page content")
+            raise RuntimeError("docling-pdf produced no page content")
         return self._text
 
     def _decode(self) -> None:
@@ -453,13 +453,13 @@ def text_pypdf(pdf_path: Path, page_number: int) -> str:
 
 
 RENDERERS: dict[str, RenderFn] = {
-    "docling-parse": render_docling_pdf,
+    "docling-pdf": render_docling_pdf,
     "pypdfium2": render_pdfium,
     "pymupdf": render_pymupdf,
 }
 
 TEXT_PARSERS: dict[str, TextFn] = {
-    "docling-parse": text_docling_pdf,
+    "docling-pdf": text_docling_pdf,
     "pypdfium2": text_pypdfium2,
     "pymupdf": text_pymupdf,
     "pdfplumber": text_pdfplumber,
@@ -483,7 +483,7 @@ def compare_text(
     docling_decode: DoclingPageDecode | None = None,
 ) -> TextQualityRow:
     def text_with(name: str) -> str:
-        if name == "docling-parse" and docling_decode is not None:
+        if name == "docling-pdf" and docling_decode is not None:
             return docling_decode.text()
         return TEXT_PARSERS[name](page.pdf_path, page.page_number)
 
@@ -543,7 +543,7 @@ def compare_render(
     RenderQualityRow, ImageComparison | None, Image.Image | None, Image.Image | None
 ]:
     def render_with(name: str) -> Image.Image:
-        if name == "docling-parse":
+        if name == "docling-pdf":
             if docling_decode is not None:
                 return docling_decode.image()
             return render_docling_pdf(
@@ -620,7 +620,7 @@ class PageJob:
     """Every comparison one page needs, in a form that survives pickling.
 
     Render and text comparisons for a page travel together so that the
-    docling-parse decode behind them happens once instead of once per pass.
+    docling-pdf decode behind them happens once instead of once per pass.
     """
 
     pdf_path: Path
@@ -658,9 +658,9 @@ def run_page_job(job: PageJob) -> PageResult:
     page = ScheduledPage(job.pdf_path, job.page_number)
     options = job.docling_options
 
-    # One decode serves whichever of the two comparisons name docling-parse.
-    wants_render = "docling-parse" in (*job.renderers, job.reference_renderer)
-    wants_text = "docling-parse" in (*job.parsers, job.reference_parser)
+    # One decode serves whichever of the two comparisons name docling-pdf.
+    wants_render = "docling-pdf" in (*job.renderers, job.reference_renderer)
+    wants_text = "docling-pdf" in (*job.parsers, job.reference_parser)
 
     decode: DoclingPageDecode | None = None
     if wants_render or wants_text:
@@ -866,7 +866,7 @@ def main(argv: List[str]) -> int:
     )
     parser.add_argument(
         "--renderers",
-        default="docling-parse",
+        default="docling-pdf",
         help="Comma/semicolon-separated renderers to compare against the reference",
     )
     parser.add_argument(
@@ -876,7 +876,7 @@ def main(argv: List[str]) -> int:
     )
     parser.add_argument(
         "--parsers",
-        default="docling-parse",
+        default="docling-pdf",
         help="Comma/semicolon-separated parsers to compare against the reference",
     )
     parser.add_argument(
@@ -912,27 +912,27 @@ def main(argv: List[str]) -> int:
         "--docling-render-threads",
         type=int,
         default=1,
-        help="Worker threads for docling-parse rendering (default: 1)",
+        help="Worker threads for docling-pdf rendering (default: 1)",
     )
     parser.add_argument(
         "--no-docling-render-text",
         action="store_true",
-        help="Disable text painting in docling-parse render comparisons",
+        help="Disable text painting in docling-pdf render comparisons",
     )
     parser.add_argument(
         "--no-docling-render-shapes",
         action="store_true",
-        help="Disable vector shape painting in docling-parse render comparisons",
+        help="Disable vector shape painting in docling-pdf render comparisons",
     )
     parser.add_argument(
         "--no-docling-render-shadings",
         action="store_true",
-        help="Disable shading painting in docling-parse render comparisons",
+        help="Disable shading painting in docling-pdf render comparisons",
     )
     parser.add_argument(
         "--no-docling-render-non-rect-clip-masks",
         action="store_true",
-        help=("Disable non-rectangular clip masks in docling-parse render comparisons"),
+        help=("Disable non-rectangular clip masks in docling-pdf render comparisons"),
     )
     parser.add_argument(
         "--output-dir",

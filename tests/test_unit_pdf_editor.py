@@ -68,7 +68,7 @@ def make_pdf(
         "<< /Type /Catalog /Pages 2 0 R >>",
         f"<< /Type /Pages /Kids [{kids}] /Count {len(labels)} >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        f"<< /Title ({title}) /Author (docling-parse tests) >>",
+        f"<< /Title ({title}) /Author (docling-pdf tests) >>",
     ]
     for i, label in enumerate(labels):
         content = f"BT /F1 24 Tf 20 {y} Td ({label}) Tj ET"
@@ -196,7 +196,7 @@ def test_reader_inspects_without_decoding():
         assert reader.encryption is None
         assert reader.metadata == {
             "Title": "fixture",
-            "Author": "docling-parse tests",
+            "Author": "docling-pdf tests",
         }
         assert reader.xmp_metadata is None
         assert widths(reader) == [200.0, 210.0, 220.0]
@@ -1403,7 +1403,7 @@ BLUE_SQUARE = simple_page_pdf("0 0 1 rg 100 100 80 80 re f")
 
 def rendered(data: bytes, page_index: int = 0):
     """The page as pypdfium2 draws it, one pixel per point: a renderer that
-    shares no code with docling-parse."""
+    shares no code with docling-pdf."""
     pdfium = pytest.importorskip("pypdfium2")
 
     document = pdfium.PdfDocument(data)
