@@ -344,6 +344,58 @@ namespace
       artifacts.append(row);
     }
   };
+
+  int count_pages_from_file(const std::string& filename,
+                            std::optional<std::string> password,
+                            bool keep_qpdf_warnings)
+  {
+    std::string filename_ = filename;
+    return pdflib::pdf_editor_tools::get_number_of_pages(filename_,
+                                                         password,
+                                                         keep_qpdf_warnings);
+  }
+
+  int count_pages_from_bytesio(pybind11::object bytes_io,
+                               std::optional<std::string> password,
+                               bool keep_qpdf_warnings)
+  {
+    if(not pybind11::hasattr(bytes_io, "read"))
+      {
+        throw std::runtime_error("Expected a BytesIO object");
+      }
+
+    bytes_io.attr("seek")(0);
+    pybind11::bytes data = bytes_io.attr("read")();
+
+    auto data_buffer = std::make_shared<std::string>(data.cast<std::string>());
+
+    return pdflib::pdf_editor_tools::get_number_of_pages(data_buffer,
+                                                         password,
+                                                         "counting pages from bytesio",
+                                                         keep_qpdf_warnings);
+  }
+
+  constexpr const char* COUNT_PAGES_FROM_FILE_DOC = R"(
+    Get the number of pages of a PDF file without loading the document.
+
+    Parameters:
+        filename (str): Path to the PDF file.
+        password (str, optional): Password of the document.
+        keep_qpdf_warnings (bool): If true, QPDF warnings are emitted [default=False].
+
+    Returns:
+        int: The number of pages, or -1 if the document could not be read.)";
+
+  constexpr const char* COUNT_PAGES_FROM_BYTESIO_DOC = R"(
+    Get the number of pages of a PDF held in a BytesIO object without loading the document.
+
+    Parameters:
+        bytes_io (BytesIO): The PDF document as a BytesIO object.
+        password (str, optional): Password of the document.
+        keep_qpdf_warnings (bool): If true, QPDF warnings are emitted [default=False].
+
+    Returns:
+        int: The number of pages, or -1 if the document could not be read.)";
 }
 
 PYBIND11_MODULE(pdf_parsers, m) {
@@ -773,6 +825,27 @@ PYBIND11_MODULE(pdf_parsers, m) {
   m.def("get_decode_page_timing_keys", &pdflib::pdf_timings::get_decode_page_keys,
 	"Get timing keys used in decode_page method (in order, excluding global timer) as List[str]");
 
+  m.def("get_number_of_pages", &count_pages_from_file,
+	pybind11::arg("filename"),
+	pybind11::arg("password") = pybind11::none(),
+	pybind11::arg("keep_qpdf_warnings") = false,
+	COUNT_PAGES_FROM_FILE_DOC);
+
+  m.def("get_number_of_pages_from_bytesio", &count_pages_from_bytesio,
+	pybind11::arg("bytes_io"),
+	pybind11::arg("password") = pybind11::none(),
+	pybind11::arg("keep_qpdf_warnings") = false,
+	COUNT_PAGES_FROM_BYTESIO_DOC);
+
+  m.def("set_loglevel", &docling::set_loglevel_with_label,
+	pybind11::arg("level"),
+	R"(
+    Set the process-wide log level using a string label.
+
+    Parameters:
+        level (str): Logging level as a string.
+                     One of ['fatal', 'error', 'warning', 'info'])");
+
   // ============= PDF Parser =============
 
   // next generation parser, 10x faster with more finegrained output
@@ -788,61 +861,17 @@ PYBIND11_MODULE(pdf_parsers, m) {
         level (str): Logging level as a string.
                      One of ['fatal', 'error', 'warning', 'info'])")
     
-    .def_static("get_number_of_pages",
-	 [](const std::string& filename,
-	    std::optional<std::string> password,
-	    bool keep_qpdf_warnings) -> int {
-	   std::string filename_ = filename;
-	   return pdflib::pdf_editor_tools::get_number_of_pages(filename_,
-								password,
-								keep_qpdf_warnings);
-	 },
+    .def_static("get_number_of_pages", &count_pages_from_file,
 	 pybind11::arg("filename"),
 	 pybind11::arg("password") = pybind11::none(),
 	 pybind11::arg("keep_qpdf_warnings") = false,
-	 R"(
-    Get the number of pages of a PDF file without loading the document.
+	 COUNT_PAGES_FROM_FILE_DOC)
 
-    Parameters:
-        filename (str): Path to the PDF file.
-        password (str, optional): Password of the document.
-        keep_qpdf_warnings (bool): If true, QPDF warnings are emitted [default=False].
-
-    Returns:
-        int: The number of pages, or -1 if the document could not be read.)")
-
-    .def_static("get_number_of_pages_from_bytesio",
-	 [](pybind11::object bytes_io,
-	    std::optional<std::string> password,
-	    bool keep_qpdf_warnings) -> int {
-	   if(not pybind11::hasattr(bytes_io, "read"))
-	     {
-	       throw std::runtime_error("Expected a BytesIO object");
-	     }
-
-	   bytes_io.attr("seek")(0);
-	   pybind11::bytes data = bytes_io.attr("read")();
-
-	   auto data_buffer = std::make_shared<std::string>(data.cast<std::string>());
-
-	   return pdflib::pdf_editor_tools::get_number_of_pages(data_buffer,
-								password,
-								"counting pages from bytesio",
-								keep_qpdf_warnings);
-	 },
+    .def_static("get_number_of_pages_from_bytesio", &count_pages_from_bytesio,
 	 pybind11::arg("bytes_io"),
 	 pybind11::arg("password") = pybind11::none(),
 	 pybind11::arg("keep_qpdf_warnings") = false,
-	 R"(
-    Get the number of pages of a PDF held in a BytesIO object without loading the document.
-
-    Parameters:
-        bytes_io (BytesIO): The PDF document as a BytesIO object.
-        password (str, optional): Password of the document.
-        keep_qpdf_warnings (bool): If true, QPDF warnings are emitted [default=False].
-
-    Returns:
-        int: The number of pages, or -1 if the document could not be read.)")
+	 COUNT_PAGES_FROM_BYTESIO_DOC)
 
     .def("set_loglevel_with_label",
 	 [](docling::docling_parser &self, const std::string &level) -> void {

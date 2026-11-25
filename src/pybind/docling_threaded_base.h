@@ -34,6 +34,32 @@
 
 namespace docling
 {
+  // loguru's verbosity is process-global: one setting for every parser,
+  // renderer and editor in the process.
+  inline void set_loglevel_with_label(const std::string& level)
+  {
+    if(level == "info")
+      {
+        loguru::g_stderr_verbosity = loguru::Verbosity_INFO;
+      }
+    else if(level == "warning" or level == "warn")
+      {
+        loguru::g_stderr_verbosity = loguru::Verbosity_WARNING;
+      }
+    else if(level == "error")
+      {
+        loguru::g_stderr_verbosity = loguru::Verbosity_ERROR;
+      }
+    else if(level == "fatal")
+      {
+        loguru::g_stderr_verbosity = loguru::Verbosity_FATAL;
+      }
+    else
+      {
+        loguru::g_stderr_verbosity = loguru::Verbosity_ERROR;
+      }
+  }
+
   // ---------------------------------------------------------------------------
   // docling_threaded_base<Derived, ResultType>
   //
@@ -270,26 +296,7 @@ namespace docling
   template<typename Derived, typename ResultType>
   void docling_threaded_base<Derived, ResultType>::set_loglevel_with_label(std::string level)
   {
-    if(level == "info")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_INFO;
-      }
-    else if(level == "warning" or level == "warn")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_WARNING;
-      }
-    else if(level == "error")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_ERROR;
-      }
-    else if(level == "fatal")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_FATAL;
-      }
-    else
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_ERROR;
-      }
+    docling::set_loglevel_with_label(level);
   }
 
   template<typename Derived, typename ResultType>

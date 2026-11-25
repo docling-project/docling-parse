@@ -17,6 +17,7 @@ from io import BytesIO
 
 import pytest
 
+from docling_parse import pdf_parsers  # type: ignore[attr-defined]
 from docling_parse.pdf_parser import (
     DoclingPdfParser,
     DoclingThreadedPdfParser,
@@ -34,7 +35,7 @@ GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 @pytest.fixture(autouse=True)
 def quiet_logging():
     """Silence the qpdf/loguru error stream of the deliberately broken fixtures."""
-    DoclingPdfParser(loglevel="fatal")
+    pdf_parsers.set_loglevel("fatal")
 
 
 def _plain_pdf() -> bytes:
