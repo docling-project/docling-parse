@@ -1,6 +1,6 @@
 # docling-pdf: native core, uniform API, Parser and PdfEditor, multi-language bindings
 
-**Status:** **rev 3 final — approved for implementation pending user sign-off** (2026-11-25).
+**Status:** **rev 3 final — approved for implementation** by the user (2026-11-25, ledger L13).
 **Baseline:** `main` at `445de0d`; the implementation is identical to `2c1d106` (docling-parse v7.28.0, PR #467 landed as `f906bc4`). All `file:line` references are to that tree unless marked otherwise.
 **Inputs:** [LEDGER.md](LEDGER.md) directives U1–U9 and decisions L1–L12 (L2 superseded by L6) and Q13, Step 0 reports [review/step0-A…F](review/), the [external review](review/step0-external-review.md) and its [validation](review/step0-external-review-validation.md) (accepted changes R1–R7, M1; the validation's classification is authoritative), and the rev 3 [external review](review/step0b-rev3-external-review.md) with its [validation](review/step0b-rev3-external-review-validation.md) (legitimate and minor items applied as E1–E18; where it conflicts with L12, L12 wins). Appendix A traces every material change.
 **Previous revisions:** [rev 2](standalone-multilanguage-bindings.rev2-2026-11-20.md), [rev 1](standalone-multilanguage-bindings.rev1-2026-09-01.md). Rev 2's §0 change log (C1–C18) and its measurements remain the evidence base; this revision cites them as "rev 2 Cn" and corrects them where Step 0 found them stale.

@@ -5,9 +5,9 @@ picking this up cold, or reviewing any step independently, starts here.
 
 - Repo: `docling-pdf` (fork of `docling-project/docling-parse`; `origin` = `cau-git/docling-parse`).
 - Fork baseline: `main` at `2c1d106` (v7.28.0, 2026-11-25).
-- Master plan (under review, NOT yet approved for this fork):
-  [standalone-multilanguage-bindings.md](standalone-multilanguage-bindings.md) — rev 2, copied verbatim from
-  `docling-parse/docs/plans/` on 2026-11-25 (it was never committed there). Rev 1 kept alongside.
+- Master plan: [standalone-multilanguage-bindings.md](standalone-multilanguage-bindings.md) — **rev 3 final,
+  approved by the user 2026-11-25 (L13)**. Rev 1 and rev 2 kept alongside (rev 2 was copied verbatim from
+  `docling-parse/docs/plans/` on 2026-11-25; it was never committed there).
 - Step reports live in [review/](review/).
 - Host conversation bootstrap prompt (rules for orchestration, subagents, review gate, commits):
   [HOST-PROMPT.md](HOST-PROMPT.md). Each new host conversation starts from it.
@@ -37,6 +37,7 @@ originating conversation.
 
 | ID | Date | Decision | Reasoning | Status |
 |----|------|----------|-----------|--------|
+| L13 | 2026-11-25 | **Rev 3 of the master plan is approved for implementation; step 1a (plan §12.1, §14 1a) starts.** Fixes the stale ledger header that still called the plan rev 2, under review. | User sign-off, asked by the host at the start of the step 1a host conversation. | user decision |
 | L12 | 2026-11-25 | **D1:** system-library use is a **per-library, opt-in switch; default = bundled** for every dependency. Packagers (e.g. RHEL 10, base or EPEL) choose per library; Blend2D/jbig2 have no system package and stay bundled. Consequence: code must build against RHEL 10's system qpdf 11.8 when that switch is on. **D2:** the RHEL 10 system-deps build+test CI job lands **later, with packaging** (step 2e), not as a new step 1c. **D3:** keep the editor's raw-object inspection (`trailer`, `get_object`, `is_modified`) in the uniform editor API. | User answers to D1–D3 from the rev 3 review validation. | user decision |
 | L11 | 2026-11-25 | **Keep the system-library build option (`USE_SYSTEM_DEPS`)** in docling-pdf. Overrides rev 3's deletion of it (a drafter judgment call). To apply in rev 3 after the Step 0b review, together with: re-checking E's related DECIDE item (qpdf-10 compat shim, RHEL build script) and whether the removed RHEL CI job should become a real system-deps build job. Which library versions must be supported depends on the RHEL release targeted (open, Q13). | RHEL AI ships docling (hence docling-parse/docling-pdf) and mandates that no static copies of a library are bundled when a system library is available. | user decision |
 | L10 | 2026-11-25 | Accepted as recommended: Q5 pypdf shims = sole 0-based exception (pypdf-named submodule; amends U8) · Q6 `PdfEditor` is the editor class name in every language · Q7 = **L9** canonical page content is native owned storage exposed through C ABI descriptors; `PageData`/FlatBuffers is persistence only · Q8 drop CLI apps `render`, `parse`, `analyse`, `parse_fonts`; keep `run_scaling` · Q9 transitional Docling-side adapter allowed, labelled non-U2 · Q10 `PageData` persistence deferred out of v1 · Q11 no free-threaded wheels in v1 · Q12 Windows amd64 on MSVC `/MD`. Plus accepted review changes R1–R7, M1 (see Open questions section). | Validated external review (`review/step0-external-review-validation.md`). | user decision |
@@ -55,7 +56,7 @@ originating conversation.
 |------|--------|---------|-----------|
 | 0 — Plan scrutiny | A–F done; L3–L8 taken; external review **APPROVE WITH CHANGES** (`review/step0-external-review.md`), validated (`review/step0-external-review-validation.md`: 10 legitimate, 13 minor, 5 over-engineered, 0 wrong, 12 noise); Q5–Q12 accepted (L10); **rev 3 drafting** | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
 | 0b — rev 3 draft | rev 3 final; edits applied | Last external plan round (user, 2026-11-25). Blocking 1a: E1 keep `get_thread_safe_page_buffer` (called by `make_thread_safe_page_decoder`, `document.h:551`); E2 apply L11/Q13 (keep `USE_SYSTEM_DEPS`, delete `qpdf_compat.h` + its uses, delete no-op RHEL job and RHEL-9 `build_rhel.sh`; RHEL 10 system-deps build/test job in step 2e per L12); E3 narrow 1a's grep exit check to live code, drop README `parse.exe`/`docs/legacy` refs. Later: E5 docling-core/pydantic stay runtime deps until 5b; E10 caller-switch rule (3a keeps old decoder, editor rebased at 4f); E12 stride-aware column views in C++/Rust SDKs; V3 Docling no longer drains via `has_tasks`/`get_task` but keep them until 4a. Benchmark sources of C and D preserved in `review/bench/`. | rev 3 + review + validation files |
-| 1a — legacy removal | next | Scope: plan §12.1 (exact delete/edit list checked at `445de0d`); exit and verification per plan §14 1a. | — |
+| 1a — legacy removal | in progress (L13) | Scope: plan §12.1 (exact delete/edit list checked at `445de0d`); exit and verification per plan §14 1a. | — |
 
 ### Step 0 synthesis (host, 2026-11-25)
 
