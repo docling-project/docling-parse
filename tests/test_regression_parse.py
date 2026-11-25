@@ -52,6 +52,7 @@ from tests.outline_fixtures import (
     build_malformed_outline,
     build_rotated_pages,
 )
+from tests.pdf_builder import parse_annotations, parse_results
 
 
 def _delta_path(filename: str, unit: str) -> str:
@@ -818,11 +819,9 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
 
 
 def test_fillable_form_widget_field_identity():
-    page = (
-        DoclingPdfParser(loglevel="fatal")
-        .load("tests/data/regression/fillable_form.pdf")
-        .get_page(1)
-    )
+    page = parse_results("tests/data/regression/fillable_form.pdf", page_numbers=[1])[
+        1
+    ].get_page()
     widgets = {widget.widget_field_name: widget for widget in page.widgets}
 
     assert widgets["Invoice date.0"].widget_field_flags == 8388608
@@ -853,21 +852,33 @@ def test_load_two_distinct_docs():
     filename1 = "tests/data/regression/rotated_text_01.pdf"
     filename2 = "tests/data/regression/table_of_contents_01.pdf"
 
-    parser = DoclingPdfParser(loglevel="fatal")
+    pages_case1, pages_case2 = _pages_of_two_loads(filename1, filename2)
 
-    pdf_doc_case1: PdfDocument = parser.load(path_or_stream=filename1, lazy=True)
+    assert len(pages_case1) != len(pages_case2)
 
-    pdf_doc_case2: PdfDocument = parser.load(path_or_stream=filename2, lazy=True)
-
-    assert pdf_doc_case1.number_of_pages() != pdf_doc_case2.number_of_pages()
-
-    pdf_doc_case1.load_all_pages()
-    pdf_doc_case2.load_all_pages()
-
-    # The two PdfDocument instances must be non-equal. This confirms
+    # The pages of the two documents must be non-equal. This confirms
     # that no internal state is overwritten by accident when loading more than
-    # one document with the same DoclingPdfParser instance.
-    assert pdf_doc_case1._pages != pdf_doc_case2._pages
+    # one document with the same parser instance.
+    assert pages_case1 != pages_case2
+
+
+def _pages_of_two_loads(
+    first: Union[str, BytesIO], second: Union[str, BytesIO]
+) -> tuple[Dict[int, SegmentedPdfPage], Dict[int, SegmentedPdfPage]]:
+    """Load two documents into one threaded parser and return the pages of each."""
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=2)
+    )
+    keys = [parser.load(first), parser.load(second)]
+    pages: Dict[str, Dict[int, SegmentedPdfPage]] = {key: {} for key in keys}
+    try:
+        for result in parser.iterate_results():
+            pages[result.doc_key][result.page_number] = result.get_page()
+    finally:
+        parser.unload_all()
+    for key in keys:
+        assert sorted(pages[key]) == list(range(1, len(pages[key]) + 1))
+    return pages[keys[0]], pages[keys[1]]
 
 
 def test_serialize_and_reload():
@@ -887,7 +898,7 @@ def test_serialize_and_reload():
 
 
 def test_load_from_bytesio_lazy():
-    """Test loading PDF from BytesIO with lazy=True."""
+    """Test loading PDF from BytesIO and from its path gives the same pages."""
     filename = "tests/data/regression/table_of_contents_01.pdf"
 
     # Read file into BytesIO
@@ -895,27 +906,18 @@ def test_load_from_bytesio_lazy():
         file_content = file.read()
     bytes_io = BytesIO(file_content)
 
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    # Load from BytesIO
-    pdf_doc_bytesio = parser.load(path_or_stream=bytes_io, lazy=True)
-
-    # Load from path for comparison
-    pdf_doc_path = parser.load(path_or_stream=filename, lazy=True)
+    # Load from BytesIO, and from path for comparison
+    pages_bytesio, pages_path = _pages_of_two_loads(bytes_io, filename)
 
     # Both should have same number of pages
-    assert pdf_doc_bytesio.number_of_pages() == pdf_doc_path.number_of_pages()
-
-    # Load all pages and compare
-    pdf_doc_bytesio.load_all_pages()
-    pdf_doc_path.load_all_pages()
+    assert len(pages_bytesio) == len(pages_path)
 
     # Pages should be identical
-    assert pdf_doc_bytesio._pages == pdf_doc_path._pages
+    assert pages_bytesio == pages_path
 
 
 def test_load_from_bytesio_eager():
-    """Test loading PDF from BytesIO with lazy=False."""
+    """Test loading PDF from BytesIO and from its path gives the same pages."""
     filename = "tests/data/regression/rotated_text_01.pdf"
 
     # Read file into BytesIO
@@ -923,20 +925,15 @@ def test_load_from_bytesio_eager():
         file_content = file.read()
     bytes_io = BytesIO(file_content)
 
-    parser = DoclingPdfParser(loglevel="fatal")
+    # Load from BytesIO, and from path
+    pages_bytesio, pages_path = _pages_of_two_loads(bytes_io, filename)
 
-    # Load from BytesIO (eager)
-    pdf_doc_bytesio = parser.load(path_or_stream=bytes_io, lazy=False)
-
-    # Load from path (eager)
-    pdf_doc_path = parser.load(path_or_stream=filename, lazy=False)
-
-    # Pages should already be loaded
-    assert len(pdf_doc_bytesio._pages) > 0
-    assert len(pdf_doc_path._pages) > 0
+    # Pages should be loaded
+    assert len(pages_bytesio) > 0
+    assert len(pages_path) > 0
 
     # Pages should be identical
-    assert pdf_doc_bytesio._pages == pdf_doc_path._pages
+    assert pages_bytesio == pages_path
 
 
 def test_list_loaded_keys_lifecycle():
@@ -1020,8 +1017,6 @@ def test_boundary_types():
     """Test loading PDF with different boundary types."""
     filename = "tests/data/regression/cropbox_versus_mediabox_01.pdf"
 
-    parser = DoclingPdfParser(loglevel="fatal")
-
     # Load with different boundary types
     boundary_types = [
         PdfPageBoundaryType.CROP_BOX,
@@ -1031,17 +1026,13 @@ def test_boundary_types():
     pages_by_boundary = {}
 
     for boundary_type in boundary_types:
-        pdf_doc = parser.load(
-            path_or_stream=filename, lazy=False, boundary_type=boundary_type
-        )
+        result = parse_results(filename, boundary_type=boundary_type)[1]
 
-        page = pdf_doc.get_page(1)
+        page = result.get_page()
         pages_by_boundary[boundary_type.value] = page
 
         # Verify page was loaded with correct boundary
-        assert pdf_doc._boundary_type == boundary_type
-
-        pdf_doc.unload()
+        assert result._boundary_type == boundary_type
 
     # Different boundary types may produce different dimensions
     # (This test verifies the boundary type parameter is respected)
@@ -1078,14 +1069,14 @@ def test_lazy_vs_eager_pages_identical():
 
 def test_get_annotations():
     """Test accessing document annotations."""
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    # Test with form_fields.pdf which has annotations
-    pdf_doc = parser.load(
-        path_or_stream="tests/data/regression/form_fields.pdf", lazy=True
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
     )
 
-    annotations = pdf_doc.get_annotations()
+    # Test with form_fields.pdf which has annotations
+    key = parser.load(path_or_stream="tests/data/regression/form_fields.pdf")
+
+    annotations = parser.get_annotations(key)
 
     assert annotations is not None
     assert annotations.form is not None or annotations.form is None
@@ -1095,10 +1086,10 @@ def test_get_annotations():
         assert isinstance(annotations.form, dict)
 
     # Test caching
-    annotations2 = pdf_doc.get_annotations()
+    annotations2 = parser.get_annotations(key)
     assert annotations is annotations2  # Should return cached instance
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def verify_annotations_recursive(true_annots, pred_annots):
@@ -1138,20 +1129,23 @@ TOC_PDF = "tests/data/regression/table_of_contents_01.pdf"
 
 def _outline(
     source: Union[str, bytes],
-) -> tuple[PdfDocument, PdfTableOfContents]:
-    """Load a document and return it together with its (non-empty) outline root.
+) -> tuple[DoclingThreadedPdfParser, str, PdfTableOfContents]:
+    """Load a document and return the parser and its key together with the
+    document's (non-empty) outline root.
 
     `bytes` come from tests.outline_fixtures, which builds its PDFs in memory
     because tests/data is a pinned Hugging Face snapshot, not repository content.
     """
     path_or_stream = BytesIO(source) if isinstance(source, bytes) else source
 
-    pdf_doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=path_or_stream, lazy=True
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
     )
-    toc = pdf_doc.get_table_of_contents()
+    key = parser.load(path_or_stream=path_or_stream)
+    annotations = parser.get_annotations(key)
+    toc = annotations.table_of_contents if annotations is not None else None
     assert toc is not None, "the document should have an outline"
-    return pdf_doc, toc
+    return parser, key, toc
 
 
 def _by_title(toc: PdfTableOfContents) -> Dict[str, PdfTableOfContents]:
@@ -1160,7 +1154,7 @@ def _by_title(toc: PdfTableOfContents) -> Dict[str, PdfTableOfContents]:
 
 def test_table_of_contents():
     """Test table of contents extraction from PDF documents."""
-    pdf_doc, toc = _outline(TOC_PDF)
+    parser, key, toc = _outline(TOC_PDF)
 
     assert toc.text == "<root>", "Root TOC entry should have text '<root>'"
     assert len(toc.children) > 0, "Root TOC should have at least one child"
@@ -1194,24 +1188,20 @@ def test_table_of_contents():
     assert levels["Dense Models"] == 1, "Nested entries should be at level 1"
 
     # Test caching - calling again should return same instance
-    toc2 = pdf_doc.get_table_of_contents()
-    assert toc is toc2, "get_table_of_contents should return cached instance"
-
-    # get_annotations() exposes the very same tree
-    annotations = pdf_doc.get_annotations()
+    annotations = parser.get_annotations(key)
     assert annotations is not None, "Annotations should not be None"
     assert annotations.table_of_contents is toc, (
-        "get_table_of_contents() and get_annotations() should return one tree"
+        "get_annotations() should return the cached outline tree"
     )
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def test_table_of_contents_resolves_named_goto_destinations():
     """The outline of table_of_contents_01.pdf reaches its pages via /A /GoTo names."""
-    pdf_doc, toc = _outline(TOC_PDF)
+    parser, key, toc = _outline(TOC_PDF)
 
-    number_of_pages = pdf_doc.number_of_pages()
+    number_of_pages = parser.page_count(key)
     entries = _by_title(toc)
 
     # 'Introduction' is /A << /S /GoTo /D (section.1) >>, resolved through the
@@ -1245,12 +1235,12 @@ def test_table_of_contents_resolves_named_goto_destinations():
 
     assert resolved > 0, "at least some destinations should resolve"
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def test_outline_destination_kinds():
     """Every explicit-destination syntax of ISO 32000-1, table 151, is understood."""
-    pdf_doc, toc = _outline(build_destination_kinds())
+    parser, key, toc = _outline(build_destination_kinds())
     entries = _by_title(toc)
 
     expected_kinds = {
@@ -1293,12 +1283,12 @@ def test_outline_destination_kinds():
     # an item without /Dest and without /A has nowhere to go
     assert entries["no destination"].destination is None
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def test_outline_destination_references():
     """Explicit, named and action destinations all reach the same page."""
-    pdf_doc, toc = _outline(build_destination_references())
+    parser, key, toc = _outline(build_destination_references())
     entries = _by_title(toc)
 
     for title in [
@@ -1319,13 +1309,14 @@ def test_outline_destination_references():
         "a remote destination should not resolve to a page of this document"
     )
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def test_outline_destinations_follow_page_rotation():
     """A destination lands on its heading whatever the page's /Rotate angle."""
-    pdf_doc, toc = _outline(build_rotated_pages())
+    parser, key, toc = _outline(build_rotated_pages())
     entries = _by_title(toc)
+    pages = {result.page_number: result for result in parser.iterate_results()}
 
     for page_no, title in enumerate(
         ["Rotate0", "Rotate90", "Rotate180", "Rotate270"], start=1
@@ -1335,7 +1326,7 @@ def test_outline_destinations_follow_page_rotation():
         assert dest.page_no == page_no
         assert dest.point is not None
 
-        page = pdf_doc.get_page(page_no)
+        page = pages[page_no].get_page()
         cells = [c for c in page.word_cells if c.text.strip() == title]
         assert len(cells) == 1, f"page {page_no} should hold exactly one '{title}'"
 
@@ -1362,12 +1353,12 @@ def test_outline_destinations_follow_page_rotation():
         assert abs(dest.page_size.width - width) < 1e-3
         assert abs(dest.page_size.height - height) < 1e-3
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def test_outline_survives_malformed_entries():
     """Cycles, missing titles and dangling pages degrade instead of throwing."""
-    pdf_doc, toc = _outline(build_malformed_outline())
+    parser, key, toc = _outline(build_malformed_outline())
 
     entries = list(toc.iterate())
     assert 0 < len(entries) < 100, "a cyclic outline must not walk forever"
@@ -1389,12 +1380,14 @@ def test_outline_survives_malformed_entries():
     # a destination page that is not in the page tree cannot be numbered
     assert by_title["dangling page"].destination is None
 
-    pdf_doc.unload()
+    parser.unload(key)
 
 
 def test_threaded_parser_annotations_match_single_threaded():
     """The threaded parser reads the same outline, without decoding a page."""
-    pdf_doc, toc = _outline(TOC_PDF)
+    pdf_doc = DoclingPdfParser(loglevel="fatal").load(path_or_stream=TOC_PDF, lazy=True)
+    toc = pdf_doc.get_table_of_contents()
+    assert toc is not None, "the document should have an outline"
     expected = toc.export_to_dict()
     pdf_doc.unload()
 
@@ -1411,27 +1404,16 @@ def test_threaded_parser_annotations_match_single_threaded():
 
 def test_table_of_contents_none_for_pdf_without_toc():
     """Test that TOC is None for PDFs without table of contents."""
-    parser = DoclingPdfParser(loglevel="fatal")
-
     # font_01.pdf is a simple PDF without TOC
-    pdf_doc = parser.load(path_or_stream="tests/data/regression/font_01.pdf", lazy=True)
-
-    toc = pdf_doc.get_table_of_contents()
-    assert toc is None, "TOC should be None for PDF without table of contents"
-
-    annotations = pdf_doc.get_annotations()
+    annotations = parse_annotations("tests/data/regression/font_01.pdf")
     assert annotations is not None, "Annotations should not be None even without TOC"
     assert annotations.table_of_contents is None, (
         "table_of_contents should be None for PDF without TOC"
     )
 
-    pdf_doc.unload()
-
 
 def test_annotations_match_groundtruth():
     """Test that annotations match parser groundtruth."""
-    parser = DoclingPdfParser(loglevel="fatal")
-
     # Test a few PDFs that have groundtruth with annotations
     test_files = [
         "form_fields.pdf",
@@ -1446,8 +1428,7 @@ def test_annotations_match_groundtruth():
             continue
 
         # Load document
-        pdf_doc = parser.load(path_or_stream=pdf_path, lazy=True)
-        pred_annotations = pdf_doc.get_annotations()
+        pred_annotations = parse_annotations(pdf_path)
 
         # Load groundtruth
         true_doc = load_groundtruth_json(groundtruth_path)
@@ -1468,8 +1449,6 @@ def test_annotations_match_groundtruth():
         # Verify match
         verify_annotations_recursive(true_annotations, pred_dict)
 
-        pdf_doc.unload()
-
 
 BITMAP_PDF = "tests/data/regression/annots_01.pdf"
 
@@ -1478,18 +1457,25 @@ def _make_bitmap_config() -> DecodeConfig:
     return DecodeConfig(do_sanitization=False)
 
 
+def _bitmap_result(content_config: ContentConfig):
+    """Page 1 of BITMAP_PDF, decoded by a batch with `content_config`."""
+    return parse_results(
+        BITMAP_PDF,
+        decode_config=_make_bitmap_config(),
+        content_config=content_config,
+        page_numbers=[1],
+    )[1]
+
+
 def test_bitmap_no_materialization_preserves_geometry():
     """bitmap_resources count and rects match regardless of bitmap bytes."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(
-        path_or_stream=BITMAP_PDF, lazy=True, decode_config=_make_bitmap_config()
-    )
-
     materialize_full = ContentConfig(include_bitmap_bytes=True)
     materialize_geo = ContentConfig(include_bitmap_bytes=False)
 
-    page_full = pdf_doc.get_page(1, content_config=materialize_full)
-    page_geo = pdf_doc.get_page(1, content_config=materialize_geo)
+    # the batch decodes the bytes; a page may drop them when it is materialized
+    result = _bitmap_result(materialize_full)
+    page_full = result.get_page(content_config=materialize_full)
+    page_geo = result.get_page(content_config=materialize_geo)
 
     assert len(page_full.bitmap_resources) == len(page_geo.bitmap_resources), (
         "bitmap count must match between full and geometry-only modes"
@@ -1510,19 +1496,12 @@ def test_bitmap_no_materialization_preserves_geometry():
                 f"bitmap {i} point {pt} y mismatch"
             )
 
-    pdf_doc.unload()
-
 
 def test_bitmap_no_materialization_has_no_image():
     """include_bitmap_bytes=False produces placeholders with image=None."""
     from docling_core.types.doc.base import ImageRefMode
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(
-        path_or_stream=BITMAP_PDF, lazy=True, decode_config=_make_bitmap_config()
-    )
-
-    page = pdf_doc.get_page(1, content_config=ContentConfig(include_bitmap_bytes=False))
+    page = _bitmap_result(ContentConfig(include_bitmap_bytes=False)).get_page()
     assert len(page.bitmap_resources) > 0, "test PDF must contain bitmaps"
 
     for bm in page.bitmap_resources:
@@ -1538,17 +1517,9 @@ def test_bitmap_materialization_cache_false_then_true():
     """Requesting False then True for the same page returns the correct result each time."""
     from docling_core.types.doc.base import ImageRefMode
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(
-        path_or_stream=BITMAP_PDF, lazy=True, decode_config=_make_bitmap_config()
-    )
-
-    page_geo = pdf_doc.get_page(
-        1, content_config=ContentConfig(include_bitmap_bytes=False)
-    )
-    page_full = pdf_doc.get_page(
-        1, content_config=ContentConfig(include_bitmap_bytes=True)
-    )
+    result = _bitmap_result(ContentConfig(include_bitmap_bytes=True))
+    page_geo = result.get_page(content_config=ContentConfig(include_bitmap_bytes=False))
+    page_full = result.get_page(content_config=ContentConfig(include_bitmap_bytes=True))
 
     for bm in page_geo.bitmap_resources:
         assert bm.image is None
@@ -1557,25 +1528,15 @@ def test_bitmap_materialization_cache_false_then_true():
     assert any(bm.image is not None for bm in page_full.bitmap_resources), (
         "at least one bitmap should be embedded when bitmap bytes are materialized"
     )
-
-    pdf_doc.unload()
 
 
 def test_bitmap_materialization_cache_true_then_false():
     """Requesting True then False for the same page returns the correct result each time."""
     from docling_core.types.doc.base import ImageRefMode
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(
-        path_or_stream=BITMAP_PDF, lazy=True, decode_config=_make_bitmap_config()
-    )
-
-    page_full = pdf_doc.get_page(
-        1, content_config=ContentConfig(include_bitmap_bytes=True)
-    )
-    page_geo = pdf_doc.get_page(
-        1, content_config=ContentConfig(include_bitmap_bytes=False)
-    )
+    result = _bitmap_result(ContentConfig(include_bitmap_bytes=True))
+    page_full = result.get_page(content_config=ContentConfig(include_bitmap_bytes=True))
+    page_geo = result.get_page(content_config=ContentConfig(include_bitmap_bytes=False))
 
     assert any(bm.image is not None for bm in page_full.bitmap_resources), (
         "at least one bitmap should be embedded when bitmap bytes are materialized"
@@ -1584,8 +1545,6 @@ def test_bitmap_materialization_cache_true_then_false():
     for bm in page_geo.bitmap_resources:
         assert bm.image is None
         assert bm.mode == ImageRefMode.PLACEHOLDER
-
-    pdf_doc.unload()
 
 
 # --- ContentConfig redesign ---------------------------------------------
@@ -1596,20 +1555,18 @@ TEXT_PDF = SAMPLE_PDF
 
 def test_word_cells_materialize_without_char_cells():
     """Word cells can be produced without surfacing character cells."""
-    parser = DoclingPdfParser(loglevel="fatal")
-
     skip = ContentLevel.SKIP
     mat = ContentLevel.COMPUTE_AND_MATERIALIZE
 
     # word_cells COMPUTE_AND_MATERIALIZE, char_cells SKIP -> words present, no char cells.
-    pdf_doc = parser.load(
-        path_or_stream=TEXT_PDF,
-        lazy=True,
+    result = parse_results(
+        TEXT_PDF,
         content_config=ContentConfig(
             char_cells_content_level=skip, word_cells_content_level=mat
         ),
-    )
-    page = pdf_doc.get_page(1)
+        page_numbers=[1],
+    )[1]
+    page = result.get_page()
     assert len(page.word_cells) > 0, (
         "words must be present when word_cells_content_level=COMPUTE_AND_MATERIALIZE"
     )
@@ -1618,15 +1575,13 @@ def test_word_cells_materialize_without_char_cells():
     )
 
     # char_cells SKIP -> empty; word_cells SKIP -> empty.
-    page2 = pdf_doc.get_page(
-        1,
+    page2 = result.get_page(
         content_config=ContentConfig(
             char_cells_content_level=skip, word_cells_content_level=skip
         ),
     )
     assert len(page2.char_cells) == 0
     assert len(page2.word_cells) == 0
-    pdf_doc.unload()
 
 
 def test_content_escalation_redecodes_page():

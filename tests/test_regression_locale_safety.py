@@ -24,7 +24,7 @@ from typing import Generator, List, Optional, Tuple
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser, PdfDocument
+from tests.pdf_builder import loaded_page_count, parse_results
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -111,10 +111,12 @@ def _get_regression_pdfs() -> List[str]:
 
 def _parse_first_page(pdf_path: str) -> Tuple:
     """Parse page 1 of a PDF and return (page, dimension, cells)."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(pdf_path)
-    page = doc.get_page(1)
+    page = _first_page(pdf_path)
     return page, page.dimension, page.char_cells
+
+
+def _first_page(source):
+    return parse_results(source, page_numbers=[1])[1].get_page()
 
 
 # ---------------------------------------------------------------------------
@@ -248,12 +250,13 @@ class TestFullPipelineLocaleResilience:
         with hostile_locale():
             for pdf_path in pdfs:
                 try:
-                    parser = DoclingPdfParser(loglevel="fatal")
-                    doc = parser.load(pdf_path)
-                    n_pages = doc.number_of_pages()
+                    results = parse_results(pdf_path)
+                    assert sorted(results) == list(
+                        range(1, loaded_page_count(pdf_path) + 1)
+                    ), "every page must produce a result"
 
-                    for page_no in range(1, n_pages + 1):
-                        page = doc.get_page(page_no)
+                    for page_no in sorted(results):
+                        page = results[page_no].get_page()
                         # Accessing dimension forces coordinate parsing
                         _ = page.dimension
                         _ = page.char_cells
@@ -274,15 +277,11 @@ class TestFullPipelineLocaleResilience:
         locale.setlocale(locale.LC_NUMERIC, "C")
         c_counts = {}
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            c_counts[pdf_path] = doc.number_of_pages()
+            c_counts[pdf_path] = loaded_page_count(pdf_path)
 
         with hostile_locale():
             for pdf_path in pdfs:
-                parser = DoclingPdfParser(loglevel="fatal")
-                doc = parser.load(pdf_path)
-                hostile_count = doc.number_of_pages()
+                hostile_count = loaded_page_count(pdf_path)
                 assert hostile_count == c_counts[pdf_path], (
                     f"{os.path.basename(pdf_path)}: "
                     f"C locale={c_counts[pdf_path]}, hostile={hostile_count}"
@@ -296,9 +295,7 @@ class TestFullPipelineLocaleResilience:
         # Find a PDF with shapes
         test_pdf = None
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            page = doc.get_page(1)
+            page = _first_page(pdf_path)
             if len(page.shapes) > 0:
                 test_pdf = pdf_path
                 break
@@ -307,14 +304,10 @@ class TestFullPipelineLocaleResilience:
             pytest.skip("No regression PDF with shapes found")
 
         locale.setlocale(locale.LC_NUMERIC, "C")
-        parser = DoclingPdfParser(loglevel="fatal")
-        doc = parser.load(test_pdf)
-        baseline_shapes = doc.get_page(1).shapes
+        baseline_shapes = _first_page(test_pdf).shapes
 
         with hostile_locale():
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(test_pdf)
-            hostile_shapes = doc.get_page(1).shapes
+            hostile_shapes = _first_page(test_pdf).shapes
 
         assert len(baseline_shapes) == len(hostile_shapes), (
             f"Shape count: {len(baseline_shapes)} vs {len(hostile_shapes)}"
@@ -356,9 +349,7 @@ class TestNumericEdgeCases:
             with open(pdfs[0], "rb") as f:
                 data = BytesIO(f.read())
 
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(data)
-            page = doc.get_page(1)
+            page = _first_page(data)
 
             # Must not raise, and dimension must be valid
             assert page.dimension.crop_bbox.r > 0
@@ -371,9 +362,7 @@ class TestNumericEdgeCases:
         # Find multi-page PDF
         multi_page_pdf = None
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            if doc.number_of_pages() > 1:
+            if loaded_page_count(pdf_path) > 1:
                 multi_page_pdf = pdf_path
                 break
 
@@ -381,11 +370,13 @@ class TestNumericEdgeCases:
             pytest.skip("No multi-page regression PDF found")
 
         with hostile_locale():
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(multi_page_pdf)
+            results = parse_results(multi_page_pdf)
+            assert sorted(results) == list(
+                range(1, loaded_page_count(multi_page_pdf) + 1)
+            )
 
-            for page_no in range(1, doc.number_of_pages() + 1):
-                page = doc.get_page(page_no)
+            for page_no in sorted(results):
+                page = results[page_no].get_page()
                 dim = page.dimension
 
                 # Every page must have positive dimensions
@@ -403,16 +394,12 @@ class TestNumericEdgeCases:
 
         # Find PDFs with widgets or hyperlinks
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            page = doc.get_page(1)
+            page = _first_page(pdf_path)
 
             if len(page.widgets) > 0 or len(page.hyperlinks) > 0:
                 # Re-parse under hostile locale
                 with hostile_locale():
-                    parser2 = DoclingPdfParser(loglevel="fatal")
-                    doc2 = parser2.load(pdf_path)
-                    page2 = doc2.get_page(1)
+                    page2 = _first_page(pdf_path)
 
                     for w in page2.widgets:
                         poly = w.rect.to_polygon()
@@ -458,9 +445,7 @@ class TestCoordinateReproducibility:
             else:
                 locale.setlocale(locale.LC_NUMERIC, COMMA_LOCALE)
 
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(test_pdf)
-            page = doc.get_page(1)
+            page = _first_page(test_pdf)
             dim = page.dimension
 
             results.append(

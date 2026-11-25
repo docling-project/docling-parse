@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import parse_results
 
 DATA = Path(__file__).parent / "data" / "regression"
 
@@ -21,17 +22,16 @@ DATA = Path(__file__).parent / "data" / "regression"
 )
 def test_coupon_overprinted_offer(decode_config, copies):
     """The coupon paints SAVE $1 twice at exactly the same position."""
-    document = DoclingPdfParser(loglevel="fatal").load(
-        DATA / "7143857365833452481-1.pdf", decode_config=decode_config
-    )
-    try:
-        lines = [cell.text for cell in document.get_page(1).textline_cells]
-        assert lines.count("SAVE $1") == copies
-        assert lines.count("NOW!") == copies
-        words = [cell.text for cell in document.get_page(1).word_cells]
-        assert words.count("NOW!") == copies
-    finally:
-        document.unload()
+    page = parse_results(
+        DATA / "7143857365833452481-1.pdf",
+        decode_config=decode_config,
+        page_numbers=[1],
+    )[1].get_page()
+    lines = [cell.text for cell in page.textline_cells]
+    assert lines.count("SAVE $1") == copies
+    assert lines.count("NOW!") == copies
+    words = [cell.text for cell in page.word_cells]
+    assert words.count("NOW!") == copies
 
 
 def test_small_glyphs_preserve_repeated_letters():
@@ -117,23 +117,16 @@ def _pdf_with_code_32_period() -> BytesIO:
 
 
 def test_source_code_32_can_decode_to_a_visible_glyph():
-    document = DoclingPdfParser(loglevel="fatal").load(_pdf_with_code_32_period())
-    try:
-        assert [cell.text for cell in document.get_page(1).word_cells] == ["8.831"]
-    finally:
-        document.unload()
+    page = parse_results(_pdf_with_code_32_period())[1].get_page()
+    assert [cell.text for cell in page.word_cells] == ["8.831"]
 
 
 def _page(filename: str, page_no: int, *, keep_glyphs: bool = False):
-    document = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=DATA / filename,
-        lazy=True,
+    return parse_results(
+        DATA / filename,
         decode_config=DecodeConfig(keep_glyphs=keep_glyphs),
-    )
-    try:
-        return document.get_page(page_no)
-    finally:
-        document.unload()
+        page_numbers=[page_no],
+    )[page_no].get_page()
 
 
 def test_newspaper_uses_local_dilation_for_word_boundaries():

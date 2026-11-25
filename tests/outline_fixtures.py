@@ -6,7 +6,7 @@ assembled here from raw objects and handed to the parser as bytes. Every constru
 comes from ISO 32000-1: destinations from 12.3.2, the outline hierarchy from 12.3.3.
 
 The builders return `bytes`; `tests.test_regression_parse` wraps them in a
-`BytesIO`, which `DoclingPdfParser.load()` accepts directly.
+`BytesIO`, which `DoclingThreadedPdfParser.load()` accepts directly.
 """
 
 from __future__ import annotations
