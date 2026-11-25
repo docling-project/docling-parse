@@ -381,7 +381,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment:
       name: pypi
-      url: https://pypi.org/p/docling-parse
+      url: https://pypi.org/p/docling-pdf
     permissions:
       id-token: write  # IMPORTANT: mandatory for trusted publishing
       contents: write  # IMPORTANT: mandatory for adding artifacts to GitHub Releases
