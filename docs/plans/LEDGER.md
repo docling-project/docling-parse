@@ -1,0 +1,113 @@
+# docling-pdf — decision & implementation ledger
+
+Single source of truth for the docling-parse → **docling-pdf** transformation. Anyone (human or agent)
+picking this up cold, or reviewing any step independently, starts here.
+
+- Repo: `docling-pdf` (fork of `docling-project/docling-parse`; `origin` = `cau-git/docling-parse`).
+- Fork baseline: `main` at `2c1d106` (v7.28.0, 2026-11-25).
+- Master plan (under review, NOT yet approved for this fork):
+  [standalone-multilanguage-bindings.md](standalone-multilanguage-bindings.md) — rev 2, copied verbatim from
+  `docling-parse/docs/plans/` on 2026-11-25 (it was never committed there). Rev 1 kept alongside.
+- Step reports live in [review/](review/).
+
+## Review protocol
+
+Every plan and every implementation step needs a **second review by an independent coding agent** before
+approval. Each step therefore records: goal, inputs (commit, files), decisions with reasoning, outputs
+(report/diff), and verification evidence — enough for a neutral reviewer with no access to the
+originating conversation.
+
+## User directives (non-negotiable inputs, 2026-11-25)
+
+| ID | Directive |
+|----|-----------|
+| U1 | docling-pdf becomes a language-neutral standalone asset, *super efficient* from Python, with further bindings (incl. C++) later. All bindings expose one **aligned, uniform API surface** — not a low-level C/C++ API plus a different high-level Python API. |
+| U2 | Marshalling between caller language and C++ must avoid mem-copies and expensive serialization. Drop the docling-core dependency (`SegmentedPdfPage` & friends as pydantic). Docling must not simply re-serialize into `SegmentedPdfPage` on its side (that only moves the cost). Candidate idea: native types that *behave exactly like* the pydantic types without being pydantic. |
+| U3 | Remove legacy: the non-threaded parser facade and any other dead/old code. |
+| U4 | Python bindings use **nanobind**, not pybind11. |
+| U5 | New name: **docling-pdf**. |
+| U6 | Work proceeds in well-orchestrated, sized steps; the host conversation only orchestrates; this ledger must allow resumption after context loss. |
+| U7 | At most **two subagents at a time**. No branches for parallel work (avoids merge/conflict token spend): edit `main` with **serial commits**. No step moves on before an **external agent** has validated the previous step. |
+| U8 | **Uniform 1-based page indexing** on all user-accessible API surfaces and data models, in every language. |
+| U9 | Rust and other bindings are wanted **soon**; their enablement must not require duct-tape later. |
+
+## Decisions
+
+| ID | Date | Decision | Reasoning | Status |
+|----|------|----------|-----------|--------|
+| L6 | 2026-11-25 | **Flips L2: the C ABI is in v1 and is the single stable boundary.** Layering: native core → **C ABI** (opaque handles, explicit ownership/release, error codes + typed load-error categories, page content exposed as columnar buffers by pointer+length, no per-field calls on hot paths) → **header-only C++ SDK** (RAII, exceptions, 1-based API, the "public C++ SDK classes") → **nanobind Python** binds those SDK classes. Rust/Java/others bind the C ABI. | U9 (Rust soon, no duct-tape) + U1. Designing the C ABI after the C++ SDK would let the SDK use types that cannot cross a C boundary (exceptions, templates, `std::` containers, callbacks, shared ownership) and force a retrofit. With the SDK built on the C ABI, every language hits the same entry points, the uniform API is structural, a prebuilt shared library is consumable across toolchains (MSVC/MinGW, libstdc++/libc++), and the C ABI is exercised by Python's full test suite from day one. Cost: the C ABI must exist before Python works; indirection is negligible because bulk data crosses as buffers. This is review D's recommended layering. | host pick, delegated by user |
+| L7 | 2026-11-25 | nanobind binds the **public C++ SDK classes**, not core internals (Q1a). | User confirmation. Keeps core refactors from breaking Python; one object model for C++ and Python. | user decision |
+| L8 | 2026-11-25 | Uniform **1-based page numbering** everywhere (U8). Collections of pages are addressed by page number (e.g. `doc.page(1)`, mapping/iterator semantics), not by 0-based sequence indices. **Open (Q5):** the pypdf compat shims are 0-based by pypdf contract (`reader.pages[0]`, `insert_page(..., index)`); host proposal: they are the single documented exception, since their only purpose is pypdf drop-in compatibility. | U8. | user decision; Q5 open |
+| L2 | 2026-11-25 | _Superseded by L6._ **No C ABI in v1** unless a concrete need appears (no plain-C consumers planned). A C++ SDK is required as the high-level analog of the Python SDK; it may be a separate surface. Python binds C++ via nanobind (exact layer: Q1a below). | User answer to Q1. Supersedes rev 2 D-K8 ("C header is the source of truth") and review D's "Python via C ABI" recommendation. |  user decision |
+| L3 | 2026-11-25 | **docling-pdf does not own docling-core compatibility.** It defines its own native types with the same design freedom as pymupdf/pypdfium. The adapter that turns docling-pdf pages into docling-core objects (e.g. the unvalidated fill measured by review C) lives on the Docling/docling-core side. docling-pdf must not make that adapter needlessly hard (stable, documented, cheap accessors). | User answer to Q2. Supersedes rev 2 §8 "pydantic views" and review C option 1/2 placement. Implication: regression groundtruth needs a docling-pdf-owned format (synthesis item 5). | user decision |
+| L4 | 2026-11-25 | **Remove the non-threaded facade right after Step 0** (regenerate groundtruth from the threaded path, port tests, delete facade incl. `plib::parser`). | User answer to Q3; Docling no longer depends on it (reviews A, E). | user decision |
+| L5 | 2026-11-25 | Editor: native `Document` is the API in every language. **pypdf-compatible `PdfReader`/`PdfWriter` shims: leaning keep** as a thin Python layer over `Document`, pending investigation F on what dropping them would lose. Fate of `PdfEditor` pending F. | User answer to Q4 (asked what dropping means; leans keep if functionality/convenience is lost). Investigation F (`review/step0-F-editor-shims.md`): dropping the shims loses 7 real behaviours unless `Document`'s contract lists them; dropping `PdfEditor` loses nothing (it is a 1-based keyword wrapper). F's proposal to fold `PdfEditor` away was **rejected by the user: keep `PdfReader`, `PdfWriter` and `PdfEditor`.** Resolved: shims kept as a frozen pypdf-6.21.1 compat module (~900 LOC Python) over the native editor; the 7 behaviours go into the editor's contract. Host proposal for U1: **`PdfEditor` is the uniform editor class name in every language** (it *is* rev 2's `Document`), so keeping it adds no second editor API. | user decision; naming = host proposal |
+| L1 | 2026-11-25 | Step 0 = scrutinize the rev-2 plan against (a) this fork's code, (b) U1–U6, (c) the docling consumer side, (d) nanobind feasibility, plus inventory removable legacy. No code deletion before the plan is validated. | What counts as "legacy" and what the type/ABI layering is both depend on plan decisions; deleting first risks removing things the plan keeps as successors (§9 "retained capabilities") or the regression baseline. | accepted (host) |
+
+## Step log
+
+| Step | Status | Summary | Artifacts |
+|------|--------|---------|-----------|
+| 0 — Plan scrutiny | investigations A–F done; decisions L3–L8 taken; **awaiting external review** | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
+
+### Step 0 synthesis (host, 2026-11-25)
+
+Verdict: rev 2 describes the codebase mostly correctly (A) but **does not satisfy U1–U5 as written** (B) and must be
+amended to rev 3 before any architectural work. Findings corroborated by more than one investigation:
+
+1. **Non-threaded facade is no longer needed by Docling** (A, E independently; Docling #4244). Only blockers are in this
+   repo: ~300 tests via `tests/pdf_builder.py::parse_page`, `visualize.py`, benchmarks, and the regression-truth
+   writer. → Facade removal can move from Phase 6 to right after Step 0 (B's S4), once groundtruth is regenerated
+   from the threaded path.
+2. **Docling uses private decoder access** `_require_page_decoder().get_page_shapes()` (A, E): rev 3 needs a public
+   per-shape `Page` query.
+3. **Pure pydantic duck-typing cannot work** (C): Docling mutates cells, validates them inside pydantic models, and
+   checks `isinstance(cell, PdfTextCell)`. U2 needs coordinated docling-core + Docling changes, or a stopgap adapter.
+4. **Uniform API (U1) is best enforced structurally** (D, B): every language, Python included, goes through one
+   C++ SDK over the C ABI; page content = one columnar per-page buffer built in the worker, exposed as views/arrays.
+   Conflicts with rev 2's "PageData is not a serialized record" (D-K2/D-K3) and with B's "FlatBuffers for
+   persistence only"; C's recommended option is consistent with D.
+5. **Regression groundtruth is stored as `SegmentedPdfPage` JSON** (E): dropping docling-core needs a new
+   comparator/format — missing from the plan.
+6. **Windows toolchain (O4) must be decided before the nanobind phase** (D, B): nanobind split mode needs MSVC.
+7. **U5 rename is absent**; **locale inventory (D-N11) incomplete** (A); `parse` library is compiled from
+   `app/parse.cpp` with `main()`, and `plib::parser` is a second legacy facade (E).
+8. **REMOVE-NOW set** (E): ≈580 LOC dead code + ≈24 MB docs, independent of every open decision.
+
+### Step 0 investigations
+- **A** Baseline fidelity: verify §0/§1/§9/§15 claims against fork HEAD `2c1d106`. **Done** →
+  `review/step0-A-baseline-fidelity.md` (12/18 §0 claims verified, 4 stale paths/wording, 2 partly wrong: C18 and
+  C12 locale inventory, which misses raw `std::stod` and QPDF helper calls; `.plans/active/*` moved to `.plans/completed/`).
+- **B** Directive alignment & internal consistency: plan vs U1–U5. **Done** → `review/step0-B-directive-alignment.md`
+  (U1/U2/U4 partial, U3 contradicted, U5 absent; proposes 17-step resequencing S1–S17).
+- **C** Docling consumer side: how docling/docling-core use `SegmentedPdfPage`; feasibility of pydantic-behaving native types.
+  **Done** → `review/step0-C-docling-consumer-types.md` (Docling main 4c0a96de, docling-core 2.108.0). Pure duck-typing
+  is infeasible: Docling mutates cells, validates them in pydantic models, and uses `isinstance(cell, PdfTextCell)`.
+  Recommends docling-core Protocols plus native columnar storage with lazy cached cell objects (needs docling-core and
+  Docling PRs); stopgap is an unvalidated adapter that fills real docling-core objects (~7–8× cheaper than today).
+- **D** nanobind & zero-copy marshalling feasibility for the planned object model. **Done** → `review/step0-D-nanobind-marshalling.md`
+  (recommends Python → header-only C++ SDK → C ABI; columnar per-page buffer as canonical content with views/array
+  columns; nanobind 3.1.0 split mode needs MSVC on win_amd64, so O4 must precede Phase 4).
+- **E** Legacy inventory: what can be deleted now vs. after which phase. **Done** → `review/step0-E-legacy-inventory.md`
+  (REMOVE-NOW ≈580 LOC + ≈24 MB docs; C18 stale — Docling no longer uses `PdfDocument` since Docling #4244; the
+  non-threaded facade is still needed only by this repo's ~300 tests and the regression-truth writer, which stores
+  `SegmentedPdfPage` JSON; 10 DECIDE questions).
+
+## Open questions for the user
+
+Answered 2026-11-25 → see L3–L8 (Q1a → L7, Q4a → L5). Still open:
+- **Q5** pypdf compat shims as the single 0-based exception to U8 (host proposal, L8)?
+- **Q6** `PdfEditor` as the uniform editor class name in all languages (host proposal, L5)?
+- Gate: external review of Step 0 (prompt in `review/step0-external-review-prompt.md`) before rev 3 drafting.
+
+Original blocking questions (asked 2026-11-25):
+- **Q1** Python layering: through C++ SDK → C ABI (D's recommendation) vs nanobind directly on the core.
+- **Q2** Docling consumption: docling-core Protocols + native columnar pages (needs docling-core/Docling PRs) vs
+  stopgap adapter filling real docling-core objects vs both (stopgap first).
+- **Q3** Non-threaded facade: remove right after Step 0 vs at Phase 6.
+- **Q4** Editor: native `Document` as the only editing API (drop `PdfEditor`/pypdf-compat shims) vs keep them.
+
+Non-blocking, host defaults proposed (user may override): MSVC on win_amd64 (D); U5 names `docling-pdf` /
+`docling_pdf` / C prefix `dpdf_`; widen D-N11 to all locale-sensitive numeric parsing (A); E's 10 DECIDE items
+(CLI apps, `.plans/`, system-lib builds, `export_dclx.py`, `visualize.py`, 146 MB PNGs, Python 3.10, Pillow
+optional, CI workflows) to be batched into rev 3.
