@@ -45,15 +45,29 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 2. **No branches and no worktrees for parallel work.** They cost tokens later on conflict and merge
    management. All work lands on `main` as **serial commits**. Never push unless the user asks.
 3. **Commit identity.** Always commit as the user's own git identity (Christoph Auer, as configured in git),
-   with `git commit -s` (Signed-off-by: the user only). End every commit message with
-   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never use `--author`, `-c user.*` or a
-   sign-off for anyone else.
+   with Signed-off-by for the user only, and end every commit message with
+   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Use
+   `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` (a plain `-s` puts the
+   sign-off last; L15). Never use `--author`, `-c user.*` or a sign-off for anyone else.
 4. **External review gate.** No plan or implementation step counts as approved until an **independent coding
-   agent outside your control** (the user runs it, e.g. Codex) has reviewed it. The cycle for every step:
+   agent outside your control** has reviewed it. You may run it yourself (L14), **read-only only**, from the
+   repo root `<repo>`:
+   - Codex: `codex exec -C <repo> -m gpt-6.1-sol -c model_reasoning_effort=high -s read-only "<prompt>"`.
+     Never computer use. If Codex reports its usage or rate limit (5-hour window), stop and **wait** for the
+     reset (background timer), then retry. Do not route around it.
+   - opencode: `cd <repo> && opencode run -m curvebender/glm-5-3 --agent plan "<prompt>"`
+     (`plan` is read-only; the default `build` agent edits files).
+   - The reviewer must not modify files. The review file is written from its stdout. Long runs go in the
+     background.
+   - This does not license you to walk through the steps alone: decisions only the user can take stop you
+     until the user answers.
+
+   The cycle for every step:
    1. A subagent implements the step and verifies it: build, full test suite, the step's exit checks.
    2. You write a self-contained review prompt to `docs/plans/review/<step>-external-review-prompt.md`. It
       gives the context, the resources (ledger, plan sections, commit range), what to check, the caveats you
-      know of, and the output path `docs/plans/review/<step>-external-review.md`. Hand the prompt to the user.
+      know of, and the output path `docs/plans/review/<step>-external-review.md`. Run it through the reviewer(s)
+      above, or hand it to the user.
    3. When the review is in, a subagent **validates** it. Every finding is classified LEGITIMATE,
       LEGITIMATE-MINOR, OVERENGINEERED/OVER-CAUTIOUS, WRONG (with counter-evidence) or NOISE. Each claim is
       checked against the code, trusting neither side. The validation also separates what must be fixed now
@@ -63,7 +77,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L13**, next question **Q14**.
+   its date, reasoning, and source. Continue the numbering: next decision **L16**, next question **Q14**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
