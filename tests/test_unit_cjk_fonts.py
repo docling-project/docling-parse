@@ -16,8 +16,6 @@ the page as a .notdef box while the characters around them came out fine.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
 from PIL import ImageChops, ImageStat
 
@@ -79,11 +77,9 @@ def _gbk_page(text: str) -> bytes:
 
 
 def _extract_text(text: str) -> str:
-    from docling_parse.pdf_parser import DoclingPdfParser
+    from tests.pdf_builder import parse_results
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(_gbk_page(text)))
-    _, page = next(doc.iterate_pages())
+    page = parse_results(_gbk_page(text), page_numbers=[1])[1].get_page()
 
     return "".join(cell.text for cell in page.textline_cells)
 

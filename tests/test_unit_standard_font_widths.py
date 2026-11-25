@@ -7,11 +7,10 @@ shipping a /Widths array. These tests build such PDFs in memory and check that
 the parser reports the real per-glyph advances rather than a flat fallback.
 """
 
-from io import BytesIO
 from itertools import pairwise
 from typing import List
 
-from docling_parse.pdf_parser import DoclingPdfParser
+from tests.pdf_builder import parse_results
 
 
 def _build_pdf(
@@ -51,10 +50,9 @@ def _build_pdf(
 
 def _char_advances(base_font: str, text: str, **kwargs) -> List[float]:
     """Left-edge spacing between consecutive glyphs of the first text line."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(_build_pdf(base_font, text, **kwargs)))
-
-    _, page = next(doc.iterate_pages())
+    page = parse_results(_build_pdf(base_font, text, **kwargs), page_numbers=[1])[
+        1
+    ].get_page()
     cells = list(page.char_cells)
     assert cells, f"no char cells for {base_font}"
 

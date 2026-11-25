@@ -15,18 +15,11 @@ itself fills the field only when the installed model has it.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
 from docling_core.types.doc.page import PdfTextCell
 
-from docling_parse.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    DoclingPdfParser,
-)
-from tests.pdf_builder import parse_page, simple_page_pdf
+from docling_parse.pdf_parser import ContentConfig, ContentLevel, DecodeConfig
+from tests.pdf_builder import parse_page, parse_results, simple_page_pdf
 
 ROWS = [
     ("Code", "Description", "Unit", "Amount"),
@@ -132,16 +125,11 @@ def test_clipped_cell_text_carries_the_box_of_its_cell():
 
 def parse_table_without_shapes(**decode_kwargs):
     """docling skips shapes when it does not render; the clip must survive that."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        BytesIO(clipped_table_pdf()),
+    return parse_results(
+        clipped_table_pdf(),
         decode_config=DecodeConfig(**decode_kwargs),
         content_config=ContentConfig(shapes_content_level=ContentLevel.SKIP),
-    )
-    try:
-        return doc.get_page(1)
-    finally:
-        doc.unload()
+    )[1].get_page()
 
 
 def test_clips_split_words_without_shapes():

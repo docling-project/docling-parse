@@ -15,12 +15,10 @@ such a font came out half as wide as it is.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import build_pdf, content_stream, stream_object
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import build_pdf, content_stream, parse_results, stream_object
 
 FONT_SIZE = 20
 
@@ -73,13 +71,11 @@ def _identity_h_pdf(
 
 
 def _page(pdf: bytes):
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        path_or_stream=BytesIO(pdf),
+    return parse_results(
+        pdf,
         decode_config=DecodeConfig(do_sanitization=True, keep_glyphs=True),
-    )
-    _, page = next(doc.iterate_pages())
-    return page
+        page_numbers=[1],
+    )[1].get_page()
 
 
 def _text(pdf: bytes) -> str:

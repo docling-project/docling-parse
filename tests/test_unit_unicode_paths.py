@@ -30,8 +30,7 @@ from pathlib import Path
 import pytest
 
 import docling_parse
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf
+from tests.pdf_builder import build_pdf, loaded_page_count
 
 CONTENT = "BT /F1 12 Tf 72 720 Td (Title Case Workers) Tj ET"
 
@@ -130,18 +129,12 @@ def test_load_from_non_ascii_path(tmp_path):
     pdf_path = cjk_dir / "2005 - Chiou 等 - test.pdf"
     pdf_path.write_bytes(_tiny_pdf())
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=str(pdf_path))
-
-    assert doc.number_of_pages() == 1
+    assert loaded_page_count(str(pdf_path)) == 1
 
 
 def test_load_from_bytesio_is_path_independent():
     """The BytesIO route never touches the filesystem and must always work."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(_tiny_pdf()))
-
-    assert doc.number_of_pages() == 1
+    assert loaded_page_count(BytesIO(_tiny_pdf())) == 1
 
 
 def _package_resource_pdf() -> bytes:

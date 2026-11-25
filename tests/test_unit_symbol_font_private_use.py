@@ -14,10 +14,14 @@ test_unit_cmap_encoding.py, so each test reads as the /ToUnicode map it is
 about.
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import build_pdf, content_stream, simple_page_pdf, stream_object
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import (
+    build_pdf,
+    content_stream,
+    parse_results,
+    simple_page_pdf,
+    stream_object,
+)
 
 
 def _to_unicode(entries: dict[str, str]) -> str:
@@ -56,11 +60,11 @@ def _identity_h_words(
 
 
 def _words(pdf: bytes) -> list[str]:
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(pdf),
+    page = parse_results(
+        pdf,
         decode_config=DecodeConfig(do_sanitization=True, keep_glyphs=True),
-    )
-    _, page = next(doc.iterate_pages())
+        page_numbers=[1],
+    )[1].get_page()
     return [cell.text for cell in page.word_cells]
 
 

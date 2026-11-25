@@ -13,9 +13,8 @@ These tests build the PDFs in memory: a simple TrueType font, text bytes
 on the variant — omits the ligature entry for 0x23.
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import parse_results
 
 
 def _build_pdf(
@@ -91,17 +90,12 @@ def _extract_text(
     with_encoding: bool = True,
     basefont: str = "/Arial",
 ) -> str:
-    parser = DoclingPdfParser(loglevel="fatal")
     config = DecodeConfig(keep_glyphs=keep_glyphs)
-    doc = parser.load(
-        path_or_stream=BytesIO(
-            _build_pdf(
-                include_ligature, symbolic, with_tounicode, with_encoding, basefont
-            )
-        ),
+    page = parse_results(
+        _build_pdf(include_ligature, symbolic, with_tounicode, with_encoding, basefont),
         decode_config=config,
-    )
-    _, page = next(doc.iterate_pages())
+        page_numbers=[1],
+    )[1].get_page()
     return "".join(cell.text for cell in page.textline_cells)
 
 

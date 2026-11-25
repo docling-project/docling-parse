@@ -17,12 +17,11 @@ from docling_core.types.doc.page import SegmentedPdfPage
 
 from docling_parse.pdf_parser import (
     DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     RenderConfig,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import simple_page_pdf
+from tests.pdf_builder import parse_results, simple_page_pdf
 
 HELVETICA = "/Font << /F1 5 0 R >>"
 FONT_OBJECT = (
@@ -45,14 +44,9 @@ def _pdf(draws: list[tuple[float, float, str]]) -> bytes:
 
 
 def _page(pdf: bytes, decode_config: DecodeConfig | None = None) -> SegmentedPdfPage:
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(pdf), decode_config=decode_config
-    )
-    try:
-        _, page = next(doc.iterate_pages())
-        return page
-    finally:
-        doc.unload()
+    return parse_results(pdf, decode_config=decode_config, page_numbers=[1])[
+        1
+    ].get_page()
 
 
 def _lines(draws: list[tuple[float, float, str]], config: DecodeConfig) -> list[str]:

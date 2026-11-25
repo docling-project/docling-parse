@@ -17,11 +17,11 @@ from typing import List
 
 from docling_parse.pdf_parser import (
     DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     RenderConfig,
     ThreadedPdfParserConfig,
 )
+from tests.pdf_builder import parse_results
 
 PAGE_WIDTH = 200
 PAGE_HEIGHT = 200
@@ -85,12 +85,11 @@ def _build_pdf(content: str, encoding: str, dw2: str = DEFAULT_DW2) -> bytes:
 
 def _char_boxes(content: str, encoding: str, dw2: str = DEFAULT_DW2) -> List[tuple]:
     """(left, bottom, right, top) of each character cell, in reading order."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        path_or_stream=BytesIO(_build_pdf(content, encoding, dw2)),
+    page = parse_results(
+        _build_pdf(content, encoding, dw2),
         decode_config=DecodeConfig(),
-    )
-    _, page = next(doc.iterate_pages())
+        page_numbers=[1],
+    )[1].get_page()
 
     boxes = []
     for cell in page.char_cells:

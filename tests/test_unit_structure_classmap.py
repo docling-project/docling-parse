@@ -13,7 +13,7 @@ from docling_parse.pdf_parser import (
     PdfStructure,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import Object, build_pdf, content_stream
+from tests.pdf_builder import Object, build_pdf, content_stream, parse_results
 
 
 def _tagged_pdf(
@@ -48,7 +48,7 @@ def _tagged_pdf(
     return build_pdf(objects)
 
 
-def _read_structure(pdf: bytes, *, threaded: bool = False) -> PdfStructure:
+def _read_structure(pdf: bytes, *, threaded: bool = True) -> PdfStructure:
     if threaded:
         parser = DoclingThreadedPdfParser(
             parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
@@ -280,28 +280,24 @@ def test_class_bbox_uses_the_page_cell_coordinate_frame(rotation: int) -> None:
         "<< /Block << /O /Layout /BBox [95 95 135 115] >> >>",
         rotation=rotation,
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf))
-    try:
-        structure = doc.get_structure()
-        assert structure is not None
-        (element,) = structure.elements
-        assert element.attributes == {
-            "/Layout": {"/BBox": [95, 95, 135, 115], "/Placement": "/Block"}
-        }
-        bbox = element.bbox
-        assert bbox is not None
-        width, height = (40, 20) if rotation in (0, 180) else (20, 40)
-        assert bbox.width == pytest.approx(width)
-        assert bbox.height == pytest.approx(height)
+    structure = _read_structure(pdf)
+    (element,) = structure.elements
+    assert element.attributes == {
+        "/Layout": {"/BBox": [95, 95, 135, 115], "/Placement": "/Block"}
+    }
+    bbox = element.bbox
+    assert bbox is not None
+    width, height = (40, 20) if rotation in (0, 180) else (20, 40)
+    assert bbox.width == pytest.approx(width)
+    assert bbox.height == pytest.approx(height)
 
-        tags = [tag for tag in doc.get_page_marked_content(1) if tag.mcid == 0]
-        assert "".join(tag.text for tag in tags) == "Box"
-        for tag in tags:
-            assert tag.rect is not None
-            cell = tag.rect.to_bounding_box()
-            cx, cy = (cell.l + cell.r) / 2, (cell.b + cell.t) / 2
-            assert bbox.l < cx < bbox.r and bbox.b < cy < bbox.t
-        if rotation == 0:
-            assert (bbox.l, bbox.b, bbox.r, bbox.t) == (85, 75, 125, 95)
-    finally:
-        doc.unload()
+    marked_content = parse_results(pdf)[1].get_marked_content()
+    tags = [tag for tag in marked_content if tag.mcid == 0]
+    assert "".join(tag.text for tag in tags) == "Box"
+    for tag in tags:
+        assert tag.rect is not None
+        cell = tag.rect.to_bounding_box()
+        cx, cy = (cell.l + cell.r) / 2, (cell.b + cell.t) / 2
+        assert bbox.l < cx < bbox.r and bbox.b < cy < bbox.t
+    if rotation == 0:
+        assert (bbox.l, bbox.b, bbox.r, bbox.t) == (85, 75, 125, 95)

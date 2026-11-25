@@ -15,11 +15,15 @@ import threading
 from io import BytesIO
 
 from docling_parse.pdf_parser import (
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import build_pdf, content_stream
+from tests.pdf_builder import (
+    build_pdf,
+    content_stream,
+    parse_annotations,
+    parse_results,
+)
 
 
 def _signed_tagged_pdf(number_of_pages: int = 1) -> bytes:
@@ -116,18 +120,14 @@ def _form(parser: DoclingThreadedPdfParser, doc_key: str) -> dict:
 
 
 def test_signature_reference_does_not_expand_the_document():
-    pdf_doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_signed_tagged_pdf()), lazy=True
-    )
-    annotations = pdf_doc.get_annotations()
+    annotations = parse_annotations(_signed_tagged_pdf())
     assert annotations is not None
 
     _assert_form_stays_inside_the_form(annotations.form)
 
     # the page behind the signature still decodes as before
-    page = pdf_doc.get_page(1)
+    page = parse_results(_signed_tagged_pdf())[1].get_page()
     assert [cell.text for cell in page.textline_cells] == ["signed"]
-    pdf_doc.unload()
 
 
 def test_annotations_are_served_while_the_workers_copy_pages():

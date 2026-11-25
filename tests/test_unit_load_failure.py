@@ -12,6 +12,7 @@ load() must raise at load time, and the failed key must not linger in the
 parser (is_loaded() reporting true for a document that never parsed).
 """
 
+import hashlib
 from io import BytesIO
 
 import pytest
@@ -60,19 +61,21 @@ def test_file_garbage_raises_at_load(tmp_path):
     bad = tmp_path / "garbage.pdf"
     bad.write_bytes(GARBAGE)
 
-    parser = DoclingPdfParser(loglevel="fatal")
+    parser = DoclingThreadedPdfParser()
     with pytest.raises(RuntimeError, match="Failed to load document"):
         parser.load(path_or_stream=str(bad))
 
 
 def test_failed_load_leaves_no_stale_key():
-    parser = DoclingPdfParser(loglevel="fatal")
+    parser = DoclingThreadedPdfParser()
     with pytest.raises(RuntimeError):
         parser.load(path_or_stream=BytesIO(GARBAGE))
 
     # a decoder that never parsed must not stay registered: it would report
-    # is_loaded()=true and number_of_pages()=-1
-    assert parser.list_loaded_keys() == []
+    # a page count of -1. unload() reports whether the key was registered;
+    # the key of a BytesIO load is the hash of its bytes.
+    key = f"key={hashlib.sha256(GARBAGE).hexdigest()}"
+    assert parser.unload(key) is False
 
 
 def test_valid_document_still_loads():

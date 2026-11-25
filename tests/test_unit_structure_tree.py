@@ -17,7 +17,13 @@ from docling_parse.pdf_parser import (
     PdfStructureElement,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import Object, build_pdf, content_stream
+from tests.pdf_builder import (
+    Object,
+    build_pdf,
+    content_stream,
+    parse_annotations,
+    parse_results,
+)
 
 CONTENT = (
     "/Heading <</MCID 0>> BDC BT /F1 14 Tf 20 170 Td (Title) Tj ET EMC\n"
@@ -68,14 +74,13 @@ def _tagged_pdf() -> bytes:
     return build_pdf(objects)
 
 
-def _load():
-    parser = DoclingPdfParser(loglevel="fatal")
-    return parser.load(path_or_stream=BytesIO(_tagged_pdf()))
+def _structure(pdf: bytes):
+    annotations = parse_annotations(pdf)
+    return annotations.structure if annotations is not None else None
 
 
 def test_structure_tree_is_read_with_attributes_and_kids():
-    doc = _load()
-    structure = doc.get_structure()
+    structure = _structure(_tagged_pdf())
     assert structure is not None
     assert structure.marked is True
     assert structure.role_map == {"/Heading": "/H1"}
@@ -114,9 +119,9 @@ def test_structure_tree_is_read_with_attributes_and_kids():
 
 
 def test_cells_carry_innermost_mcid_and_artifact_type():
-    doc = _load()
-    page = doc.get_page(1)
-    tags = {tag.index: tag for tag in doc.get_page_marked_content(1)}
+    result = parse_results(_tagged_pdf())[1]
+    page = result.get_page()
+    tags = {tag.index: tag for tag in result.get_marked_content()}
 
     by_mcid: dict[int, str] = {}
     artifacts: dict[str, str] = {}
@@ -149,7 +154,6 @@ def test_cells_carry_innermost_mcid_and_artifact_type():
 
 
 def test_untagged_document_has_no_structure():
-    parser = DoclingPdfParser(loglevel="fatal")
     objects: list[Object] = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -158,9 +162,8 @@ def test_untagged_document_has_no_structure():
         content_stream("BT /F1 10 Tf 20 150 Td (Plain) Tj ET"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    doc = parser.load(path_or_stream=BytesIO(build_pdf(objects)))
-    assert doc.get_structure() is None
-    assert doc.get_page_marked_content(1) == []
+    assert _structure(build_pdf(objects)) is None
+    assert parse_results(build_pdf(objects))[1].get_marked_content() == []
 
 
 ROTATIONS = [0, 90, 180, 270]
@@ -206,10 +209,8 @@ def _rotated_pdf() -> bytes:
 
 
 def test_layout_bbox_lands_on_its_cells_in_the_cell_frame():
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_rotated_pdf())
-    )
-    structure = doc.get_structure()
+    structure = _structure(_rotated_pdf())
+    results = parse_results(_rotated_pdf())
     assert structure is not None
     paragraphs = [e for e in structure.iter_elements() if e.type == "/P"]
     assert [p.page_no for p in paragraphs] == [1, 2, 3, 4]
@@ -228,7 +229,7 @@ def test_layout_bbox_lands_on_its_cells_in_the_cell_frame():
         # and the box surrounds the text it tags, as the page reports that text
         page_no = paragraph.page_no
         assert page_no is not None
-        tags = [t for t in doc.get_page_marked_content(page_no) if t.mcid == 0]
+        tags = [t for t in results[page_no].get_marked_content() if t.mcid == 0]
         assert "".join(t.text for t in tags) == "Box", rotate
         for tag in tags:
             assert tag.rect is not None
@@ -290,10 +291,7 @@ def test_names_in_pdfdoc_encoding_are_transcoded():
     # Names are raw bytes (ISO 32000-1, 7.3.5). The ones that are not UTF-8
     # are transcoded from PDFDocEncoding, as the form export already does,
     # instead of failing the whole annotations call at the Python boundary.
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_pdfdoc_named_pdf())
-    )
-    structure = doc.get_structure()
+    structure = _structure(_pdfdoc_named_pdf())
     assert structure is not None
     assert structure.role_map == {"/Absatzü": "/P"}
 
@@ -304,11 +302,10 @@ def test_names_in_pdfdoc_encoding_are_transcoded():
 
     artifacts = {
         (tag.artifact_type, tag.artifact_subtype)
-        for tag in doc.get_page_marked_content(1)
+        for tag in parse_results(_pdfdoc_named_pdf())[1].get_marked_content()
         if tag.artifact_type
     }
     assert artifacts == {("/Paginationé", "/Fußzeile")}
-    doc.unload()
 
 
 def test_pdf2_structure_resolves_roles_with_their_namespaces():
@@ -343,8 +340,7 @@ def test_pdf2_structure_resolves_roles_with_their_namespaces():
         "<< /Type /StructElem /S /Cycle /NS 7 0 R /P 6 0 R >>",
         "<< /Type /StructElem /S /Broken /NS 7 0 R /P 6 0 R >>",
     ]
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(build_pdf(objects)))
-    structure = doc.get_structure()
+    structure = _structure(build_pdf(objects))
     assert structure is not None
     assert structure.namespaces == [report, shared, pdf20]
     assert structure.role_map_ns[report] == {
@@ -368,4 +364,3 @@ def test_pdf2_structure_resolves_roles_with_their_namespaces():
         ("/Cycle", report),
         ("/Broken", report),
     ]
-    doc.unload()

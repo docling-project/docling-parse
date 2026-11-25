@@ -3,8 +3,7 @@
 
 Each of the three boxes defaults to the crop box only when the page does not
 declare it (ISO 32000-1, 14.11.2). A page that does declare them must report
-its own values in `SegmentedPdfPage.dimension`, through both the
-single-threaded and the threaded parser.
+its own values in `SegmentedPdfPage.dimension`.
 """
 
 from io import BytesIO
@@ -12,7 +11,6 @@ from io import BytesIO
 from docling_core.types.doc.page import SegmentedPdfPage
 
 from docling_parse.pdf_parser import (
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )
@@ -51,15 +49,6 @@ def _box(bbox) -> tuple[float, float, float, float]:
     return (bbox.l, bbox.b, bbox.r, bbox.t)
 
 
-def _parse(pdf_bytes: bytes) -> SegmentedPdfPage:
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(BytesIO(pdf_bytes))
-    try:
-        return doc.get_page(1)
-    finally:
-        doc.unload()
-
-
 def _parse_threaded(pdf_bytes: bytes) -> SegmentedPdfPage:
     parser = DoclingThreadedPdfParser(
         parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
@@ -74,7 +63,7 @@ def _parse_threaded(pdf_bytes: bytes) -> SegmentedPdfPage:
 
 
 def test_declared_print_boxes_are_reported():
-    dimension = _parse(_page_pdf(with_print_boxes=True)).dimension
+    dimension = _parse_threaded(_page_pdf(with_print_boxes=True)).dimension
 
     assert _box(dimension.media_bbox) == MEDIA_BOX
     assert _box(dimension.crop_bbox) == CROP_BOX
@@ -92,7 +81,7 @@ def test_declared_print_boxes_are_reported_by_threaded_parser():
 
 
 def test_missing_print_boxes_default_to_crop_box():
-    dimension = _parse(_page_pdf(with_print_boxes=False)).dimension
+    dimension = _parse_threaded(_page_pdf(with_print_boxes=False)).dimension
 
     assert _box(dimension.crop_bbox) == CROP_BOX
     assert _box(dimension.bleed_bbox) == CROP_BOX

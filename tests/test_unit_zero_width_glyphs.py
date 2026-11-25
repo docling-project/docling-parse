@@ -14,11 +14,9 @@ reassembled, that honest non-zero /Widths still take precedence, and that a
 zero-width space glyph keeps acting as a word boundary.
 """
 
-from io import BytesIO
 from typing import List, Tuple
 
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf
+from tests.pdf_builder import build_pdf, parse_results
 
 # Helvetica advance widths in 1/1000 em (AFM values), for realistic layout.
 _HELVETICA_WIDTHS = {
@@ -78,9 +76,7 @@ def _build_zero_widths_pdf(content: str, widths: List[int]) -> bytes:
 
 
 def _words_and_lines(pdf: bytes) -> Tuple[List[str], List[str]]:
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(pdf))
-    _, page = next(doc.iterate_pages())
+    page = parse_results(pdf, page_numbers=[1])[1].get_page()
     words = [cell.text for cell in page.word_cells]
     lines = [cell.text for cell in page.textline_cells]
     return words, lines
@@ -154,9 +150,7 @@ def test_symbol_font_pua_space_keeps_declared_zero_width():
         ]
     )
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(pdf))
-    _, page = next(doc.iterate_pages())
+    page = parse_results(pdf, page_numbers=[1])[1].get_page()
 
     spacers = [c for c in page.char_cells if c.text == "\uf020"]
     assert len(spacers) == 2, [c.text for c in page.char_cells]

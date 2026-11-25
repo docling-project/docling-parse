@@ -1,9 +1,7 @@
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 
 def _extract_character(mapping: str, glyph_name: str) -> str:
@@ -27,12 +25,9 @@ def _extract_character(mapping: str, glyph_name: str) -> str:
             content_stream(cmap),
         ],
     )
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        BytesIO(pdf),
-        decode_config=DecodeConfig(keep_glyphs=True),
-    )
-    page = doc.get_page(1)
+    page = parse_results(pdf, decode_config=DecodeConfig(keep_glyphs=True))[
+        1
+    ].get_page()
     assert len(page.char_cells) == 1
     return page.char_cells[0].text
 

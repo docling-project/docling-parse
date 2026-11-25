@@ -324,14 +324,12 @@ def test_imported_streams_survive_source_removal_and_cache_eviction(tmp_path):
             ]
 
 
-def test_legacy_parser_opens_a_unicode_path(tmp_path):
-    from docling_parse.pdf_parser import DoclingPdfParser
+def test_parser_opens_a_unicode_path(tmp_path):
+    from tests.pdf_builder import loaded_page_count
 
     path = tmp_path / "café-東京-𐐀.pdf"
     path.write_bytes(THREE)
-    parser = DoclingPdfParser()
-    document = parser.load(path)
-    assert document.number_of_pages() == 3
+    assert loaded_page_count(path) == 3
 
 
 def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
@@ -340,12 +338,16 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
     program = textwrap.dedent(
         """
         import sys
-        from docling_parse import PdfEditor, pdf_parsers
+        from docling_parse import PdfEditor
+        from docling_parse.pdf_parser import (
+            DoclingThreadedPdfParser,
+            ThreadedPdfParserConfig,
+        )
 
-        parser = pdf_parsers.pdf_parser("info")
+        parser = DoclingThreadedPdfParser(ThreadedPdfParserConfig(loglevel="info"))
         with PdfEditor(loglevel="fatal") as editor:
             editor.append(source=sys.argv[1], page_nos=[1])
-        assert parser.load_document("logging-test", sys.argv[1])
+        parser.load(sys.argv[1])
         """
     )
     result = subprocess.run(

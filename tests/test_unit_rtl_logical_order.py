@@ -7,12 +7,10 @@ per-glyph TJ offset places the next glyph immediately to the left of the
 previous one. The painted glyphs abut exactly, but the cursor runs backwards.
 """
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)
 GLYPHS = {
@@ -65,10 +63,9 @@ def _parse(content: str):
         media_box="[0 0 300 100]",
         extra_objects=_font_objects(),
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(pdf), decode_config=DecodeConfig(keep_glyphs=True)
-    )
-    return doc.get_page(1)
+    return parse_results(pdf, decode_config=DecodeConfig(keep_glyphs=True))[
+        1
+    ].get_page()
 
 
 def _logical_order_content(char_spacing: float) -> str:

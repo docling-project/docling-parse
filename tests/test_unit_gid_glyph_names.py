@@ -16,9 +16,8 @@ These tests build the PDFs in memory: a Type1 font whose /Differences maps
 codes 0x41-0x43 to gid-style names, drawn as the string (ABC).
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
+from docling_parse.pdf_parser import DecodeConfig
+from tests.pdf_builder import parse_results
 
 _TOUNICODE = (
     "/CIDInit /ProcSet findresource begin\n"
@@ -94,20 +93,17 @@ def _extract_text(
     base_font: str = "XXXXXX+FakeSubset",
     text: str = "ABC",
 ) -> str:
-    parser = DoclingPdfParser(loglevel="fatal")
     config = DecodeConfig(keep_glyphs=keep_glyphs)
-    doc = parser.load(
-        path_or_stream=BytesIO(
-            _build_pdf(
-                glyph_names,
-                include_tounicode,
-                base_font=base_font,
-                text=text,
-            )
+    page = parse_results(
+        _build_pdf(
+            glyph_names,
+            include_tounicode,
+            base_font=base_font,
+            text=text,
         ),
         decode_config=config,
-    )
-    _, page = next(doc.iterate_pages())
+        page_numbers=[1],
+    )[1].get_page()
     return "".join(cell.text for cell in page.textline_cells)
 
 

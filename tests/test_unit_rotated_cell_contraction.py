@@ -1,14 +1,12 @@
 #!/usr/bin/env python
 """Rotation-invariant character adjacency and contraction."""
 
-from io import BytesIO
 from itertools import pairwise
 from math import hypot, sqrt
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf
+from tests.pdf_builder import build_pdf, parse_results
 
 
 def _rotated_text_pdf() -> bytes:
@@ -110,13 +108,7 @@ def _projection_bounds(
 
 
 def test_facing_edges_contract_at_45_degrees():
-    document = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_rotated_text_pdf())
-    )
-    try:
-        _, page = next(document.iterate_pages())
-    finally:
-        document.unload()
+    page = parse_results(_rotated_text_pdf(), page_numbers=[1])[1].get_page()
 
     chars = [cell for cell in page.char_cells if cell.text in "ABCD"]
     assert [cell.text for cell in chars] == list("ABCD")
@@ -144,13 +136,9 @@ def test_facing_edges_contract_at_45_degrees():
 
 
 def test_explicit_space_remains_a_word_boundary():
-    document = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_explicit_space_with_irregular_inner_gap_pdf())
-    )
-    try:
-        _, page = next(document.iterate_pages())
-    finally:
-        document.unload()
+    page = parse_results(
+        _explicit_space_with_irregular_inner_gap_pdf(), page_numbers=[1]
+    )[1].get_page()
 
     words = [cell.text for cell in page.word_cells]
     assert words[-1] == "CD"

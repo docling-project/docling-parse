@@ -24,13 +24,10 @@ none regressed.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import numpy as np
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf, content_stream, render_page
+from tests.pdf_builder import build_pdf, content_stream, parse_results, render_page
 from tests.rendering_regression import coverage_ratio, region_image
 
 TEXT_BOX = (10.0, 60.0, 290.0, 140.0)
@@ -91,9 +88,7 @@ def _parse_chars(font_entries: str, code: str) -> list[str]:
             f"<< /Type /Font /Subtype /Type1 {font_entries} >>",
         ]
     )
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(pdf))
-    _, page = next(doc.iterate_pages())
+    page = parse_results(pdf, page_numbers=[1])[1].get_page()
     return [cell.text for cell in page.char_cells]
 
 

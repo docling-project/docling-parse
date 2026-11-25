@@ -19,7 +19,7 @@ from docling_parse.pdf_parsers import pdf_parser  # type: ignore[import]
 
 from docling_parse import pdf_parsers  # type: ignore[attr-defined]
 from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf, content_stream
+from tests.pdf_builder import build_pdf, content_stream, loaded_page_count
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 
@@ -109,11 +109,8 @@ def test_matches_a_full_load(number_of_pages):
     """The cheap count and the loaded document must never disagree."""
     payload = multi_page_pdf(number_of_pages)
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(payload))
-
     assert pdf_parsers.get_number_of_pages_from_bytesio(BytesIO(payload)) == (
-        doc.number_of_pages()
+        loaded_page_count(payload)
     )
 
 

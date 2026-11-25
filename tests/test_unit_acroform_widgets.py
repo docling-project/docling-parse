@@ -12,7 +12,13 @@ from docling_parse.pdf_parser import (
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import build_pdf, content_stream, parse_page
+from tests.pdf_builder import (
+    build_pdf,
+    content_stream,
+    parse_annotations,
+    parse_page,
+    parse_results,
+)
 
 
 def _form_pdf() -> bytes:
@@ -149,12 +155,11 @@ def _shifted_crop_box_pdf(rotate: int) -> bytes:
 def test_widgets_and_hyperlinks_share_the_text_cells_boundary_frame(
     rotate: int, boundary_type: PdfPageBoundaryType
 ):
-    document = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(_shifted_crop_box_pdf(rotate)),
+    page = parse_results(
+        _shifted_crop_box_pdf(rotate),
         boundary_type=boundary_type,
         decode_config=DecodeConfig(keep_qpdf_warnings=False),
-    )
-    page = document.get_page(1)
+    )[1].get_page()
 
     word = next(c for c in page.word_cells if c.text == "Hello").rect.to_bounding_box()
     (widget,) = page.widgets
@@ -237,10 +242,7 @@ def test_dictionary_keys_that_are_not_utf8_keep_the_form():
     # transcoded from PDFDocEncoding like every other name it cannot read as
     # UTF-8. What matters is that the form loads and the keys stay distinct:
     # replacing the bytes with U+FFFD would merge the two font entries.
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_form_with_gbk_font_keys()), lazy=True
-    )
-    annotations = doc.get_annotations()
+    annotations = parse_annotations(_form_with_gbk_font_keys())
     assert annotations is not None and annotations.form is not None
 
     fonts = annotations.form["/DR"]["/Font"]
@@ -249,4 +251,3 @@ def test_dictionary_keys_that_are_not_utf8_keep_the_form():
         "/" + bytes.fromhex("cbcecce5").decode("latin-1"),
         "/" + bytes.fromhex("cce5cbce").decode("latin-1"),
     ]
-    doc.unload()

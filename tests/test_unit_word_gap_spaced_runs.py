@@ -5,10 +5,7 @@ The space glyphs mark the words; the threshold for the unmarked gaps between
 them is 0.35 neighbouring advances, and rises on a letter-spaced line.
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import simple_page_pdf
+from tests.pdf_builder import parse_results, simple_page_pdf
 
 _HELVETICA = "/Font << /F1 5 0 R >>"
 _HELVETICA_OBJECT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Name /F1 >>"
@@ -21,12 +18,7 @@ def _parse(content: str):
         media_box="[0 0 300 100]",
         extra_objects=[_HELVETICA_OBJECT],
     )
-    document = DoclingPdfParser(loglevel="fatal").load(path_or_stream=BytesIO(pdf))
-    try:
-        _, page = next(document.iterate_pages())
-    finally:
-        document.unload()
-    return page
+    return parse_results(pdf, page_numbers=[1])[1].get_page()
 
 
 def test_letter_spaced_words_with_a_space_glyph_stay_whole():
