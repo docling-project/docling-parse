@@ -37,6 +37,7 @@ originating conversation.
 
 | ID | Date | Decision | Reasoning | Status |
 |----|------|----------|-----------|--------|
+| L16 | 2026-11-25 | Step 1a fix-up round: apply the 6 doc/comment/config fixes from `review/step1a-external-review-validation.md`. `tests/README.md:126-131` says the page-selection tool is **missing** (deleted upstream in `38bf252`, possibly by accident), and its restoration stays open as **Q14**. The fix-up diff gets one read-only Codex review before 1a counts as approved. | User answers to the two validation decisions. The host recommended documenting hand maintenance, and the user chose to keep restoring the tool open instead. | user decision |
 | L15 | 2026-11-25 | Commit trailers: commits `238dc17..8c686ff` keep `Signed-off-by` after `Co-Authored-By` (no history rewrite). From now on, `git commit -s --trailer "Co-Authored-By: …"` so that `Co-Authored-By` is last. | `git commit -s` appends the sign-off last; both trailers are present and correct, so the old order is cosmetic, and a rewrite would change the hashes the step 1a report cites. | user decision |
 | L14 | 2026-11-25 | The host may run the external review gate itself with **Codex (`gpt-6.1-sol`, high)** and **opencode (`curvebender/glm-5-3`)**, read-only only (Codex `-s read-only`, opencode `--agent plan`), from the repo root. Never computer use with Codex. On Codex's 5-hour usage limit, wait for the reset, then retry. Decisions only the user can take still stop the host. Commands are in HOST-PROMPT rule 4. | User directive; both CLIs were tested on a read-only question about this ledger and answered correctly. | user decision |
 | L13 | 2026-11-25 | **Rev 3 of the master plan is approved for implementation; step 1a (plan §12.1, §14 1a) starts.** Fixes the stale ledger header that still called the plan rev 2, under review. | User sign-off, asked by the host at the start of the step 1a host conversation. | user decision |
@@ -128,6 +129,9 @@ Open after the rev 3 review validation (validator recommendation in brackets):
   RHEL 10 has qpdf 11.8.0 vs bundled 12.4.2]
 - **D2** RHEL 10 system-deps CI job as new step 1c, before the rename [yes] → user chose: with packaging, step 2e (L12)
 - **D3** Keep the editor's raw-object inspection (`trailer`, `get_object`, `is_modified`) [yes]
+
+Open after step 1a (L16):
+- **Q14** Restore the regression page-selection tool (removed upstream in `38bf252`; `PINNED_PAGES`/`ALWAYS_KEEP_PAGES` lived only there)? Open; to be decided before 5a (docling-pdf-owned groundtruth).
 
 Open after L11:
 - ~~Q13~~ **Answered 2026-11-25: RHEL 10 only.** The system-library build targets RHEL 10's packaged
