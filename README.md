@@ -7,53 +7,7 @@
 [![Platforms](https://img.shields.io/badge/platform-macos%20|%20linux%20|%20windows-blue)](https://github.com/docling-project/docling-parse/)
 [![License MIT](https://img.shields.io/github/license/docling-project/docling-parse)](https://opensource.org/licenses/MIT)
 
-Simple package to extract text, paths and bitmap images with coordinates from programmatic PDFs. This package is used in the [Docling](https://github.com/docling-project/docling) PDF conversion. Below, we show a few output of the latest parser with char, word and line level output for text, in addition to the extracted paths and bitmap resources.
-
-To do the visualizations yourself, simply run (change `word` into `char` or `line`),
-
-```sh
-uv run python ./docling_parse/visualize.py -i <path-to-pdf-file> -c word --interactive
-```
-
-<table>
-
-  <tr>
-    <th>original</th>
-    <th>char</th>
-    <th>word</th>
-    <th>line</th>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.line.png" alt="screenshot" width="170"/></td>
-  </tr>  
-</table>
+Simple package to extract text, paths and bitmap images with coordinates from programmatic PDFs. This package is used in the [Docling](https://github.com/docling-project/docling) PDF conversion.
 
 ## Quick start
 
@@ -63,48 +17,12 @@ Install the package from PyPI:
 pip install docling-parse
 ```
 
-### Sequential parsing
+### Decode and content configs
 
 `docling-parse` v7 split page parsing into two public configs:
 
 - `DecodeConfig`: how to compute pages. This is fixed when a document is opened.
 - `ContentConfig`: what to keep or materialize per page. This can be overridden per page.
-
-```python
-from docling_core.types.doc.page import TextCellUnit
-from docling_parse.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    DoclingPdfParser,
-)
-
-parser = DoclingPdfParser(loglevel="fatal")
-
-pdf_doc = parser.load(
-    path_or_stream="<path-to-pdf>",
-    decode_config=DecodeConfig(
-        do_sanitization=True,
-        keep_glyphs=False,
-    ),
-    content_config=ContentConfig(
-        char_cells_content_level=ContentLevel.SKIP,
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        shapes_content_level=ContentLevel.SKIP,
-        bitmaps_content_level=ContentLevel.SKIP,
-    ),
-)
-
-for page_no, page in pdf_doc.iterate_pages():
-    print(page_no, len(page.word_cells), len(page.textline_cells))
-
-    for word in page.iterate_cells(unit_type=TextCellUnit.WORD):
-        print(word.rect, word.text)
-
-    image = page.render_as_image(cell_unit=TextCellUnit.WORD)
-    image.show()
-```
 
 Duplicate removal is enabled by default. It removes exact overprints across
 the page and nearby same-line copies before building words and lines. The
@@ -122,22 +40,6 @@ the character pass leaves in place.
 This option is independent of `do_sanitization`. It changes extracted cells;
 the PDF's rendering instructions are preserved.
 The native CLI option to preserve copies is `--do-remove-duplicate-cells=false`.
-
-If you open cheaply and later need richer output, request it per page. When the
-new `content_config` needs entities that were previously skipped, that page is
-re-decoded automatically:
-
-```python
-from docling_parse.pdf_parser import ContentConfig, ContentLevel
-
-page = pdf_doc.get_page(
-    1,
-    content_config=ContentConfig(
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-    ),
-)
-```
 
 ### Clipped text
 
@@ -173,9 +75,8 @@ Typical migration examples:
 
 One semantic change matters: `decode_config` is now fixed when the document or
 threaded batch is opened. If you want richer page output later, override
-`content_config` on `get_page(...)` instead. On the sequential path this may
-re-decode that page; on the threaded path you can only materialize entities the
-batch already computed.
+`content_config` on `result.get_page(...)` instead. You can only materialize
+entities the batch already computed.
 
 ### Parallel parsing (multi-threaded)
 
