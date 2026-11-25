@@ -998,12 +998,6 @@ PYBIND11_MODULE(pdf_parsers, m) {
       pybind11::gil_scoped_release release;
       return doc->get_structure();
     }, pybind11::arg("key"))
-    .def("get_document_timings", [](docling::docling_parser& self, const std::string& key) {
-      auto doc = self.get_document_decoder(key);
-      if(not doc) { throw std::runtime_error("Document key not found: " + key); }
-      pybind11::gil_scoped_release release;
-      return doc->get_document_timings();
-    }, pybind11::arg("key"))
     .def("get_annotations",
 	 [](docling::docling_parser &self, const std::string &key) -> nlohmann::json {
            auto doc = self.get_document_decoder(key);
@@ -1254,11 +1248,6 @@ PYBIND11_MODULE(pdf_parsers, m) {
       auto doc = self.get_document_decoder(key);
       pybind11::gil_scoped_release release;
       return doc->get_structure();
-    }, pybind11::arg("key"))
-    .def("get_document_timings", [](docling::docling_threaded_parser& self, const std::string& key) {
-      auto doc = self.get_document_decoder(key);
-      pybind11::gil_scoped_release release;
-      return doc->get_document_timings();
     }, pybind11::arg("key"))
     .def("get_annotations",
          [](docling::docling_threaded_parser& self, const std::string& key) -> nlohmann::json {
@@ -1535,11 +1524,6 @@ PYBIND11_MODULE(pdf_parsers, m) {
       auto doc = self.get_document_decoder(key);
       pybind11::gil_scoped_release release;
       return doc->get_structure();
-    }, pybind11::arg("key"))
-    .def("get_document_timings", [](docling::docling_threaded_renderer& self, const std::string& key) {
-      auto doc = self.get_document_decoder(key);
-      pybind11::gil_scoped_release release;
-      return doc->get_document_timings();
     }, pybind11::arg("key"))
     .def("get_annotations",
          [](docling::docling_threaded_renderer& self, const std::string& key) -> nlohmann::json {

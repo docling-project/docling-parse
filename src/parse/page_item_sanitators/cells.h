@@ -146,33 +146,6 @@ namespace pdflib
     void sanitize_text(page_item<PAGE_CELLS>& cells,
                        bool do_char_normalization);
 
-    /**
-     * @brief Legacy in-place entry point for word or line contraction.
-     *
-     * Runs the geometry-based contractor and replaces @p cells with either its
-     * word output or its line output. The former numeric tuning parameters no
-     * longer influence the algorithm and are accepted only for source/API
-     * compatibility. New code should call create_word_cells() or
-     * create_line_cells() to state the desired result explicitly.
-     *
-     * @param[in,out] cells Character cells to replace with contracted cells.
-     * @param horizontal_cell_tolerance Deprecated and ignored.
-     * @param enforce_same_font Deprecated and ignored.
-     * @param space_width_factor_for_merge Deprecated and ignored.
-     * @param space_width_factor_for_merge_with_space Deprecated and ignored.
-     * @param block_spaces Selects word cells when true and line cells when
-     * false.
-     *
-     * @par Complexity
-     * Linear in the number of input cells.
-     */
-    void sanitize_bbox(page_item<PAGE_CELLS>& cells,
-                       double horizontal_cell_tolerance,
-                       bool enforce_same_font,
-                       double space_width_factor_for_merge,
-                       double space_width_factor_for_merge_with_space,
-                       bool block_spaces);
-
   private:
     /**
      * @brief A maximal sequence of cells judged to occupy one text line.
@@ -1629,22 +1602,6 @@ namespace pdflib
         remove_overlapping_text_cells(lines, 0.5);
       }
     return lines;
-  }
-
-  inline void page_item_sanitator<PAGE_CELLS>::sanitize_bbox(
-      page_item<PAGE_CELLS>& cells,
-      double horizontal_cell_tolerance,
-      bool enforce_same_font,
-      double space_width_factor_for_merge,
-      double space_width_factor_for_merge_with_space,
-      bool block_spaces)
-  {
-    (void)horizontal_cell_tolerance;
-    (void)enforce_same_font;
-    (void)space_width_factor_for_merge;
-    (void)space_width_factor_for_merge_with_space;
-    contraction_result contracted = contract(cells);
-    cells = block_spaces ? contracted.words : contracted.lines;
   }
 
   inline nlohmann::json page_item_sanitator<PAGE_CELLS>::to_records(
