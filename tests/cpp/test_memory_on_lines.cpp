@@ -502,13 +502,15 @@ void measure(std::string mode, std::string filename, int pause_seconds, const st
     { throw std::runtime_error(document.get_load_error_message()); }
   snapshot("loaded", pause_seconds);
   pdflib::decode_config config;
-  config.do_thread_safe = false;
   config.keep_shapes = mode!="skip-shapes";
   // Preserve other defaults, including sanitization. There are no text/images.
   const auto decode_started = clock_type::now();
-  auto page = document.decode_page(0, config);
+  // The threaded parser's per-page sequence (docling_threaded_parser.h).
+  auto page = document.make_thread_safe_page_decoder(0, config.keep_qpdf_warnings);
+  page->decode_page(config);
+  if(config.create_word_cells) { page->create_word_cells(config); }
+  if(config.create_line_cells) { page->create_line_cells(config); }
   const double decode_work_s = std::chrono::duration<double>(clock_type::now()-decode_started).count();
-  if(not page) { throw std::runtime_error("page decode failed"); }
   const auto& shapes = page->get_instructions().get_shape_instructions();
   std::size_t dash_entries = 0, max_dash = 0, points = 0, subpaths = 0, segments = 0;
   std::size_t geometry_bytes = 0, page_dash_entries = 0;

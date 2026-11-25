@@ -1075,9 +1075,8 @@ namespace docling
                                                   std::int64_t expected_generation,
                                                   bool layout)
   {
-    // Held across the decode, unlike docling_parser::get_page_decoder on its
-    // own: the page index and the snapshot must stay the ones that were
-    // checked. Calls on one editor are serialized by contract.
+    // Held across the decode: the page index and the snapshot must stay the
+    // ones that were checked. Calls on one editor are serialized by contract.
     std::lock_guard<std::recursive_mutex> lock(parser_mutex);
 
     return guarded([this, page, expected_generation, layout]() {
