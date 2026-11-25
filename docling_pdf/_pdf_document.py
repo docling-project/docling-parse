@@ -6,7 +6,7 @@ module holds the Python conveniences they share: opening from a path, bytes or
 a stream, the `pages` sequence, page handles and error translation.
 
 Nothing here imports docling-core, pydantic or PIL, and nothing imports
-`docling_parse.pdf_parser`.
+`docling_pdf.pdf_parser`.
 """
 
 from __future__ import annotations
@@ -20,13 +20,13 @@ from contextlib import contextmanager
 from io import FileIO
 from typing import Any, BinaryIO, NamedTuple, Union, overload
 
-from docling_parse import (
+from docling_pdf import (
     _pdf_images,
     pdf_parsers as _native,  # type: ignore[attr-defined]
 )
-from docling_parse._pdf_output import write_all, write_path
-from docling_parse._pdf_password import input_passwords, output_password
-from docling_parse.pdf_errors import (
+from docling_pdf._pdf_output import write_all, write_path
+from docling_pdf._pdf_password import input_passwords, output_password
+from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,

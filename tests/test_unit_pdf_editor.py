@@ -17,8 +17,8 @@ from types import ModuleType
 
 import pytest
 
-from docling_parse import PdfEditor, PdfExtractionMode
-from docling_parse.pdf_errors import (
+from docling_pdf import PdfEditor, PdfExtractionMode
+from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,
@@ -27,8 +27,8 @@ from docling_parse.pdf_errors import (
     PdfUnsupportedError,
     PdfWriteError,
 )
-from docling_parse.pdf_reader import PdfReader
-from docling_parse.pdf_writer import PdfWriter
+from docling_pdf.pdf_reader import PdfReader
+from docling_pdf.pdf_writer import PdfWriter
 from tests.outline_fixtures import build_destination_kinds
 from tests.pdf_builder import simple_page_pdf
 from tests.test_unit_acroform_widgets import _form_pdf
@@ -2477,10 +2477,10 @@ def test_imports_stay_free_of_heavy_dependencies():
     or PIL: they are importable in a process that has none of them loaded."""
     script = (
         "import sys\n"
-        "import docling_parse\n"
-        "from docling_parse import PdfReader, PdfWriter, PdfEditor\n"
+        "import docling_pdf\n"
+        "from docling_pdf import PdfReader, PdfWriter, PdfEditor\n"
         "heavy = [m for m in ('docling_core', 'pydantic', 'PIL', "
-        "'docling_parse.pdf_parser') if m in sys.modules]\n"
+        "'docling_pdf.pdf_parser') if m in sys.modules]\n"
         "print(','.join(heavy))\n"
     )
     result = subprocess.run(
@@ -2490,6 +2490,6 @@ def test_imports_stay_free_of_heavy_dependencies():
 
 
 def test_load_errors_are_the_parser_s_classes():
-    from docling_parse import pdf_parser
+    from docling_pdf import pdf_parser
 
     assert pdf_parser.PdfLoadError is PdfLoadError

@@ -12,7 +12,7 @@ from contextlib import suppress
 from io import FileIO
 from typing import BinaryIO
 
-from docling_parse.pdf_errors import PdfEditErrorCategory, PdfWriteError
+from docling_pdf.pdf_errors import PdfEditErrorCategory, PdfWriteError
 
 _UNSUPPORTED = {errno.ENOTSUP, errno.EOPNOTSUPP}
 

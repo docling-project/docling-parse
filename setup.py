@@ -13,13 +13,13 @@ class BinaryDistribution(Distribution):
         return True
 
 setup(
-    packages=find_packages(include=["docling_parse", "docling_parse.*"]),
+    packages=find_packages(include=["docling_pdf", "docling_pdf.*"]),
     distclass=BinaryDistribution,
     cmdclass={"build_py": CustomBuildPy},
     zip_safe=False,
     include_package_data=True,
     package_data={
-        "docling_parse": [
+        "docling_pdf": [
             "*.so", "*.pyd", "*.dll",
             "pdf_resources/*",
         ],

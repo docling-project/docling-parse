@@ -14,7 +14,7 @@ test_unit_cmap_encoding.py, so each test reads as the /ToUnicode map it is
 about.
 """
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import (
     build_pdf,
     content_stream,

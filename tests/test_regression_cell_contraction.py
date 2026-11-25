@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import parse_results
 
 DATA = Path(__file__).parent / "data" / "regression"

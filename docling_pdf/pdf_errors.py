@@ -1,8 +1,8 @@
 """Exceptions raised by docling-parse when a PDF cannot be loaded or edited.
 
 This module imports nothing but the standard library, so the reader, writer
-and editor can raise the same load errors as `docling_parse.pdf_parser`
-without importing docling-core or pydantic. `docling_parse.pdf_parser`
+and editor can raise the same load errors as `docling_pdf.pdf_parser`
+without importing docling-core or pydantic. `docling_pdf.pdf_parser`
 re-exports the load errors under their former names.
 """
 

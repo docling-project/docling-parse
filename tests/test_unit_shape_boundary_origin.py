@@ -16,7 +16,7 @@ from io import BytesIO
 
 from docling_core.types.doc.page import TextCellUnit
 
-from docling_parse.pdf_parser import DoclingThreadedPdfParser, ThreadedPdfParserConfig
+from docling_pdf.pdf_parser import DoclingThreadedPdfParser, ThreadedPdfParserConfig
 from tests.pdf_builder import build_pdf, content_stream
 
 # Media box 400x300 at the origin, crop box 300x200 at (50, 40). The word

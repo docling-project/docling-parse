@@ -24,9 +24,9 @@ from docling_core.types.doc.page import (
     TextCell,
     TextCellUnit,
 )
-from docling_parse.pdf_parsers import get_number_of_pages  # type: ignore[import]
+from docling_pdf.pdf_parsers import get_number_of_pages  # type: ignore[import]
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,

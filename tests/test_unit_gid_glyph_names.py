@@ -16,7 +16,7 @@ These tests build the PDFs in memory: a Type1 font whose /Differences maps
 codes 0x41-0x43 to gid-style names, drawn as the string (ABC).
 """
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import parse_results
 
 _TOUNICODE = (

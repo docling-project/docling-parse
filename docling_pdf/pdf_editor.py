@@ -3,7 +3,7 @@
 PdfReader and PdfWriter support migration from pypdf.
 
 ```python
-from docling_parse.pdf_editor import PdfEditor
+from docling_pdf.pdf_editor import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     print(editor.metadata, editor.extract_text(page_no=1))
@@ -22,8 +22,8 @@ from collections.abc import Iterable, Sequence
 from enum import Enum
 from typing import Any, BinaryIO, Literal
 
-from docling_parse import pdf_parsers as _native  # type: ignore[attr-defined]
-from docling_parse._pdf_document import (
+from docling_pdf import pdf_parsers as _native  # type: ignore[attr-defined]
+from docling_pdf._pdf_document import (
     _ANY_GENERATION,
     _UNSET,
     STANDARD_FONTS,
@@ -38,7 +38,7 @@ from docling_parse._pdf_document import (
     _PdfDocument,
     _PdfEditing,
 )
-from docling_parse.pdf_errors import (
+from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,

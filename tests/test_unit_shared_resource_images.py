@@ -68,7 +68,7 @@ def _shared_resources_pdf() -> bytes:
 
 @pytest.mark.skipif(not STATUS.exists(), reason="reads VmRSS from /proc")
 def test_pages_that_do_not_draw_a_shared_image_do_not_hold_its_pixels():
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DecodeConfig,
         DoclingThreadedPdfParser,
         ThreadedPdfParserConfig,

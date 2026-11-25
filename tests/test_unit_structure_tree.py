@@ -7,7 +7,7 @@ layout attribute, a link annotation referenced through /OBJR, and a pagination
 artifact. Every construct the reader has to resolve appears once.
 """
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     PdfMarkedContentRef,
     PdfObjectRef,
     PdfStructureElement,

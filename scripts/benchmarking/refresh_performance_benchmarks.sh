@@ -319,7 +319,7 @@ snapshot = Path(snapshot_download(
 root = snapshot / "pdf"
 docling_only = sys.argv[5] == "-1"
 if docling_only:
-    from docling_parse import pdf_parsers
+    from docling_pdf import pdf_parsers
 
     pdf_parsers.set_loglevel("fatal")
 else:
@@ -357,7 +357,7 @@ def git(*args):
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
-extension = importlib.util.find_spec("docling_parse.pdf_parsers").origin
+extension = importlib.util.find_spec("docling_pdf.pdf_parsers").origin
 header = Path("externals/include/qpdf/DLL.h").read_text()
 qpdf = re.search(r'^#\s*define QPDF_VERSION "([^"+]+)"', header, re.M).group(1)
 metadata = {

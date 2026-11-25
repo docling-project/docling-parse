@@ -98,17 +98,17 @@ default-groups = "all"
 include-package-data = true
 
 [tool.setuptools.packages.find]
-where = [".", "docling_parse*"]
-include = ["docling_parse*"]
+where = [".", "docling_pdf*"]
+include = ["docling_pdf*"]
 
 [tool.setuptools.package-data]
-"docling_parse" = [
+"docling_pdf" = [
     "*.so", "*.pyd", "*.dll",
     "pdf_resources/*"
 ]
 
 [tool.setuptools.exclude-package-data]
-"docling_parse" = ["*.pyc", "__pycache__"]
+"docling_pdf" = ["*.pyc", "__pycache__"]
 
 [tool.ruff]
 target-version = "py310"

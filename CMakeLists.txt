@@ -1,7 +1,7 @@
 # cmake_minimum_required(VERSION 3.12..3.26)
 cmake_minimum_required(VERSION 3.12)
 
-project(docling_parse VERSION 1.0.0 LANGUAGES CXX C)
+project(docling_pdf VERSION 1.0.0 LANGUAGES CXX C)
 #set(CMAKE_VERBOSE_MAKEFILE off)
 
 message(STATUS "cmake osx-deployment: " ${CMAKE_OSX_DEPLOYMENT_TARGET})
@@ -43,7 +43,7 @@ if(NOT "${TOPLEVEL_PREFIX_PATH}/cmake" IN_LIST CMAKE_MODULE_PATH)
 endif()
 
 if(NOT DEFINED CMAKE_PDF_DATA_DIR)
-    set(CMAKE_PDF_DATA_DIR "${TOPLEVEL_PREFIX_PATH}/docling_parse/pdf_resources")
+    set(CMAKE_PDF_DATA_DIR "${TOPLEVEL_PREFIX_PATH}/docling_pdf/pdf_resources")
 endif()
 
 set(ENV_ARCH $ENV{CIBW_ARCHS})
@@ -284,4 +284,4 @@ endif()
 # ***  Install  ***
 # *****************
 
-install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_parse")
+install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")

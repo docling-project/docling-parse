@@ -83,7 +83,7 @@ entities the batch already computed.
 Parse one or more PDFs in parallel with backpressure:
 
 ```python
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
@@ -163,7 +163,7 @@ Use `PdfEditor` for PDF inspection, text extraction, editing and output.
 Its methods take named arguments and one-based page numbers.
 
 ```python
-from docling_parse import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, PdfExtractionMode
 
 with PdfEditor(source="document.pdf") as editor:
     print(editor.page_count(), editor.metadata.get("Title"))

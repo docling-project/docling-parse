@@ -36,7 +36,7 @@ from typing import Dict, List
 from _common import TASK_RENDER, PageRow, ensure_parent_dir, read_page_rows
 from tabulate import tabulate
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
@@ -343,9 +343,9 @@ def analyze_pages_threaded(
     and the timings are the page decoder's own. One worker keeps the per-page
     timings free of contention.
     """
-    from docling_parse.pdf_parsers import RenderConfig  # type: ignore[import]
+    from docling_pdf.pdf_parsers import RenderConfig  # type: ignore[import]
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         ThreadedPdfParserConfig,
     )

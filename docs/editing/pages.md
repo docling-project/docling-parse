@@ -12,7 +12,7 @@ Editor. Streams you provide are read and remain open. Passwords are supplied
 when opening; there is no separate `decrypt()` step.
 
 ```python
-from docling_parse import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, PdfExtractionMode
 
 with PdfEditor(source="document.pdf") as editor:
     first = editor.get_page(page_no=1)
@@ -36,7 +36,7 @@ the media box, and the other three boxes default to the crop box.
 ## Assemble or split
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor() as editor:
     editor.append(source="document.pdf", page_nos=[1, 3])
@@ -52,7 +52,7 @@ Omit `before_page_no` to append at the end; insertion accepts 1 through
 The compatibility methods use pypdf's argument order:
 
 ```python
-from docling_parse import PdfWriter
+from docling_pdf import PdfWriter
 
 with PdfWriter() as writer:
     writer.append("document.pdf", pages=[0, 2])
@@ -74,7 +74,7 @@ Nonempty pypdf `excluded_fields` and `excluded_keys` arguments are unsupported.
 ## Clone and change an existing document
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.rotate_page(page_no=1, angle=90)
@@ -108,7 +108,7 @@ and nulls the removed page object.
 ## Transform pages
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.scale_page(page_no=1, sx=0.5, sy=0.5)
@@ -135,7 +135,7 @@ raise `PdfStaleHandleError`; they do not silently follow a different page.
 ## Stamps and watermarks
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="stamp.pdf") as stamp, PdfEditor(source="document.pdf") as editor:
     overlay = stamp.get_page(page_no=1)

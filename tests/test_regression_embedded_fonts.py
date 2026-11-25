@@ -14,12 +14,12 @@ font programs:
 
 from io import BytesIO
 
-from docling_parse.pdf_parsers import (  # type: ignore[import]
+from docling_pdf.pdf_parsers import (  # type: ignore[import]
     DecodePageConfig as _DecodePageConfig,
 )
 from PIL import Image as PILImage
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DecodeConfig,
     DoclingThreadedPdfParser,
     RenderConfig,

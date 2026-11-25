@@ -17,8 +17,8 @@ from io import BytesIO
 
 import pytest
 
-from docling_parse import pdf_parsers  # type: ignore[attr-defined]
-from docling_parse.pdf_parser import (
+from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
+from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     PdfLoadError,
     PdfLoadErrorCategory,

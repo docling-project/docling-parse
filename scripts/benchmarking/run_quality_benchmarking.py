@@ -153,7 +153,7 @@ def scheduled_pages(
         if page_numbers is None and known_page_counts is not None:
             page_numbers = list(range(1, known_page_counts[pdf_path] + 1))
         if page_numbers is None:
-            from docling_parse import pdf_parsers  # type: ignore[attr-defined]
+            from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
 
             pdf_parsers.set_loglevel("fatal")
             count = pdf_parsers.get_number_of_pages(str(pdf_path))
@@ -264,7 +264,7 @@ class DoclingPageDecode:
         if self._decoded:
             return
 
-        from docling_parse.pdf_parser import (
+        from docling_pdf.pdf_parser import (
             ContentConfig,
             ContentLevel,
             DoclingThreadedPdfParser,
@@ -308,7 +308,7 @@ class DoclingPageDecode:
 
 
 def build_docling_render_config(options: DoclingRenderOptions):
-    from docling_parse.pdf_parser import RenderConfig
+    from docling_pdf.pdf_parser import RenderConfig
 
     render_config = RenderConfig()
     render_config.scale = options.scale
@@ -317,28 +317,28 @@ def build_docling_render_config(options: DoclingRenderOptions):
         render_config.render_shapes = options.render_shapes
     elif not options.render_shapes:
         raise RuntimeError(
-            "This docling_parse build does not expose RenderConfig.render_shapes; "
+            "This docling_pdf build does not expose RenderConfig.render_shapes; "
             "rebuild the extension before using --no-docling-render-shapes."
         )
     if hasattr(render_config, "render_shadings"):
         render_config.render_shadings = options.render_shadings
     elif not options.render_shadings:
         raise RuntimeError(
-            "This docling_parse build does not expose RenderConfig.render_shadings; "
+            "This docling_pdf build does not expose RenderConfig.render_shadings; "
             "rebuild the extension before using --no-docling-render-shadings."
         )
     if hasattr(render_config, "render_non_rect_clip_masks"):
         render_config.render_non_rect_clip_masks = options.render_non_rect_clip_masks
     elif not options.render_non_rect_clip_masks:
         raise RuntimeError(
-            "This docling_parse build does not expose "
+            "This docling_pdf build does not expose "
             "RenderConfig.render_non_rect_clip_masks; rebuild the extension before "
             "using --no-docling-render-non-rect-clip-masks."
         )
     return render_config
 
 
-def render_docling_parse(
+def render_docling_pdf(
     pdf_path: Path,
     page_number: int,
     scale: float,
@@ -380,7 +380,7 @@ def render_pdfium(pdf_path: Path, page_number: int, scale: float) -> Image.Image
     return render_pypdfium_page(pdf_path, page_number, scale=scale).convert("RGBA")
 
 
-def text_docling_parse(pdf_path: Path, page_number: int) -> str:
+def text_docling_pdf(pdf_path: Path, page_number: int) -> str:
     return DoclingPageDecode(pdf_path, page_number, DoclingRenderOptions()).text()
 
 
@@ -453,13 +453,13 @@ def text_pypdf(pdf_path: Path, page_number: int) -> str:
 
 
 RENDERERS: dict[str, RenderFn] = {
-    "docling-parse": render_docling_parse,
+    "docling-parse": render_docling_pdf,
     "pypdfium2": render_pdfium,
     "pymupdf": render_pymupdf,
 }
 
 TEXT_PARSERS: dict[str, TextFn] = {
-    "docling-parse": text_docling_parse,
+    "docling-parse": text_docling_pdf,
     "pypdfium2": text_pypdfium2,
     "pymupdf": text_pymupdf,
     "pdfplumber": text_pdfplumber,
@@ -546,7 +546,7 @@ def compare_render(
         if name == "docling-parse":
             if docling_decode is not None:
                 return docling_decode.image()
-            return render_docling_parse(
+            return render_docling_pdf(
                 page.pdf_path,
                 page.page_number,
                 scale,

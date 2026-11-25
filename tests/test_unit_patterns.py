@@ -465,7 +465,7 @@ def _text_cell_pattern_page() -> bytes:
 
 
 def _textline_texts(pdf_bytes: bytes, *, keep_shapes: bool) -> list[str]:
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel
+    from docling_pdf.pdf_parser import ContentConfig, ContentLevel
 
     config = ContentConfig(
         char_cells_content_level=ContentLevel.COMPUTE,
@@ -512,7 +512,7 @@ def test_tiling_lattice_is_not_replayed_when_shapes_are_skipped():
 
 def _parse_shapes(pdf_bytes: bytes):
     """Parse one page with shapes materialised and return its shape items."""
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel
+    from docling_pdf.pdf_parser import ContentConfig, ContentLevel
 
     config = ContentConfig(
         char_cells_content_level=ContentLevel.COMPUTE,
@@ -635,7 +635,7 @@ def test_pattern_cell_that_paints_with_itself_terminates():
 
 def _parse_bitmaps(pdf_bytes: bytes):
     """Parse one page with bitmaps materialised and return its bitmap items."""
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel
+    from docling_pdf.pdf_parser import ContentConfig, ContentLevel
 
     config = ContentConfig(
         char_cells_content_level=ContentLevel.COMPUTE,

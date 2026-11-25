@@ -10,7 +10,7 @@
 namespace pdflib
 {
   // Why a document could not be loaded. The strings cross into Python as
-  // docling_parse.pdf_parser.PdfLoadErrorCategory, so they change together.
+  // docling_pdf.pdf_parser.PdfLoadErrorCategory, so they change together.
   namespace load_error
   {
     constexpr const char* PASSWORD    = "password";    // encrypted; password missing or wrong

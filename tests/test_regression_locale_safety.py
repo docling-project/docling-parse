@@ -510,14 +510,14 @@ class TestPythonLocaleGuard:
 
     @requires_comma_locale
     def test_import_resets_numeric_locale(self):
-        """Importing docling_parse must ensure LC_NUMERIC uses '.' separator."""
+        """Importing docling_pdf must ensure LC_NUMERIC uses '.' separator."""
         # Set hostile locale first
         locale.setlocale(locale.LC_NUMERIC, COMMA_LOCALE)
 
         # Re-trigger the guard (it runs at import time, but we can call it)
-        import docling_parse
+        import docling_pdf
 
-        docling_parse._ensure_safe_numeric_locale()
+        docling_pdf._ensure_safe_numeric_locale()
 
         conv = locale.localeconv()
         assert conv["decimal_point"] == ".", (
@@ -531,9 +531,9 @@ class TestPythonLocaleGuard:
         """The guard must not change anything when LC_NUMERIC is already safe."""
         locale.setlocale(locale.LC_NUMERIC, "C")
 
-        import docling_parse
+        import docling_pdf
 
-        docling_parse._ensure_safe_numeric_locale()
+        docling_pdf._ensure_safe_numeric_locale()
 
         # Should still be C or equivalent
         conv = locale.localeconv()

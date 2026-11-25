@@ -15,7 +15,7 @@ writing mode decides, and it is visible without resolving a single glyph.
 from io import BytesIO
 from typing import List
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DecodeConfig,
     DoclingThreadedPdfParser,
     RenderConfig,

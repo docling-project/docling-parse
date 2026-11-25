@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     PdfLoadError,
     RenderConfig,
@@ -151,7 +151,7 @@ def test_destroy_after_cancelling_one_document(pdf_bytes: bytes, mode: str) -> N
     code = """
 import sys
 from io import BytesIO
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser, RenderConfig, ThreadedPdfParserConfig,
 )
 

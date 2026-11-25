@@ -5,7 +5,7 @@
 ## Inspect annotations
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     for annotation in editor.get_page(page_no=1).annotations:
@@ -21,7 +21,7 @@ inspection view. Changing the dictionary does not change the document.
 ## Add comments and links
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_uri(
@@ -48,7 +48,7 @@ A URI link has no border unless `border` is supplied to `add_uri`.
 ## Remove or flatten
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="annotated.pdf") as editor:
     editor.remove_links()
@@ -70,7 +70,7 @@ the named Editor operations return removal counts.
 ## Embedded files
 
 ```python
-from docling_parse import PdfEditor, PdfReader
+from docling_pdf import PdfEditor, PdfReader
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_attachment(
@@ -99,7 +99,7 @@ Neither currently returns pypdf's live `EmbeddedFile` object.
 ## JavaScript as data
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_js(javascript="this.print({bUI: true});", name="print")

@@ -27,7 +27,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw, ImageFont
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     RenderConfig,
     ThreadedPdfParserConfig,

@@ -27,7 +27,7 @@ from matplotlib.figure import Figure
 from pypdf import PdfReader
 from run_quality_benchmarking import resolve_quality_pdf_inputs, scheduled_pages
 
-from docling_parse import PdfEditor, PdfExtractionMode, pdf_parsers
+from docling_pdf import PdfEditor, PdfExtractionMode, pdf_parsers
 from tests.constants import (
     HF_DATASET_REPO_ID,
     HF_DATASET_REVISION,

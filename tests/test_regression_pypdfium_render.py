@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from docling_parse.pdf_parser import RenderConfig
+from docling_pdf.pdf_parser import RenderConfig
 from tests.constants import PARSER_PAGE_RESTRICTIONS
 from tests.rendering_regression import (
     RENDER_VISUALIZATION_FOLDER,

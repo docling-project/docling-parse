@@ -37,7 +37,7 @@ namespace docling
   bool docling_resources::set_resources_path()
   {
     // Get the module object of your package
-    PyObject* myPackageModule = PyImport_ImportModule("docling_parse");
+    PyObject* myPackageModule = PyImport_ImportModule("docling_pdf");
     
     // Get the filename object of the module
     PyObject* filenameObj = PyModule_GetFilenameObject(myPackageModule);

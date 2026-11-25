@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 from docling_core.types.doc.page import PdfPageBoundaryType, PdfWidget
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DecodeConfig,
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,

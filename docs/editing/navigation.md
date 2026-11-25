@@ -5,7 +5,7 @@
 ## Inspect navigation
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     print(editor.outline)
@@ -28,7 +28,7 @@ renumber objects. The dictionaries are inspection results, not live PDF objects.
 ## Create and edit bookmarks
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     chapter = editor.add_outline_item(title="Chapter 1", page_no=1)
@@ -67,7 +67,7 @@ unsupported. Use the named editor methods for URL targets and direct
 ## Generate contents pages
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_outline_item(title="Introduction", page_no=1)
@@ -93,7 +93,7 @@ import a designed contents page and add links separately.
 This example uses a document with at least five pages.
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.set_page_label(first_page_no=1, last_page_no=2, style="/r", start=1)

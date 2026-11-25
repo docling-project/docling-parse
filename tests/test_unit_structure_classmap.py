@@ -7,7 +7,7 @@ from io import BytesIO
 
 import pytest
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     PdfStructure,
     ThreadedPdfParserConfig,

@@ -10,7 +10,7 @@ from io import BytesIO
 
 from docling_core.types.doc.page import SegmentedPdfPage
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )

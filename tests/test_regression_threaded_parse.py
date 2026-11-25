@@ -9,7 +9,7 @@ import pytest
 from docling_core.types.doc.base import CoordOrigin
 from docling_core.types.doc.page import PdfPageBoundaryType, SegmentedPdfPage
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,

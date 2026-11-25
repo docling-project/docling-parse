@@ -13,7 +13,7 @@ These tests build the PDFs in memory: a simple TrueType font, text bytes
 on the variant — omits the ligature entry for 0x23.
 """
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import parse_results
 
 

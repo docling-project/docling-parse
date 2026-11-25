@@ -17,7 +17,7 @@ from io import BytesIO
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingThreadedPdfParser
+from docling_pdf.pdf_parser import DoclingThreadedPdfParser
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 

@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-import docling_parse
+import docling_pdf
 from tests.pdf_builder import build_pdf, loaded_page_count
 
 CONTENT = "BT /F1 12 Tf 72 720 Td (Title Case Workers) Tj ET"
@@ -45,14 +45,14 @@ _PARSE_WITH_RELOCATED_PACKAGE = textwrap.dedent(
     from io import BytesIO
     from pathlib import Path
 
-    import docling_parse
-    from docling_parse.pdf_parser import (
+    import docling_pdf
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         RenderConfig,
         ThreadedPdfParserConfig,
     )
 
-    assert Path(docling_parse.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
+    assert Path(docling_pdf.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
     source = BytesIO(sys.stdin.buffer.read())
     parser = DoclingThreadedPdfParser(
         parser_config=ThreadedPdfParserConfig(
@@ -79,7 +79,7 @@ _RENDER_ONE_PAGE = textwrap.dedent(
     import sys
     from io import BytesIO
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         RenderConfig,
         ThreadedPdfParserConfig,
@@ -157,10 +157,10 @@ def test_parse_from_non_ascii_package_directory(
 ) -> None:
     """An ordinary installation path must not prevent reading bundled resources."""
     package_root = tmp_path / dir_name
-    package_dir = Path(docling_parse.__file__).resolve().parent
+    package_dir = Path(docling_pdf.__file__).resolve().parent
     shutil.copytree(
         package_dir,
-        package_root / "docling_parse",
+        package_root / "docling_pdf",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     # A fresh process avoids reusing the original extension's global resources.
@@ -188,7 +188,7 @@ def test_parse_from_non_ascii_package_directory(
 def _render_in_fresh_process(
     cwd: Path, **env_overrides: str
 ) -> subprocess.CompletedProcess:
-    package_root = Path(docling_parse.__file__).resolve().parent.parent
+    package_root = Path(docling_pdf.__file__).resolve().parent.parent
     env = {**os.environ, **env_overrides}
     env["PYTHONPATH"] = os.pathsep.join(
         filter(None, [str(package_root), env.get("PYTHONPATH")])

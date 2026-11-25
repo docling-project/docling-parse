@@ -17,7 +17,7 @@ from pathlib import Path
 
 from _performance_memory import peak_bytes
 
-from docling_parse import PdfEditor, pdf_parsers
+from docling_pdf import PdfEditor, pdf_parsers
 
 WORKLOADS = (
     "delete",

@@ -5,7 +5,7 @@
 ## Draw text
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.draw_text(
@@ -41,7 +41,7 @@ replacement and truncation policy for unsupported or long titles.
 ## Export existing page images
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     for index, image in enumerate(editor.get_page(page_no=1).images):
@@ -70,7 +70,7 @@ Failed decoding can produce an empty `data` value.
 ## Create PDFs from images
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor.from_images(
     images=["scan-1.jpg", "scan-2.png"], page_size="A4", margin=36

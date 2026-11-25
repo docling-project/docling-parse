@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from docling_parse._pdf_document import (
+from docling_pdf._pdf_document import (
     _UNSET,
     PdfEditablePage,
     PdfPage,
@@ -18,7 +18,7 @@ from docling_parse._pdf_document import (
     _PdfDocument,
     _PdfEditing,
 )
-from docling_parse.pdf_errors import (
+from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,

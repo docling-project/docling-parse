@@ -17,7 +17,7 @@ These tests build the PDFs in memory: base-14 Helvetica for regular text plus
 a non-embedded TrueType 'caron' font whose only code 0x4D has zero advance.
 """
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import parse_results
 
 # UTF-16BE hex string for 'š' (U+0161)

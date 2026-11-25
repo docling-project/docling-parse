@@ -18,7 +18,7 @@ from __future__ import annotations
 import pytest
 from docling_core.types.doc.page import PdfTextCell
 
-from docling_parse.pdf_parser import ContentConfig, ContentLevel, DecodeConfig
+from docling_pdf.pdf_parser import ContentConfig, ContentLevel, DecodeConfig
 from tests.pdf_builder import parse_page, parse_results, simple_page_pdf
 
 ROWS = [

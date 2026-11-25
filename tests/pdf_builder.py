@@ -129,7 +129,7 @@ def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
     """
     from io import BytesIO
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DecodeConfig,
         DoclingThreadedPdfParser,
         RenderConfig,
@@ -185,7 +185,7 @@ def parse_results(
 
     from docling_core.types.doc.page import PdfPageBoundaryType
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         ThreadedPdfParserConfig,
     )
@@ -215,7 +215,7 @@ def loaded_page_count(source, *, password: str | None = None) -> int:
     """
     from io import BytesIO
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         ThreadedPdfParserConfig,
     )
@@ -237,7 +237,7 @@ def parse_annotations(source, *, password: str | None = None):
     through the threaded parser without decoding a page."""
     from io import BytesIO
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         ThreadedPdfParserConfig,
     )
@@ -258,7 +258,7 @@ def parse_page(
     pdf_bytes: bytes, *, page_no: int = 1, do_char_normalization: bool = True
 ):
     """Parse one page of an in-memory PDF without rendering it."""
-    from docling_parse.pdf_parser import DecodeConfig
+    from docling_pdf.pdf_parser import DecodeConfig
 
     results = parse_results(
         pdf_bytes,

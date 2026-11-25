@@ -28,7 +28,7 @@ import pytest
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
 from docling_core.types.doc.page import TextCellUnit
 
-from docling_parse.pdf_parser import DoclingThreadedPdfParser, ThreadedPdfParserConfig
+from docling_pdf.pdf_parser import DoclingThreadedPdfParser, ThreadedPdfParserConfig
 from tests.pdf_builder import build_pdf, content_stream, stream_object
 
 MEDIA_BOX = (0.0, 0.0, 400.0, 300.0)

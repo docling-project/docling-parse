@@ -11,7 +11,7 @@ class resource_utils
 {
 public:
 
-  const static inline std::filesystem::path package_name = "docling_parse";
+  const static inline std::filesystem::path package_name = "docling_pdf";
   const static inline std::filesystem::path resources_relative_path = "pdf_resources";
 
 public:

@@ -11,8 +11,8 @@ from threading import Event
 import pypdf
 import pytest
 
-from docling_parse import PdfEditor, PdfReader, PdfWriter, _pdf_images
-from docling_parse.pdf_errors import PdfEditError, PdfStaleHandleError
+from docling_pdf import PdfEditor, PdfReader, PdfWriter, _pdf_images
+from docling_pdf.pdf_errors import PdfEditError, PdfStaleHandleError
 from tests.pdf_builder import build_pdf, content_stream, stream_object
 from tests.test_unit_pdf_editor import (
     BLUE,
@@ -338,8 +338,8 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
     program = textwrap.dedent(
         """
         import sys
-        from docling_parse import PdfEditor
-        from docling_parse.pdf_parser import (
+        from docling_pdf import PdfEditor
+        from docling_pdf.pdf_parser import (
             DoclingThreadedPdfParser,
             ThreadedPdfParserConfig,
         )
@@ -372,8 +372,8 @@ def test_blocked_editor_getter_releases_the_gil(tmp_path, getter):
         from threading import Event, Thread
         from time import sleep
 
-        from docling_parse import PdfEditor
-        from docling_parse.pdf_errors import PdfLoadError
+        from docling_pdf import PdfEditor
+        from docling_pdf.pdf_errors import PdfLoadError
 
         editor = PdfEditor()
         loading, querying, queried, heartbeat = Event(), Event(), Event(), Event()

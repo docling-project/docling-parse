@@ -1,7 +1,7 @@
 """PdfReader: read-only PDF inspection for pypdf migration.
 
 ```python
-from docling_parse.pdf_reader import PdfReader
+from docling_pdf.pdf_reader import PdfReader
 
 with PdfReader("document.pdf") as reader:
     print(len(reader.pages), reader.metadata.get("Title"))
@@ -12,9 +12,9 @@ with PdfReader("document.pdf") as reader:
 
 from __future__ import annotations
 
-from docling_parse import pdf_parsers as _native  # type: ignore[attr-defined]
-from docling_parse._pdf_compat import _PdfReaderCompat
-from docling_parse._pdf_document import (
+from docling_pdf import pdf_parsers as _native  # type: ignore[attr-defined]
+from docling_pdf._pdf_compat import _PdfReaderCompat
+from docling_pdf._pdf_document import (
     PdfBox,
     PdfImage,
     PdfPage,

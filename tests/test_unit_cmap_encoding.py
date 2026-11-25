@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import build_pdf, content_stream, parse_results, stream_object
 
 FONT_SIZE = 20

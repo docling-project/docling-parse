@@ -91,8 +91,8 @@ from PIL import Image
 from rtree import index
 from tqdm import tqdm
 
-from docling_parse import pdf_parsers  # type: ignore[attr-defined]
-from docling_parse.pdf_parser import (
+from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
+from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
@@ -1180,9 +1180,9 @@ def git_state(path):
 def provenance():
     import docling_core
 
-    import docling_parse.pdf_parser as parser_module
+    import docling_pdf.pdf_parser as parser_module
 
-    extension = importlib.import_module("docling_parse.pdf_parsers")
+    extension = importlib.import_module("docling_pdf.pdf_parsers")
     pdfium_spec = importlib.util.find_spec("pypdfium2")
 
     packages = {}

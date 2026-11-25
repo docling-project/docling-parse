@@ -13,7 +13,7 @@ from docling_core.types.doc.base import BoundingBox, CoordOrigin
 from docling_core.types.doc.page import SegmentedPdfPage
 from PIL import Image as PILImage
 
-from docling_parse.pdf_parser import (
+from docling_pdf.pdf_parser import (
     DecodeConfig,
     DoclingThreadedPdfParser,
     RenderConfig,

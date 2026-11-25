@@ -7,7 +7,7 @@ It decodes the page's text, shapes, images and available widget appearances,
 then returns a Pillow image.
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     page_image = editor.render_page(page_no=1, scale=2.0)
@@ -21,7 +21,7 @@ one pixel per PDF point, or 72 dpi at the usual `UserUnit=1`.
 ## Preview unsaved edits
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.rotate_page(page_no=1, angle=90)
@@ -47,7 +47,7 @@ Images are in `RGBA` mode. Save PNG directly; convert for formats that do
 not accept alpha:
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.render_page(page_no=1).convert("RGB").save("page-1.jpg")

@@ -7,7 +7,7 @@
 The inspection example assumes the form has a field named `name`.
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="form.pdf") as editor:
     fields = editor.get_fields()
@@ -62,7 +62,7 @@ but non-default subtree traversal is unsupported.
 This example creates a new one-page form:
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor() as editor:
     editor.add_blank_page(width=595, height=842)
@@ -116,7 +116,7 @@ not exposed.
 ## Fill and update
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="created-form.pdf") as editor:
     editor.update_form_field_values(
@@ -162,7 +162,7 @@ Flattening paints the widgets into page content and removes the interactive
 form fields.
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="filled.pdf") as editor:
     editor.update_form_field_values(fields={"full_name": "Grace Hopper"}, flatten=True)

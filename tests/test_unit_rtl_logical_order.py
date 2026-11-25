@@ -9,7 +9,7 @@ previous one. The painted glyphs abut exactly, but the cursor runs backwards.
 
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig
+from docling_pdf.pdf_parser import DecodeConfig
 from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)

@@ -160,7 +160,7 @@ def filter_pdf_selection(pdf_paths: List[Path], selection: str) -> List[Path]:
 
 def page_counts(pdf_paths: List[Path]) -> List[Tuple[Path, int]]:
     """Count pages per PDF without loading it; unreadable PDFs are left out."""
-    from docling_parse import pdf_parsers  # type: ignore[attr-defined]
+    from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
 
     pdf_parsers.set_loglevel("fatal")
     counts: List[Tuple[Path, int]] = []
@@ -456,7 +456,7 @@ def _materializes_page_data(materialization_options: dict[str, bool]) -> bool:
 
 
 def _decode_config():
-    from docling_parse.pdf_parser import DecodeConfig
+    from docling_pdf.pdf_parser import DecodeConfig
 
     return DecodeConfig()
 
@@ -464,7 +464,7 @@ def _decode_config():
 def _content_config(
     decode_options: dict[str, bool], materialization_options: dict[str, bool]
 ):
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel
+    from docling_pdf.pdf_parser import ContentConfig, ContentLevel
 
     def _level(keep: bool, materialize: bool) -> ContentLevel:
         if materialize:
@@ -514,7 +514,7 @@ def config_tables(
     Returned rather than printed so the terminal output and the markdown report
     always show the same values.
     """
-    from docling_parse.pdf_parsers import RenderConfig  # type: ignore[import]
+    from docling_pdf.pdf_parsers import RenderConfig  # type: ignore[import]
 
     decode_fields = [
         "do_sanitization",
@@ -587,7 +587,7 @@ def print_parameter_tables(tables: List[Tuple[str, List[List[object]]]]) -> None
 
 def _stage_timings(result) -> Dict[str, float]:
     """C++ per-stage timings for one threaded page result."""
-    from docling_parse.pdf_parser import PageRenderTimings
+    from docling_pdf.pdf_parser import PageRenderTimings
 
     if not result.success:
         return {}
@@ -1030,9 +1030,9 @@ def cmp_docling(
     """
     from io import BytesIO
 
-    from docling_parse.pdf_parsers import RenderConfig  # type: ignore[import]
+    from docling_pdf.pdf_parsers import RenderConfig  # type: ignore[import]
 
-    from docling_parse.pdf_parser import (
+    from docling_pdf.pdf_parser import (
         DoclingThreadedPdfParser,
         ThreadedPdfParserConfig,
     )

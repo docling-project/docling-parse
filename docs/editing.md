@@ -10,7 +10,7 @@ Open a PDF, count its pages, extract layout text, rotate the first page,
 and preview and save the result.
 
 ```python
-from docling_parse import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, PdfExtractionMode
 
 with PdfEditor(source="document.pdf") as editor:
     print(editor.page_count(), editor.metadata.get("Title"))
@@ -106,7 +106,7 @@ document's form, language, XMP, outline and structure information.
 - **Permissions and scripts.** Permission flags are reported, not enforced.
   JavaScript is stored, listed and removed; it is never executed by this library.
 
-Errors are in `docling_parse.pdf_errors`:
+Errors are in `docling_pdf.pdf_errors`:
 
 | Exception | Meaning |
 |---|---|
@@ -147,7 +147,7 @@ tests against its PDFs.
 
 ```python
 # Replace: from pypdf import PdfReader, PdfWriter
-from docling_parse import PdfReader, PdfWriter
+from docling_pdf import PdfReader, PdfWriter
 
 with PdfReader("document.pdf") as reader, PdfWriter() as writer:
     print(reader.pages[0].extract_text(extraction_mode="layout"))

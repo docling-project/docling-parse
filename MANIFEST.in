@@ -10,5 +10,5 @@ recursive-include src *
 recursive-include tests *
 prune tests/data
 
-recursive-include docling_parse *.so *.pyd *.dll
-recursive-include docling_parse/pdf_resources *
+recursive-include docling_pdf *.so *.pyd *.dll
+recursive-include docling_pdf/pdf_resources *

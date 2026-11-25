@@ -43,19 +43,19 @@ def _ensure_safe_numeric_locale() -> None:
 _ensure_safe_numeric_locale()
 
 if TYPE_CHECKING:
-    from docling_parse.pdf_editor import (
+    from docling_pdf.pdf_editor import (
         PdfEditor as PdfEditor,
         PdfExtractionMode as PdfExtractionMode,
     )
-    from docling_parse.pdf_reader import PdfReader as PdfReader
-    from docling_parse.pdf_writer import PdfWriter as PdfWriter
+    from docling_pdf.pdf_reader import PdfReader as PdfReader
+    from docling_pdf.pdf_writer import PdfWriter as PdfWriter
 
 # Load the PDF editing API only when it is first used.
 _LAZY_EXPORTS = {
-    "PdfReader": "docling_parse.pdf_reader",
-    "PdfWriter": "docling_parse.pdf_writer",
-    "PdfEditor": "docling_parse.pdf_editor",
-    "PdfExtractionMode": "docling_parse.pdf_editor",
+    "PdfReader": "docling_pdf.pdf_reader",
+    "PdfWriter": "docling_pdf.pdf_writer",
+    "PdfEditor": "docling_pdf.pdf_editor",
+    "PdfExtractionMode": "docling_pdf.pdf_editor",
 }
 
 
