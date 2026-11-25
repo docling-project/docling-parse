@@ -72,11 +72,6 @@ namespace pdflib
     // Helper to populate the map for a range of source codepoints.
     // Detects identity mapping when tgts.size()==1 && tgts[0]==begin (maps i -> i).
     // For non-identity, uses tgts and increments tgts.back() for each iteration.
-    //static void populate_range_mapping(uint32_t begin, uint32_t end,
-    //                                   std::vector<uint32_t>& tgts,
-    //                                   const std::pair<uint32_t, uint32_t>& csr_range,
-    //                                   std::unordered_map<uint32_t, std::string>& map,
-    //				         bool cache=true);
     void populate_range_mapping(uint32_t begin, uint32_t end,
                                 std::vector<uint32_t>& tgts);
 
@@ -774,9 +769,6 @@ namespace pdflib
 
     // New implementation with cmap_value identity detection
     populate_range_mapping(begin, end, tgts);
-
-    // Legacy implementations:
-    //populate_range_mapping(begin, end, tgts, csr_range, _map);
   }
 
   void cmap_parser::set_range(uint32_t begin,

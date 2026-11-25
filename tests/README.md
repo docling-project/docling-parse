@@ -123,12 +123,9 @@ verifies only a sample of each document. The sample lives in
 `PARSER_PAGE_RESTRICTIONS` in `tests/constants.py`; every parser and renderer
 regression test honours it.
 
-At most five pages per document are kept, drawn from a generator seeded with
-the document name, so the sample is reproducible and adding one document never
-reshuffles another. Two sets of pages override the sample: `PINNED_PAGES`, for
-documents that are in the corpus for one specific page or are too large to
-sample blindly, and `ALWAYS_KEEP_PAGES`, the pages that once exposed a parser
-defect. A document may therefore end up with more than five pages.
+The tool that generated this sample is missing: it was removed upstream in
+`38bf252`, and its `PINNED_PAGES` and `ALWAYS_KEEP_PAGES` lists lived only
+there. Whether to restore it is open (Q14 in `docs/plans/LEDGER.md`).
 
 ## Updating Groundtruth
 
@@ -564,8 +561,7 @@ bitmap_data/<pdf-name>.page_no_<n>.bitmap_<i>.<png|jpg|bin>
 
 The `.gz` suffix is present under the default `DOCLING_PARSE_GT_FORMAT=gz`; the
 `.png`, `.jpg` and `.bin` payloads and the parser textline exports are never
-gzipped. `prune_groundtruth.py` matches on the `<pdf-name>.page_no_<n>` prefix,
-so it handles either encoding without special-casing.
+gzipped.
 
 The per-page bitmap JSON stores metadata and hashes for every bitmap; the
 `bitmap_data/` files hold the bytes of the retained subset only.
