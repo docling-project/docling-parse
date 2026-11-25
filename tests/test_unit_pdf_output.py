@@ -12,7 +12,8 @@ from io import BytesIO
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor, PdfReader, PdfWriter, _pdf_output
+from docling_pdf import PdfEditor, _pdf_output
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.pdf_errors import PdfWriteError
 from tests.test_unit_pdf_compat import writer_bytes
 from tests.test_unit_pdf_editor import THREE

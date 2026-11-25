@@ -11,7 +11,8 @@ from threading import Event
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor, PdfReader, PdfWriter, _pdf_images
+from docling_pdf import PdfEditor, _pdf_images
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.pdf_errors import PdfEditError, PdfStaleHandleError
 from tests.pdf_builder import build_pdf, content_stream, stream_object
 from tests.test_unit_pdf_editor import (

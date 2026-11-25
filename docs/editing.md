@@ -147,7 +147,7 @@ tests against its PDFs.
 
 ```python
 # Replace: from pypdf import PdfReader, PdfWriter
-from docling_pdf import PdfReader, PdfWriter
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 
 with PdfReader("document.pdf") as reader, PdfWriter() as writer:
     print(reader.pages[0].extract_text(extraction_mode="layout"))

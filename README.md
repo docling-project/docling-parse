@@ -172,7 +172,7 @@ with PdfEditor(source="document.pdf") as editor:
     editor.write(target="changed.pdf")
 ```
 
-For existing pypdf applications, `PdfReader` and `PdfWriter` support a subset
+For existing pypdf applications, `PdfReader` and `PdfWriter` in `docling_pdf.compat.pypdf` support a subset
 of pypdf workflows, including zero-based `pages` sequences. See the
 [editing guide](./docs/editing.md) and its
 [pypdf migration section](./docs/editing.md#migrate-from-pypdf).

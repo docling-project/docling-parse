@@ -35,7 +35,7 @@ The Writer compatibility return value follows pypdf:
 ```python
 from io import BytesIO
 
-from docling_pdf import PdfWriter
+from docling_pdf.compat.pypdf import PdfWriter
 
 with PdfWriter(clone_from="document.pdf") as writer:
     output = BytesIO()
@@ -106,7 +106,7 @@ RC4-40 when `use_128bit=False` and no algorithm is specified. Request AES-256
 explicitly for this workflow:
 
 ```python
-from docling_pdf import PdfWriter
+from docling_pdf.compat.pypdf import PdfWriter
 
 with PdfWriter(clone_from="document.pdf") as writer:
     writer.encrypt("secret", owner_password="owner-secret", algorithm="AES-256")
@@ -138,7 +138,7 @@ and pass that Reader as `clone_from`; the Writer constructor has no password
 argument:
 
 ```python
-from docling_pdf import PdfReader, PdfWriter
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 
 with PdfReader("protected.pdf", password="secret") as reader:
     with PdfWriter(clone_from=reader) as writer:

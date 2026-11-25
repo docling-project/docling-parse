@@ -7,8 +7,9 @@ from io import BytesIO
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor, PdfExtractionMode, PdfReader, PdfWriter
+from docling_pdf import PdfEditor, PdfExtractionMode
 from docling_pdf._pdf_document import PdfEditablePage, PdfPage
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.pdf_errors import PdfLoadError, PdfUnsupportedError
 from tests.pdf_builder import simple_page_pdf
 from tests.test_unit_pdf_editor import (

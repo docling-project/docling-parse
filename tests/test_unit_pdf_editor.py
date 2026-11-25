@@ -18,6 +18,7 @@ from types import ModuleType
 import pytest
 
 from docling_pdf import PdfEditor, PdfExtractionMode
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
@@ -27,8 +28,6 @@ from docling_pdf.pdf_errors import (
     PdfUnsupportedError,
     PdfWriteError,
 )
-from docling_pdf.pdf_reader import PdfReader
-from docling_pdf.pdf_writer import PdfWriter
 from tests.outline_fixtures import build_destination_kinds
 from tests.pdf_builder import simple_page_pdf
 from tests.test_unit_acroform_widgets import _form_pdf
@@ -2478,7 +2477,8 @@ def test_imports_stay_free_of_heavy_dependencies():
     script = (
         "import sys\n"
         "import docling_pdf\n"
-        "from docling_pdf import PdfReader, PdfWriter, PdfEditor\n"
+        "from docling_pdf import PdfEditor\n"
+        "from docling_pdf.compat.pypdf import PdfReader, PdfWriter\n"
         "heavy = [m for m in ('docling_core', 'pydantic', 'PIL', "
         "'docling_pdf.pdf_parser') if m in sys.modules]\n"
         "print(','.join(heavy))\n"

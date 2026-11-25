@@ -47,13 +47,9 @@ if TYPE_CHECKING:
         PdfEditor as PdfEditor,
         PdfExtractionMode as PdfExtractionMode,
     )
-    from docling_pdf.pdf_reader import PdfReader as PdfReader
-    from docling_pdf.pdf_writer import PdfWriter as PdfWriter
 
 # Load the PDF editing API only when it is first used.
 _LAZY_EXPORTS = {
-    "PdfReader": "docling_pdf.pdf_reader",
-    "PdfWriter": "docling_pdf.pdf_writer",
     "PdfEditor": "docling_pdf.pdf_editor",
     "PdfExtractionMode": "docling_pdf.pdf_editor",
 }

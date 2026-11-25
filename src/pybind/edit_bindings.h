@@ -1016,9 +1016,9 @@ namespace docling
     edit_bindings::bind_edit_error(m);
 
     pybind11::class_<pdf_reader> reader(m, "pdf_reader",
-      "Read-only PDF document; the native half of docling_pdf.pdf_reader.PdfReader.");
+      "Read-only PDF document; the native half of docling_pdf.compat.pypdf.PdfReader.");
     pybind11::class_<pdf_writer> writer(m, "pdf_writer",
-      "Writable PDF document; the native half of docling_pdf.pdf_writer.PdfWriter.");
+      "Writable PDF document; the native half of docling_pdf.compat.pypdf.PdfWriter.");
     pybind11::class_<docling_editor> editor(m, "pdf_editor",
       "Full PDF editor; the native half of docling_pdf.pdf_editor.PdfEditor.");
 

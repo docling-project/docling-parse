@@ -70,7 +70,8 @@ the named Editor operations return removal counts.
 ## Embedded files
 
 ```python
-from docling_pdf import PdfEditor, PdfReader
+from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf import PdfReader
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_attachment(

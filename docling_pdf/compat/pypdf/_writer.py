@@ -1,7 +1,7 @@
 """PdfWriter: PDF assembly and output for pypdf migration.
 
 ```python
-from docling_pdf.pdf_writer import PdfWriter
+from docling_pdf.compat.pypdf import PdfWriter
 
 writer = PdfWriter()
 writer.append("file1.pdf")
@@ -18,7 +18,6 @@ writer.write("changed.pdf")
 from __future__ import annotations
 
 from docling_pdf import pdf_parsers as _native  # type: ignore[attr-defined]
-from docling_pdf._pdf_compat import _PdfWriterCompat
 from docling_pdf._pdf_document import (
     STANDARD_FONTS,
     PdfBox,
@@ -28,6 +27,7 @@ from docling_pdf._pdf_document import (
     PdfSource,
     _PdfDocument,
 )
+from docling_pdf.compat.pypdf._compat import _PdfWriterCompat
 
 __all__ = [
     "STANDARD_FONTS",

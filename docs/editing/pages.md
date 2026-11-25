@@ -52,7 +52,7 @@ Omit `before_page_no` to append at the end; insertion accepts 1 through
 The compatibility methods use pypdf's argument order:
 
 ```python
-from docling_pdf import PdfWriter
+from docling_pdf.compat.pypdf import PdfWriter
 
 with PdfWriter() as writer:
     writer.append("document.pdf", pages=[0, 2])

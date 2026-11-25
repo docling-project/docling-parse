@@ -6,7 +6,8 @@ import pypdf
 import pytest
 from pypdf.generic import Fit, NameObject, NullObject
 
-from docling_pdf import PdfEditor, PdfWriter
+from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf import PdfWriter
 from docling_pdf.pdf_errors import PdfEditError
 from tests.pdf_builder import build_pdf
 from tests.test_unit_pdf_compat import writer_bytes
