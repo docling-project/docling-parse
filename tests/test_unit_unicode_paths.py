@@ -47,7 +47,6 @@ _PARSE_WITH_RELOCATED_PACKAGE = textwrap.dedent(
 
     import docling_parse
     from docling_parse.pdf_parser import (
-        DoclingPdfParser,
         DoclingThreadedPdfParser,
         RenderConfig,
         ThreadedPdfParserConfig,
@@ -55,32 +54,23 @@ _PARSE_WITH_RELOCATED_PACKAGE = textwrap.dedent(
 
     assert Path(docling_parse.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
     source = BytesIO(sys.stdin.buffer.read())
-    if sys.argv[2] == "serial":
-        parser = DoclingPdfParser(loglevel="fatal")
-        doc = parser.load(source)
-        assert doc.number_of_pages() == 1
-        page = doc.get_page(1)
-    else:
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(
-                loglevel="fatal", threads=1,
-                render_config=RenderConfig() if sys.argv[2] == "rendered" else None,
-            )
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(
+            loglevel="fatal", threads=1,
+            render_config=RenderConfig() if sys.argv[2] == "rendered" else None,
         )
-        parser.load(source)
-        results = list(parser.iterate_results())
-        assert len(results) == 1
-        assert results[0].success, results[0].error_message
-        page = results[0].get_page()
-        if sys.argv[2] == "rendered":
-            assert results[0].get_image().width > 0
+    )
+    parser.load(source)
+    results = list(parser.iterate_results())
+    assert len(results) == 1
+    assert results[0].success, results[0].error_message
+    page = results[0].get_page()
+    if sys.argv[2] == "rendered":
+        assert results[0].get_image().width > 0
     text = "".join(cell.text for cell in page.textline_cells)
     assert "Title Case Workers" in text, repr(text)
     assert "\\u4e2d\\u6587" in text, repr(text)
-    if sys.argv[2] == "serial":
-        doc.unload()
-    else:
-        parser.unload_all()
+    parser.unload_all()
     """
 )
 
@@ -160,7 +150,7 @@ def _package_resource_pdf() -> bytes:
     )
 
 
-@pytest.mark.parametrize("parser_kind", ["serial", "threaded", "rendered"])
+@pytest.mark.parametrize("parser_kind", ["threaded", "rendered"])
 @pytest.mark.parametrize("dir_name", ["ascii_install", "安装目录", NON_ASCII_DIR_NAME])
 def test_parse_from_non_ascii_package_directory(
     tmp_path: Path, dir_name: str, parser_kind: str

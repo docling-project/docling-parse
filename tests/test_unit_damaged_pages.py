@@ -11,11 +11,10 @@ document could vanish without any signal (docling-parse#374).
 
 The decoder now checks the page's own /Contents and /Resources references
 against the original document before it decodes the page. The threaded
-parser reports the page with `success=False` and an error message, the
-non-threaded parser raises on access to that page. Legitimately blank pages
-(no /Contents, a literal null, an empty array) stay successful, and a file
-whose startxref is wrong but whose objects are all present still yields every
-page: qpdf repairs it and nothing is missing.
+parser reports the page with `success=False` and an error message.
+Legitimately blank pages (no /Contents, a literal null, an empty array) stay
+successful, and a file whose startxref is wrong but whose objects are all
+present still yields every page: qpdf repairs it and nothing is missing.
 """
 
 from io import BytesIO
@@ -23,8 +22,6 @@ from io import BytesIO
 import pytest
 
 from docling_parse.pdf_parser import (
-    DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )
@@ -128,17 +125,6 @@ def test_truncated_document_reports_the_lost_pages():
         assert "truncated or damaged" in result.error_message
 
 
-def test_truncated_document_raises_on_the_lost_page_when_not_threaded():
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(BytesIO(_cut_at_60_percent(_multi_page(3))))
-
-    assert doc.number_of_pages() == 3
-    assert len(doc.get_page(1).char_cells) > 0
-
-    with pytest.raises(RuntimeError, match=r"/Contents 8 0 R.*truncated or damaged"):
-        doc.get_page(2)
-
-
 def test_single_page_document_cut_before_its_content():
     (result,) = _threaded_results(_cut_inside_header_of(_multi_page(1), 5))
 
@@ -206,20 +192,6 @@ def test_lost_resources_object_is_reported(page_extra):
     assert "/Resources 5 0 R" in result.error_message
 
 
-@pytest.mark.parametrize("thread_safe", [False, True])
-def test_lost_resources_object_raises_when_not_threaded(thread_safe):
-    pdf = _single_page("5 0 R", ["<< /Font << /F1 6 0 R >> >>", FONT])
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        BytesIO(_cut_inside_header_of(pdf, 5)),
-        decode_config=DecodeConfig(do_thread_safe=thread_safe),
-    )
-
-    assert doc.number_of_pages() == 1
-    with pytest.raises(RuntimeError, match=r"/Resources 5 0 R.*truncated or damaged"):
-        doc.get_page(1)
-
-
 @pytest.mark.parametrize("resources", ["", "/Resources null", "/Resources << >>"])
 @pytest.mark.parametrize("content", ["", "0 0 20 20 re f"])
 def test_repaired_resource_free_pages_are_accepted(resources, content):
@@ -242,10 +214,6 @@ def test_repaired_resource_free_pages_are_accepted(resources, content):
     (result,) = _threaded_results(damaged)
     assert result.success
     assert _cells(result) == 0
-
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(BytesIO(damaged))
-    assert len(doc.get_page(1).char_cells) == 0
 
 
 def test_resources_inherited_from_the_page_tree_are_accepted():

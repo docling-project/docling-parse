@@ -17,7 +17,7 @@ from io import BytesIO
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser, DoclingThreadedPdfParser
+from docling_parse.pdf_parser import DoclingThreadedPdfParser
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 
@@ -51,12 +51,6 @@ def _minimal_pdf() -> bytes:
     return out
 
 
-def test_bytesio_garbage_raises_at_load():
-    parser = DoclingPdfParser(loglevel="fatal")
-    with pytest.raises(RuntimeError, match="Failed to load document"):
-        parser.load(path_or_stream=BytesIO(GARBAGE))
-
-
 def test_file_garbage_raises_at_load(tmp_path):
     bad = tmp_path / "garbage.pdf"
     bad.write_bytes(GARBAGE)
@@ -76,12 +70,6 @@ def test_failed_load_leaves_no_stale_key():
     # the key of a BytesIO load is the hash of its bytes.
     key = f"key={hashlib.sha256(GARBAGE).hexdigest()}"
     assert parser.unload(key) is False
-
-
-def test_valid_document_still_loads():
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(_minimal_pdf()))
-    assert doc.number_of_pages() == 1
 
 
 def test_threaded_bytesio_garbage_raises_at_load():

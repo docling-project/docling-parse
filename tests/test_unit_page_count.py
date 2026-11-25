@@ -2,10 +2,10 @@
 """Counting pages must not require loading the document.
 
 The module functions `pdf_parsers.get_number_of_pages` and
-`get_number_of_pages_from_bytesio` (also kept as statics of the legacy
-`pdf_parser` class) open a local QPDF, walk the page tree and drop it again,
-without registering a decoder or touching any page content. The point is that callers
-who only need the page count pay for the page tree and nothing else, so the
+`get_number_of_pages_from_bytesio` open a local QPDF, walk the page tree and
+drop it again, without registering a decoder or touching any page content.
+The point is that callers who only need the page count pay for the page tree
+and nothing else, so the
 tests here check the count itself, that a broken document reports the -1
 sentinel rather than raising, and that the count agrees with what a full load
 reports for the same bytes.
@@ -15,10 +15,8 @@ from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_parse.pdf_parsers import pdf_parser  # type: ignore[import]
 
 from docling_parse import pdf_parsers  # type: ignore[attr-defined]
-from docling_parse.pdf_parser import DoclingPdfParser
 from tests.pdf_builder import build_pdf, content_stream, loaded_page_count
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
@@ -127,14 +125,6 @@ def test_nested_page_tree_is_walked():
         pdf_parsers.get_number_of_pages_from_bytesio(BytesIO(nested_page_tree_pdf()))
         == 3
     )
-
-
-def test_counting_leaves_the_parser_untouched():
-    """No decoder is registered: the static call has no document state."""
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    assert pdf_parser.get_number_of_pages_from_bytesio(BytesIO(multi_page_pdf(2))) == 2
-    assert parser.list_loaded_keys() == []
 
 
 def test_bytesio_is_rewound_before_reading():

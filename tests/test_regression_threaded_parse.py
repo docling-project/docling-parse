@@ -13,7 +13,6 @@ from docling_parse.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )
@@ -282,61 +281,6 @@ def test_threaded_single_document():
         count += 1
 
     assert count == parser.page_count(key)
-
-
-def test_threaded_results_match_sequential():
-    """Verify threaded results match sequential results for the same documents."""
-    filenames = [SAMPLE_PDF]
-    decode_config = _make_decode_config()
-
-    seq_parser = DoclingPdfParser(loglevel="fatal")
-    sequential_pages: dict[str, dict[int, SegmentedPdfPage]] = {}
-    for filename in filenames:
-        pdf_doc = seq_parser.load(
-            path_or_stream=filename,
-            boundary_type=PdfPageBoundaryType.CROP_BOX,
-            lazy=True,
-            decode_config=decode_config,
-        )
-        key = f"key={filename}"
-        sequential_pages[key] = {}
-        for page_no, page in pdf_doc.iterate_pages():
-            sequential_pages[key][page_no] = page
-
-    threaded_parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=2,
-            max_concurrent_results=4,
-            boundary_type=PdfPageBoundaryType.CROP_BOX,
-        ),
-        decode_config=decode_config,
-    )
-    for filename in filenames:
-        threaded_parser.load(filename)
-
-    threaded_pages: dict[str, dict[int, SegmentedPdfPage]] = {}
-    for result in threaded_parser.iterate_results():
-        assert result.success, f"Failed: {result.error_message}"
-        threaded_pages.setdefault(result.doc_key, {})[result.page_number] = (
-            result.get_page()
-        )
-
-    for key in sequential_pages:
-        assert key in threaded_pages, f"Missing key {key} in threaded results"
-        for page_no in sequential_pages[key]:
-            assert page_no in threaded_pages[key], f"Missing page {page_no} for {key}"
-
-            seq_page = sequential_pages[key][page_no]
-            thr_page = threaded_pages[key][page_no]
-
-            for attr in ("char_cells", "word_cells", "textline_cells", "shapes"):
-                len_seq = len(getattr(seq_page, attr))
-                len_thr = len(getattr(thr_page, attr))
-                assert len_seq == len_thr, (
-                    f"{attr} count mismatch for {key} page {page_no} => "
-                    f"{len_seq} != {len_thr}"
-                )
 
 
 def test_threaded_backpressure():

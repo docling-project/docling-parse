@@ -8,7 +8,6 @@ from io import BytesIO
 import pytest
 
 from docling_parse.pdf_parser import (
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     PdfStructure,
     ThreadedPdfParserConfig,
@@ -48,36 +47,26 @@ def _tagged_pdf(
     return build_pdf(objects)
 
 
-def _read_structure(pdf: bytes, *, threaded: bool = True) -> PdfStructure:
-    if threaded:
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
-        )
-        key = parser.load(BytesIO(pdf))
-        try:
-            annotations = parser.get_annotations(key)
-            assert annotations is not None
-            assert annotations.structure is not None
-            return annotations.structure
-        finally:
-            parser.unload(key)
-
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf))
+def _read_structure(pdf: bytes) -> PdfStructure:
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
+    )
+    key = parser.load(BytesIO(pdf))
     try:
-        structure = doc.get_structure()
-        assert structure is not None
-        return structure
+        annotations = parser.get_annotations(key)
+        assert annotations is not None
+        assert annotations.structure is not None
+        return annotations.structure
     finally:
-        doc.unload()
+        parser.unload(key)
 
 
-@pytest.mark.parametrize("threaded", [False, True], ids=["serial", "threaded"])
-def test_class_only_attributes_reach_public_structure(threaded: bool) -> None:
+def test_class_only_attributes_reach_public_structure() -> None:
     pdf = _tagged_pdf(
         "/C /HeadCell",
         "<< /HeadCell << /O /Table /Scope /Column /ColSpan 2 >> >>",
     )
-    (element,) = _read_structure(pdf, threaded=threaded).elements
+    (element,) = _read_structure(pdf).elements
 
     assert element.attributes == {"/Table": {"/Scope": "/Column", "/ColSpan": 2}}
     assert element.page_no == 1

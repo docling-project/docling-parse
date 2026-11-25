@@ -19,7 +19,6 @@ import pytest
 
 from docling_parse import pdf_parsers  # type: ignore[attr-defined]
 from docling_parse.pdf_parser import (
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     PdfLoadError,
     PdfLoadErrorCategory,
@@ -57,10 +56,6 @@ def _encrypted_pdf(password: str) -> bytes:
     return out.getvalue()
 
 
-def _plain_parser():
-    return DoclingPdfParser(loglevel="fatal")
-
-
 def _threaded_parser():
     return DoclingThreadedPdfParser()
 
@@ -73,19 +68,13 @@ def _threaded_renderer():
 
 PARSERS = pytest.mark.parametrize(
     "make_parser",
-    [_plain_parser, _threaded_parser, _threaded_renderer],
-    ids=["plain", "threaded", "renderer"],
+    [_threaded_parser, _threaded_renderer],
+    ids=["threaded", "renderer"],
 )
 
 
 def _load(parser, pdf: bytes, password: str | None = None):
     return parser.load(BytesIO(pdf), password=password)
-
-
-def _page_count(parser, loaded) -> int:
-    if isinstance(parser, DoclingThreadedPdfParser):
-        return parser.page_count(loaded)
-    return loaded.number_of_pages()
 
 
 @PARSERS
@@ -120,7 +109,7 @@ def test_encrypted_document_with_the_right_password_loads(make_parser):
 
     loaded = _load(parser, _encrypted_pdf("secret"), password="secret")
 
-    assert _page_count(parser, loaded) == 1
+    assert parser.page_count(loaded) == 1
 
 
 @PARSERS
@@ -162,4 +151,4 @@ def test_a_failure_does_not_taint_the_next_load_of_the_same_bytes(make_parser):
 
     loaded = _load(parser, pdf, password="secret")
 
-    assert _page_count(parser, loaded) == 1
+    assert parser.page_count(loaded) == 1

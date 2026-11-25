@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""AcroForm widget extraction across sequential and threaded parsers."""
+"""AcroForm widget extraction by the threaded parser."""
 
 from io import BytesIO
 
@@ -8,7 +8,6 @@ from docling_core.types.doc.page import PdfPageBoundaryType, PdfWidget
 
 from docling_parse.pdf_parser import (
     DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
 )
@@ -67,11 +66,6 @@ def test_acroform_widget_contract_matches_threaded_parser():
     pdf = _form_pdf()
     decode_config = DecodeConfig(keep_qpdf_warnings=False)
 
-    document = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(pdf), decode_config=decode_config
-    )
-    sequential = document.get_page(1).widgets
-
     threaded_parser = DoclingThreadedPdfParser(
         parser_config=ThreadedPdfParserConfig(
             loglevel="fatal", threads=1, max_concurrent_results=2
@@ -123,7 +117,6 @@ def test_acroform_widget_contract_matches_threaded_parser():
         },
     ]
 
-    assert [_widget_data(widget) for widget in sequential] == expected
     assert [_widget_data(widget) for widget in threaded] == expected
 
 

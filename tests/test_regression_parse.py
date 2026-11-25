@@ -8,6 +8,7 @@ from collections import Counter
 from io import BytesIO
 from typing import Dict, List, Union
 
+import pytest
 from docling_core.types.doc.base import CoordOrigin
 from docling_core.types.doc.page import (
     BitmapResource,
@@ -24,15 +25,12 @@ from docling_core.types.doc.page import (
     TextCellUnit,
 )
 from docling_parse.pdf_parsers import get_number_of_pages  # type: ignore[import]
-from pydantic import TypeAdapter
 
 from docling_parse.pdf_parser import (
     ContentConfig,
     ContentLevel,
     DecodeConfig,
-    DoclingPdfParser,
     DoclingThreadedPdfParser,
-    PdfDocument,
     ThreadedPdfParserConfig,
 )
 from tests.constants import PARSER_PAGE_RESTRICTIONS, SAMPLE_PDF
@@ -828,26 +826,6 @@ def test_fillable_form_widget_field_identity():
     assert widgets["Ult Consignee Type"].widget_field_flags == 131072
 
 
-def test_load_lazy_or_eager():
-    filename = "tests/data/regression/table_of_contents_01.pdf"
-
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    pdf_doc_case1: PdfDocument = parser.load(path_or_stream=filename, lazy=True)
-
-    pdf_doc_case2: PdfDocument = parser.load(path_or_stream=filename, lazy=False)
-
-    # The lazy doc has no pages populated, since they were never iterated so far.
-    # The eager doc one has the pages pre-populated before first iteration.
-    assert pdf_doc_case1._pages != pdf_doc_case2._pages
-
-    # This method triggers the pre-loading on the lazy document after creation.
-    pdf_doc_case1.load_all_pages()
-
-    # After loading the pages of the lazy doc, the two documents are equal.
-    assert pdf_doc_case1._pages == pdf_doc_case2._pages
-
-
 def test_load_two_distinct_docs():
     filename1 = "tests/data/regression/rotated_text_01.pdf"
     filename2 = "tests/data/regression/table_of_contents_01.pdf"
@@ -879,22 +857,6 @@ def _pages_of_two_loads(
     for key in keys:
         assert sorted(pages[key]) == list(range(1, len(pages[key]) + 1))
     return pages[keys[0]], pages[keys[1]]
-
-
-def test_serialize_and_reload():
-    filename = "tests/data/regression/table_of_contents_01.pdf"
-
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    pdf_doc: PdfDocument = parser.load(path_or_stream=filename, lazy=True)
-
-    # We can serialize the pages dict the following way.
-    page_adapter = TypeAdapter(Dict[int, SegmentedPdfPage])
-
-    json_pages = page_adapter.dump_json(pdf_doc._pages)
-    reloaded_pages: Dict[int, SegmentedPdfPage] = page_adapter.validate_json(json_pages)
-
-    assert reloaded_pages == pdf_doc._pages
 
 
 def test_load_from_bytesio_lazy():
@@ -936,83 +898,6 @@ def test_load_from_bytesio_eager():
     assert pages_bytesio == pages_path
 
 
-def test_list_loaded_keys_lifecycle():
-    """Test document key management through load/unload lifecycle."""
-    filename1 = "tests/data/regression/font_01.pdf"
-    filename2 = "tests/data/regression/ligatures_01.pdf"
-
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    # Initially no keys
-    keys = parser.list_loaded_keys()
-    assert len(keys) == 0, "Should start with no loaded documents"
-
-    # Load first document
-    pdf_doc1 = parser.load(path_or_stream=filename1, lazy=True)
-    keys = parser.list_loaded_keys()
-    assert len(keys) == 1, "Should have one loaded document"
-
-    # Load second document
-    pdf_doc2 = parser.load(path_or_stream=filename2, lazy=True)
-    keys = parser.list_loaded_keys()
-    assert len(keys) == 2, "Should have two loaded documents"
-
-    # Unload first document
-    pdf_doc1.unload()
-    keys = parser.list_loaded_keys()
-    assert len(keys) == 1, "Should have one loaded document after unload"
-
-    # Unload second document
-    pdf_doc2.unload()
-    keys = parser.list_loaded_keys()
-    assert len(keys) == 0, "Should have no loaded documents after unload all"
-
-
-def test_get_page_individually():
-    """Test accessing individual pages without iterating all pages."""
-    filename = "tests/data/regression/table_of_contents_01.pdf"
-
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(path_or_stream=filename, lazy=True)
-
-    num_pages = pdf_doc.number_of_pages()
-    assert num_pages > 2, "Test needs PDF with multiple pages"
-
-    # Access page 2 directly (should not load other pages)
-    page_2 = pdf_doc.get_page(2)
-    assert any(k[0] == 2 for k in pdf_doc._pages)
-    assert not any(k[0] == 1 for k in pdf_doc._pages)  # Page 1 should not be loaded
-    assert not any(k[0] == 3 for k in pdf_doc._pages)  # Page 3 should not be loaded
-
-    # Access page 1
-    page_1 = pdf_doc.get_page(1)
-    assert any(k[0] == 1 for k in pdf_doc._pages)
-
-    # Verify pages are different
-    assert page_1 != page_2
-
-
-def test_unload_individual_pages():
-    """Test unloading specific page ranges."""
-    filename = "tests/data/regression/table_of_contents_01.pdf"
-
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(path_or_stream=filename, lazy=False)
-
-    num_pages = pdf_doc.number_of_pages()
-    assert len(pdf_doc._pages) == num_pages, "All pages should be loaded (eager)"
-
-    # Unload page 1
-    pdf_doc.unload_pages(page_range=(1, 2))
-    assert not any(k[0] == 1 for k in pdf_doc._pages)
-    assert len(pdf_doc._pages) == num_pages - 1
-
-    # Unload pages 2-3
-    pdf_doc.unload_pages(page_range=(2, 4))
-    assert not any(k[0] == 2 for k in pdf_doc._pages)
-    assert not any(k[0] == 3 for k in pdf_doc._pages)
-
-
 def test_boundary_types():
     """Test loading PDF with different boundary types."""
     filename = "tests/data/regression/cropbox_versus_mediabox_01.pdf"
@@ -1037,34 +922,6 @@ def test_boundary_types():
     # Different boundary types may produce different dimensions
     # (This test verifies the boundary type parameter is respected)
     assert len(pages_by_boundary) == 2
-
-
-def test_lazy_vs_eager_pages_identical():
-    """Verify that lazy and eager loading produce identical pages."""
-    filename = "tests/data/regression/font_04.pdf"
-
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    # Load lazy
-    pdf_doc_lazy = parser.load(path_or_stream=filename, lazy=True)
-    pdf_doc_lazy.load_all_pages()
-
-    # Load eager
-    pdf_doc_eager = parser.load(path_or_stream=filename, lazy=False)
-
-    # Pages should be identical
-    assert pdf_doc_lazy._pages == pdf_doc_eager._pages
-
-    # Verify each page individually
-    for page_no in pdf_doc_lazy._pages.keys():
-        lazy_page = pdf_doc_lazy._pages[page_no]
-        eager_page = pdf_doc_eager._pages[page_no]
-
-        # Compare page content
-        assert lazy_page.char_cells == eager_page.char_cells
-        assert lazy_page.word_cells == eager_page.word_cells
-        assert lazy_page.textline_cells == eager_page.textline_cells
-        assert lazy_page.dimension == eager_page.dimension
 
 
 def test_get_annotations():
@@ -1383,25 +1240,6 @@ def test_outline_survives_malformed_entries():
     parser.unload(key)
 
 
-def test_threaded_parser_annotations_match_single_threaded():
-    """The threaded parser reads the same outline, without decoding a page."""
-    pdf_doc = DoclingPdfParser(loglevel="fatal").load(path_or_stream=TOC_PDF, lazy=True)
-    toc = pdf_doc.get_table_of_contents()
-    assert toc is not None, "the document should have an outline"
-    expected = toc.export_to_dict()
-    pdf_doc.unload()
-
-    threaded = DoclingThreadedPdfParser()
-    doc_key = threaded.load(path_or_stream=TOC_PDF)
-    try:
-        annotations = threaded.get_annotations(doc_key)
-        assert annotations is not None
-        assert annotations.table_of_contents is not None
-        assert annotations.table_of_contents.export_to_dict() == expected
-    finally:
-        threaded.unload_all()
-
-
 def test_table_of_contents_none_for_pdf_without_toc():
     """Test that TOC is None for PDFs without table of contents."""
     # font_01.pdf is a simple PDF without TOC
@@ -1420,12 +1258,14 @@ def test_annotations_match_groundtruth():
         "table_of_contents_01.pdf",
     ]
 
+    compared = 0
     for pdf_file in test_files:
         pdf_path = f"tests/data/regression/{pdf_file}"
         groundtruth_path = PARSER_GROUNDTRUTH_DIR / f"{pdf_file}.json"
 
         if not os.path.exists(pdf_path) or not groundtruth_exists(groundtruth_path):
             continue
+        compared += 1
 
         # Load document
         pred_annotations = parse_annotations(pdf_path)
@@ -1448,6 +1288,12 @@ def test_annotations_match_groundtruth():
 
         # Verify match
         verify_annotations_recursive(true_annotations, pred_dict)
+
+    if compared == 0:
+        pytest.skip(
+            "no annotations groundtruth for any of these documents in the pinned "
+            "dataset (annotations/TOC truth has no in-repo writer, R2)"
+        )
 
 
 BITMAP_PDF = "tests/data/regression/annots_01.pdf"
@@ -1582,27 +1428,3 @@ def test_word_cells_materialize_without_char_cells():
     )
     assert len(page2.char_cells) == 0
     assert len(page2.word_cells) == 0
-
-
-def test_content_escalation_redecodes_page():
-    """Opening without word cells, then requesting them, re-decodes the page."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    pdf_doc = parser.load(
-        path_or_stream=TEXT_PDF,
-        lazy=True,
-        content_config=ContentConfig(word_cells_content_level=ContentLevel.SKIP),
-    )
-
-    page_no_words = pdf_doc.get_page(1)
-    assert len(page_no_words.word_cells) == 0, "words skipped at document default"
-
-    page_words = pdf_doc.get_page(
-        1,
-        content_config=ContentConfig(
-            word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE
-        ),
-    )
-    assert len(page_words.word_cells) > 0, (
-        "escalation must re-decode the page and surface word cells"
-    )
-    pdf_doc.unload()
