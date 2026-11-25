@@ -848,6 +848,7 @@ def _pages_of_two_loads(
         parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=2)
     )
     keys = [parser.load(first), parser.load(second)]
+    counts = {key: parser.page_count(key) for key in keys}
     pages: Dict[str, Dict[int, SegmentedPdfPage]] = {key: {} for key in keys}
     try:
         for result in parser.iterate_results():
@@ -855,7 +856,7 @@ def _pages_of_two_loads(
     finally:
         parser.unload_all()
     for key in keys:
-        assert sorted(pages[key]) == list(range(1, len(pages[key]) + 1))
+        assert sorted(pages[key]) == list(range(1, counts[key] + 1))
     return pages[keys[0]], pages[keys[1]]
 
 

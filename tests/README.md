@@ -247,8 +247,9 @@ commits made after the change.
 
 ### Corpus-driven (`test_regression_*.py`)
 
-- `test_regression_parse.py`: single-threaded parser. Compares parsed
-  `SegmentedPdfPage` JSON and text-line exports against `tests/data/groundtruth`.
+- `test_regression_parse.py`: groundtruth writer and regression, on the threaded
+  parser. Compares parsed `SegmentedPdfPage` JSON and text-line exports against
+  `tests/data/groundtruth`.
 - `test_regression_threaded_parse.py`: threaded parser behavior and content
   materialization, against the same groundtruth.
 - `test_regression_threaded_render.py`: threaded parse-and-render through
