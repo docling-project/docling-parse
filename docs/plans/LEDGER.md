@@ -52,7 +52,8 @@ originating conversation.
 | Step | Status | Summary | Artifacts |
 |------|--------|---------|-----------|
 | 0 — Plan scrutiny | A–F done; L3–L8 taken; external review **APPROVE WITH CHANGES** (`review/step0-external-review.md`), validated (`review/step0-external-review-validation.md`: 10 legitimate, 13 minor, 5 over-engineered, 0 wrong, 12 noise); Q5–Q12 accepted (L10); **rev 3 drafting** | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
-| 0b — rev 3 draft | external review (Codex) **APPROVE WITH CHANGES** (`review/step0b-rev3-external-review.md`), validated (`review/step0b-rev3-external-review-validation.md`: 5 legitimate, 15 minor, 1 over-cautious, 0 wrong, 18 noise, plus validator findings V1–V7); D1–D3 decided (L12); **applying** edits E1–E12 + L11/Q13 to rev 3 → Step 1a | Last external plan round (user, 2026-11-25). Blocking 1a: E1 keep `get_thread_safe_page_buffer` (called by `make_thread_safe_page_decoder`, `document.h:551`); E2 apply L11/Q13 (keep `USE_SYSTEM_DEPS`, delete `qpdf_compat.h` + its uses, delete no-op RHEL job and RHEL-9 `build_rhel.sh`, new step 1c RHEL 10 system-deps build/test); E3 narrow 1a's grep exit check to live code, drop README `parse.exe`/`docs/legacy` refs. Later: E5 docling-core/pydantic stay runtime deps until 5b; E10 caller-switch rule (3a keeps old decoder, editor rebased at 4f); E12 stride-aware column views in C++/Rust SDKs; V3 Docling no longer drains via `has_tasks`/`get_task` but keep them until 4a. Benchmark sources of C and D preserved in `review/bench/`. | rev 3 + review + validation files |
+| 0b — rev 3 draft | rev 3 final; edits applied | Last external plan round (user, 2026-11-25). Blocking 1a: E1 keep `get_thread_safe_page_buffer` (called by `make_thread_safe_page_decoder`, `document.h:551`); E2 apply L11/Q13 (keep `USE_SYSTEM_DEPS`, delete `qpdf_compat.h` + its uses, delete no-op RHEL job and RHEL-9 `build_rhel.sh`; RHEL 10 system-deps build/test job in step 2e per L12); E3 narrow 1a's grep exit check to live code, drop README `parse.exe`/`docs/legacy` refs. Later: E5 docling-core/pydantic stay runtime deps until 5b; E10 caller-switch rule (3a keeps old decoder, editor rebased at 4f); E12 stride-aware column views in C++/Rust SDKs; V3 Docling no longer drains via `has_tasks`/`get_task` but keep them until 4a. Benchmark sources of C and D preserved in `review/bench/`. | rev 3 + review + validation files |
+| 1a — legacy removal | next | Scope: plan §12.1 (exact delete/edit list checked at `445de0d`); exit and verification per plan §14 1a. | — |
 
 ### Step 0 synthesis (host, 2026-11-25)
 
@@ -120,7 +121,7 @@ Open after the rev 3 review validation (validator recommendation in brackets):
 - **D1** Does "system library available" (L11) include EPEL? [RHEL 10 base repos only; per-library switch; Blend2D
   and jbig2 always bundled — Blend2D is in neither RHEL 10 nor EPEL 10; json, utf8cpp, cxxopts, loguru only in EPEL;
   RHEL 10 has qpdf 11.8.0 vs bundled 12.4.2]
-- **D2** RHEL 10 system-deps CI job as new step 1c, before the rename [yes]
+- **D2** RHEL 10 system-deps CI job as new step 1c, before the rename [yes] → user chose: with packaging, step 2e (L12)
 - **D3** Keep the editor's raw-object inspection (`trailer`, `get_object`, `is_modified`) [yes]
 
 Open after L11:
