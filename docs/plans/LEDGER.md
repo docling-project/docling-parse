@@ -35,6 +35,7 @@ originating conversation.
 
 | ID | Date | Decision | Reasoning | Status |
 |----|------|----------|-----------|--------|
+| L10 | 2026-11-25 | Accepted as recommended: Q5 pypdf shims = sole 0-based exception (pypdf-named submodule; amends U8) · Q6 `PdfEditor` is the editor class name in every language · Q7 = **L9** canonical page content is native owned storage exposed through C ABI descriptors; `PageData`/FlatBuffers is persistence only · Q8 drop CLI apps `render`, `parse`, `analyse`, `parse_fonts`; keep `run_scaling` · Q9 transitional Docling-side adapter allowed, labelled non-U2 · Q10 `PageData` persistence deferred out of v1 · Q11 no free-threaded wheels in v1 · Q12 Windows amd64 on MSVC `/MD`. Plus accepted review changes R1–R7, M1 (see Open questions section). | Validated external review (`review/step0-external-review-validation.md`). | user decision |
 | L6 | 2026-11-25 | **Flips L2: the C ABI is in v1 and is the single stable boundary.** Layering: native core → **C ABI** (opaque handles, explicit ownership/release, error codes + typed load-error categories, page content exposed as columnar buffers by pointer+length, no per-field calls on hot paths) → **header-only C++ SDK** (RAII, exceptions, 1-based API, the "public C++ SDK classes") → **nanobind Python** binds those SDK classes. Rust/Java/others bind the C ABI. | U9 (Rust soon, no duct-tape) + U1. Designing the C ABI after the C++ SDK would let the SDK use types that cannot cross a C boundary (exceptions, templates, `std::` containers, callbacks, shared ownership) and force a retrofit. With the SDK built on the C ABI, every language hits the same entry points, the uniform API is structural, a prebuilt shared library is consumable across toolchains (MSVC/MinGW, libstdc++/libc++), and the C ABI is exercised by Python's full test suite from day one. Cost: the C ABI must exist before Python works; indirection is negligible because bulk data crosses as buffers. This is review D's recommended layering. | host pick, delegated by user |
 | L7 | 2026-11-25 | nanobind binds the **public C++ SDK classes**, not core internals (Q1a). | User confirmation. Keeps core refactors from breaking Python; one object model for C++ and Python. | user decision |
 | L8 | 2026-11-25 | Uniform **1-based page numbering** everywhere (U8). Collections of pages are addressed by page number (e.g. `doc.page(1)`, mapping/iterator semantics), not by 0-based sequence indices. **Open (Q5):** the pypdf compat shims are 0-based by pypdf contract (`reader.pages[0]`, `insert_page(..., index)`); host proposal: they are the single documented exception, since their only purpose is pypdf drop-in compatibility. | U8. | user decision; Q5 open |
@@ -48,7 +49,8 @@ originating conversation.
 
 | Step | Status | Summary | Artifacts |
 |------|--------|---------|-----------|
-| 0 — Plan scrutiny | A–F done; L3–L8 taken; external review **APPROVE WITH CHANGES** (`review/step0-external-review.md`), validated (`review/step0-external-review-validation.md`: 10 legitimate, 13 minor, 5 over-engineered, 0 wrong, 12 noise); **awaiting user decisions Q5–Q12**, then rev 3 | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
+| 0 — Plan scrutiny | A–F done; L3–L8 taken; external review **APPROVE WITH CHANGES** (`review/step0-external-review.md`), validated (`review/step0-external-review-validation.md`: 10 legitimate, 13 minor, 5 over-engineered, 0 wrong, 12 noise); Q5–Q12 accepted (L10); **rev 3 drafting** | Six investigations (A–F below); synthesis below. Next: external review → rev 3 draft → external review → user approval → Step 1 (facade removal, L4). | `review/step0-*.md` |
+| 0b — rev 3 draft | drafted, awaiting external review | Master plan rewritten as rev 3 for docling-pdf (applies U1–U9, L3–L10, R1–R7, M1; serial Steps 1a–5c; traceability appendix). Rev 2 snapshotted verbatim. Not committed. | `standalone-multilanguage-bindings.md` (rev 3), `standalone-multilanguage-bindings.rev2-2026-11-20.md` |
 
 ### Step 0 synthesis (host, 2026-11-25)
 
@@ -109,7 +111,10 @@ destinations, widget lists) · M1 the review's six-step serial order, with a pla
 early Rust smoke client. Rejected as over-engineered: MinGW/custom Windows backend (NB1/NB4), full artifact matrix
 at rename (M2b), ABI struct versioning (M3b), persistence trust-boundary tests (M3e), free-threading matrix (M4c).
 
-Open (validator's recommendation in brackets):
+**All of Q5–Q12 accepted by the user as recommended (2026-11-25)** → decision L10. U8 is amended: the pypdf
+compat shims, in a pypdf-named submodule, are the single 0-based exception.
+
+Q5–Q12 as asked (recommendation in brackets, all accepted):
 - **Q5** Amend U8: pypdf shims are the single 0-based exception, in a pypdf-named submodule [yes].
 - **Q6** `PdfEditor` is the editor class name in every language [yes].
 - **Q7** L9: canonical content = native owned storage [yes].
