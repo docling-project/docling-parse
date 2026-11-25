@@ -336,28 +336,6 @@ To build the parser, simply run the following command in the root folder,
 rm -rf build; cmake -B ./build; cd build; make
 ```
 
-You can run the parser from your build folder:
-
-```sh
-% ./parse.exe -h
-program to process PDF files or configuration files
-Usage:
-  PDFProcessor [OPTION...]
-
-  -i, --input arg          Input PDF file
-  -c, --config arg         Config file
-      --create-config arg  Create config file
-  -p, --page arg           Pages to process (default: -1 for all) (default:
-                           -1)
-      --password arg       Password for accessing encrypted, password-protected files
-  -o, --output arg         Output file
-  -l, --loglevel arg       loglevel [error;warning;success;info]
-  -h, --help               Print usage
-```
-
-If you don't have an input file, a template input file will be printed on the terminal.
-
-
 ### Python
 
 To build the package, simply run (make sure [uv](https://docs.astral.sh/uv/) is [installed](https://docs.astral.sh/uv/getting-started/installation)),

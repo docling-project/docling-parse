@@ -123,13 +123,6 @@ verifies only a sample of each document. The sample lives in
 `PARSER_PAGE_RESTRICTIONS` in `tests/constants.py`; every parser and renderer
 regression test honours it.
 
-Regenerate it after adding documents to `tests/data/regression`:
-
-```bash
-uv run python tests/tools/select_regression_pages.py
-uv run python tests/tools/select_regression_pages.py --check   # CI-style verification
-```
-
 At most five pages per document are kept, drawn from a generator seeded with
 the document name, so the sample is reproducible and adding one document never
 reshuffles another. Two sets of pages override the sample: `PINNED_PAGES`, for
@@ -211,31 +204,6 @@ from tests.groundtruth_io import (
 `SegmentedPdfPage.load_from_json()` opens the path itself and so cannot read a
 gzipped artifact; `load_segmented_page()` is the drop-in replacement.
 
-### Re-encoding without re-parsing
-
-Converting between the two encodings is a pure format change, so it does not
-need a parser run:
-
-```bash
-uv run python tests/tools/recompress_groundtruth.py --to gz --dry-run
-uv run python tests/tools/recompress_groundtruth.py --to gz
-uv run python tests/tools/recompress_groundtruth.py --to plain   # undo
-```
-
-Keep a re-encoding revision separate from a content revision. If both land at
-once, every file changes and a real regression becomes indistinguishable from a
-re-serialization:
-
-```bash
-# 1. content only -- same encoding, so the diff is genuine content
-DOCLING_PARSE_GT_FORMAT=plain uv run python tests/update_groundtruth.py
-#    review, publish, bump HF_DATASET_REVISION
-
-# 2. re-encode as its own revision
-uv run python tests/tools/recompress_groundtruth.py --to gz
-#    publish, bump HF_DATASET_REVISION again
-```
-
 Gzip output is written with `mtime=0`. Without that, gzip stamps the current
 time into the header and unchanged content would produce different bytes on
 every run, defeating Git LFS deduplication in the dataset repo.
@@ -312,16 +280,11 @@ Each builds the document it is about and asserts on the result:
 
 - `pdf_builder.py`: writes the small PDFs the self-contained tests are about.
 - `groundtruth_io.py`: the only module that knows how groundtruth artifacts are
-  encoded on disk. Stdlib-only, so `tools/` can import it too. See
-  [Artifact encoding](#artifact-encoding).
+  encoded on disk. Stdlib-only. See [Artifact encoding](#artifact-encoding).
 - `rendering_regression.py`: shared helpers for image comparison, renderer
   groundtruth and update logic. The self-contained tests use its measurement
   helpers (`region_image`, `coverage_ratio`, `center_color`) without touching
   groundtruth.
-- `tools/`: maintenance entry points for the test data itself, not tests. They
-  are plain scripts (pytest never collects them, as their names do not match
-  `test_*.py`) and are the only place outside the suite allowed to import from
-  `tests`.
 
 ## Renderer Regression Checks
 
@@ -588,15 +551,7 @@ tests/data/
 part of the downloaded dataset.
 
 Groundtruth files are named after the document they came from, so they linger
-after a document leaves `tests/data/regression`. `prune_groundtruth.py` moves
-those orphans into `groundtruth-legacy/`, mirroring the directory layout, so
-they are archived rather than deleted:
-
-```bash
-uv run python tests/tools/prune_groundtruth.py --dry-run
-uv run python tests/tools/prune_groundtruth.py
-uv run python tests/tools/prune_groundtruth.py --pages   # also drop unselected pages
-```
+after a document leaves `tests/data/regression`.
 
 Renderer artifact naming follows this pattern:
 

@@ -16,8 +16,8 @@ The textline exports (`NEVER_COMPRESS_SUFFIXES`) are the deliberate exception:
 they stay uncompressed so a refresh is reviewable as a text diff in the dataset
 repo instead of an opaque LFS pointer swap.
 
-Everything here is stdlib-only, so the tooling under `tests/tools/` can use it
-without pulling in docling_core.
+Everything here is stdlib-only, so it can be used without pulling in
+docling_core.
 """
 
 from __future__ import annotations
