@@ -116,8 +116,9 @@ at rename (M2b), ABI struct versioning (M3b), persistence trust-boundary tests (
 compat shims, in a pypdf-named submodule, are the single 0-based exception.
 
 Open after L11:
-- **Q13** Which RHEL (AI) releases must the system-library build support? Decides whether the qpdf-10 compat shim
-  stays (RHEL 9 ships qpdf 10.x) and which dependency versions the CMake floor must accept.
+- ~~Q13~~ **Answered 2026-11-25: RHEL 10 only.** The system-library build targets RHEL 10's packaged
+  dependency versions; the qpdf-10 compat shim can go (RHEL 9 not supported). The CMake version floor and the
+  replacement system-deps CI job are to be derived from RHEL 10 packages when L11 is applied.
 
 Q5–Q12 as asked (recommendation in brackets, all accepted):
 - **Q5** Amend U8: pypdf shims are the single 0-based exception, in a pypdf-named submodule [yes].
