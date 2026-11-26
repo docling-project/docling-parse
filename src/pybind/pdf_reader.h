@@ -3,7 +3,7 @@
 #ifndef PYBIND_PDF_READER_H
 #define PYBIND_PDF_READER_H
 
-#include <pybind/docling_editor.h>
+#include <engine/docling_editor.h>
 
 namespace docling
 {

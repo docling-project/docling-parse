@@ -17,7 +17,7 @@
 
 #include <pybind/utils/pybind11_json.h>
 
-#include <pybind/docling_editor.h>
+#include <engine/docling_editor.h>
 #include <pybind/pdf_reader.h>
 #include <pybind/pdf_writer.h>
 

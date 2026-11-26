@@ -1,11 +1,11 @@
 //-*-C++-*-
 
-#ifndef PYBIND_THREADED_PDF_PARSER_H
-#define PYBIND_THREADED_PDF_PARSER_H
+#ifndef ENGINE_THREADED_PDF_PARSER_H
+#define ENGINE_THREADED_PDF_PARSER_H
 
 #include <chrono>
 
-#include <pybind/docling_threaded_base.h>
+#include <engine/docling_threaded_base.h>
 
 namespace docling
 {

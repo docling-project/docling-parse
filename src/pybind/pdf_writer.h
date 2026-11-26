@@ -3,7 +3,7 @@
 #ifndef PYBIND_PDF_WRITER_H
 #define PYBIND_PDF_WRITER_H
 
-#include <pybind/docling_editor.h>
+#include <engine/docling_editor.h>
 
 namespace docling
 {

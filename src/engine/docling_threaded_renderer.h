@@ -1,13 +1,13 @@
 //-*-C++-*-
 
-#ifndef PYBIND_THREADED_PDF_RENDERER_H
-#define PYBIND_THREADED_PDF_RENDERER_H
+#ifndef ENGINE_THREADED_PDF_RENDERER_H
+#define ENGINE_THREADED_PDF_RENDERER_H
 
 #include <chrono>
 #include <memory>
 #include <vector>
 
-#include <pybind/docling_threaded_base.h>
+#include <engine/docling_threaded_base.h>
 #include <render/blend2d_renderer.h>
 
 namespace docling

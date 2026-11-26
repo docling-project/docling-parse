@@ -1,7 +1,7 @@
 //-*-C++-*-
 
-#ifndef PYBIND_DOCLING_THREADED_RESULTS_H
-#define PYBIND_DOCLING_THREADED_RESULTS_H
+#ifndef ENGINE_DOCLING_THREADED_RESULTS_H
+#define ENGINE_DOCLING_THREADED_RESULTS_H
 
 #include <array>
 #include <memory>

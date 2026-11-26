@@ -1,7 +1,7 @@
 //-*-C++-*-
 
-#ifndef PYBIND_PDF_EDITOR_H
-#define PYBIND_PDF_EDITOR_H
+#ifndef ENGINE_PDF_EDITOR_H
+#define ENGINE_PDF_EDITOR_H
 
 #include <array>
 #include <cmath>

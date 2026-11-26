@@ -1,8 +1,8 @@
 //-*-C++-*-
 // SPDX-License-Identifier: MIT
 
-#ifndef PYBIND_THREADED_PDF_BASE_H
-#define PYBIND_THREADED_PDF_BASE_H
+#ifndef ENGINE_THREADED_PDF_BASE_H
+#define ENGINE_THREADED_PDF_BASE_H
 
 #include <algorithm>
 #include <atomic>
@@ -28,9 +28,9 @@
 #include <parse.h>
 #include <pybind11/gil.h>
 
-#include <pybind/native_memory.h>
+#include <engine/native_memory.h>
 #include <pybind/docling_resources.h>
-#include <pybind/docling_threaded_results.h>
+#include <engine/docling_threaded_results.h>
 
 namespace docling
 {

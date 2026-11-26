@@ -1,7 +1,7 @@
 //-*-C++-*-
 
-#ifndef PYBIND_NATIVE_MEMORY_H
-#define PYBIND_NATIVE_MEMORY_H
+#ifndef ENGINE_NATIVE_MEMORY_H
+#define ENGINE_NATIVE_MEMORY_H
 
 #if defined(__GLIBC__)
 #include <malloc.h>

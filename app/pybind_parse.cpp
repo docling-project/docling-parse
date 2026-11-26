@@ -7,8 +7,8 @@
 
 #include <pybind/utils/pybind11_json.h>
 
-#include <pybind/docling_threaded_parser.h>
-#include <pybind/docling_threaded_renderer.h>
+#include <engine/docling_threaded_parser.h>
+#include <engine/docling_threaded_renderer.h>
 #include <render/blend2d_renderer.h>
 
 // Include parse headers for typed bindings

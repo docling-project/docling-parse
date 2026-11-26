@@ -9,7 +9,7 @@
 #include <semaphore>
 
 #include <pybind11/embed.h>
-#include <pybind/docling_threaded_base.h>
+#include <engine/docling_threaded_base.h>
 
 namespace
 {
