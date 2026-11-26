@@ -60,8 +60,10 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    - Codex: `codex exec -C <repo> -m gpt-6.1-sol -c model_reasoning_effort=high -s read-only "<prompt>"`.
      Never computer use. If Codex reports its usage or rate limit (5-hour window), stop and **wait** for the
      reset (background timer), then retry. Do not route around it.
-   - opencode: `cd <repo> && opencode run -m curvebender/glm-5-3 --agent plan "<prompt>"`
-     (`plan` is read-only; the default `build` agent edits files).
+   - **Codex is the only reviewer** (L28). opencode is dropped: its `plan` agent asks before every shell command,
+     and the user's permission-reviewer plugin escalates each ask to the user.
+   - Run it with the user-level skill **`/external-review <prompt-file>`** (`~/.claude/skills/external-review/`),
+     which applies these rules: cwd-only, read-only flags, a no-modification check, the 5-hour-limit wait.
    - The reviewer must not modify files. The review file is written from its stdout. Long runs go in the
      background.
    - This does not license you to walk through the steps alone: decisions only the user can take stop you
@@ -110,7 +112,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - **Size steps by context, not file count.** Split a large step into serial sub-steps with their own agents.
   1b ran as 1b.1 (move callers) and 1b.2 (delete), reviewed together (L17).
 - **The validator earns its keep.** In 2a, Codex said "no findings" but missed a CI-breaking mypy failure and
-  a semantic-release version problem; the validation caught both. Run both reviewers and always validate.
+  a semantic-release version problem; the validation caught both. Always validate the review (Codex only since L28).
 - **Small fix-ups get one read-only Codex check** of the fix-up commit(s) only (L16, L19, L22).
 - **Codex log noise.** Git LFS errors in Codex's log come from the read-only sandbox. A grep for "usage limit"
   can also match quoted ledger text. Check the actual output.
@@ -146,7 +148,7 @@ user's go.
      record the method;
    - `docs/plans/review/step2b-implementation-report.md`.
 3. Check the summaries (`git log`, `git diff --stat`, the counts, a grep or two). Update the ledger and commit.
-4. Write `docs/plans/review/step2b-external-review-prompt.md`, run both reviewers read-only (rule 4), save
+4. Write `docs/plans/review/step2b-external-review-prompt.md`, run the Codex review read-only (rule 4), save
    their output in the repo, validate with a subagent, bring the user only real decisions, apply the fix-up,
    run one Codex check on the fix-up, and mark 2b approved in the ledger. Only then, and only on the user's go,
    does 2c start.
