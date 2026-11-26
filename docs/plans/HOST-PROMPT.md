@@ -13,14 +13,19 @@ You continue it.
 
 ## Start here (read these yourself, they are small enough)
 
-1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), decisions
-   (L1–L12; L2 superseded by L6), the step log, the open questions, and the review history. If the ledger and
-   any other document disagree, the ledger wins. Tell the user about the conflict.
-2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final**. §12.1 is the exact
-   scope of step 1a. §14 is the serial step sequence (1a → 5c). Appendix A maps each plan element to its
-   source.
+1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
+   (L1–L22; L2 superseded by L6, the plan's §2 version row superseded by L21), the step log, the open
+   questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
+   user about the conflict.
+2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
+   the serial step sequence (1a → 5c). §12.3 lists what goes in later steps. Appendix A maps each plan element
+   to its source. Some IDs it cites (D-N*, D-K*, D-R*) are defined in
+   `docs/plans/standalone-multilanguage-bindings.rev2-2026-11-20.md` §1–§2.
+3. `git log --oneline -25` and `git status`, to see where `main` stands.
 
-Do **not** read the review reports in `docs/plans/review/` yourself. Point subagents at them when needed.
+Do **not** read the review reports in `docs/plans/review/` yourself. Point subagents at them when needed: the
+`step<N>-implementation-report.md` files hold the build and test commands and baselines; the
+`step<N>-external-review-*.md` files hold the reviews and their validations.
 
 ## Your role and context hygiene
 
@@ -98,25 +103,51 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - The system-library build is kept, with a per-library opt-in switch and bundled versions by default. It
   targets RHEL 10 only (L11, L12, Q13).
 
+## Operational lessons from steps 1a–2a
+
+- **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors.
+  Their work is not lost: check `git log`/`git status`, then resume the same agent with `SendMessage` (its
+  transcript is kept). Tell it the state you see and to verify it before continuing.
+- **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
+- **Size steps by context, not file count.** Split a large step into serial sub-steps with their own agents.
+  1b ran as 1b.1 (move callers) and 1b.2 (delete), reviewed together (L17).
+- **The validator earns its keep.** In 2a, Codex said "no findings" but missed a CI-breaking mypy failure and
+  a semantic-release version problem; the validation caught both. Run both reviewers and always validate.
+- **Small fix-ups get one read-only Codex check** of the fix-up commit(s) only (L16, L19, L22).
+- **Codex log noise.** Git LFS errors in Codex's log come from the read-only sandbox. A grep for "usage limit"
+  can also match quoted ledger text. Check the actual output.
+- **Open items to keep in mind:**
+  - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated.
+  - Q14: restoring the page-selection tool, before 5a.
+  - Q15: the new repo needs the `v7.x` tags before the first release.
+
 ## Current task
 
-Start **step 1a, legacy removal**, exactly as scoped in rev 3 §12.1 and §14.
+Steps 0, 0b, 1a, 1b and 2a are **approved** (see the step log). `main` is at `64375b2` or later, with the tree
+clean. Version 8.0.0 (L21). Start **step 2b, Python-free core target**, as scoped in plan §14 "2b", after the
+user's go.
 
-1. Read the ledger and the plan. Confirm with the user that step 1a is the next step, and mention any
-   conflict you find.
-2. Launch one implementation subagent for step 1a. It works directly on `main`, in a few reviewable commits
-   that follow rule 3. It must:
-   - Establish the build and test procedure first (see `local_build.py`, `setup.py`, `pyproject.toml`,
-     `uv.lock`, `.github/workflows/`), and take a baseline: a clean build plus the full test suite **before**
-     any deletion, with the results recorded.
-   - Delete and edit exactly the files listed in §12.1. Anything outside that list needs your approval first,
-     with the reason.
-   - Rebuild and run the full test suite after each commit. Also run the §12.1 / §14 exit checks (the grep
-     gate on live code).
-   - Never commit a red build. If something in §12.1 turns out wrong, stop and report it. Do not improvise.
-   - Write `docs/plans/review/step1a-implementation-report.md`. It records the baseline vs. final test
-     results, the commits, deviations from §12.1 with reasons, and anything not verified.
-3. Check the summary against `git log`, `git diff --stat` for the commit range, and the reported test counts.
-   Update the ledger (the step log row for 1a, plus any new decisions), and commit.
-4. Write `docs/plans/review/step1a-external-review-prompt.md` and give it to the user. Then follow the review
-   cycle in rule 4.
+1. Read the ledger and the plan §14 "2b", §12.3 (the `docling_resources.h` Python import goes in 2b), §13.1,
+   and §13.2's "Assets (D-N14)" bullet. Then read rev 2's D-N10 and D-N14 definitions. Confirm with the user
+   that 2b is next, and mention any conflict you find. In particular:
+   - the 2a report found that **no asset override environment variable exists yet**. `DOCLING_PDF_RESOURCES`
+     (§2) comes with the native asset lookup here;
+   - check what "pybind11 optional" and "`threaded_cancellation` without `pybind11::embed`" need from the CMake
+     build (`USE_SYSTEM_DEPS` must keep working, L11).
+   Ask the user only for genuine decisions, each with a recommendation.
+2. Decide whether 2b needs sub-steps (it moves native code out of `src/pybind/`, changes byte input, GIL
+   handling and asset lookup). If so, record the split as a decision, as L17 did. Launch the implementation
+   agent(s), one at a time. Each brief has:
+   - the baseline first: a clean build plus full suite plus ctest plus `uv run pre-commit run --all-files`.
+     The last numbers are pytest 1281 passed / 2 failed / 15 skipped (2 environment-dependent
+     `test_unit_performance_report` failures), ctest 9/9, pre-commit green;
+   - exact scope, the stop-and-report rule and the commit rule 3;
+   - the exit: core and C++ tests configure, build and pass **on a machine where CMake finds no Python**.
+     Ask the agent how it proves that locally (e.g. a CMake run with Python hidden from `find_package`), and
+     record the method;
+   - `docs/plans/review/step2b-implementation-report.md`.
+3. Check the summaries (`git log`, `git diff --stat`, the counts, a grep or two). Update the ledger and commit.
+4. Write `docs/plans/review/step2b-external-review-prompt.md`, run both reviewers read-only (rule 4), save
+   their output in the repo, validate with a subagent, bring the user only real decisions, apply the fix-up,
+   run one Codex check on the fix-up, and mark 2b approved in the ledger. Only then, and only on the user's go,
+   does 2c start.
