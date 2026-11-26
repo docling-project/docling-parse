@@ -399,6 +399,20 @@ Packagers such as RHEL AI must not bundle a library the system provides (L11), s
 - The render regression's byte comparison is not a gate for this build (codec versions differ; JPX artifacts are already compared through `raw_profile`, `tests/rendering_regression.py:150-161`).
 - CI: a CentOS Stream 10 or UBI 10 job builds the wheel with the system switches on, runs the unit tests and the parse regression, and checks that the shared system libraries are linked. It lands with packaging in Step 2e (L12 D2).
 
+### 13.5 Verification infrastructure without CI (L26)
+
+Only an Apple Silicon MacBook is available, and nothing is pushed, so CI has never run. Steps whose exit names Windows, RHEL 10 or CI verify on these local routes first, and the report says which route produced the evidence. Docker images must be **arm64** (user rule).
+
+| Target | Primary route (local) | Proves | Does not prove |
+|---|---|---|---|
+| RHEL 10 system-library build (§13.4) | `quay.io/centos/centos:stream10`, `linux/arm64`, in Rancher Desktop (VZ), with CRB and EPEL 10 enabled. Checked 2026-11-26: every §13.4 package is available (qpdf 11.8.0, openjpeg2 2.5.2 in CRB; lcms2 2.16, libjpeg-turbo 3.0.2, freetype 2.13.2, zlib-ng-compat 2.2.3, cmake 3.31.8, gcc 14.4 in AppStream; json 3.11.3, utf8cpp 4.0.5, cxxopts 3.3.1, loguru 2.2.0 in EPEL) | system switches, linking, unit tests and parse regression on aarch64 | x86_64 |
+| Windows, MSVC `/MD` (win_arm64, win_amd64) | The user's **Windows 11 Pro ARM64 VM in UTM**, driven from the Mac over SSH (`ssh windows-vm`, PowerShell login shell; key `~/.ssh/windows_vm_ed25519`; set up 2026-11-26 with `utmctl exec`/`file push` through the UTM guest agent, the sshd firewall rule limited to `LocalSubnet`). Code goes in by `git push`/`git bundle` over SSH into a clone on the VM's own disk; never computer use. Toolchain (VS Build Tools with ARM64 and x64 compilers, Windows SDK, git, CMake, x64 and arm64 CPython, uv) is installed over SSH with `winget` at the start of 2e. win_arm64 runs natively; win_amd64 is built with the x64 compilers and its tests run under Windows' x64 emulation | the MSVC build, `/MD`, the wheel contents (no MinGW DLLs), unit tests | native x86_64 execution |
+| no-Python core build (2b) | CMake with Python disabled on the Mac (method recorded in the 2b.2 report); optionally the CentOS Stream 10 container without `python3` | — | — |
+
+**Fallback, if a local route fails:** (1) for RHEL, `registry.access.redhat.com/ubi10/ubi` arm64 with the missing `-devel` packages taken from CentOS Stream 10; (2) for Windows, a fresh Windows 11 ARM VM in UTM (the VZ backend cannot run Windows; UTM's QEMU backend can). `dockur/windows-arm` in Docker is dropped: it needs `/dev/kvm`, which Rancher Desktop's VM does not offer, and the UTM VM covers the same ground (L26). (3) Last resort, and the only route for native x86_64 (win_amd64 execution, RHEL x86_64) and for a true "CI green": GitHub Actions after a push. Whether and where to push is open (Q16). Until it is answered, exits that say "in CI" are met on the local routes and recorded as locally approximated, as for 1a–2b.
+
+Known limits: the VM has 4 cores, 16 GB RAM and about 27 GB free disk (tight for VS Build Tools plus builds; grow the disk before 2e if needed); its IP comes from UTM's shared network (`utmctl ip-address Windows`) and is pinned in `~/.ssh/config`.
+
 ---
 
 ## 14. Sequence
@@ -419,7 +433,7 @@ Serial, on `main`, one reviewable commit series per step, at most two subagents,
 
 **2d — Locale.** *Goal:* §13.3. *Exit:* the comma-locale C++ core test and Python editor test pass; then the `setlocale` call is deleted in the same series and both tests still pass.
 
-**2e — Packaging: Windows amd64 on MSVC `/MD`, RHEL 10 system-library build.** *Goal:* L10 Q12; L11, L12 D1/D2. *Scope:* `wheels.yml`, `local_build.py`; drop the MinGW DLL copies; verify the `/MD` flags; per-library system switches and the RHEL 10 CI job of §13.4. *Exit:* win_amd64 wheel installs and passes unit tests in CI; no MinGW runtime DLL in the wheel; the RHEL 10 system-library job is green and required.
+**2e — Packaging: Windows amd64 on MSVC `/MD`, RHEL 10 system-library build.** *Goal:* L10 Q12; L11, L12 D1/D2. *Scope:* `wheels.yml`, `local_build.py`; drop the MinGW DLL copies; verify the `/MD` flags; per-library system switches and the RHEL 10 CI job of §13.4. *Verification route:* §13.5 (local first; CI per Q16). *Exit:* win_amd64 wheel installs and passes unit tests in CI; no MinGW runtime DLL in the wheel; the RHEL 10 system-library job is green and required.
 
 **3a — Baseline and Page finalization (parser path).** *Goal:* immutable `Page` storage for one representative page (text, shapes, one reduced JPEG, clipping, embedded and Type3 fonts, marked content, a widget). *Scope:* refresh the 7.28.0 baseline (stage shares, native peak RSS, retained memory per page, Python replay; record hashes, flags, dataset revision, queue bound) with the comparison frozen first: the same pages, eager render, cell and shape consumption, queue bound, timer scope (native timing excludes preload, replay includes load and unload) and a stated decision on the RGB conversion (`run_performance_benchmarking_with_docling_settings.py:1057`); record the RSS reference before touching the legacy path; fix the §15.2 thresholds; then the finalization pipeline for workers and the closure audit items it reaches; decide O5 (an engineering decision from the closure and memory gates). *Exit:* ASan/UBSan finalization proof (§8 item 5) for the slice page; results equal today's on the regression corpus.
 
