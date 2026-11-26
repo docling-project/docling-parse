@@ -640,6 +640,7 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
         if requested is None:
             page_numbers = list(range(1, n_pages + 1))
         else:
+            assert page_numbers is not None
             for page_no in sorted(set(requested) - set(page_numbers)):
                 results.append(
                     (

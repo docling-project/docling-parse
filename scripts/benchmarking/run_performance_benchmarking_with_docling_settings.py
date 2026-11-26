@@ -12,7 +12,7 @@
 # Setting                         | Docling-default workload
 # Requested page-image scale      | 1.0
 # PDFium rendering                | scale * 1.5, copy PIL image, resize to request
-# docling-pdf rendering         | enabled; native defaults, scale 1.0; RGB conversion
+# docling-pdf rendering           | enabled; native defaults, scale 1.0; RGB conversion
 # Character cells                 | compute; do not materialize character models
 # Word and line cells             | compute and materialize both
 # Shapes                          | compute while rendering; do not materialize

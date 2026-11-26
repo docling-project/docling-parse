@@ -52,6 +52,24 @@ to. Two glyphs under different clips, of which one is cut by its clip, never
 join into one word or line. Clip paths are tracked even when shapes are
 skipped; `DecodeConfig(keep_clips=False)` turns that off.
 
+### v7 -> v8 migration
+
+v8 renames the package: docling-parse is now docling-pdf. The API is unchanged
+apart from the pypdf compat classes.
+
+- install `docling-pdf` instead of `docling-parse`
+- `import docling_parse` -> `import docling_pdf`; every module moves with it,
+  for example `docling_parse.pdf_parser` -> `docling_pdf.pdf_parser`
+- `PdfReader` and `PdfWriter` moved to `docling_pdf.compat.pypdf`, and the
+  `pdf_reader` and `pdf_writer` modules are gone:
+  old `from docling_parse import PdfReader, PdfWriter` -> `from docling_pdf.compat.pypdf import PdfReader, PdfWriter`
+- the font override variables `DOCLING_PARSE_FALLBACK_FONT`,
+  `DOCLING_PARSE_CJK_FALLBACK_FONT` and `DOCLING_PARSE_ARABIC_FALLBACK_FONT`
+  are now `DOCLING_PDF_FALLBACK_FONT`, `DOCLING_PDF_CJK_FALLBACK_FONT` and
+  `DOCLING_PDF_ARABIC_FALLBACK_FONT`; the old names are ignored
+
+There is no `docling_parse` alias: old imports fail with `ModuleNotFoundError`.
+
 ### v6 -> v7 migration
 
 The main API break in v7 is that the old public `DecodePageConfig` selection
