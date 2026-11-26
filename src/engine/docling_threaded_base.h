@@ -873,10 +873,16 @@ namespace docling
       // As in shutdown_workers: no queued work or buffered result survives.
       tasks_remaining = 0;
       task_queue.clear();
-      results_queue.clear(); // in place: a fresh deque allocates on libstdc++
     }
     cv_results_consumed.notify_all();
     cv_results_available.notify_all();
+    // Buffered results die outside the lock (decoders log), one at a time: no new deque.
+    for(std::unique_lock<std::mutex> lock(queue_mutex); not results_queue.empty(); lock.lock())
+      {
+        ResultType evicted = std::move(results_queue.front());
+        results_queue.pop_front();
+        lock.unlock();
+      }
   }
 
   template<typename Derived, typename ResultType>
