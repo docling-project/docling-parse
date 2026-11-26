@@ -80,14 +80,14 @@ jobs:
           DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
         run: |
           uv run pytest -v tests/test_unit_*.py
-      - name: Test native threaded cancellation
+      - name: Test the native core without Python
         if: matrix.python-version == '3.12'
+        # Its own build directory, so the configure is fresh and finds no Python (step 2b exit).
         run: |
-          uv run --no-sync cmake -S . -B build \
-            -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DPYBIND11_FINDPYTHON=ON \
-            "-DPython_EXECUTABLE=$(uv run --no-sync python -c 'import sys; print(sys.executable)')" \
-            "-Dpybind11_DIR=$(uv run --no-sync python -m pybind11 --cmakedir)"
-          uv run --no-sync cmake --build build --target threaded_cancellation --parallel 2
-          uv run --no-sync ctest --test-dir build -R '^threaded_cancellation$' --no-tests=error --output-on-failure
+          cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_pybind11=ON
+          cmake --build build-native --target threaded_cancellation resource_lookup --parallel 4
+          ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Build with uv
         run: uv build
