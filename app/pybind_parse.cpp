@@ -354,6 +354,18 @@ namespace
                                                          keep_qpdf_warnings);
   }
 
+  // The whole content of a BytesIO-like object, for the threaded loaders.
+  pybind11::bytes read_bytes_io(pybind11::object bytes_io)
+  {
+    if(not pybind11::hasattr(bytes_io, "read"))
+      {
+        throw std::runtime_error("Expected a BytesIO object");
+      }
+
+    bytes_io.attr("seek")(0);
+    return bytes_io.attr("read")();
+  }
+
   int count_pages_from_bytesio(pybind11::object bytes_io,
                                std::optional<std::string> password,
                                bool keep_qpdf_warnings)
@@ -979,7 +991,10 @@ PYBIND11_MODULE(pdf_parsers, m) {
             std::optional<std::string>& password,
             std::optional<std::vector<int>>& page_numbers,
             std::optional<std::pair<std::int64_t, std::int64_t>>& page_range) -> bool {
-           return self.load_document_from_bytesio(key, bytes_io, password, page_numbers, page_range);
+           const pybind11::bytes data = read_bytes_io(bytes_io);
+           const std::string_view view = data;
+           return self.load_document_from_bytesio(key, std::as_bytes(std::span(view)), password,
+                                                  page_numbers, page_range);
          },
          pybind11::arg("key"),
          pybind11::arg("bytes_io"),
@@ -1266,7 +1281,10 @@ PYBIND11_MODULE(pdf_parsers, m) {
             std::optional<std::string>& password,
             std::optional<std::vector<int>>& page_numbers,
             std::optional<std::pair<std::int64_t, std::int64_t>>& page_range) -> bool {
-           return self.load_document_from_bytesio(key, bytes_io, password, page_numbers, page_range);
+           const pybind11::bytes data = read_bytes_io(bytes_io);
+           const std::string_view view = data;
+           return self.load_document_from_bytesio(key, std::as_bytes(std::span(view)), password,
+                                                  page_numbers, page_range);
          },
          pybind11::arg("key"),
          pybind11::arg("bytes_io"),

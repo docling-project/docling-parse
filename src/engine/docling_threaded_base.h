@@ -7,11 +7,13 @@
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -96,8 +98,9 @@ namespace docling
                        std::optional<std::vector<int>> page_numbers = std::nullopt,
                        std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
 
+    // Copies `data` once into the decoder's own buffer; the caller keeps ownership.
     bool load_document_from_bytesio(std::string key,
-                                    pybind11::object bytes_io,
+                                    std::span<const std::byte> data,
                                     std::optional<std::string> password,
                                     std::optional<std::vector<int>> page_numbers = std::nullopt,
                                     std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
@@ -377,39 +380,21 @@ namespace docling
   template<typename Derived, typename ResultType>
   bool docling_threaded_base<Derived, ResultType>::load_document_from_bytesio(
       std::string key,
-      pybind11::object bytes_io,
+      std::span<const std::byte> data,
       std::optional<std::string> password,
       std::optional<std::vector<int>> page_numbers,
       std::optional<std::pair<std::int64_t, std::int64_t>> page_range)
   {
-    {
-      std::lock_guard<std::mutex> lock(queue_mutex);
-      if(not validate_load_state(key))
-        {
-          return false;
-        }
-    }
-
-    LOG_S(INFO) << __FILE__ << ":" << __LINE__ << "\t" << __FUNCTION__;
-
-    if(not pybind11::hasattr(bytes_io, "read"))
-      {
-        throw std::runtime_error("Expected a BytesIO object");
-      }
-
-    bytes_io.attr("seek")(0);
-
-    pybind11::bytes data = bytes_io.attr("read")();
-
-    auto data_buffer = std::make_shared<std::string>(data.cast<std::string>());
-
-    // A Python stream callback can reenter the parser or allow another thread
-    // to start the batch. Check again before touching the document maps.
     std::lock_guard<std::mutex> lock(queue_mutex);
     if(not validate_load_state(key))
       {
         return false;
       }
+
+    LOG_S(INFO) << __FILE__ << ":" << __LINE__ << "\t" << __FUNCTION__;
+
+    auto data_buffer = std::make_shared<std::string>(reinterpret_cast<const char*>(data.data()),
+                                                     data.size());
     load_errors.erase(key);
 
     try

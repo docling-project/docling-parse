@@ -17,6 +17,7 @@ from io import BytesIO
 
 import pytest
 
+from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
 from docling_pdf.pdf_parser import DoclingThreadedPdfParser
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
@@ -82,3 +83,11 @@ def test_threaded_valid_document_still_loads():
     parser = DoclingThreadedPdfParser()
     key = parser.load(path_or_stream=BytesIO(_minimal_pdf()))
     assert parser.page_count(key) == 1
+
+
+@pytest.mark.parametrize("name", ["_threaded_pdf_parser", "_threaded_pdf_renderer"])
+def test_threaded_non_stream_argument_raises(name):
+    """bytes has no read(): the native loader rejects it as a caller error."""
+    native = getattr(pdf_parsers, name)()
+    with pytest.raises(RuntimeError, match="Expected a BytesIO object"):
+        native.load_document_from_bytesio("key", _minimal_pdf())
