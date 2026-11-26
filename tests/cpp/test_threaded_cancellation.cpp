@@ -9,6 +9,10 @@
 #include <semaphore>
 
 #include <engine/docling_threaded_base.h>
+// Compile guard: the engine classes build without Python (step 2b exit).
+#include <engine/docling_editor.h>
+#include <engine/docling_threaded_parser.h>
+#include <engine/docling_threaded_renderer.h>
 
 namespace
 {
