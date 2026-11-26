@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L29; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
+   (L1–L32; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -85,7 +85,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L30**, next question **Q17**.
+   its date, reasoning, and source. Continue the numbering: next decision **L33**, next question **Q17**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -105,7 +105,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - The system-library build is kept, with a per-library opt-in switch and bundled versions by default. It
   targets RHEL 10 only (L11, L12, Q13).
 
-## Operational lessons from steps 1a–2b
+## Operational lessons from steps 1a–2c
 
 - **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors, e.g. when the user closes the lid or the machine sleeps (expected: the user travels; keep-awake cannot be promised). Their work is not lost: builds pause and resume, commits and the agent's transcript are kept. **On a failure notification caused by a connection error, resume the agent at once without asking the user:** check `git log`/`git status`, leftover processes and containers, then `SendMessage` it the state you see and tell it to verify that before continuing. If the app itself was quit, check on the next user message. Every implementation brief asks for **small checkpoint commits** (each building and passing), so a resume is cheap.
 - **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
@@ -123,6 +123,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - **Small fix-ups get one read-only Codex check** of the fix-up commit(s) only (L16, L19, L22).
 - **Codex log noise.** Git LFS errors in Codex's log come from the read-only sandbox. A grep for "usage limit"
   can also match quoted ledger text. Check the actual output.
+- **Fix-ups can regress; the fix-up Codex check earns its keep.** In 2c, L31's one-line `clear()` (an allocation fix) moved result destruction under the lock; the fix-up check caught it, and its validation disproved the host's own simpler alternative by reproduction. Briefs for fix-ups in threaded code keep the bite-check and load-loop requirements.
 - **Open items to keep in mind:**
   - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated.
   - Q14: restoring the page-selection tool, before 5a.
@@ -131,15 +132,13 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0, 0b, 1a, 1b, 2a and 2b are **approved** (see the step log). `main` is at `0d4d100` or later, with the tree
-clean. Version 8.0.0 (L21). Start **step 2c, worker containment** (plan §14 "2c", rev 2 D-R7), after the user's go.
+Steps 0, 0b, 1a, 1b, 2a, 2b and 2c are **approved** (see the step log). `main` is at the 2c approval commit or later, with the tree
+clean. Version 8.0.0 (L21). Start **step 2d, locale** (plan §14 "2d", §13.3), after the user's go.
 
-1. Read the ledger (especially L23–L29: the engine now lives in `src/engine/`, the core builds without Python,
-   reviews use Codex only through `/external-review`, local Windows/RHEL routes are in plan §13.5) and plan §14
-   "2c". Confirm with the user that 2c is next; ask only genuine decisions, each with a recommendation.
-2. Baseline for the implementation brief: pytest 1289 passed / 2 failed / 15 skipped (the 2 environment-dependent
-   `test_unit_performance_report` failures), ctest 11/11 (normal build) and 3/3 (`build-native`, Python off, the
-   `checks.yml` step), pre-commit green. The exit is a C++ test that injects a throw outside a page, reaches the
-   fatal state and never calls `std::terminate`; it must also pass in the no-Python build.
-3. Then the usual cycle (rule 4): implementation agent with checkpoint commits, host check, ledger, review prompt,
-   `/external-review`, validation, fix-up, one Codex check, approval. 2d starts only on the user's go.
+1. Read the ledger (especially L23–L32) and plan §13.3 and §14 "2d". Confirm with the user that 2d is next; ask only genuine
+   decisions, each with a recommendation.
+2. Baseline for the implementation brief: pytest 1290 passed / 2 failed / 15 skipped (the 2 environment-dependent
+   `test_unit_performance_report` failures), ctest 12/12 (normal build) and 4/4 (`build-native`, Python off, the
+   `checks.yml` step), pre-commit green. The exit: the comma-locale C++ core test and the Python editor test pass; then the
+   `setlocale` call is deleted in the same series and both tests still pass.
+3. Then the usual cycle (rule 4). 2e starts only on the user's go.
