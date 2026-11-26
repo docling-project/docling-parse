@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L22; L2 superseded by L6, the plan's §2 version row superseded by L21), the step log, the open
+   (L1–L29; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -105,7 +105,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - The system-library build is kept, with a per-library opt-in switch and bundled versions by default. It
   targets RHEL 10 only (L11, L12, Q13).
 
-## Operational lessons from steps 1a–2a
+## Operational lessons from steps 1a–2b
 
 - **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors, e.g. when the user closes the lid or the machine sleeps (expected: the user travels; keep-awake cannot be promised). Their work is not lost: builds pause and resume, commits and the agent's transcript are kept. **On a failure notification caused by a connection error, resume the agent at once without asking the user:** check `git log`/`git status`, leftover processes and containers, then `SendMessage` it the state you see and tell it to verify that before continuing. If the app itself was quit, check on the next user message. Every implementation brief asks for **small checkpoint commits** (each building and passing), so a resume is cheap.
 - **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
@@ -113,6 +113,13 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
   1b ran as 1b.1 (move callers) and 1b.2 (delete), reviewed together (L17).
 - **The validator earns its keep.** In 2a, Codex said "no findings" but missed a CI-breaking mypy failure and
   a semantic-release version problem; the validation caught both. Always validate the review (Codex only since L28).
+- **Concurrency tests need a load loop.** In 2b the validator found a race in `threaded_cancellation` that serial
+  runs never showed (8/1000 aborts at 48 parallel runs, 0/300 serial). Briefs for threaded code ask for a
+  parallel loop of the relevant test, plus a bite check (the unfixed test must fail under the same load).
+- **Committing while an agent works on `main`:** commit only your own paths (`git commit … -- <paths>`), so you
+  never sweep up files the agent has staged.
+- **Never print config files that may hold secrets** (e.g. `~/.config/opencode/opencode.jsonc` has an API key).
+  Grep for the one key you need, with secrets filtered out.
 - **Small fix-ups get one read-only Codex check** of the fix-up commit(s) only (L16, L19, L22).
 - **Codex log noise.** Git LFS errors in Codex's log come from the read-only sandbox. A grep for "usage limit"
   can also match quoted ledger text. Check the actual output.
