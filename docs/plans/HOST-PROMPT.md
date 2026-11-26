@@ -105,9 +105,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Operational lessons from steps 1a–2a
 
-- **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors.
-  Their work is not lost: check `git log`/`git status`, then resume the same agent with `SendMessage` (its
-  transcript is kept). Tell it the state you see and to verify it before continuing.
+- **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors, e.g. when the user closes the lid or the machine sleeps (expected: the user travels; keep-awake cannot be promised). Their work is not lost: builds pause and resume, commits and the agent's transcript are kept. **On a failure notification caused by a connection error, resume the agent at once without asking the user:** check `git log`/`git status`, leftover processes and containers, then `SendMessage` it the state you see and tell it to verify that before continuing. If the app itself was quit, check on the next user message. Every implementation brief asks for **small checkpoint commits** (each building and passing), so a resume is cheap.
 - **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
 - **Size steps by context, not file count.** Split a large step into serial sub-steps with their own agents.
   1b ran as 1b.1 (move callers) and 1b.2 (delete), reviewed together (L17).
