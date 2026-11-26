@@ -67,6 +67,9 @@ apart from the pypdf compat classes.
   `DOCLING_PARSE_CJK_FALLBACK_FONT` and `DOCLING_PARSE_ARABIC_FALLBACK_FONT`
   are now `DOCLING_PDF_FALLBACK_FONT`, `DOCLING_PDF_CJK_FALLBACK_FONT` and
   `DOCLING_PDF_ARABIC_FALLBACK_FONT`; the old names are ignored
+- importing docling-pdf no longer changes the process locale: v7 switched
+  `LC_NUMERIC` to `"C"` at import under a comma-decimal locale, v8 leaves it
+  as it is and parses numbers the same under any locale
 
 There is no `docling_parse` alias: old imports fail with `ModuleNotFoundError`.
 

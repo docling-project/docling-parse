@@ -19,6 +19,7 @@ import locale
 import os
 import platform
 import re
+import subprocess
 import sys
 from contextlib import contextmanager
 from typing import Generator, List, Optional, Tuple
@@ -571,40 +572,22 @@ class TestEditorUnderCommaLocale:
 
 
 # ---------------------------------------------------------------------------
-# Python-level defence test
+# Importing docling_pdf
 # ---------------------------------------------------------------------------
 
 
-class TestPythonLocaleGuard:
-    """Verify the Python __init__.py locale guard works."""
+class TestImportKeepsLocale:
+    """Importing docling_pdf leaves the process locale alone (v8)."""
 
     @requires_comma_locale
-    def test_import_resets_numeric_locale(self):
-        """Importing docling_pdf must ensure LC_NUMERIC uses '.' separator."""
-        # Set hostile locale first
-        locale.setlocale(locale.LC_NUMERIC, COMMA_LOCALE)
-
-        # Re-trigger the guard (it runs at import time, but we can call it)
-        import docling_pdf
-
-        docling_pdf._ensure_safe_numeric_locale()
-
-        conv = locale.localeconv()
-        assert conv["decimal_point"] == ".", (
-            f"LC_NUMERIC still uses '{conv['decimal_point']}' after import"
+    def test_import_keeps_numeric_locale(self):
+        code = (
+            "import locale; "
+            f"locale.setlocale(locale.LC_NUMERIC, {COMMA_LOCALE!r}); "
+            "import docling_pdf, docling_pdf.pdf_parser; "
+            "print(locale.setlocale(locale.LC_NUMERIC))"
         )
-
-        # Restore
-        locale.setlocale(locale.LC_NUMERIC, "C")
-
-    def test_guard_is_noop_under_c_locale(self):
-        """The guard must not change anything when LC_NUMERIC is already safe."""
-        locale.setlocale(locale.LC_NUMERIC, "C")
-
-        import docling_pdf
-
-        docling_pdf._ensure_safe_numeric_locale()
-
-        # Should still be C or equivalent
-        conv = locale.localeconv()
-        assert conv["decimal_point"] == "."
+        result = subprocess.run(
+            [sys.executable, "-c", code], check=True, capture_output=True, text=True
+        )
+        assert result.stdout.splitlines()[-1] == COMMA_LOCALE
