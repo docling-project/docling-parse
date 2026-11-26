@@ -26,7 +26,6 @@
 #include <qpdf/QPDFWriter.hh>
 
 #include <parse.h>
-#include <pybind/docling_resources.h>
 
 #include <edit.h>
 #include <render/blend2d_renderer.h>
@@ -62,7 +61,7 @@ namespace docling
   // Errors. Every failure leaves as pdflib::pdf_edit_error (category plus
   // message); open_* instead return false and record the reason, like the
   // document decoder.
-  class docling_editor: private docling_resources
+  class docling_editor
   {
     typedef pdflib::pdf_decoder<pdflib::DOCUMENT> document_decoder_type;
     typedef std::shared_ptr<document_decoder_type> document_decoder_ptr_type;
@@ -434,7 +433,6 @@ namespace docling
   };
 
   inline docling_editor::docling_editor(std::string /* loglevel */, bool preserve_page_labels):
-    docling_resources(),
     source(),
     destination_buffer(nullptr),
     imports({}),
@@ -455,10 +453,10 @@ namespace docling
     output_linearize(false)
   {
     static std::once_flag initialization;
-    std::call_once(initialization, [this] {
+    std::call_once(initialization, [] {
       const auto key = pdflib::pdf_resource<pdflib::PAGE_FONT>::RESOURCE_DIR_KEY;
       std::unordered_map<std::string, double> timings;
-      pdflib::pdf_resource<pdflib::PAGE_FONT>::initialise({{key, get_resources_path()}}, timings);
+      pdflib::pdf_resource<pdflib::PAGE_FONT>::initialise({{key, utils::filesystem::to_utf8(resource_utils::get_resources_dir(true))}}, timings);
     });
   }
 

@@ -1248,6 +1248,10 @@ def reproduction_commands(meta: dict[str, Any], workload: str, task: str) -> lis
         f"PDF_ROOT={shlex.quote(root)}",
         'REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")',
     ]
+    if workload == "native":
+        lines.append(
+            'export DOCLING_PDF_RESOURCES="${DOCLING_PDF_RESOURCES:-$PWD/docling_pdf/pdf_resources}"'
+        )
     if memory_flags and workload != "comparison":
         lines += [
             "observe() {",

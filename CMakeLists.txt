@@ -69,12 +69,7 @@ message(STATUS "cmake osx arch: " ${CMAKE_OSX_ARCHITECTURES})
 set(CMAKE_CXX_STANDARD          20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -g3 -DROOT_PATH='\"${TOPLEVEL_PREFIX_PATH}\"' ${ENV_ARCHFLAGS}")
-#set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -O3 -DROOT_PATH='\"${TOPLEVEL_PREFIX_PATH}\"' ${ENV_ARCHFLAGS}")
-
 if (WIN32)
-    set(TEST_PATH "\\\"${TOPLEVEL_PREFIX_PATH}\\\"")
-    add_definitions(-DROOT_PATH="\\\"${TOPLEVEL_PREFIX_PATH}\\\"")
     if(MSVC)
         # cl rejects GCC/Clang-style flags: -Wall / -Wno-sign-compare / -O3 are
         # parsed as invalid /W... and /O... arguments (error D8021), and these
@@ -103,8 +98,7 @@ if (WIN32)
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -O3 ${ENV_ARCHFLAGS}")
     endif()
 else()
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -O3 -DROOT_PATH='\"${TOPLEVEL_PREFIX_PATH}\"' ${ENV_ARCHFLAGS}")
-  # set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -g3 -O0 -fno-omit-frame-pointer -DROOT_PATH='\"${TOPLEVEL_PREFIX_PATH}\"' ${ENV_ARCHFLAGS}")
+  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -O3 ${ENV_ARCHFLAGS}")
 endif()
 
 message(STATUS "cxx-compiler: " ${CMAKE_CXX_COMPILER})
@@ -277,7 +271,7 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
     enable_testing()
     add_test(NAME threaded_cancellation COMMAND threaded_cancellation "${threaded_test_python}")
     set_tests_properties(threaded_cancellation PROPERTIES
-        TIMEOUT 30 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 endif()
 
 # *****************

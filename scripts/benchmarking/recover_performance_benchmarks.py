@@ -402,6 +402,10 @@ def main() -> None:
         memory_interval_ms=os.environ.get("MEMORY_INTERVAL_MS"),
     )
     args = parser.parse_args()
+    # The native executables find the assets only through this variable.
+    os.environ.setdefault(
+        "DOCLING_PDF_RESOURCES", str(ROOT / "docling_pdf/pdf_resources")
+    )
     source = args.source.resolve()
     output_mode = os.environ.get("BENCHMARK_OUTPUT", "compact")
     if output_mode not in ("compact", "full"):

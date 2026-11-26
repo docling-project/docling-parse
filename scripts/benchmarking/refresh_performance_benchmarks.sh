@@ -72,6 +72,8 @@ fi
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO_ROOT"
+# The native executables find the assets only through this variable.
+export DOCLING_PDF_RESOURCES="${DOCLING_PDF_RESOURCES:-$REPO_ROOT/docling_pdf/pdf_resources}"
 if [[ -n ${RECOVER_FROM:-} ]]; then
   if [[ $native_render_only == 1 ]]; then
     echo "--native-render-only cannot be combined with RECOVER_FROM." >&2

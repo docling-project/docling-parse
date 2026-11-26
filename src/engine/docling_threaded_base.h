@@ -30,7 +30,6 @@
 #include <parse.h>
 
 #include <engine/native_memory.h>
-#include <pybind/docling_resources.h>
 #include <engine/docling_threaded_results.h>
 
 namespace docling
@@ -76,7 +75,7 @@ namespace docling
   // ---------------------------------------------------------------------------
 
   template<typename Derived, typename ResultType>
-  class docling_threaded_base : public docling_resources
+  class docling_threaded_base
   {
     using page_decoder_type    = pdflib::pdf_decoder<pdflib::PAGE>;
     using doc_decoder_type     = pdflib::pdf_decoder<pdflib::DOCUMENT>;
@@ -211,7 +210,6 @@ namespace docling
       int num_threads,
       int max_concurrent_results,
       pdflib::decode_config config):
-    docling_resources(),
     config(config),
     num_threads(num_threads),
     max_concurrent_results(max_concurrent_results),

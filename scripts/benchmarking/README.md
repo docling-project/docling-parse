@@ -101,6 +101,8 @@ uv sync --group build --group dev --group perf
 # Rebuild the extension after C++ changes:
 uv run --no-sync python local_build.py
 uv run --no-sync cmake --build build --target run_scaling.exe --parallel 8
+# The standalone executable finds the assets only through this variable:
+export DOCLING_PDF_RESOURCES="$PWD/docling_pdf/pdf_resources"
 ```
 
 The launcher defaults to `BUILD_MODE=incremental`: existing `build/` and

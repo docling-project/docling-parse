@@ -24,6 +24,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import platform
 import statistics
 import subprocess
@@ -642,6 +643,10 @@ def compare_layout_images(
 
 def main() -> None:
     args = arguments()
+    # The native executables find the assets only through this variable.
+    os.environ.setdefault(
+        "DOCLING_PDF_RESOURCES", str(ROOT / "docling_pdf/pdf_resources")
+    )
     sizes = args.sizes
     baseline = baseline_data(args.baseline.resolve(), args) if args.baseline else None
     exe = args.exe.resolve()

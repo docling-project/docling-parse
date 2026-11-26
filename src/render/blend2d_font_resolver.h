@@ -183,9 +183,6 @@ namespace pdflib
     static int stem_weight(const std::string& stem);
     static bool stem_is_italic(const std::string& stem);
 
-    // Read wide on Windows: narrow getenv() yields ANSI-codepage bytes, which
-    // libstdc++ re-decodes as UTF-8 and rejects non-ASCII (docling-parse#354).
-    static std::optional<std::filesystem::path> getenv_path(const char* name);
     static void append_env_path(std::vector<std::filesystem::path>& paths,
                                 const char* env_name,
                                 const std::filesystem::path& suffix = {});
@@ -618,27 +615,12 @@ namespace pdflib
     return static_cast<int>(std::lround(cutoff * 10000.0f));
   }
 
-  inline std::optional<std::filesystem::path> blend2d_font_resolver::getenv_path(const char* name)
-  {
-#if defined(_WIN32)
-    // Variable names are ASCII; widen them without a codepage conversion.
-    const std::wstring wide_name(name, name + std::char_traits<char>::length(name));
-    const wchar_t* value = _wgetenv(wide_name.c_str());
-    if (value == nullptr or value[0] == L'\0') { return std::nullopt; }
-    return std::filesystem::path(value);
-#else
-    const char* value = std::getenv(name);
-    if (value == nullptr or value[0] == '\0') { return std::nullopt; }
-    return std::filesystem::path(value);
-#endif
-  }
-
   inline void blend2d_font_resolver::append_env_path(
                                                      std::vector<std::filesystem::path>& paths,
                                                      const char* env_name,
                                                      const std::filesystem::path& suffix)
   {
-    auto path = getenv_path(env_name);
+    auto path = utils::filesystem::getenv_path(env_name);
     if (not path.has_value()) { return; }
     if (not suffix.empty()) { *path /= suffix; }
     paths.push_back(*path);
@@ -686,7 +668,7 @@ namespace pdflib
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
 
-    if (auto override_path = getenv_path("DOCLING_PDF_FALLBACK_FONT"))
+    if (auto override_path = utils::filesystem::getenv_path("DOCLING_PDF_FALLBACK_FONT"))
       {
         paths.push_back(*override_path);
       }
@@ -802,7 +784,7 @@ namespace pdflib
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
 
-    if (auto override_path = getenv_path("DOCLING_PDF_ARABIC_FALLBACK_FONT"))
+    if (auto override_path = utils::filesystem::getenv_path("DOCLING_PDF_ARABIC_FALLBACK_FONT"))
       {
         paths.push_back(*override_path);
       }
@@ -1165,7 +1147,7 @@ namespace pdflib
     namespace fs = std::filesystem;
     std::vector<fs::path> paths;
 
-    if (auto override_path = getenv_path("DOCLING_PDF_CJK_FALLBACK_FONT"))
+    if (auto override_path = utils::filesystem::getenv_path("DOCLING_PDF_CJK_FALLBACK_FONT"))
       {
         paths.push_back(*override_path);
       }
