@@ -38,7 +38,7 @@ D-K1 (no backward compatibility), D-K4/D-K5 (render config per call, re-decode o
 | Library files | `libdocling_pdf.so.<abi>` (Linux), `libdocling_pdf.<abi>.dylib` (macOS), `docling_pdf.dll` + import lib (Windows) |
 | Rust crates | `docling-pdf-sys` (bindgen over `docling_pdf.h`), `docling-pdf` (safe) |
 | Environment / CMake options | `DOCLING_PDF_RESOURCES` (asset override); every `DOCLING_PARSE_*` option becomes `DOCLING_PDF_*` |
-| Version | `0.1.0` for the first docling-pdf release (a new package with no compatibility promise, D-K1) |
+| Version | ~~`0.1.0`~~ **`8.0.0`**: docling-pdf continues docling-parse's version line (ledger L21 supersedes the original row) |
 
 The rename is Step 2a (§14). Until the C ABI slice exists, the old pybind11 module keeps working under the new package name.
 
