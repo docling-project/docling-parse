@@ -18,13 +18,15 @@ import glob
 import locale
 import os
 import platform
+import re
 import sys
 from contextlib import contextmanager
 from typing import Generator, List, Optional, Tuple
 
 import pytest
 
-from tests.pdf_builder import loaded_page_count, parse_results
+from docling_pdf import PdfEditor
+from tests.pdf_builder import build_pdf, loaded_page_count, parse_results, stream_object
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -498,6 +500,74 @@ class TestCoordinateReproducibility:
         h_text = "".join(c.text for c in h_cells)
 
         assert c_text == h_text, "Text content differs between locales"
+
+
+# ---------------------------------------------------------------------------
+# Editor under a comma locale (the same PDF as tests/cpp/test_locale.cpp)
+# ---------------------------------------------------------------------------
+
+# Real numbers in the page boxes, /UserUnit, a Type3 /FontMatrix, the text
+# state, a form widget's /Rect and its /DA font size, and a link's /Rect.
+# Two pages, so the parser copies each page into a PDF of its own.
+REAL_NUMBER_PDF = build_pdf(
+    [
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DA (/Helv 0 Tf 0 g)"
+        b" /DR << /Font << /Helv 5 0 R >> >> >> >>",
+        b"<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612.5 792.25]"
+        b" /TrimBox [10.5 10.25 600.75 780.5] /UserUnit 1.5"
+        b" /Resources << /Font << /F1 5 0 R /T3 7 0 R >> >> /Contents 4 0 R /Annots [6 0 R 9 0 R] >>",
+        stream_object(
+            "",
+            b"BT /F1 12.5 Tf 0.25 Tc 72.5 700.25 Td (Hello world) Tj ET\n"
+            b"BT /T3 10.5 Tf 72.5 650.5 Td (aa) Tj ET",
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (value) /F 4 /P 3 0 R"
+        b" /Rect [100.5 600.25 300.75 620.5] /DA (/Helv 10.5 Tf 0 g) >>",
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 750 750] /FontMatrix [0.001 0 0 0.001 0 0]"
+        b" /CharProcs << /a 8 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >>"
+        b" /FirstChar 97 /LastChar 97 /Widths [750.5] /Resources << >> >>",
+        stream_object("", b"750.5 0 0 0 750 750 d1 0 0 750 750 re f"),
+        b"<< /Type /Annot /Subtype /Link /Rect [72.5 690.25 140.75 712.5]"
+        b" /A << /S /URI /URI (https://example.com/) >> >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300.5 400.25] >>",
+    ]
+)
+
+
+def _edit_real_number_pdf() -> Tuple:
+    """Read and edit through QPDF's page, annotation and form helpers, then write."""
+    with (
+        PdfEditor(source=REAL_NUMBER_PDF) as editor,
+        PdfEditor(source=REAL_NUMBER_PDF) as other,
+    ):
+        page = editor.get_page(page_no=1)
+        read = (page.mediabox, page.trimbox, page.user_unit, editor.get_fields())
+        editor.update_form_field_values(fields={"name": "2.5"})
+        editor.overlay_page(page_no=1, source_page=other.get_page(page_no=1), fit=True)
+        editor.scale_page(page_no=1, sx=1.5, sy=0.75)
+        edited = editor.get_fields()
+        editor.flatten_annotations()
+        # QPDF's /ID changes with every write
+        written = re.sub(rb"/ID \[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", editor.to_bytes())
+    return read, edited, written
+
+
+class TestEditorUnderCommaLocale:
+    @requires_comma_locale
+    def test_edit_matches_c_locale_and_keeps_the_locale(self):
+        locale.setlocale(locale.LC_NUMERIC, "C")
+        expected = _edit_real_number_pdf()
+
+        with hostile_locale():
+            actual = _edit_real_number_pdf()
+            assert locale.setlocale(locale.LC_NUMERIC) == COMMA_LOCALE
+            assert locale.localeconv()["decimal_point"] == ","
+
+        assert actual[0] == expected[0]
+        assert actual[1] == expected[1]
+        assert actual[2] == expected[2]
 
 
 # ---------------------------------------------------------------------------

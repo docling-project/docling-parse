@@ -257,6 +257,12 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(worker_containment PROPERTIES
         TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 
+    add_executable(locale_numeric tests/cpp/test_locale.cpp)
+    target_link_libraries(locale_numeric PRIVATE docling_pdf_core)
+    add_test(NAME locale_numeric COMMAND locale_numeric)
+    set_tests_properties(locale_numeric PROPERTIES
+        TIMEOUT 60 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
+
     # One process per case: the asset folder is looked up once per process.
     add_executable(resource_lookup tests/cpp/test_resource_lookup.cpp)
     target_link_libraries(resource_lookup PRIVATE docling_pdf_core)
