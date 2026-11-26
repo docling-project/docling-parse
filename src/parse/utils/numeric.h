@@ -22,11 +22,16 @@
 #define PDF_UTILS_NUMERIC_H
 
 #include <algorithm>
+#include <clocale>
 #include <cstddef>
 #include <locale>
 #include <sstream>
 #include <string>
 #include <stdexcept>
+
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif
 
 #include <qpdf/QPDFObjectHandle.hh>
 
@@ -136,6 +141,72 @@ namespace utils
         }
       return {v[0], v[1], v[2], v[3], v[4], v[5]};
     }
+
+    // Runs the current thread with LC_NUMERIC "C" until destroyed, then
+    // restores the thread's previous locale; the process locale is not
+    // touched. For QPDF's own atof()/strtod() calls (page, annotation and
+    // form helpers), which the functions above cannot reach.
+    class c_numeric_locale_scope
+    {
+    public:
+
+#if defined(_WIN32)
+      c_numeric_locale_scope():
+        previous_mode(_configthreadlocale(_ENABLE_PER_THREAD_LOCALE))
+      {
+        const char* current = std::setlocale(LC_NUMERIC, nullptr);
+        previous = current == nullptr ? "C" : current;
+        std::setlocale(LC_NUMERIC, "C");
+      }
+
+      ~c_numeric_locale_scope()
+      {
+        std::setlocale(LC_NUMERIC, previous.c_str());
+        if (previous_mode != -1)
+          {
+            _configthreadlocale(previous_mode);
+          }
+      }
+#else
+      c_numeric_locale_scope()
+      {
+        locale_t base = duplocale(uselocale(static_cast<locale_t>(0)));
+        if (base == static_cast<locale_t>(0))
+          {
+            return;
+          }
+        numeric = newlocale(LC_NUMERIC_MASK, "C", base);
+        if (numeric == static_cast<locale_t>(0))
+          {
+            freelocale(base);
+            return;
+          }
+        previous = uselocale(numeric);
+      }
+
+      ~c_numeric_locale_scope()
+      {
+        if (numeric != static_cast<locale_t>(0))
+          {
+            uselocale(previous);
+            freelocale(numeric);
+          }
+      }
+#endif
+
+      c_numeric_locale_scope(const c_numeric_locale_scope&) = delete;
+      c_numeric_locale_scope& operator=(const c_numeric_locale_scope&) = delete;
+
+    private:
+
+#if defined(_WIN32)
+      int previous_mode;
+      std::string previous;
+#else
+      locale_t numeric = static_cast<locale_t>(0);
+      locale_t previous = static_cast<locale_t>(0);
+#endif
+    };
 
   }
 }

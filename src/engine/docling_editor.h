@@ -466,6 +466,8 @@ namespace docling
   template<typename function_type>
   decltype(auto) docling_editor::guarded(function_type&& function)
   {
+    // QPDF's page, annotation and form helpers read reals via atof, which follows LC_NUMERIC
+    utils::numeric::c_numeric_locale_scope c_numeric_locale;
     try
       {
         return function();
@@ -871,6 +873,7 @@ namespace docling
                                            const std::vector<std::string>& alternatives,
                                            const std::string& description)
   {
+    utils::numeric::c_numeric_locale_scope c_numeric_locale;
     auto try_open = [&](std::optional<std::string> candidate) {
       auto decoder = std::make_shared<document_decoder_type>();
       if(decoder->process_document_from_bytesio(buffer, candidate, description))

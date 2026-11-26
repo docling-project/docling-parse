@@ -742,6 +742,8 @@ namespace docling
         workers.emplace_back([this]() {
           try
             {
+              // QPDF's annotation helpers read reals via atof, which follows LC_NUMERIC (page extraction)
+              utils::numeric::c_numeric_locale_scope c_numeric_locale;
               static_cast<Derived*>(this)->worker_loop();
             }
           catch(const std::exception& exc)
