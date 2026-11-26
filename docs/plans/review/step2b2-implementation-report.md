@@ -179,3 +179,61 @@ The remaining matches are only in `docs/plans/` (ledger, plans, review reports),
 4. D8 Windows header order: the first Windows build (2e, via plan §13.5) should confirm it.
 
 Logs: `/tmp/step2b2/` (`run-*.log`, `build-*.log`, `cmake-*.log`, `ctest-*.log`, `pytest-*.log`, `sf-*.txt`, `precommit-*.log`, `nopy-mac.log`, `nopy-mac-trace.txt`, `nopy-mac/{configure,build,ctest}.log`, `docker/run-arm64.log`, `docker/out-arm64/`, `sysdeps/`, `uvbuild.log`, `proof-output.txt`, `proof-negative.txt`). Docker: the container and the image `docling-pdf-nopython:2b2` were removed after the run (the Dockerfile and `inside.sh` are in `/tmp/step2b2/docker/`); the pre-existing `ubuntu:noble` base stays.
+
+## Fix-up (L29)
+
+Applies L29's five fix-now items from `step2b-external-review-validation.md`. Findings 3 (→ 3b) and 5 (→ 3a) are not touched. Same host and commands as §1; logs in `/tmp/step2b-fixup/`.
+
+| Commit | Item | Change |
+|---|---|---|
+| `73aebcc` | 1, race | `src/engine/docling_threaded_base.h`: a protected no-op CRTP hook `on_unload_joining()`, called in `join_workers_for_unload` after `lock.unlock()` and before `join_workers()` (one-line comment: test seam). `gated_parser` overrides it with a `std::function`; the helper in `cancel_wakes_reader_and_unload_unlocks_while_joining` first waits for it (`try_acquire_for(5s)`). Parser and renderer use the base no-op. No sleep. |
+| `d5268ce` | 2, compile guard | `tests/cpp/test_threaded_cancellation.cpp` includes `engine/docling_editor.h`, `docling_threaded_parser.h` and `docling_threaded_renderer.h` with a one-line comment. |
+| `54f8134` | 3, CMake | `CMakeLists.txt:262`: `ENVIRONMENT "DOCLING_PDF_RESOURCES="`. Checked first: `getenv_path` returns `nullopt` for an empty value (`src/parse/utils/utf8_path.h:36,40`), and both `default_resources_dir` (`src/resources.h:98`) and the test's "must be unset" check go through it. |
+| `a279700` | 4, plan | §13.5: `cibuildwheel --platform linux`. |
+| `76ae725` | 5, CI | `checks.yml` step "Test the native core without Python" (in place of the threaded-cancellation step): fresh `build-native`, `DOCLING_PDF_BUILD_PYTHON=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, builds `threaded_cancellation resource_lookup`, runs all ctest cases with `--no-tests=error --output-on-failure`. The `uv run`, `Python_EXECUTABLE`, `pybind11_DIR` and `PYBIND11_FINDPYTHON` arguments are gone. |
+
+### Race (item 1)
+
+`/tmp/step2b-fixup/loop.sh <binary> <runs>`: `seq N | xargs -P 48`, each run with `DOCLING_PDF_RESOURCES` set, counting non-zero exits. "Unchanged" is `HEAD~`'s `tests/cpp/test_threaded_cancellation.cpp` (`196d692`) built in the same tree.
+
+| Binary | Runs (48 parallel) | Failures |
+|---|---|---|
+| fixed test (`73aebcc`) | 3000 | **0** |
+| fixed test at HEAD, with the compile guard (`76ae725`, fresh build) | 3000 | **0** |
+| unchanged test (bite check) | 3000 | **14** (all rc 134) |
+
+Injected preemption (a 200 ms sleep before the main thread's `unload_document`): the fixed test passes (rc 0); the unchanged test fails every time (rc 134, `terminating due to uncaught exception of type std::runtime_error: Cannot unload documents while another unload is in progress`). The sleep was only in scratch copies; the tree has none.
+
+### Resource lookup (item 3)
+
+`ctest -R 'threaded|resource'` 3/3 in the normal build; `DOCLING_PDF_RESOURCES=/x ctest -R resource_lookup_library` passes (the per-test empty value wins over the exported one). The generated `CTestTestfile.cmake` holds `ENVIRONMENT "DOCLING_PDF_RESOURCES="`.
+
+### CI step, run locally (item 5)
+
+`/tmp/step2b-fixup/ci-local.sh 76ae725`: a fresh `git archive` checkout, the workflow's `CMAKE_BUILD_TYPE=Debug`, `DOCLING_PDF_RESOURCES` unset, Homebrew Python 3 on `PATH` (as on a runner, so the `DISABLE` flags are what keeps Python out), CMake 3.31.1, AppleClang 21. The step's three commands, verbatim:
+
+```
+cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_pybind11=ON
+cmake --build build-native --target threaded_cancellation resource_lookup --parallel 4
+ctest --test-dir build-native --no-tests=error --output-on-failure
+```
+
+```
+1/3 Test #1: threaded_cancellation ............   Passed    0.37 sec
+2/3 Test #2: resource_lookup_env ..............   Passed    0.48 sec
+3/3 Test #3: resource_lookup_library ..........   Passed    0.06 sec
+
+100% tests passed, 0 tests failed out of 3
+```
+
+Wall time 5 min 47 s at `--parallel 4` (bundled dependencies built from scratch). The configure warns that the three `DISABLE` variables were not used (no `find_package` for them, as in §5). `CMakeCache.txt` holds no Python or pybind11 entry other than the passed values; `otool -L`/`nm` on both binaries: 0 libpython, 0 `_Py*` symbols. Not run on a GitHub runner (nothing pushed, Q16).
+
+### No-Python build (item 2)
+
+`/tmp/step2b-fixup/nopy-mac.sh 76ae725` (the §5a method: no Python on `PATH`, configure trace). `find_package` calls: only Git, Threads, ZLIB. Build rc 0, **ctest 11/11**. The compiler dependency file of `test_threaded_cancellation.cpp.o` lists `engine/docling_editor.h`, `docling_threaded_base.h`, `docling_threaded_parser.h`, `docling_threaded_renderer.h`, `docling_threaded_results.h` and `native_memory.h`, and 0 Python or pybind11 headers. 0 libpython links and 0 `_Py*` symbols in all 9 binaries. The arm64 container was not rerun; no Docker image or container was created.
+
+### Suite at `76ae725`
+
+`/tmp/step2b-fixup/check.sh final` (§1's four commands from scratch): build rc 0; **ctest 11/11**; **pytest 1289 passed, 2 failed, 15 skipped** (582 s); the `SKIPPED`/`FAILED` list matches 2b.2's final run (the 2 known `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building` cases); **pre-commit passed**. Between commits, the C++ tests were rebuilt incrementally and `ctest -R 'threaded|resource'` passed 3/3 after each code commit; the full suite ran once, at the last code commit.
