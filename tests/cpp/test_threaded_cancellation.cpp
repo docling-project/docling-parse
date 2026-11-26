@@ -8,7 +8,6 @@
 #include <memory>
 #include <semaphore>
 
-#include <pybind11/embed.h>
 #include <engine/docling_threaded_base.h>
 
 namespace
@@ -190,14 +189,8 @@ namespace
   }
 }
 
-int main(int argc, char** argv)
+int main()
 {
-  require(argc == 2, "expected the path to the Python executable");
-  PyConfig config;
-  PyConfig_InitPythonConfig(&config);
-  const auto status = PyConfig_SetBytesString(&config, &config.program_name, argv[1]);
-  require(not PyStatus_Exception(status), "could not set the Python program name");
-  pybind11::scoped_interpreter interpreter(&config);
   evict_buffered_results_and_end_iteration();
   cancel_wakes_reader_and_unload_unlocks_while_joining();
   discard_without_waiting_for_result_capacity();

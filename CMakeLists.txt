@@ -242,40 +242,36 @@ if(DOCLING_PDF_BUILD_BLEND2D_TESTS)
     endforeach()
 endif()
 
-# ***************************
-# ***  Python-binding     ***
-# ***************************
-
-# https://pybind11.readthedocs.io/en/stable/compiling.html
-# https://pybind11.readthedocs.io/en/stable/compiling.html#configuration-variables
-find_package(pybind11 CONFIG REQUIRED)
-
-pybind11_add_module(pdf_parsers "${TOPLEVEL_PREFIX_PATH}/app/pybind_parse.cpp")
-
-add_dependencies(pdf_parsers docling_pdf_core)
-
-target_include_directories(pdf_parsers INTERFACE ${DEPENDENCIES})
-
-target_compile_definitions(pdf_parsers PRIVATE VERSION_INFO=${CMAKE_PROJECT_VERSION})
-
-target_link_libraries(pdf_parsers PRIVATE docling_pdf_core)
-
 option(DOCLING_PDF_BUILD_THREADED_TESTS "Build native threaded parser tests" OFF)
 if(DOCLING_PDF_BUILD_THREADED_TESTS)
     add_executable(threaded_cancellation tests/cpp/test_threaded_cancellation.cpp)
-    target_link_libraries(threaded_cancellation PRIVATE docling_pdf_core pybind11::embed)
-    set(threaded_test_python "${Python_EXECUTABLE}")
-    if(NOT threaded_test_python)
-        set(threaded_test_python "${PYTHON_EXECUTABLE}")
-    endif()
+    target_link_libraries(threaded_cancellation PRIVATE docling_pdf_core)
     enable_testing()
-    add_test(NAME threaded_cancellation COMMAND threaded_cancellation "${threaded_test_python}")
+    add_test(NAME threaded_cancellation COMMAND threaded_cancellation)
     set_tests_properties(threaded_cancellation PROPERTIES
         TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 endif()
 
-# *****************
-# ***  Install  ***
-# *****************
+# ***************************
+# ***  Python-binding     ***
+# ***************************
 
-install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+# OFF configures the core and the C++ tests without looking for Python.
+option(DOCLING_PDF_BUILD_PYTHON "Build the pybind11 Python module (needs Python and pybind11)" ON)
+if(DOCLING_PDF_BUILD_PYTHON)
+    # https://pybind11.readthedocs.io/en/stable/compiling.html
+    # https://pybind11.readthedocs.io/en/stable/compiling.html#configuration-variables
+    find_package(pybind11 CONFIG REQUIRED)
+
+    pybind11_add_module(pdf_parsers "${TOPLEVEL_PREFIX_PATH}/app/pybind_parse.cpp")
+
+    add_dependencies(pdf_parsers docling_pdf_core)
+
+    target_include_directories(pdf_parsers INTERFACE ${DEPENDENCIES})
+
+    target_compile_definitions(pdf_parsers PRIVATE VERSION_INFO=${CMAKE_PROJECT_VERSION})
+
+    target_link_libraries(pdf_parsers PRIVATE docling_pdf_core)
+
+    install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+endif()
