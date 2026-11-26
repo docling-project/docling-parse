@@ -1597,11 +1597,20 @@ class DoclingThreadedPdfParser:
 
         Returns:
             bool: True if there are remaining results to consume.
+
+        Raises:
+            RuntimeError: A worker failed outside a page (see `iterate_results`).
         """
         return self._parser.has_tasks()
 
     def iterate_results(self) -> Iterator["PageParseResult"]:
-        """Yield page results in completion order."""
+        """Yield page results in completion order.
+
+        A failed page is a result with `success == False`. A worker failure
+        outside a page ends the run instead: iteration raises one RuntimeError
+        naming the cause, and the parser keeps raising it until every document
+        is unloaded.
+        """
         while self.has_tasks():
             raw_result = self._parser.get_task()
             if raw_result.page_number < 0:
@@ -1613,6 +1622,7 @@ class DoclingThreadedPdfParser:
 
         If no results remain, including after concurrent cancellation, returns
         an end-of-stream result with `page_number == 0` and `success == False`.
+        Raises RuntimeError after a worker failure outside a page.
         """
         return self._to_result(self._parser.get_task())
 

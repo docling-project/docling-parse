@@ -1158,7 +1158,11 @@ PYBIND11_MODULE(pdf_parsers, m) {
     concurrent cancellation, returns a sentinel with page_number=-1 and success=False.
 
     Returns:
-        _PageDecodeResult: A page result or the end-of-stream sentinel.)");
+        _PageDecodeResult: A page result or the end-of-stream sentinel.
+
+    Raises:
+        RuntimeError: A worker failed outside a page; it names the cause. The run
+            stays failed until every document is unloaded.)");
 
   // ============= Threaded PDF Renderer =============
 
@@ -1416,7 +1420,11 @@ PYBIND11_MODULE(pdf_parsers, m) {
     concurrent cancellation, returns a sentinel with page_number=-1 and success=False.
 
     Returns:
-        _PageRenderResult: A page result or the end-of-stream sentinel.)");
+        _PageRenderResult: A page result or the end-of-stream sentinel.
+
+    Raises:
+        RuntimeError: A worker failed outside a page; it names the cause. The run
+            stays failed until every document is unloaded.)");
 
   // ============= PDF Reader / Writer / Editor =============
 
