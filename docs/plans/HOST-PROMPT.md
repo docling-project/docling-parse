@@ -63,7 +63,8 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
      until the user answers.
 
    The cycle for every step:
-   1. A subagent implements the step and verifies it: build, full test suite, the step's exit checks.
+   1. A subagent implements the step and verifies it: build, full test suite, `uv run pre-commit run --all-files`
+      (L22), the step's exit checks.
    2. You write a self-contained review prompt to `docs/plans/review/<step>-external-review-prompt.md`. It
       gives the context, the resources (ledger, plan sections, commit range), what to check, the caveats you
       know of, and the output path `docs/plans/review/<step>-external-review.md`. Run it through the reviewer(s)
@@ -77,7 +78,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L22**, next question **Q15**.
+   its date, reasoning, and source. Continue the numbering: next decision **L23**, next question **Q16**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
