@@ -259,7 +259,7 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
         TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
     add_test(NAME resource_lookup_library COMMAND resource_lookup library "$<TARGET_FILE_DIR:resource_lookup>")
     set_tests_properties(resource_lookup_library PROPERTIES
-        TIMEOUT 30 ENVIRONMENT_MODIFICATION "DOCLING_PDF_RESOURCES=unset:")
+        TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
 endif()
 
 # ***************************
