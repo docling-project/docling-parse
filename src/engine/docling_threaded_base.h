@@ -71,6 +71,9 @@ namespace docling
   //
   // Derived must provide:
   //   void worker_loop();
+  // worker_loop turns page errors into results. Any exception that escapes it
+  // puts the run in a terminal fatal state: has_tasks and get_task throw
+  // std::runtime_error naming the cause until every document is unloaded.
   // Its destructor must call shutdown_workers() before destroying worker state.
   // ---------------------------------------------------------------------------
 
@@ -151,6 +154,7 @@ namespace docling
     void reset_after_completion();
     void join_workers();
     void finish_worker();
+    void fail_run(const char* cause) noexcept;
 
     void build_task_queue();
 
@@ -185,6 +189,8 @@ namespace docling
     bool started = false;
     bool unloading = false;
     bool shutdown_requested = false;
+    // First failure outside a page: ends the run until the last document is unloaded.
+    std::optional<std::string> fatal_error;
     std::uint64_t batch_generation = 0;
     std::deque<std::pair<std::string, int>> task_queue;
     std::deque<ResultType> results_queue;
@@ -524,7 +530,8 @@ namespace docling
     // Keep evicted payloads alive until after the queue lock is released.
     std::vector<ResultType> evicted;
     std::unique_lock<std::mutex> lock(queue_mutex);
-    if(not key2doc.contains(key) or not key2scheduled_pages.contains(key) or cancelled_keys.contains(key))
+    if(fatal_error or not key2doc.contains(key) or not key2scheduled_pages.contains(key)
+       or cancelled_keys.contains(key))
       {
         return;
       }
@@ -697,6 +704,7 @@ namespace docling
     // Both queues are empty and the last worker has joined.
     cancelled_keys.clear();
     claimed_pages.clear();
+    fatal_error.reset();
     total_processed_pages.store(0);
     started = false;
     ++batch_generation;
@@ -728,8 +736,20 @@ namespace docling
     int num_workers = std::min(num_threads, static_cast<int>(task_queue.size()));
     for(int i = 0; i < num_workers; i++)
       {
+        // Page errors are results inside worker_loop; anything reaching here is fatal.
         workers.emplace_back([this]() {
-          static_cast<Derived*>(this)->worker_loop();
+          try
+            {
+              static_cast<Derived*>(this)->worker_loop();
+            }
+          catch(const std::exception& exc)
+            {
+              fail_run(exc.what());
+            }
+          catch(...)
+            {
+              fail_run("unknown exception");
+            }
           finish_worker();
         });
         ++active_workers;
@@ -767,6 +787,10 @@ namespace docling
       {
         return false;
       }
+    if(fatal_error)
+      {
+        throw std::runtime_error(*fatal_error);
+      }
     if(not started)
       {
         build_task_queue();
@@ -798,12 +822,12 @@ namespace docling
   {
     std::unique_lock<std::mutex> lock(queue_mutex);
     cv_results_consumed.wait(lock, [this, &result]() {
-      return shutdown_requested or cancelled_keys.contains(result.doc_key)
+      return shutdown_requested or fatal_error or cancelled_keys.contains(result.doc_key)
         or static_cast<int>(results_queue.size()) < max_concurrent_results;
     });
 
     --claimed_pages.at(result.doc_key);
-    if(shutdown_requested or cancelled_keys.contains(result.doc_key))
+    if(shutdown_requested or fatal_error or cancelled_keys.contains(result.doc_key))
       {
         return;
       }
@@ -824,15 +848,46 @@ namespace docling
   }
 
   template<typename Derived, typename ResultType>
+  void docling_threaded_base<Derived, ResultType>::fail_run(const char* cause) noexcept
+  {
+    std::deque<ResultType> evicted;
+    {
+      std::lock_guard<std::mutex> lock(queue_mutex);
+      if(not fatal_error)
+        {
+          try
+            {
+              fatal_error = std::string("threaded worker failed outside a page: ") + cause;
+            }
+          catch(...)
+            {
+              fatal_error.emplace(); // out of memory for the message; the state still holds
+            }
+        }
+      // As in shutdown_workers: no queued work or buffered result survives.
+      tasks_remaining = 0;
+      task_queue.clear();
+      results_queue.swap(evicted);
+    }
+    cv_results_consumed.notify_all();
+    cv_results_available.notify_all();
+  }
+
+  template<typename Derived, typename ResultType>
   ResultType docling_threaded_base<Derived, ResultType>::get_task()
   {
     std::unique_lock<std::mutex> lock(queue_mutex);
 
     const auto generation = batch_generation;
     cv_results_available.wait(lock, [this, generation]() {
-      return generation != batch_generation or shutdown_requested or not results_queue.empty()
-        or tasks_remaining == 0 or active_workers == 0;
+      return generation != batch_generation or shutdown_requested or fatal_error
+        or not results_queue.empty() or tasks_remaining == 0 or active_workers == 0;
     });
+
+    if(fatal_error)
+      {
+        throw std::runtime_error(*fatal_error);
+      }
 
     if(generation != batch_generation or results_queue.empty())
       {

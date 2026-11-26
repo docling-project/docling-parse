@@ -251,6 +251,12 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(threaded_cancellation PROPERTIES
         TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 
+    add_executable(worker_containment tests/cpp/test_worker_containment.cpp)
+    target_link_libraries(worker_containment PRIVATE docling_pdf_core)
+    add_test(NAME worker_containment COMMAND worker_containment)
+    set_tests_properties(worker_containment PROPERTIES
+        TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
+
     # One process per case: the asset folder is looked up once per process.
     add_executable(resource_lookup tests/cpp/test_resource_lookup.cpp)
     target_link_libraries(resource_lookup PRIVATE docling_pdf_core)
