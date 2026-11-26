@@ -120,6 +120,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
   - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated.
   - Q14: restoring the page-selection tool, before 5a.
   - Q15: the new repo needs the `v7.x` tags before the first release.
+  - **No CI, Mac only:** steps that touch Windows, RHEL 10, Linux or CI verify on the local routes of plan §13.5 (L26): RHEL 10 and manylinux in **arm64** containers in Rancher Desktop, Windows in the user's UTM VM over `ssh windows-vm`. Never computer use. Q16 (pushing for CI, the only native x86_64 route) is deferred by the user.
 
 ## Current task
 
