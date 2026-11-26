@@ -249,8 +249,6 @@ namespace pdflib
   // of `d` wrapped in an array.
   void pdf_resource<PAGE_GRPH>::set_stroke_parameters(QPDFObjectHandle& qpdf_grph)
   {
-    // locale_safe_numeric_value takes a non-const reference, so every operand
-    // has to be held in a named handle first
     if(qpdf_grph.hasKey("/LW"))
       {
         QPDFObjectHandle LW = qpdf_grph.getKey("/LW");

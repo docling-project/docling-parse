@@ -1255,7 +1255,7 @@ namespace pdflib
     std::vector<double> decode;
     for(int i = 0; i < decode_obj.getArrayNItems(); i++)
       {
-        decode.push_back(decode_obj.getArrayItem(i).getNumericValue());
+        decode.push_back(utils::numeric::locale_safe_numeric_value(decode_obj.getArrayItem(i)));
       }
 
     std::shared_ptr<Buffer> buffer;

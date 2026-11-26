@@ -225,7 +225,7 @@ namespace pdflib
     for(int i = 0; i < n; i++)
       {
         QPDFObjectHandle item = obj.getArrayItem(i);
-        values.push_back(item.isNumber() ? item.getNumericValue() : 0.0);
+        values.push_back(item.isNumber() ? utils::numeric::locale_safe_numeric_value(item) : 0.0);
       }
 
     return values;
@@ -480,7 +480,7 @@ namespace pdflib
     exponent_ = 1.0;
     if(dict.hasKey("/N") and dict.getKey("/N").isNumber())
       {
-        exponent_ = dict.getKey("/N").getNumericValue();
+        exponent_ = utils::numeric::locale_safe_numeric_value(dict.getKey("/N"));
       }
 
     return true;
@@ -731,7 +731,7 @@ namespace pdflib
         try
           {
             std::size_t consumed = 0;
-            const double value = std::stod(token, &consumed);
+            const double value = utils::numeric::locale_safe_stod(token, &consumed);
 
             if(consumed != token.size())
               {

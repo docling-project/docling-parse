@@ -16,6 +16,8 @@
 #include <qpdf/QPDFObjectHandle.hh>
 #include <qpdf/QPDFOutlineDocumentHelper.hh>
 
+#include <parse/utils/numeric.h>
+
 namespace pdflib
 {
   // A detached, bounded JSON view of a PDF object, for inspection results
@@ -82,7 +84,7 @@ namespace pdflib
     if(object.isNull())    { return nullptr; }
     if(object.isBool())    { return object.getBoolValue(); }
     if(object.isInteger()) { return object.getIntValue(); }
-    if(object.isReal())    { return object.getNumericValue(); }
+    if(object.isReal())    { return utils::numeric::locale_safe_numeric_value(object); }
     if(object.isName())    { return object.getName(); }
     if(object.isString())  { return object.getUTF8Value(); }
 

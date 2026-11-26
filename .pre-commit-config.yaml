@@ -37,3 +37,11 @@ repos:
         entry: uv lock --check
         pass_filenames: false
         language: system
+  - repo: local
+    hooks:
+      - id: locale-safe-numbers
+        name: Locale-sensitive number parsing (use src/parse/utils/numeric.h)
+        language: pygrep
+        entry: '(\.|->)(getNumericValue|getValueAsNumber|getArrayAsRectangle|getArrayAsMatrix|getRect)\(|\b(stod|stof|stold|atof|strtod|strtof|strtold|sscanf)\s*\('
+        files: '^(src|app)/.*\.(h|hpp|c|cc|cpp)$'
+        exclude: '^src/(third_party/|parse/utils/numeric\.h$)'

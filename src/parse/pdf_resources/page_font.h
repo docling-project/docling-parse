@@ -3393,7 +3393,7 @@ namespace pdflib
                 for(int i = 0; i < 6; i++)
                   {
                     QPDFObjectHandle v = fm.getArrayItem(i);
-                    if(v.isNumber()) { font_matrix_[i] = v.getNumericValue(); }
+                    if(v.isNumber()) { font_matrix_[i] = utils::numeric::locale_safe_numeric_value(v); }
                   }
               }
           }

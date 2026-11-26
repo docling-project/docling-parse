@@ -157,7 +157,7 @@ namespace pdflib
         for(int i = 0; i < 6; i++)
           {
             QPDFObjectHandle item = m.getArrayItem(i);
-            if(item.isNumber()) { v[i] = item.getNumericValue(); }
+            if(item.isNumber()) { v[i] = utils::numeric::locale_safe_numeric_value(item); }
           }
         // Row-vector 3x3, matching the decoder's trafo_matrix layout.
         matrix_ = { v[0], v[1], 0.0,
@@ -172,18 +172,18 @@ namespace pdflib
         for(int i = 0; i < 4; i++)
           {
             QPDFObjectHandle item = b.getArrayItem(i);
-            if(item.isNumber()) { bbox_[i] = item.getNumericValue(); }
+            if(item.isNumber()) { bbox_[i] = utils::numeric::locale_safe_numeric_value(item); }
           }
         has_bbox_ = true;
       }
 
     if(dict.hasKey("/XStep") and dict.getKey("/XStep").isNumber())
       {
-        x_step_ = dict.getKey("/XStep").getNumericValue();
+        x_step_ = utils::numeric::locale_safe_numeric_value(dict.getKey("/XStep"));
       }
     if(dict.hasKey("/YStep") and dict.getKey("/YStep").isNumber())
       {
-        y_step_ = dict.getKey("/YStep").getNumericValue();
+        y_step_ = utils::numeric::locale_safe_numeric_value(dict.getKey("/YStep"));
       }
 
     // A missing or zero step means "one cell, no repetition"; fall back to the

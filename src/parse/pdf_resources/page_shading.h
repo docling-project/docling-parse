@@ -202,8 +202,8 @@ namespace pdflib
         QPDFObjectHandle qpdf_domain = dict.getKey("/Domain");
         if(qpdf_domain.isArray() and qpdf_domain.getArrayNItems() >= 2)
           {
-            domain_[0] = qpdf_domain.getArrayItem(0).getNumericValue();
-            domain_[1] = qpdf_domain.getArrayItem(1).getNumericValue();
+            domain_[0] = utils::numeric::locale_safe_numeric_value(qpdf_domain.getArrayItem(0));
+            domain_[1] = utils::numeric::locale_safe_numeric_value(qpdf_domain.getArrayItem(1));
           }
       }
 
@@ -227,7 +227,7 @@ namespace pdflib
             for(int d = 0; d < 4; d++)
               {
                 bbox_[static_cast<std::size_t>(d)] =
-                  qpdf_bbox.getArrayItem(d).getNumericValue();
+                  utils::numeric::locale_safe_numeric_value(qpdf_bbox.getArrayItem(d));
               }
             has_bbox_ = true;
           }
@@ -342,7 +342,7 @@ namespace pdflib
 
     for(std::size_t d = 0; d < expected; d++)
       {
-        coords_.push_back(qpdf_coords.getArrayItem(static_cast<int>(d)).getNumericValue());
+        coords_.push_back(utils::numeric::locale_safe_numeric_value(qpdf_coords.getArrayItem(static_cast<int>(d))));
       }
 
     return true;

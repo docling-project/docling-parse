@@ -21,10 +21,14 @@
 #ifndef PDF_UTILS_NUMERIC_H
 #define PDF_UTILS_NUMERIC_H
 
+#include <algorithm>
+#include <cstddef>
 #include <locale>
 #include <sstream>
 #include <string>
 #include <stdexcept>
+
+#include <qpdf/QPDFObjectHandle.hh>
 
 namespace utils
 {
@@ -38,8 +42,9 @@ namespace utils
     // standard libraries used by the wheel build matrix.
     //
     // Throws std::invalid_argument on parse failure, matching the
-    // contract of std::stod().
-    inline double locale_safe_stod(const std::string& str)
+    // contract of std::stod(). Like std::stod(), it stores the number of
+    // characters read in *consumed if that is not null.
+    inline double locale_safe_stod(const std::string& str, std::size_t* consumed = nullptr)
     {
       std::istringstream stream(str);
       stream.imbue(std::locale::classic());
@@ -53,6 +58,11 @@ namespace utils
             "locale_safe_stod: no valid conversion for \"" + str + "\"");
         }
 
+      if (consumed != nullptr)
+        {
+          *consumed = stream.eof() ? str.size() : static_cast<std::size_t>(stream.tellg());
+        }
+
       return value;
     }
 
@@ -64,8 +74,9 @@ namespace utils
     // the string representation using locale_safe_stod().
     //
     // This function is a drop-in replacement for obj.getNumericValue()
-    // anywhere a QPDFObjectHandle is known to be a number.
-    inline double locale_safe_numeric_value(QPDFObjectHandle& obj)
+    // anywhere a QPDFObjectHandle is known to be a number. By value, so it
+    // also takes the temporaries getKey() and getArrayItem() return.
+    inline double locale_safe_numeric_value(QPDFObjectHandle obj)
     {
       if (obj.isInteger())
         {
@@ -82,6 +93,48 @@ namespace utils
           throw std::invalid_argument(
             "locale_safe_numeric_value: QPDF object is neither integer nor real");
         }
+    }
+
+    // True and `count` values if `array` is an array of exactly `count` numbers.
+    inline bool locale_safe_numbers(QPDFObjectHandle array, double* values, int count)
+    {
+      if (not array.isArray() or array.getArrayNItems() != count)
+        {
+          return false;
+        }
+      for (int i = 0; i < count; i++)
+        {
+          QPDFObjectHandle item = array.getArrayItem(i);
+          if (not item.isNumber())
+            {
+              return false;
+            }
+          values[i] = locale_safe_numeric_value(item);
+        }
+      return true;
+    }
+
+    // Replacements for QPDFObjectHandle::getArrayAsRectangle() and
+    // getArrayAsMatrix(), which read reals through getNumericValue() too.
+    // Same results as QPDF 12: normalized corners, all zeros if malformed.
+    inline QPDFObjectHandle::Rectangle locale_safe_rectangle(QPDFObjectHandle array)
+    {
+      double v[4];
+      if (not locale_safe_numbers(array, v, 4))
+        {
+          return {};
+        }
+      return {std::min(v[0], v[2]), std::min(v[1], v[3]), std::max(v[0], v[2]), std::max(v[1], v[3])};
+    }
+
+    inline QPDFObjectHandle::Matrix locale_safe_matrix(QPDFObjectHandle array)
+    {
+      double v[6];
+      if (not locale_safe_numbers(array, v, 6))
+        {
+          return {};
+        }
+      return {v[0], v[1], v[2], v[3], v[4], v[5]};
     }
 
   }
