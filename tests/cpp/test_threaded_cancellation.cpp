@@ -92,7 +92,7 @@ namespace
     require(parser.all_scheduled_work_completed(), "all workers and tasks should be finished");
   }
 
-  void cancel_wakes_reader_and_unload_releases_gil()
+  void cancel_wakes_reader_and_unload_unlocks_while_joining()
   {
     std::binary_semaphore claimed{0};
     std::binary_semaphore finish{0};
@@ -100,7 +100,7 @@ namespace
     parser.add_schedule("cancelled", {0});
     parser.before_publish = [&](const std::string&, int) {
       claimed.release();
-      require(finish.try_acquire_for(5s), "unload did not let the Python helper thread run");
+      require(finish.try_acquire_for(5s), "unload did not let the helper thread run");
     };
 
     require(parser.has_tasks(), "there should be a page to claim");
@@ -117,8 +117,7 @@ namespace
     require(consumer.get().page_number == -1, "a cancelled page reached the reader");
     require(not parser.all_scheduled_work_completed(), "the cancelled worker is still active");
 
-    auto python_thread = std::async(std::launch::async, [&] {
-      pybind11::gil_scoped_acquire gil;
+    auto helper_thread = std::async(std::launch::async, [&] {
       require(parser.scheduled_number_of_pages("cancelled") == 1, "unload erased the schedule before joining");
       require(not parser.has_tasks(), "startup overlapped unload");
       try
@@ -131,7 +130,7 @@ namespace
       finish.release();
     });
     require(parser.unload_document("cancelled"), "the document was not removed after joining");
-    python_thread.get();
+    helper_thread.get();
     require(parser.all_scheduled_work_completed(), "all workers and tasks should be finished");
   }
 
@@ -176,19 +175,18 @@ namespace
       if(page == 1)
         {
           publishing.release();
-          require(finish.try_acquire_for(5s), "destruction did not let the Python helper thread run");
+          require(finish.try_acquire_for(5s), "destruction did not let the helper thread run");
         }
     };
 
     require(parser->has_tasks(), "the document should have scheduled work");
     require(publishing.try_acquire_for(5s), "the worker did not reach the full result queue");
 
-    auto python_thread = std::async(std::launch::async, [&] {
-      pybind11::gil_scoped_acquire gil;
+    auto helper_thread = std::async(std::launch::async, [&] {
       finish.release();
     });
     parser.reset();
-    python_thread.get();
+    helper_thread.get();
   }
 }
 
@@ -201,7 +199,7 @@ int main(int argc, char** argv)
   require(not PyStatus_Exception(status), "could not set the Python program name");
   pybind11::scoped_interpreter interpreter(&config);
   evict_buffered_results_and_end_iteration();
-  cancel_wakes_reader_and_unload_releases_gil();
+  cancel_wakes_reader_and_unload_unlocks_while_joining();
   discard_without_waiting_for_result_capacity();
   destroy_with_full_result_queue();
 }

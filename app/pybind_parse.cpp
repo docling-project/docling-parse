@@ -354,6 +354,44 @@ namespace
                                                          keep_qpdf_warnings);
   }
 
+  // Lets other Python threads run while a call joins native workers. Not when
+  // this thread does not hold the GIL, nor while Python is finalizing.
+  class worker_join_gil_release
+  {
+  public:
+
+    worker_join_gil_release()
+    {
+      if(Py_IsInitialized() and PyGILState_Check())
+        {
+#if PY_VERSION_HEX >= 0x030D0000
+          const bool finalizing = Py_IsFinalizing();
+#else
+          const bool finalizing = _Py_IsFinalizing();
+#endif
+          if(not finalizing)
+            {
+              release.emplace();
+            }
+        }
+    }
+
+  private:
+
+    std::optional<pybind11::gil_scoped_release> release;
+  };
+
+  // Holder deleter: the threaded destructors join their workers.
+  template<typename T>
+  struct delete_without_gil
+  {
+    void operator()(T* ptr) const
+    {
+      worker_join_gil_release release;
+      delete ptr;
+    }
+  };
+
   // The whole content of a BytesIO-like object, for the threaded loaders.
   pybind11::bytes read_bytes_io(pybind11::object bytes_io)
   {
@@ -919,7 +957,10 @@ PYBIND11_MODULE(pdf_parsers, m) {
         str: The error message.)");
 
   // _threaded_pdf_parser - internal parallel PDF parser with bounded result queue
-  pybind11::class_<docling::docling_threaded_parser>(m, "_threaded_pdf_parser",
+  pybind11::class_<docling::docling_threaded_parser,
+                   std::unique_ptr<docling::docling_threaded_parser,
+                                   delete_without_gil<docling::docling_threaded_parser>>>(
+    m, "_threaded_pdf_parser",
     R"(
     Internal threaded PDF parser that processes pages in parallel.
 
@@ -1074,6 +1115,7 @@ PYBIND11_MODULE(pdf_parsers, m) {
          "Cancel pending pages and discard unread results for a document key.")
     .def("unload_document",
          [](docling::docling_threaded_parser& self, const std::string& key) -> bool {
+           worker_join_gil_release release;
            return self.unload_document(key);
          },
          pybind11::arg("key"),
@@ -1084,6 +1126,7 @@ PYBIND11_MODULE(pdf_parsers, m) {
         bool: True when document state existed and was removed.)")
     .def("unload_all_documents",
          [](docling::docling_threaded_parser& self) {
+           worker_join_gil_release release;
            self.unload_all_documents();
          },
          R"(
@@ -1228,7 +1271,10 @@ PYBIND11_MODULE(pdf_parsers, m) {
         bytes: Raw RGBA pixel data, or empty bytes on failure.)");
 
   // _threaded_pdf_renderer - internal parallel PDF renderer with bounded result queue
-  pybind11::class_<docling::docling_threaded_renderer>(m, "_threaded_pdf_renderer",
+  pybind11::class_<docling::docling_threaded_renderer,
+                   std::unique_ptr<docling::docling_threaded_renderer,
+                                   delete_without_gil<docling::docling_threaded_renderer>>>(
+    m, "_threaded_pdf_renderer",
     R"(
     Internal threaded PDF renderer that decodes and renders pages in parallel.
 
@@ -1341,11 +1387,13 @@ PYBIND11_MODULE(pdf_parsers, m) {
          "Cancel pending pages and discard unread results for a document key.")
     .def("unload_document",
          [](docling::docling_threaded_renderer& self, const std::string& key) -> bool {
+           worker_join_gil_release release;
            return self.unload_document(key);
          },
          pybind11::arg("key"))
     .def("unload_all_documents",
          [](docling::docling_threaded_renderer& self) {
+           worker_join_gil_release release;
            self.unload_all_documents();
          })
 

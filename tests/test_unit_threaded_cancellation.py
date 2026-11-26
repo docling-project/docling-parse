@@ -173,3 +173,67 @@ del parser
     subprocess.run(
         [sys.executable, "-c", code, mode], input=pdf_bytes, check=True, timeout=15
     )
+
+
+@pytest.mark.parametrize("mode", ["parse", "render"])
+@pytest.mark.parametrize("join", ["unload", "destroy"])
+def test_worker_join_releases_the_gil(mode: str, join: str) -> None:
+    # One slow page keeps the worker busy while unload or destruction joins it.
+    text = "1 0 0 1 10 10 Tm (abcdefghij) Tj " * 30000
+    pdf_bytes = build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            content_stream(f"BT /F1 1 Tf {text}ET"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]
+    )
+    # A child process, so the switch interval and a hang stay contained.
+    code = """
+import sys
+import threading
+import time
+from io import BytesIO
+from docling_pdf.pdf_parser import (
+    DoclingThreadedPdfParser, RenderConfig, ThreadedPdfParserConfig,
+)
+
+# This thread hands over the GIL only when it blocks, never on a timer.
+sys.setswitchinterval(100)
+payload = sys.stdin.buffer.read()
+parser = DoclingThreadedPdfParser(ThreadedPdfParserConfig(
+    threads=1,
+    max_concurrent_results=1,
+    render_config=RenderConfig() if sys.argv[1] == "render" else None,
+))
+key = parser.load(BytesIO(payload))
+ticks = []
+stop = threading.Event()
+
+def heartbeat():
+    while not stop.wait(0.001):
+        ticks.append(time.monotonic())
+
+helper = threading.Thread(target=heartbeat)
+helper.start()
+assert parser.has_tasks()
+time.sleep(0.1)  # the worker claims the slow page
+start = time.monotonic()
+if sys.argv[2] == "unload":
+    parser.cancel(key)
+    assert parser.unload(key)
+else:
+    del parser
+end = time.monotonic()
+stop.set()
+helper.join()
+assert any(start < tick < end for tick in ticks), f"no heartbeat in {end - start:.3f} s"
+"""
+    subprocess.run(
+        [sys.executable, "-c", code, mode, join],
+        input=pdf_bytes,
+        check=True,
+        timeout=30,
+    )

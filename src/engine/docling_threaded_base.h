@@ -28,7 +28,6 @@
 #endif
 
 #include <parse.h>
-#include <pybind11/gil.h>
 
 #include <engine/native_memory.h>
 #include <pybind/docling_resources.h>
@@ -270,20 +269,6 @@ namespace docling
     if(workers.empty())
       {
         return;
-      }
-
-    std::optional<pybind11::gil_scoped_release> release;
-    if(Py_IsInitialized() and PyGILState_Check())
-      {
-#if PY_VERSION_HEX >= 0x030D0000
-        const bool finalizing = Py_IsFinalizing();
-#else
-        const bool finalizing = _Py_IsFinalizing();
-#endif
-        if(not finalizing)
-          {
-            release.emplace();
-          }
       }
 
     for(auto& worker : workers)
