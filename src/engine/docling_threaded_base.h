@@ -158,6 +158,9 @@ namespace docling
 
   protected:
 
+    // Test seam: runs on the unloading thread after the lock is released, before the join.
+    void on_unload_joining() {}
+
     void maybe_release_native_memory();
     std::optional<std::pair<std::string, int>> take_task();
     void publish_result(ResultType result);
@@ -682,6 +685,7 @@ namespace docling
 
     unloading = true;
     lock.unlock();
+    static_cast<Derived*>(this)->on_unload_joining();
     join_workers();
     lock.lock();
     unloading = false;

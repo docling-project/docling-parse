@@ -63,6 +63,8 @@ namespace
 
     std::function<void(const std::string&, int)> before_publish = [](const auto&, int) {};
     std::function<void(const std::string&, int)> after_publish = [](const auto&, int) {};
+    std::function<void()> unload_joining = [] {};
+    void on_unload_joining() { unload_joining(); }
   };
 
   void evict_buffered_results_and_end_iteration()
@@ -116,7 +118,10 @@ namespace
     require(consumer.get().page_number == -1, "a cancelled page reached the reader");
     require(not parser.all_scheduled_work_completed(), "the cancelled worker is still active");
 
+    std::binary_semaphore joining{0};
+    parser.unload_joining = [&] { joining.release(); };
     auto helper_thread = std::async(std::launch::async, [&] {
+      require(joining.try_acquire_for(5s), "unload did not reach its join");
       require(parser.scheduled_number_of_pages("cancelled") == 1, "unload erased the schedule before joining");
       require(not parser.has_tasks(), "startup overlapped unload");
       try
