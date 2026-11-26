@@ -85,7 +85,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L23**, next question **Q16**.
+   its date, reasoning, and source. Continue the numbering: next decision **L30**, next question **Q17**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -124,31 +124,15 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0, 0b, 1a, 1b and 2a are **approved** (see the step log). `main` is at `64375b2` or later, with the tree
-clean. Version 8.0.0 (L21). Start **step 2b, Python-free core target**, as scoped in plan §14 "2b", after the
-user's go.
+Steps 0, 0b, 1a, 1b, 2a and 2b are **approved** (see the step log). `main` is at `0d4d100` or later, with the tree
+clean. Version 8.0.0 (L21). Start **step 2c, worker containment** (plan §14 "2c", rev 2 D-R7), after the user's go.
 
-1. Read the ledger and the plan §14 "2b", §12.3 (the `docling_resources.h` Python import goes in 2b), §13.1,
-   and §13.2's "Assets (D-N14)" bullet. Then read rev 2's D-N10 and D-N14 definitions. Confirm with the user
-   that 2b is next, and mention any conflict you find. In particular:
-   - the 2a report found that **no asset override environment variable exists yet**. `DOCLING_PDF_RESOURCES`
-     (§2) comes with the native asset lookup here;
-   - check what "pybind11 optional" and "`threaded_cancellation` without `pybind11::embed`" need from the CMake
-     build (`USE_SYSTEM_DEPS` must keep working, L11).
-   Ask the user only for genuine decisions, each with a recommendation.
-2. Decide whether 2b needs sub-steps (it moves native code out of `src/pybind/`, changes byte input, GIL
-   handling and asset lookup). If so, record the split as a decision, as L17 did. Launch the implementation
-   agent(s), one at a time. Each brief has:
-   - the baseline first: a clean build plus full suite plus ctest plus `uv run pre-commit run --all-files`.
-     The last numbers are pytest 1281 passed / 2 failed / 15 skipped (2 environment-dependent
-     `test_unit_performance_report` failures), ctest 9/9, pre-commit green;
-   - exact scope, the stop-and-report rule and the commit rule 3;
-   - the exit: core and C++ tests configure, build and pass **on a machine where CMake finds no Python**.
-     Ask the agent how it proves that locally (e.g. a CMake run with Python hidden from `find_package`), and
-     record the method;
-   - `docs/plans/review/step2b-implementation-report.md`.
-3. Check the summaries (`git log`, `git diff --stat`, the counts, a grep or two). Update the ledger and commit.
-4. Write `docs/plans/review/step2b-external-review-prompt.md`, run the Codex review read-only (rule 4), save
-   their output in the repo, validate with a subagent, bring the user only real decisions, apply the fix-up,
-   run one Codex check on the fix-up, and mark 2b approved in the ledger. Only then, and only on the user's go,
-   does 2c start.
+1. Read the ledger (especially L23–L29: the engine now lives in `src/engine/`, the core builds without Python,
+   reviews use Codex only through `/external-review`, local Windows/RHEL routes are in plan §13.5) and plan §14
+   "2c". Confirm with the user that 2c is next; ask only genuine decisions, each with a recommendation.
+2. Baseline for the implementation brief: pytest 1289 passed / 2 failed / 15 skipped (the 2 environment-dependent
+   `test_unit_performance_report` failures), ctest 11/11 (normal build) and 3/3 (`build-native`, Python off, the
+   `checks.yml` step), pre-commit green. The exit is a C++ test that injects a throw outside a page, reaches the
+   fatal state and never calls `std::terminate`; it must also pass in the no-Python build.
+3. Then the usual cycle (rule 4): implementation agent with checkpoint commits, host check, ledger, review prompt,
+   `/external-review`, validation, fix-up, one Codex check, approval. 2d starts only on the user's go.
