@@ -850,7 +850,6 @@ namespace docling
   template<typename Derived, typename ResultType>
   void docling_threaded_base<Derived, ResultType>::fail_run(const char* cause) noexcept
   {
-    std::deque<ResultType> evicted;
     {
       std::lock_guard<std::mutex> lock(queue_mutex);
       if(not fatal_error)
@@ -867,7 +866,7 @@ namespace docling
       // As in shutdown_workers: no queued work or buffered result survives.
       tasks_remaining = 0;
       task_queue.clear();
-      results_queue.swap(evicted);
+      results_queue.clear(); // in place: a fresh deque allocates on libstdc++
     }
     cv_results_consumed.notify_all();
     cv_results_available.notify_all();
