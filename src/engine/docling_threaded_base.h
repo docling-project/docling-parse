@@ -164,6 +164,8 @@ namespace docling
 
     // Test seam: runs on the unloading thread after the lock is released, before the join.
     void on_unload_joining() {}
+    // Test seam: queue_mutex is held; the producer waits for capacity next.
+    void on_publish_waiting() {}
 
     void maybe_release_native_memory();
     std::optional<std::pair<std::string, int>> take_task();
@@ -821,10 +823,15 @@ namespace docling
   void docling_threaded_base<Derived, ResultType>::publish_result(ResultType result)
   {
     std::unique_lock<std::mutex> lock(queue_mutex);
-    cv_results_consumed.wait(lock, [this, &result]() {
+    const auto can_publish = [this, &result]() {
       return shutdown_requested or fatal_error or cancelled_keys.contains(result.doc_key)
         or static_cast<int>(results_queue.size()) < max_concurrent_results;
-    });
+    };
+    if(not can_publish())
+      {
+        static_cast<Derived*>(this)->on_publish_waiting();
+      }
+    cv_results_consumed.wait(lock, can_publish);
 
     --claimed_pages.at(result.doc_key);
     if(shutdown_requested or fatal_error or cancelled_keys.contains(result.doc_key))

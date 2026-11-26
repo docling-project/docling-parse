@@ -92,6 +92,8 @@ namespace
     // Injection points outside a page: per-worker setup and publication.
     std::function<void()> construct_worker_cache = [] {};
     std::function<void(int)> before_publish = [](int) {};
+    std::function<void()> publish_waiting = [] {};
+    void on_publish_waiting() { publish_waiting(); }
   };
 
   void throw_while_constructing_worker_cache()
@@ -131,16 +133,17 @@ namespace
   void throw_non_std_exception_around_publish_with_full_queue()
   {
     // Page 0 fills the only result slot, page 1 waits for capacity, page 2 throws.
-    std::counting_semaphore<2> ready{0};
+    std::binary_semaphore waiting{0};
     failing_engine engine(3, 1);
     engine.add_schedule("document", {0, 1, 2});
+    engine.publish_waiting = [&] { waiting.release(); };
     engine.before_publish = [&](int page) {
       if(page < 2)
         {
-          ready.release();
           return;
         }
-      require(ready.try_acquire_for(5s) and ready.try_acquire_for(5s), "pages 0 and 1 did not reach publication");
+      // fail_run needs queue_mutex, which the producer releases only inside its wait.
+      require(waiting.try_acquire_for(5s), "no producer waited for capacity");
       throw 42;
     };
 
