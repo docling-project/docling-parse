@@ -779,7 +779,7 @@ wheels = [
 
 [[package]]
 name = "docling-pdf"
-version = "0.1.0"
+version = "8.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "docling-core" },

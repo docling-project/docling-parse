@@ -1,7 +1,7 @@
 # cmake_minimum_required(VERSION 3.12..3.26)
 cmake_minimum_required(VERSION 3.12)
 
-project(docling_pdf VERSION 0.1.0 LANGUAGES CXX C)
+project(docling_pdf VERSION 8.0.0 LANGUAGES CXX C)
 #set(CMAKE_VERBOSE_MAKEFILE off)
 
 message(STATUS "cmake osx-deployment: " ${CMAKE_OSX_DEPLOYMENT_TARGET})
