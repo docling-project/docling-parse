@@ -89,7 +89,7 @@ jobs:
           cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_pybind11=ON
-          cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric --parallel 4
+          cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric page_finalization --parallel 4
           ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Build with uv
         run: uv build
