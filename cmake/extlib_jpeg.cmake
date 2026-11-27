@@ -27,6 +27,10 @@ else()
     if(WIN32 AND CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
         set(JPEG_EXTRA_CMAKE_ARGS -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=ARM64)
     endif()
+    if(MSVC)
+        # The static libraries default to the static CRT (/MT, LIBCMT); the module links /MD.
+        list(APPEND JPEG_EXTRA_CMAKE_ARGS -DWITH_CRT_DLL=ON)
+    endif()
 
     ExternalProject_Add(extlib_jpeg
 
