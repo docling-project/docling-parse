@@ -17,6 +17,7 @@ successful, and a file whose startxref is wrong but whose objects are all
 present still yields every page: qpdf repairs it and nothing is missing.
 """
 
+import os
 from io import BytesIO
 
 import pytest
@@ -94,7 +95,10 @@ def _threaded_results(pdf: bytes):
             parser.load(BytesIO(pdf))
         except PdfLoadError as error:
             # qpdf < 12 (RHEL 10 ships 11.8) cannot rebuild a file cut before its trailer.
-            if "unable to find trailer dictionary" in str(error):
+            # Only the system-qpdf build sets the variable (L38), so bundled builds still fail.
+            if os.getenv(
+                "DOCLING_PDF_TEST_SYSTEM_QPDF"
+            ) == "11" and "unable to find trailer dictionary" in str(error):
                 pytest.skip("qpdf < 12 does not recover a file without a trailer")
             raise
         return sorted(parser.iterate_results(), key=lambda r: r.page_number)
