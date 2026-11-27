@@ -300,7 +300,10 @@ jobs:
           CIBW_PLATFORM: windows
           CIBW_BUILD_VERBOSITY: 3
           CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""  # cibuildwheel>=4 defaults to delvewheel; the wheel bundles no DLLs
+          # /MD links MSVCP140.dll, which CPython does not ship: delvewheel copies it into
+          # docling_pdf.libs/ (vcruntime140*.dll come with CPython and stay out).
+          CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel==1.13.3"
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair -w {dest_dir} {wheel}"
           CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
           BUILD_THREADS: 4
           ASM_NASM: "C:/nasm/nasm.exe"
