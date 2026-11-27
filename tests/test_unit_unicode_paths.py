@@ -163,6 +163,9 @@ def test_parse_from_non_ascii_package_directory(
         package_root / "docling_pdf",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    libs = package_dir.parent / "docling_pdf.libs"
+    if libs.is_dir():  # delvewheel's bundled MSVC runtime, beside the package
+        shutil.copytree(libs, package_root / "docling_pdf.libs")
     # A fresh process avoids reusing the original extension's global resources.
     # Its cwd and first import directory both select the relocated installation.
     env = {**os.environ, "PYTHONPATH": str(package_root)}
