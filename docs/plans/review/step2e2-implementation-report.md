@@ -148,3 +148,21 @@ The changed macOS-visible code is Python/test only (`_pdf_output.py`'s Windows f
 - A machine without the VC++ Redistributable (D1).
 - The parse/render regression corpora on Windows (only the unit tests and the synthetic locale cases ran).
 - Blend2D with the `_M_ARM64` fix (D2): not built.
+
+## 13. Follow-up: the MSVC C++ runtime bundled with delvewheel (L39, D1)
+
+Host decision L39 on D1; D2 became Q17 and is untouched. Commits `4535371` (build) and `0004f7a` (test). This section supersedes "the wheel bundles no DLL" in §1, §3 and the verdict: the Windows wheels now carry exactly one DLL, the C++ runtime.
+
+- **`wheels.yml`:** `CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair -w {dest_dir} {wheel}"` (was `""`) and `CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel==1.13.3"`, for both Windows jobs; `/MD` unchanged. `local_build.py` has no repair step, so it is unchanged (only CI produces repaired wheels).
+- **`tests/test_unit_unicode_paths.py`:** `test_parse_from_non_ascii_package_directory` relocates the installed package by copying `docling_pdf/`; with a repaired wheel the module imports `msvcp140-<hash>.dll` from the sibling `docling_pdf.libs/`, so all 6 cases failed with "DLL load failed while importing pdf_parsers". The test now copies `docling_pdf.libs/` too when it exists (a no-op on macOS/Linux).
+
+**VM check** (`repair.ps1`): delvewheel 1.13.3 (pefile 2024.8.26) run directly on the §3 wheels, not through cibuildwheel. `delvewheel show` before repair, both arches: "will be copied: `msvcp140.dll`"; assumed present: `python313.dll`, `vcruntime140.dll` (+ `vcruntime140_1.dll` on x64), `kernel32`, `advapi32`, the UCRT `api-ms-win-crt-*`. On the ARM64 VM the x64 `msvcp140.dll` is not in `System32` ("Error: Not Found"), so the amd64 repair got `--add-path …\VC\Redist\MSVC\14.44.35112\x64\Microsoft.VC143.CRT` (VM only; an x64 runner has it in `System32`). After repair `delvewheel show` reports "delvewheel 1.13.3 has already repaired this wheel".
+
+| | win_arm64 | win_amd64 |
+|---|---|---|
+| DLLs in the repaired wheel | `docling_pdf.libs/msvcp140-045faeab0b5710816ae160ea20dae849.dll` (1,372,216 B, from `System32`) | `docling_pdf.libs/msvcp140-0f885b509a685d2bbfa652fed26b5fb3.dll` (557,728 B, VS redist 14.44.35112) |
+| MinGW DLLs | none | none |
+| other changes | `docling_pdf/__init__.py` gains delvewheel's `os.add_dll_directory(…/docling_pdf.libs)` patch; `dist-info/DELVEWHEEL`; the module's import of `MSVCP140.dll` is renamed to the mangled name (`dumpbin /dependents`: `msvcp140-045f….dll VCRUNTIME140.dll`; x64 also `VCRUNTIME140_1.dll`) | same |
+| clean venv + `pytest tests/test_unit_*.py` | **1090 passed, 86 skipped, 3 failed** (the Q17 blend tests) | **1093 passed, 86 skipped, 0 failed** |
+
+The `SKIPPED`/`FAILED` lines are identical to §4 on both architectures (after the test fix; before it, the 6 relocation cases failed as described). macOS: `tests/test_unit_unicode_paths.py` 11 passed; the `wheels.yml` change does not touch macOS. Still not verified: the repair inside cibuildwheel on GitHub (Q16), and an import on a machine without the Redistributable (the VM's VS install brings it).
