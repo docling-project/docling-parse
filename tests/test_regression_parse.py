@@ -565,8 +565,8 @@ def verify_hyperlinks(
 # 200001) that qpdf 12, which made the groundtruth, drops as an "impossibly
 # large object id". Any other outcome fails, as xfail(strict=True) would.
 QPDF11_EXTRA_HYPERLINK = {
-    "annots_01.pdf": "https://riverpublishers.com",
-    "annots_02.pdf": "https://riverpublishers.com",
+    "annots_01.pdf": "https://riverpublishers.com/",
+    "annots_02.pdf": "http://laurainthekitchen.com/",
 }
 
 
