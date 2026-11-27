@@ -4,28 +4,30 @@
 #include "parse.h"
 #include "render.h"
 
+#include <engine/docling_threaded_parser.h>
+#include <engine/docling_threaded_renderer.h>
+
 // NOTE: json.hpp (included by parse.h) must be included *before* cxxopts.hpp.
 // See https://github.com/docling-project/docling-parse/pull/248 for details.
 #include <cxxopts.hpp>
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <limits>
-#include <mutex>
+#include <memory>
 #include <optional>
-#include <queue>
+#include <span>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -35,7 +37,6 @@ namespace
   using clock_type = std::chrono::steady_clock;
   using doc_decoder_type = pdflib::pdf_decoder<pdflib::DOCUMENT>;
   using page_decoder_type = pdflib::pdf_decoder<pdflib::PAGE>;
-  using doc_decoder_ptr = std::shared_ptr<doc_decoder_type>;
 
   enum class run_mode
   {
@@ -51,12 +52,6 @@ namespace
     std::filesystem::path path;
     int total_pages = 0;
     std::vector<int> pages;
-  };
-
-  struct page_task
-  {
-    std::size_t doc_index = 0;
-    int page_number = 0;
   };
 
   struct page_timings
@@ -82,9 +77,6 @@ namespace
     std::string error_message;
     page_timings timings;
     std::unordered_map<std::string, double> detail_timings;
-    std::optional<nlohmann::json> glyph_cache_diagnostics;
-    std::shared_ptr<page_decoder_type> page_decoder;
-    std::shared_ptr<std::vector<uint8_t>> image_data;
   };
 
   struct benchmark_result
@@ -100,7 +92,7 @@ namespace
     run_mode mode = run_mode::default_mode;
     bool recursive = false;
     std::optional<int> max_pages = std::nullopt;
-    int max_concurrent_results = 64;
+    int max_concurrent_results = 32;
     std::vector<int> threads{1, 2, 4, 8, 12, 16};
     float scale = 2.0f;
     std::size_t glyph_bbox_cache_capacity = 65536;
@@ -108,8 +100,6 @@ namespace
     bool suppress_config = false;
     bool suppress_timings = false;
     std::filesystem::path timing_csv = "timing-cpp.csv";
-    std::optional<std::filesystem::path> glyph_cache_diagnostics = std::nullopt;
-    std::optional<std::filesystem::path> output_dir = std::nullopt;
     std::string loglevel = "fatal";
   };
 
@@ -203,13 +193,6 @@ namespace
   std::string format_duration(double seconds)
   {
     return std::to_string(static_cast<int>(seconds));
-  }
-
-  std::string zero_padded(std::size_t value, int width = 6)
-  {
-    std::ostringstream ss;
-    ss << std::setw(width) << std::setfill('0') << value;
-    return ss.str();
   }
 
   class progress_bar
@@ -315,7 +298,8 @@ namespace
     config.line_space_width_factor_for_merge = 1.0;
     config.line_space_width_factor_for_merge_with_space = 0.33;
     config.do_thread_safe = true;
-    config.release_native_memory_every_n_pages = 0;
+    // As the Python replay (Docling's setting), so both drivers release alike.
+    config.release_native_memory_every_n_pages = 128;
     config.keep_glyphs = false;
     config.keep_qpdf_warnings = false;
     return config;
@@ -475,39 +459,16 @@ namespace
     return schedule;
   }
 
-  std::vector<doc_decoder_ptr> load_documents(const std::vector<scheduled_doc>& schedule)
+  // Read before a document's timer starts: disk I/O is not measured.
+  std::string read_file(const std::filesystem::path& path)
   {
-    std::vector<doc_decoder_ptr> docs;
-    docs.reserve(schedule.size());
-
-    for(const auto& entry : schedule)
+    std::ifstream in(path, std::ios::binary);
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if(not in.good() and not in.eof())
       {
-        auto doc = std::make_shared<doc_decoder_type>();
-        std::string filename = entry.path.string();
-        std::optional<std::string> password = std::nullopt;
-
-        if(not doc->process_document_from_file(filename, password))
-          {
-            throw std::runtime_error("failed to load PDF: " + filename);
-          }
-
-        docs.push_back(doc);
+        throw std::runtime_error("failed to read PDF: " + path.string());
       }
-
-    return docs;
-  }
-
-  std::vector<page_task> build_tasks(const std::vector<scheduled_doc>& schedule)
-  {
-    std::vector<page_task> tasks;
-    for(std::size_t doc_index = 0; doc_index < schedule.size(); ++doc_index)
-      {
-        for(int page : schedule[doc_index].pages)
-          {
-            tasks.push_back(page_task{doc_index, page});
-          }
-      }
-    return tasks;
+    return data;
   }
 
   std::string csv_escape(const std::string& value)
@@ -557,10 +518,11 @@ namespace
     return stages;
   }
 
+  // Runs on the consumer, inside the document timer but outside the engine's
+  // page total_s, so collect_detail_s stays 0.
   void collect_detail_timings(page_result& result,
                               const pdflib::pdf_timings& timings)
   {
-    const auto start = clock_type::now();
     for(const auto& item : timings.to_sum_map())
       {
         // Keep a bounded vocabulary; omit dynamic per-font/resource names.
@@ -569,8 +531,6 @@ namespace
             result.detail_timings[item.first] += item.second;
           }
       }
-    result.timings.collect_detail_s +=
-      std::chrono::duration<double>(clock_type::now() - start).count();
   }
 
   class timing_summary
@@ -605,9 +565,10 @@ namespace
     {
       out << "\nTiming diagnostics (threads=" << threads << ", CSV schema 2)\n"
                 << std::fixed << std::setprecision(6)
-                << "  wall_s: " << wall_s << " (includes collection/CSV; excludes summary printing)\n"
+                << "  wall_s: " << wall_s << " (sum of document timers: engine construction,"
+                << " load from memory through unload; includes consumption and CSV)\n"
                 << "  Worker elapsed seconds summed across pages; not CPU seconds.\n"
-                << "  total_s includes detail collection, excludes queue wait.\n";
+                << "  total_s is the engine's page total; excludes queue wait.\n";
       for(const auto& stage : timing_stages())
         {
           if(stage.value != &page_timings::consumer_wait_s)
@@ -754,376 +715,170 @@ namespace
     std::ofstream out_;
   };
 
-  nlohmann::json glyph_cache_delta(
-      const pdflib::glyph_bbox_cache::diagnostics& before,
-      const pdflib::glyph_bbox_cache::diagnostics& after)
+  // What the Python replay's consume() reads, touched so that the compiler
+  // cannot drop the reads. The totals are printed after the run.
+  struct consumption
   {
-    return {
-      {"lookups", after.lookups - before.lookups},
-      {"hits", after.hits - before.hits},
-      {"misses", after.misses - before.misses},
-      {"insertions", after.insertions - before.insertions},
-      {"updates", after.updates - before.updates},
-      {"evictions", after.evictions - before.evictions},
-      {"outline_attempts", after.outline_attempts - before.outline_attempts},
-      {"outline_successes", after.outline_successes - before.outline_successes},
-      {"lookup_s", after.lookup_s - before.lookup_s},
-      {"hit_touch_s", after.hit_touch_s - before.hit_touch_s},
-      {"insert_s", after.insert_s - before.insert_s},
-      {"outline_s", after.outline_s - before.outline_s},
-    };
+    double coordinates = 0.0;
+    std::uint64_t bytes = 0;
+  };
+
+  // Python reads the page size, word and line cells, bitmap bounds, widgets and
+  // hyperlinks (get_segmented_page), then both shape queries at their defaults.
+  void consume_page(page_decoder_type& page, consumption& sink)
+  {
+    const auto crop = page.get_page_dimension().get_crop_bbox();
+    sink.coordinates += crop[2] - crop[0] + crop[3] - crop[1];
+    for(auto* cells : {&page.get_word_cells(), &page.get_line_cells()})
+      {
+        for(auto& cell : *cells)
+          {
+            sink.coordinates += cell.r_x0 + cell.r_y0 + cell.r_x1 + cell.r_y1
+              + cell.r_x2 + cell.r_y2 + cell.r_x3 + cell.r_y3;
+            sink.bytes += cell.text.size() + cell.font_key.size() + cell.font_name.size()
+              + static_cast<std::uint64_t>(cell.rendering_mode + cell.left_to_right + cell.widget);
+          }
+      }
+    for(auto& image : page.get_page_images())
+      {
+        sink.coordinates += image.x0 + image.y0 + image.x1 + image.y1;
+      }
+    sink.bytes += page.get_page_widgets().size() + page.get_page_hyperlinks().size();
+    for(const auto& box : page.get_shape_lines(true, true, 1e-3))
+      {
+        sink.coordinates += box[0] + box[1] + box[2] + box[3];
+      }
+    for(const auto& box : page.get_connected_shape_bounding_boxes(0.0))
+      {
+        sink.coordinates += box[0] + box[1] + box[2] + box[3];
+      }
   }
 
-  class threaded_benchmark
+  unsigned char* volatile rgb_escape = nullptr;
+
+  // The eager RGBA canvas into a new RGB buffer, as PIL's convert("RGB") does
+  // for Python (it drops alpha). The escape keeps the buffer's writes.
+  void consume_image(const std::vector<unsigned char>& rgba, consumption& sink)
   {
-  public:
-    threaded_benchmark(const std::vector<scheduled_doc>& schedule,
-                       const std::vector<doc_decoder_ptr>& docs,
-                       int num_threads,
-                       int max_concurrent_results,
-                       pdflib::decode_config decode_config,
-                       std::optional<pdflib::render_config> render_config,
-                       std::optional<std::filesystem::path> output_dir):
-      schedule_(schedule),
-      docs_(docs),
-      num_threads_(num_threads),
-      max_concurrent_results_(max_concurrent_results),
-      decode_config_(decode_config),
-      render_config_(render_config),
-      output_dir_(std::move(output_dir))
-    {
-      if(render_config_.has_value())
-        {
-          font_resolver_ = std::make_shared<pdflib::blend2d_font_resolver>();
-          font_resolver_->warm();
+    std::vector<unsigned char> rgb(rgba.size() / 4 * 3);
+    for(std::size_t i = 0, j = 0; j < rgb.size(); i += 4, j += 3)
+      {
+        rgb[j] = rgba[i];
+        rgb[j + 1] = rgba[i + 1];
+        rgb[j + 2] = rgba[i + 2];
+      }
+    // Python reads no pixel after convert(); one read keeps the size honest.
+    rgb_escape = rgb.data();
+    sink.bytes += rgb.size() + (rgb.empty() ? 0 : rgb[rgb.size() / 2]);
+  }
 
-          // shared across pages, exactly as docling_threaded_renderer does;
-          // a per-page cache would reload every embedded font program
-          embedded_font_cache_ = std::make_shared<pdflib::blend2d_embedded_font_cache>();
-        }
-    }
+  // One engine per document, as the Python replay builds one parser per
+  // document: the timer covers construction, load from memory, every result
+  // and unload; the file is read before it starts, the engine destroyed after.
+  template<typename make_engine_type>
+  benchmark_result run_documents(const std::vector<scheduled_doc>& schedule,
+                                 int total_pages,
+                                 int threads,
+                                 bool render,
+                                 const std::string& mode,
+                                 make_engine_type make_engine,
+                                 timing_csv_writer& csv_writer,
+                                 timing_summary& summary,
+                                 bool enable_timing,
+                                 consumption& sink)
+  {
+    benchmark_result run{threads, 0.0, 0};
+    int completed = 0;
+    progress_bar progress(render ? "  rendering" : "  parsing", total_pages);
 
-    benchmark_result run(const std::string& mode,
-                         bool enable_timing,
-                         const std::filesystem::path& timing_csv,
-                         std::ostream* glyph_diagnostics = nullptr,
-                         std::ostream* timing_output = nullptr)
-    {
-      if(glyph_diagnostics and not render_config_.has_value())
-        {
-          throw std::runtime_error("glyph-cache diagnostics require render mode");
-        }
-      enable_timing_ = enable_timing;
-      glyph_diagnostics_enabled_ = glyph_diagnostics != nullptr;
-      tasks_ = build_tasks(schedule_);
-      next_task_.store(0);
-      tasks_remaining_.store(static_cast<int>(tasks_.size()));
-      active_workers_.store(std::min(num_threads_, static_cast<int>(tasks_.size())));
+    for(const auto& doc : schedule)
+      {
+        const std::string data = read_file(doc.path);
+        const std::string key = doc.path.string();
+        std::optional<std::vector<int>> page_numbers = std::nullopt;
+        if(static_cast<int>(doc.pages.size()) < doc.total_pages)
+          {
+            page_numbers = std::vector<int>();
+            for(int page : doc.pages) { page_numbers->push_back(page + 1); }
+          }
 
-      timing_csv_writer csv_writer(enable_timing, timing_csv);
-      timing_summary summary;
+        const auto start = clock_type::now();
+        auto engine = make_engine();
+        if(not engine->load_document_from_bytesio(
+             key, std::as_bytes(std::span(data.data(), data.size())), std::nullopt, page_numbers))
+          {
+            throw std::runtime_error("failed to load PDF: " + key);
+          }
 
-      auto start = clock_type::now();
+        while(engine->has_tasks())
+          {
+            const auto wait_start = clock_type::now();
+            auto task = engine->get_task();
+            const double wait_s = std::chrono::duration<double>(clock_type::now() - wait_start).count();
+            if(task.page_number < 0)
+              {
+                break;
+              }
 
-      for(int i = 0; i < active_workers_.load(); ++i)
-        {
-          workers_.emplace_back(&threaded_benchmark::worker_loop, this, i);
-        }
+            page_result result;
+            result.doc_key = task.doc_key;
+            result.page_number = task.page_number;
+            result.success = task.success;
+            result.error_message = task.error_message;
+            result.timings.total_s = task.timings.total_s;
+            result.timings.make_page_decoder_s = task.timings.make_page_decoder_s;
+            result.timings.decode_page_s = task.timings.decode_page_s;
+            result.timings.create_word_cells_s = task.timings.create_word_cells_s;
+            result.timings.create_line_cells_s = task.timings.create_line_cells_s;
+            result.timings.consumer_wait_s = wait_s;
 
-      int errors = 0;
-      int completed = 0;
-      progress_bar progress(render_config_.has_value() ? "  rendering" : "  parsing",
-                            static_cast<int>(tasks_.size()));
-      while(tasks_remaining_.load() > 0)
-        {
-          page_result result = get_result();
-          ++completed;
-          if(not result.success)
-            {
-              ++errors;
-            }
+            if(task.success)
+              {
+                consume_page(*task.page_decoder, sink);
+                if constexpr(requires { task.image_data; })
+                  {
+                    result.timings.render_page_s = task.timings.render_page_s;
+                    consume_image(*task.image_data, sink);
+                  }
+              }
+            else
+              {
+                ++run.errors;
+              }
 
-          if(enable_timing_)
-            {
-              summary.add(result);
-              const auto csv_start = clock_type::now();
-              csv_writer.write(mode, num_threads_, render_config_.has_value(), result);
-              summary.add_csv_write(
-                std::chrono::duration<double>(clock_type::now() - csv_start).count());
-            }
-          if(glyph_diagnostics and result.glyph_cache_diagnostics.has_value())
-            {
-              *glyph_diagnostics << result.glyph_cache_diagnostics->dump() << '\n';
-            }
-          progress.update(completed);
-        }
-      progress.finish();
+            if(enable_timing)
+              {
+                if(task.success)
+                  {
+                    collect_detail_timings(result, task.page_decoder->get_timings());
+                  }
+                summary.add(result);
+                const auto csv_start = clock_type::now();
+                csv_writer.write(mode, threads, render, result);
+                summary.add_csv_write(
+                  std::chrono::duration<double>(clock_type::now() - csv_start).count());
+              }
+            progress.update(++completed);
+          }
+        // Python drains the same way before it unloads.
+        while(engine->has_tasks())
+          {
+            engine->get_task();
+          }
+        engine->unload_document(key);
+        run.wall_time_s += std::chrono::duration<double>(clock_type::now() - start).count();
+      }
+    progress.finish();
 
-      for(auto& worker : workers_)
-        {
-          if(worker.joinable())
-            {
-              worker.join();
-            }
-        }
-
-      if(enable_timing_)
-        {
-          const auto flush_start = clock_type::now();
-          csv_writer.finish();
-          summary.add_csv_write(
-            std::chrono::duration<double>(clock_type::now() - flush_start).count());
-        }
-      if(glyph_diagnostics)
-        {
-          glyph_diagnostics->flush();
-          if(not *glyph_diagnostics)
-            {
-              throw std::runtime_error("could not write glyph-cache diagnostics");
-            }
-        }
-      const double elapsed = std::chrono::duration<double>(clock_type::now() - start).count();
-      if(enable_timing_)
-        {
-          summary.print(num_threads_, elapsed,
-                        timing_output ? *timing_output : std::cout);
-          if(timing_output)
-            {
-              timing_output->flush();
-              if(not *timing_output)
-                {
-                  throw std::runtime_error("could not write timing summary");
-                }
-            }
-        }
-      return benchmark_result{num_threads_, elapsed, errors};
-    }
-
-  private:
-    void worker_loop(int worker_id)
-    {
-      std::shared_ptr<pdflib::freetype_font_cache> freetype_font_cache;
-      std::shared_ptr<pdflib::glyph_bbox_cache> glyph_bbox_cache;
-      if(render_config_.has_value())
-        {
-          // FT_Face objects mutate their selected size and charmap while
-          // building an outline. This cache is reused across the worker's
-          // pages, but never shared with another render worker.
-          freetype_font_cache = std::make_shared<pdflib::freetype_font_cache>();
-          glyph_bbox_cache = std::make_shared<pdflib::glyph_bbox_cache>(
-            render_config_->glyph_bbox_cache_capacity, glyph_diagnostics_enabled_);
-        }
-
-      std::size_t worker_page_index = 0;
-      while(true)
-        {
-          const std::size_t task_index = next_task_.fetch_add(1);
-          if(task_index >= tasks_.size())
-            {
-              break;
-            }
-
-          const page_task task = tasks_[task_index];
-          page_result result;
-          result.doc_key = schedule_[task.doc_index].path.string();
-          result.page_number = task.page_number;
-          ++worker_page_index;
-
-          pdflib::glyph_bbox_cache::diagnostics glyph_before;
-          std::size_t entries_before = 0;
-          if(glyph_diagnostics_enabled_)
-            {
-              glyph_before = glyph_bbox_cache->snapshot_diagnostics();
-              entries_before = glyph_bbox_cache->size();
-            }
-
-          const auto total_start = clock_type::now();
-          try
-            {
-              auto stage_start = clock_type::now();
-              auto page_decoder = docs_[task.doc_index]->make_thread_safe_page_decoder(
-                task.page_number,
-                decode_config_.keep_qpdf_warnings);
-              result.timings.make_page_decoder_s =
-                std::chrono::duration<double>(clock_type::now() - stage_start).count();
-
-              stage_start = clock_type::now();
-              page_decoder->decode_page(decode_config_);
-              result.timings.decode_page_s =
-                std::chrono::duration<double>(clock_type::now() - stage_start).count();
-
-              if(decode_config_.create_word_cells)
-                {
-                  stage_start = clock_type::now();
-                  page_decoder->create_word_cells(decode_config_);
-                  result.timings.create_word_cells_s =
-                    std::chrono::duration<double>(clock_type::now() - stage_start).count();
-                }
-
-              if(decode_config_.create_line_cells)
-                {
-                  stage_start = clock_type::now();
-                  page_decoder->create_line_cells(decode_config_);
-                  result.timings.create_line_cells_s =
-                    std::chrono::duration<double>(clock_type::now() - stage_start).count();
-                }
-
-              if(render_config_.has_value())
-                {
-                  stage_start = clock_type::now();
-                  pdflib::renderer<pdflib::BLEND2D> rnd(*render_config_,
-                                                        font_resolver_,
-                                                        embedded_font_cache_,
-                                                        freetype_font_cache,
-                                                        glyph_bbox_cache);
-                  page_decoder->get_instructions().iterate_over_instructions(rnd);
-                  result.timings.render_page_s =
-                    std::chrono::duration<double>(clock_type::now() - stage_start).count();
-                  auto output_start = enable_timing_ ? clock_type::now()
-                                                    : clock_type::time_point{};
-                  if(output_dir_.has_value())
-                    {
-                      const auto page_path = *output_dir_ /
-                        ("doc_" + zero_padded(task.doc_index + 1) +
-                         "_page_" + zero_padded(task.page_number + 1) + ".png");
-                      rnd.save(page_path.string());
-                      if(enable_timing_)
-                        {
-                          result.timings.save_png_s =
-                            std::chrono::duration<double>(clock_type::now() - output_start).count();
-                        }
-                    }
-                  else
-                    {
-                      result.image_data = rnd.get_canvas();
-                      if(enable_timing_)
-                        {
-                          result.timings.get_canvas_s =
-                            std::chrono::duration<double>(clock_type::now() - output_start).count();
-                        }
-                    }
-                  if(enable_timing_)
-                    {
-                      // Render parent includes output extraction, but excludes
-                      // collecting the already-recorded renderer detail timings.
-                      const double render_total_s =
-                        std::chrono::duration<double>(clock_type::now() - stage_start).count();
-                      collect_detail_timings(result, rnd.get_timings());
-                      result.detail_timings[pdflib::pdf_timings::KEY_RENDER_PAGE] = render_total_s;
-                    }
-                }
-
-              if(enable_timing_)
-                {
-                  collect_detail_timings(result, page_decoder->get_timings());
-                }
-              result.success = true;
-              result.page_decoder = page_decoder;
-            }
-          catch(const std::exception& exc)
-            {
-              result.success = false;
-              result.error_message = exc.what();
-            }
-          if(glyph_diagnostics_enabled_)
-            {
-              result.glyph_cache_diagnostics = {
-                {"schema_version", 1},
-                {"threads", num_threads_},
-                {"worker_id", worker_id},
-                {"worker_page_index", worker_page_index},
-                {"doc_key", result.doc_key},
-                {"page_number", result.page_number + 1},
-                {"success", result.success},
-                {"capacity", render_config_->glyph_bbox_cache_capacity},
-                {"entries_before", entries_before},
-                {"entries_after", glyph_bbox_cache->size()},
-                {"delta", glyph_cache_delta(glyph_before,
-                                           glyph_bbox_cache->snapshot_diagnostics())},
-              };
-            }
-          result.timings.total_s =
-            std::chrono::duration<double>(clock_type::now() - total_start).count();
-
-          push_result(std::move(result));
-        }
-
-      active_workers_.fetch_sub(1);
-      results_available_.notify_all();
-    }
-
-    void push_result(page_result result)
-    {
-      const auto wait_start = enable_timing_ ? clock_type::now() : clock_type::time_point{};
-      std::unique_lock<std::mutex> lock(results_mutex_);
-      results_consumed_.wait(lock, [this]() {
-        return static_cast<int>(results_.size()) < max_concurrent_results_;
-      });
-
-      if(enable_timing_)
-        {
-          result.timings.worker_queue_wait_s =
-            std::chrono::duration<double>(clock_type::now() - wait_start).count();
-        }
-      results_.push(std::move(result));
-      lock.unlock();
-      results_available_.notify_one();
-    }
-
-    page_result get_result()
-    {
-      const auto wait_start = enable_timing_ ? clock_type::now() : clock_type::time_point{};
-      std::unique_lock<std::mutex> lock(results_mutex_);
-      results_available_.wait(lock, [this]() {
-        return not results_.empty() or active_workers_.load() == 0;
-      });
-
-      if(results_.empty())
-        {
-          page_result result;
-          result.success = false;
-          result.error_message = "no result available";
-          return result;
-        }
-
-      page_result result = std::move(results_.front());
-      if(enable_timing_)
-        {
-          result.timings.consumer_wait_s =
-            std::chrono::duration<double>(clock_type::now() - wait_start).count();
-        }
-      results_.pop();
-      tasks_remaining_.fetch_sub(1);
-      lock.unlock();
-      results_consumed_.notify_one();
-      return result;
-    }
-
-  private:
-    const std::vector<scheduled_doc>& schedule_;
-    const std::vector<doc_decoder_ptr>& docs_;
-    int num_threads_;
-    int max_concurrent_results_;
-    bool enable_timing_ = false;
-    bool glyph_diagnostics_enabled_ = false;
-    pdflib::decode_config decode_config_;
-    std::optional<pdflib::render_config> render_config_;
-    std::optional<std::filesystem::path> output_dir_;
-    std::shared_ptr<pdflib::blend2d_font_resolver> font_resolver_;
-    std::shared_ptr<pdflib::blend2d_embedded_font_cache> embedded_font_cache_;
-
-    std::vector<page_task> tasks_;
-    std::atomic<std::size_t> next_task_{0};
-    std::atomic<int> tasks_remaining_{0};
-    std::atomic<int> active_workers_{0};
-
-    std::queue<page_result> results_;
-    std::mutex results_mutex_;
-    std::condition_variable results_available_;
-    std::condition_variable results_consumed_;
-
-    std::vector<std::thread> workers_;
-  };
+    if(enable_timing)
+      {
+        const auto flush_start = clock_type::now();
+        csv_writer.finish();
+        summary.add_csv_write(
+          std::chrono::duration<double>(clock_type::now() - flush_start).count());
+      }
+    return run;
+  }
 
   void print_table(const std::string& title,
                    const std::vector<benchmark_result>& results,
@@ -1187,15 +942,6 @@ namespace
       }
   }
 
-  void initialise_fonts()
-  {
-    std::string resource_dir = utils::filesystem::to_utf8(resource_utils::get_resources_dir(false));
-    nlohmann::json data = nlohmann::json::object({});
-    data[pdflib::pdf_resource<pdflib::PAGE_FONT>::RESOURCE_DIR_KEY] = resource_dir;
-    std::unordered_map<std::string, double> font_timings;
-    pdflib::pdf_resource<pdflib::PAGE_FONT>::initialise(data, font_timings);
-  }
-
   cli_options parse_cli(int argc, char* argv[], pdflib::decode_config& decode_config)
   {
     cxxopts::Options options("run_scaling", "Thread-scaling benchmark for docling-pdf C++");
@@ -1204,12 +950,10 @@ namespace
       ("mode", "Benchmark stage: parse-without-bitmaps, parse-with-bitmaps, render, default, or all", cxxopts::value<std::string>()->default_value("default"))
       ("recursive,r", "Recurse into subdirectories", cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
       ("max-pages,l", "Maximum number of pages to process across all input PDFs", cxxopts::value<int>())
-      ("max-concurrent-results", "Max buffered results for threaded processing", cxxopts::value<int>()->default_value("64"))
+      ("max-concurrent-results", "Max buffered results for threaded processing", cxxopts::value<int>()->default_value("32"))
       ("threads", "Comma-separated thread counts", cxxopts::value<std::string>()->default_value("1,2,4,8,12,16"))
       ("scale", "Render scale for render mode", cxxopts::value<float>()->default_value("2.0"))
       ("glyph-bbox-cache-capacity", "Maximum cached glyph bounding boxes per render worker; 0 disables caching", cxxopts::value<std::size_t>()->default_value("65536"))
-      ("glyph-cache-diagnostics", "Write per-page worker-local glyph-cache counts/timings to a new JSONL file (render mode only)", cxxopts::value<std::string>())
-      ("output-dir", "Write rendered PNGs under this directory", cxxopts::value<std::string>())
       ("enable-timing", "Write schema-2 per-page CSV timings and print native stage/wait summaries", cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
       ("timing-csv", "CSV path used when --enable-timing is set", cxxopts::value<std::string>()->default_value("timing-cpp.csv"))
       ("suppress-config", "Hide configuration tables; retain progress and results", cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
@@ -1260,15 +1004,7 @@ namespace
     cli.suppress_config = result["suppress-config"].as<bool>();
     cli.suppress_timings = result["suppress-timings"].as<bool>();
     cli.timing_csv = result["timing-csv"].as<std::string>();
-    if(result.count("glyph-cache-diagnostics"))
-      {
-        cli.glyph_cache_diagnostics = result["glyph-cache-diagnostics"].as<std::string>();
-      }
     cli.loglevel = result["loglevel"].as<std::string>();
-    if(result.count("output-dir"))
-      {
-        cli.output_dir = result["output-dir"].as<std::string>();
-      }
 
     if(result.count("max-pages"))
       {
@@ -1303,11 +1039,6 @@ namespace
         throw std::runtime_error(
           "--mode must be parse-without-bitmaps, parse-with-bitmaps, render, "
           "default, or all");
-      }
-
-    if(cli.glyph_cache_diagnostics.has_value() and cli.mode != run_mode::render)
-      {
-        throw std::runtime_error("--glyph-cache-diagnostics requires --mode render");
       }
 
     if(result.count("page-boundary")) { decode_config.page_boundary = result["page-boundary"].as<std::string>(); }
@@ -1349,12 +1080,6 @@ int main(int argc, char* argv[])
       if(cli.enable_timing and cli.suppress_timings)
         {
           const std::filesystem::path path = cli.timing_csv.string() + ".summary.log";
-          if(cli.glyph_cache_diagnostics.has_value() and
-             std::filesystem::weakly_canonical(*cli.glyph_cache_diagnostics) ==
-               std::filesystem::weakly_canonical(path))
-            {
-              throw std::runtime_error("glyph-cache diagnostics and timing summary need different paths");
-            }
           if(std::filesystem::exists(path))
             {
               throw std::runtime_error("timing summary already exists; choose a new --timing-csv path: "
@@ -1366,31 +1091,6 @@ int main(int argc, char* argv[])
               throw std::runtime_error("could not open timing summary: " + path.string());
             }
         }
-
-      // One stream serves all requested thread counts in this invocation.
-      // Refuse old output rather than appending another run to it.
-      std::ofstream glyph_diagnostics;
-      if(cli.glyph_cache_diagnostics.has_value())
-        {
-          if(cli.enable_timing and
-             std::filesystem::weakly_canonical(*cli.glyph_cache_diagnostics) ==
-               std::filesystem::weakly_canonical(cli.timing_csv))
-            {
-              throw std::runtime_error("glyph-cache diagnostics and timing CSV need different paths");
-            }
-          if(std::filesystem::exists(*cli.glyph_cache_diagnostics))
-            {
-              throw std::runtime_error("glyph-cache diagnostics already exist; choose a new path: "
-                                       + cli.glyph_cache_diagnostics->string());
-            }
-          glyph_diagnostics.open(*cli.glyph_cache_diagnostics);
-          if(not glyph_diagnostics)
-            {
-              throw std::runtime_error("could not open glyph-cache diagnostics: "
-                                       + cli.glyph_cache_diagnostics->string());
-            }
-        }
-      initialise_fonts();
 
       auto pdfs = find_pdfs(cli.input, cli.recursive);
       if(pdfs.empty())
@@ -1405,11 +1105,6 @@ int main(int argc, char* argv[])
         {
           std::cerr << "No pages selected for benchmarking\n";
           return 2;
-        }
-
-      if(cli.output_dir.has_value())
-        {
-          std::filesystem::create_directories(*cli.output_dir);
         }
 
       std::cout << "Benchmark: " << schedule.size()
@@ -1450,25 +1145,7 @@ int main(int argc, char* argv[])
           modes = {cli.mode};
         }
 
-      if(not cli.suppress_config)
-        {
-          for(run_mode mode : modes)
-            {
-              std::cout << "Decode config (" << mode_to_string(mode) << "):\n"
-                        << effective_decode_config(mode, decode_config, render_config).to_string()
-                        << "\n";
-            }
-          if(cli.mode == run_mode::render
-             or cli.mode == run_mode::default_mode
-             or cli.mode == run_mode::all)
-            {
-              std::cout << "Render config:\n" << render_config.to_string();
-            }
-        }
-
-      std::cout << "\nLoading documents ...\n";
-      auto docs = load_documents(schedule);
-
+      consumption sink;
       for(run_mode mode : modes)
         {
           const bool render = (mode == run_mode::render);
@@ -1483,25 +1160,54 @@ int main(int argc, char* argv[])
           std::vector<benchmark_result> results;
           for(int threads : cli.threads)
             {
+              auto make_parser = [&]() {
+                return std::make_unique<docling::docling_threaded_parser>(
+                  cli.loglevel, threads, cli.max_concurrent_results, mode_decode_config);
+              };
+              auto make_renderer = [&]() {
+                return std::make_unique<docling::docling_threaded_renderer>(
+                  cli.loglevel, threads, cli.max_concurrent_results, mode_decode_config,
+                  render_config);
+              };
+
+              // Untimed, as the replay's settings printout: the first engine
+              // does the process-wide initialisation, and the printed config
+              // is the one the engine's workers decode with.
+              const std::string engine_config = render
+                ? make_renderer()->get_decode_config().to_string()
+                : make_parser()->get_decode_config().to_string();
+              if(not cli.suppress_config)
+                {
+                  std::cout << "Decode config (" << mode_to_string(mode) << ", engine):\n"
+                            << engine_config << "\n";
+                  if(render)
+                    {
+                      std::cout << "Render config:\n" << render_config.to_string();
+                    }
+                }
+
               std::cout << "Running threaded "
                         << (render ? "renderer" : "parser")
                         << " with " << threads << " threads ...\n";
 
-              threaded_benchmark benchmark(schedule,
-                                           docs,
-                                           threads,
-                                           cli.max_concurrent_results,
-                                           mode_decode_config,
-                                           render ? std::optional<pdflib::render_config>(render_config)
-                                                  : std::nullopt,
-                                           render ? cli.output_dir : std::nullopt);
-              benchmark_result result = benchmark.run(render ? "render" : "parse",
-                                                      cli.enable_timing,
-                                                      cli.timing_csv,
-                                                      cli.glyph_cache_diagnostics.has_value()
-                                                        ? &glyph_diagnostics : nullptr,
-                                                      cli.enable_timing and cli.suppress_timings
-                                                        ? &timing_output : nullptr);
+              timing_csv_writer csv_writer(cli.enable_timing, cli.timing_csv);
+              timing_summary summary;
+              const std::string csv_mode = render ? "render" : "parse";
+              benchmark_result result = render
+                ? run_documents(schedule, total_pages, threads, render, csv_mode, make_renderer,
+                                csv_writer, summary, cli.enable_timing, sink)
+                : run_documents(schedule, total_pages, threads, render, csv_mode, make_parser,
+                                csv_writer, summary, cli.enable_timing, sink);
+              if(cli.enable_timing)
+                {
+                  std::ostream& out = cli.suppress_timings ? timing_output : std::cout;
+                  summary.print(threads, result.wall_time_s, out);
+                  out.flush();
+                  if(not out)
+                    {
+                      throw std::runtime_error("could not write timing summary");
+                    }
+                }
               results.push_back(result);
               std::cout << "  threads=" << threads
                         << ": " << std::fixed << std::setprecision(3)
@@ -1515,6 +1221,8 @@ int main(int argc, char* argv[])
 
           print_table(title, results, total_pages);
         }
+      std::cout << "\nConsumed: coordinate sum " << std::setprecision(6) << sink.coordinates
+                << ", byte sum " << sink.bytes << "\n";
     }
   catch(const cxxopts::exceptions::exception& exc)
     {

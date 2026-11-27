@@ -341,7 +341,7 @@ class ReportInputs:
                     len(identities),
                     len(self.files),
                     str(timing_path.relative_to(self.root)),
-                    "native wall_s; includes collection/CSV; excludes document preload",
+                    "native wall_s; sum of document timers (engine construction, load from memory through unload); includes consumption and CSV",
                     stages,
                     durations[t],
                     package_version=self.package_version("docling-pdf", "native"),
