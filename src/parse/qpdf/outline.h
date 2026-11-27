@@ -159,6 +159,10 @@ namespace pdflib
     // another document and yields nothing here, which is correct: it has no page
     // in this one.
     QPDFObjectHandle dest = item.getDest();
+    if(dest.isDictionary()) // qpdf < 12 does not unwrap a << /D [...] >> named destination
+      {
+        dest = dest.getKey("/D");
+      }
 
     if(not dest.isInitialized() or
        not dest.isArray() or

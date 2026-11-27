@@ -187,6 +187,10 @@ namespace pdflib
       {
         destination = resolver.resolveNamedDest(destination);
       }
+    if(destination.isDictionary()) // qpdf < 12 does not unwrap a << /D [...] >> named destination
+      {
+        destination = destination.getKey("/D");
+      }
     return destination.isArray() ? destination : QPDFObjectHandle::newNull();
   }
 

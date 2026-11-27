@@ -21,6 +21,7 @@ from io import BytesIO
 
 import pytest
 
+from docling_pdf.pdf_errors import PdfLoadError
 from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     ThreadedPdfParserConfig,
@@ -89,7 +90,13 @@ def _threaded_results(pdf: bytes):
         )
     )
     try:
-        parser.load(BytesIO(pdf))
+        try:
+            parser.load(BytesIO(pdf))
+        except PdfLoadError as error:
+            # qpdf < 12 (RHEL 10 ships 11.8) cannot rebuild a file cut before its trailer.
+            if "unable to find trailer dictionary" in str(error):
+                pytest.skip("qpdf < 12 does not recover a file without a trailer")
+            raise
         return sorted(parser.iterate_results(), key=lambda r: r.page_number)
     finally:
         parser.unload_all()

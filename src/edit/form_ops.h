@@ -690,6 +690,17 @@ namespace pdflib
     proxy.replaceKey("/V", QPDFObjectHandle::newUnicodeString(text));
     QPDFAnnotationObjectHelper annotation(proxy);
     QPDFFormFieldObjectHelper(proxy).generateAppearance(annotation);
+#if QPDF_MAJOR_VERSION < 12
+    // qpdf 11 writes the value through a token filter, which copyStream drops: bake it in.
+    auto generated = proxy.getKey("/AP").getKey("/N");
+    if(generated.isStream())
+      {
+        auto baked = generated.copyStream();
+        baked.replaceStreamData(generated.getStreamData(qpdf_dl_generalized),
+                                QPDFObjectHandle::newNull(), QPDFObjectHandle::newNull());
+        proxy.getKey("/AP").replaceKey("/N", baked);
+      }
+#endif
     return proxy.getKey("/AP");
   }
 
