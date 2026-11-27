@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L37; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
+   (L1–L40; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -70,8 +70,12 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
      until the user answers.
 
    The cycle for every step:
-   1. A subagent implements the step and verifies it: build, full test suite, `uv run pre-commit run --all-files`
-      (L22), the step's exit checks.
+   1. A subagent implements the step and verifies it: build, the tests its change touches, the step's exit checks,
+      and **once at the end of the step** the full test suite and `uv run pre-commit run --all-files` (L22).
+      **Run only what proves a claim (L40):** checkpoint commits get a build and the directly affected tests, not
+      the full suite; fix-ups rerun only what the fix touches plus the final full suite once; load loops and bite
+      checks only where a concurrency or regression claim needs them, sized to the claim (a few hundred runs at
+      most, not 1000 per build per test).
    2. You write a self-contained review prompt to `docs/plans/review/<step>-external-review-prompt.md`. It
       gives the context, the resources (ledger, plan sections, commit range), what to check, the caveats you
       know of, and the output path `docs/plans/review/<step>-external-review.md`. Run it through the reviewer(s)
@@ -85,7 +89,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L38**, next question **Q17**.
+   its date, reasoning, and source. Continue the numbering: next decision **L41**, next question **Q17**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -113,9 +117,9 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
   1b ran as 1b.1 (move callers) and 1b.2 (delete), reviewed together (L17).
 - **The validator earns its keep.** In 2a, Codex said "no findings" but missed a CI-breaking mypy failure and
   a semantic-release version problem; the validation caught both. Always validate the review (Codex only since L28).
-- **Concurrency tests need a load loop.** In 2b the validator found a race in `threaded_cancellation` that serial
-  runs never showed (8/1000 aborts at 48 parallel runs, 0/300 serial). Briefs for threaded code ask for a
-  parallel loop of the relevant test, plus a bite check (the unfixed test must fail under the same load).
+- **Concurrency tests need a load loop, sized to the claim.** In 2b the validator found a race in `threaded_cancellation` that serial
+  runs never showed (8/1000 aborts at 48 parallel runs, 0/300 serial). Briefs for threaded code ask for a parallel loop of the
+  relevant test and a bite check, **once**, with only as many runs as the bug's rate needs. Never at every checkpoint (L40).
 - **Committing while an agent works on `main`:** commit only your own paths (`git commit … -- <paths>`), so you
   never sweep up files the agent has staged.
 - **Never print config files that may hold secrets** (e.g. `~/.config/opencode/opencode.jsonc` has an API key).
