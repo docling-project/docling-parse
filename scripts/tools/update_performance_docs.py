@@ -94,7 +94,8 @@ def snapshot(root: Path) -> dict[Path, bytes]:
 
 def checked_relative(value: str) -> Path:
     path = Path(value)
-    if path.is_absolute() or ".." in path.parts or not path.parts:
+    # anchor, not is_absolute(): on Windows "/x" and "C:x" are not absolute but leave the folder
+    if path.anchor or ".." in path.parts or not path.parts:
         raise ValueError(f"Unsafe publication path: {value}")
     return path
 
