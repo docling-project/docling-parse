@@ -130,7 +130,7 @@ jobs:
           for lib in libqpdf libjpeg libopenjp2 liblcms2 libfreetype libz libloguru; do
             ldd "$so" | grep -q "$lib\.so" || { echo "$lib is not linked"; exit 1; }
           done
-          if nm --defined-only -C "$so" | grep -q 'QPDF::'; then echo "qpdf is bundled"; exit 1; fi
+          if nm -D --defined-only -C "$so" | grep -q 'QPDF::'; then echo "qpdf is bundled"; exit 1; fi
       - name: Unit tests and parse regression
         env:
           DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
