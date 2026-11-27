@@ -45,8 +45,8 @@ namespace utils
     // before routing (+-HUGE_VAL, a subnormal or +-0) instead of failing the
     // page, the same on libc++ and libstdc++.
     //
-    // Throws std::invalid_argument if nothing converts or the token holds an
-    // x/X or n/N (hex, inf and nan are not PDF numbers), and
+    // Throws std::invalid_argument if nothing converts or the converted prefix
+    // holds an x/X or n/N (hex, inf and nan are not PDF numbers), and
     // std::runtime_error if the C locale cannot be created. Like std::stod(),
     // it stores the number of characters read in *consumed if that is not null.
     inline double locale_safe_stod(const std::string& str, std::size_t* consumed = nullptr)
@@ -69,7 +69,9 @@ namespace utils
       const double value = strtod_l(str.c_str(), &end, c_locale);
 #endif
 
-      if (end == str.c_str() or str.find_first_of("xXnN") != std::string::npos)
+      // only the converted prefix: in "1%note" a comment follows the number
+      const std::size_t length = static_cast<std::size_t>(end - str.c_str());
+      if (length == 0 or str.find_first_of("xXnN") < length)
         {
           throw std::invalid_argument(
             "locale_safe_stod: no valid conversion for \"" + str + "\"");
@@ -77,7 +79,7 @@ namespace utils
 
       if (consumed != nullptr)
         {
-          *consumed = static_cast<std::size_t>(end - str.c_str());
+          *consumed = length;
         }
 
       return value;

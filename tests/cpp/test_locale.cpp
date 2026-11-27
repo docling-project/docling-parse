@@ -243,10 +243,34 @@ namespace
     require(std::isinf(stod("-" + overflow)) and stod("-" + overflow) < 0, "negative overflow is not -inf");
     require(stod(subnormal) > 0 and stod(subnormal) < 1e-300, "subnormal");
     require(stod(underflow) == 0 and std::signbit(stod(underflow)), "underflow is not -0");
-    for(const char* text : {"", "abc", "0x10", "0X10", "inf", "-INF", "nan", "NaN"})
+    for(const char* text : {"", "abc", "0x10", "0X10", "0X1p3", "inf", "INF", "-INF", "infinity", "nan", "NaN", "NaN(123)"})
       {
         require(stod_rejects(text), std::string("locale_safe_stod accepted \"") + text + "\"");
       }
+    // text after the number, such as a comment, is not part of the conversion
+    require(stod("1%note", &consumed) == 1 and consumed == 1, "1%note");
+    require(stod("1%x", &consumed) == 1 and consumed == 1, "1%x");
+    require(stod("0.6%N", &consumed) == 0.6 and consumed == 3, "0.6%N");
+  }
+
+  // A Type 3 CharProc whose operand is followed directly by a comment keeps its glyph and box.
+  void check_type3_comment()
+  {
+    const std::string all = parse(build_pdf({
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /T3 5 0 R >> >>"
+        " /Contents 4 0 R >>",
+        stream_object("", "BT /T3 100 Tf 50 50 Td (a) Tj ET"),
+        "<< /Type /Font /Subtype /Type3 /FontBBox [-10 -10 10 10] /FontMatrix [1 0 0 1 0 0] /CharProcs 6 0 R"
+        " /Encoding << /Type /Encoding /Differences [97 /square] >> /FirstChar 97 /LastChar 97 /Widths [1]"
+        " /Resources << >> >>",
+        "<< /square 7 0 R >>",
+        stream_object("", "1 0 -10 -10 10 10 d1\n0 -0.2 0.6 1%note\nre f\n"),
+      }));
+    const auto cells = nlohmann::json::parse(all.substr(all.find(": ") + 2))["original"]["cells"]["data"];
+    require(cells.size() == 1 and cells[0][0] == 50.0 and cells[0][1] == 30.0 and cells[0][2] == 110.0
+              and cells[0][3] == 130.0, "the Type 3 glyph after a comment: " + cells.dump());
   }
 
   const char* use_comma_locale()
@@ -267,6 +291,7 @@ namespace
 int main(int argc, char** argv)
 {
   require(std::string(std::setlocale(LC_NUMERIC, nullptr)) == "C", "the test must start in the C locale");
+  check_type3_comment();
   const std::string pdf = real_number_pdf();
 
   std::vector<std::string> expected;
