@@ -281,6 +281,13 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(locale_numeric PROPERTIES
         TIMEOUT 60 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 
+    # Plan §8 item 5 on the corpus slice pages; skips without tests/data.
+    add_executable(page_finalization tests/cpp/test_page_finalization.cpp)
+    target_link_libraries(page_finalization PRIVATE docling_pdf_core)
+    add_test(NAME page_finalization COMMAND page_finalization "${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+    set_tests_properties(page_finalization PROPERTIES
+        TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
+
     # One process per case: the asset folder is looked up once per process.
     add_executable(resource_lookup tests/cpp/test_resource_lookup.cpp)
     target_link_libraries(resource_lookup PRIVATE docling_pdf_core)
