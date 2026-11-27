@@ -1028,6 +1028,7 @@ def test_mid_run_commit_requires_exact_source_equivalence(tmp_path: Path, change
         ).strip()
 
     git("init", "-q")
+    git("config", "core.autocrlf", "false")  # the recorded diff must not depend on it
     script = (
         repository
         / "scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py"

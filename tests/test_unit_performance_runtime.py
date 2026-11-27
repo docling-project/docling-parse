@@ -94,7 +94,18 @@ os._exit(134)
     assert saved["wall_s"] == 2.5
 
 
-@pytest.mark.parametrize("returncode", [0, -6])
+@pytest.mark.parametrize(
+    "returncode",
+    [
+        0,
+        pytest.param(
+            -6,
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="A negative return code is a POSIX signal"
+            ),
+        ),
+    ],
+)
 def test_reference_preflight_handles_native_abort(
     tmp_path: Path, monkeypatch, returncode
 ):

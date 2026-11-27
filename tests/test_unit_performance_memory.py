@@ -341,6 +341,7 @@ def test_profile_report_exports_observed_peaks_and_timelines(
     assert row["source"] == "profile.json"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="The Bash launcher targets macOS and Linux")
 @pytest.mark.parametrize("comparison", [False, True])
 def test_launcher_observes_actual_process_or_delegates_series(
     tmp_path: Path, comparison
