@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L32; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
+   (L1–L37; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -85,7 +85,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L33**, next question **Q17**.
+   its date, reasoning, and source. Continue the numbering: next decision **L38**, next question **Q17**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -132,13 +132,11 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0, 0b, 1a, 1b, 2a, 2b and 2c are **approved** (see the step log). `main` is at the 2c approval commit or later, with the tree
-clean. Version 8.0.0 (L21). Start **step 2d, locale** (plan §14 "2d", §13.3), after the user's go.
+Steps 0 to 2d are **approved** (see the step log). Version 8.0.0 (L21). **Step 2e (packaging)** is in progress as
+2e.1 (RHEL 10 system libraries) then 2e.2 (Windows MSVC) (L37); the user gave the go in advance (L34): continue without
+asking unless a genuine decision comes up. Check the 2e step log row and `git log` for where it stands.
 
-1. Read the ledger (especially L23–L32) and plan §13.3 and §14 "2d". Confirm with the user that 2d is next; ask only genuine
-   decisions, each with a recommendation.
-2. Baseline for the implementation brief: pytest 1290 passed / 2 failed / 15 skipped (the 2 environment-dependent
-   `test_unit_performance_report` failures), ctest 12/12 (normal build) and 4/4 (`build-native`, Python off, the
-   `checks.yml` step), pre-commit green. The exit: the comma-locale C++ core test and the Python editor test pass; then the
-   `setlocale` call is deleted in the same series and both tests still pass.
-3. Then the usual cycle (rule 4). 2e starts only on the user's go.
+- Baseline: pytest 1290 passed / 2 failed / 15 skipped (the 2 environment-dependent `test_unit_performance_report`
+  failures), ctest 13/13 (normal) and 5/5 (`build-native`, Python off), pre-commit green.
+- CI exit parts are pending Q16 (nothing is pushed). Local routes per plan §13.5.
+- After 2e: 3a starts only on the user's go.
