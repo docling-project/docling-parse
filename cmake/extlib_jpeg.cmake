@@ -3,14 +3,11 @@ message(STATUS "entering in extlib_jpeg.cmake")
 
 set(ext_name "jpeg")
 
-if(USE_SYSTEM_DEPS)
-    find_package(PkgConfig)
-    pkg_check_modules(libjpeg REQUIRED IMPORTED_TARGET libjpeg)
+if(DOCLING_PDF_SYSTEM_JPEG)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(libjpeg REQUIRED IMPORTED_TARGET libjpeg>=3.0.2)
 
     add_library(${ext_name} ALIAS PkgConfig::libjpeg)
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_LIBRARIES "${libjpeg_LIBRARIES}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_DIRECTORIES "${libjpeg_LIBRARY_DIRS}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${libjpeg_INCLUDEDIR}")
 
 else()
     include(ExternalProject)

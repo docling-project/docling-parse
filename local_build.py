@@ -104,6 +104,12 @@ def build_local(num_threads: int):
         f"-DPYTHON_EXECUTABLE={sys.executable}",
         "-DCMAKE_BUILD_TYPE=Release",
     ]
+    # Per-library system switches (DOCLING_PDF_SYSTEM_QPDF=ON, ...), see CMakeLists.txt.
+    config_cmd.extend(
+        f"-D{name}={value}"
+        for name, value in sorted(os.environ.items())
+        if name.startswith("DOCLING_PDF_SYSTEM_")
+    )
 
     # Forward CMAKE_GENERATOR so callers (e.g. the CI workflow) can switch the
     # generator without patching this script (e.g. "Visual Studio 17 2022" for

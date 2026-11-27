@@ -109,18 +109,32 @@ message(STATUS "cxx-standard: " ${CMAKE_CXX_STANDARD})
 # *** dependencies     ***
 # ************************
 
-option(USE_SYSTEM_DEPS OFF "If enabled, the build will find and link to system dependencies, otherwise they are sourced from the original repos and compiled on the fly.")
+# Each dependency is bundled (built from a pinned source) unless its system
+# switch is on (L12 D1). USE_SYSTEM_DEPS=ON only flips the default of every
+# switch, on the first configure of a build directory.
+# Blend2D/asmjit and pdfium_jbig2 are always bundled; zlib always comes from the system.
+option(USE_SYSTEM_DEPS "Default for every DOCLING_PDF_SYSTEM_* switch" OFF)
+option(DOCLING_PDF_SYSTEM_QPDF "Link the system qpdf (>= 11.8.0) instead of the bundled one" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_JPEG "Link the system libjpeg-turbo (>= 3.0.2)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_OPENJPEG "Link the system openjpeg2 (>= 2.5.2)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_LCMS2 "Link the system lcms2 (>= 2.16)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_FREETYPE "Link the system FreeType (>= 2.13.2)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_JSON "Use the system nlohmann_json (>= 3.11.3)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_UTF8CPP "Use the system utf8cpp (>= 4.0.4)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_CXXOPTS "Use the system cxxopts (>= 3.3.1)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_LOGURU "Link the system loguru (>= 2.1.0)" ${USE_SYSTEM_DEPS})
 
 # prepare setup for building external packages
-if(NOT USE_SYSTEM_DEPS)
-    if(NOT EXISTS ${EXTERNALS_PREFIX_PATH})
-        file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH})
-        file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/bin)
-        file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/lib)
-        file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/include)
-        file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/resources)
-    endif()
+if(NOT EXISTS ${EXTERNALS_PREFIX_PATH})
+    file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH})
+    file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/bin)
+    file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/lib)
+    file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/include)
+    file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/resources)
 endif()
+
+# The in-tree static libraries (Blend2D, pdfium_jbig2, loguru) end up in shared modules.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # include dependencies
 include(cmake/extlib_cxxopts.cmake)

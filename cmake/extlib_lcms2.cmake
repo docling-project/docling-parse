@@ -2,28 +2,11 @@ message(STATUS "entering in extlib_lcms2.cmake")
 
 set(ext_name "lcms2")
 
-if(USE_SYSTEM_DEPS)
-    find_package(PkgConfig)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(liblcms2 IMPORTED_TARGET lcms2)
-    endif()
+if(DOCLING_PDF_SYSTEM_LCMS2)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(liblcms2 REQUIRED IMPORTED_TARGET lcms2>=2.16)
 
-    if(TARGET PkgConfig::liblcms2)
-        add_library(${ext_name} ALIAS PkgConfig::liblcms2)
-    else()
-        find_path(LCMS2_INCLUDE_DIR lcms2.h)
-        find_library(LCMS2_LIBRARY NAMES lcms2 liblcms2)
-
-        if(NOT LCMS2_INCLUDE_DIR OR NOT LCMS2_LIBRARY)
-            message(FATAL_ERROR "lcms2 not found. Install Little CMS 2 or disable USE_SYSTEM_DEPS.")
-        endif()
-
-        add_library(${ext_name} UNKNOWN IMPORTED)
-        set_target_properties(${ext_name} PROPERTIES
-            IMPORTED_LOCATION "${LCMS2_LIBRARY}"
-            INTERFACE_INCLUDE_DIRECTORIES "${LCMS2_INCLUDE_DIR}"
-        )
-    endif()
+    add_library(${ext_name} ALIAS PkgConfig::liblcms2)
 
 else()
     include(ExternalProject)

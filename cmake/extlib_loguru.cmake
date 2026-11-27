@@ -3,16 +3,9 @@ message(STATUS "entering in extlib_loguru.cmake")
 
 set(ext_name_loguru "loguru")
 
-if(USE_SYSTEM_DEPS)
-    message(STATUS "using system-deps in extlib_loguru.cmake")
-
-    # this will define the loguru target
-    # find_package(loguru REQUIRED)
-
-    # add_library(${ext_name_loguru} INTERFACE IMPORTED)
-    # add_dependencies(${ext_name_loguru} loguru)
-
-    find_package(loguru CONFIG REQUIRED)
+if(DOCLING_PDF_SYSTEM_LOGURU)
+    # EPEL 10's loguru 2.2.0 snapshot (the commit pinned below) reports 2.1.0 in its CMake config.
+    find_package(loguru 2.1.0 CONFIG REQUIRED)
     add_library(${ext_name_loguru} ALIAS loguru::loguru)
 
 else()
@@ -26,7 +19,6 @@ else()
 
     set(LOGURU_WITH_STREAMS TRUE)
     set(STACKTRACES TRUE)
-    set(CMAKE_POSITION_INDEPENDENT_CODE TRUE)
 
     if(WIN32)
         # https://digitalmars.com/rtl/constants.html

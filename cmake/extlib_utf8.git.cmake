@@ -3,14 +3,10 @@ message(STATUS "entering in extlib_utf8.cmake")
 
 set(ext_name "utf8")
 
-if(USE_SYSTEM_DEPS)
-    message(STATUS "using system-deps in extlib_utf8.cmake")
-
-    # this will define the utf8cpp target
-    find_package(utf8cpp REQUIRED)
-
-    add_library(${ext_name} INTERFACE IMPORTED)
-    add_dependencies(${ext_name} utf8cpp)
+if(DOCLING_PDF_SYSTEM_UTF8CPP)
+    # EPEL 10's utf8cpp 4.0.5 package reports 4.0.4 in its CMake config.
+    find_package(utf8cpp 4.0.4 CONFIG REQUIRED)
+    add_library(${ext_name} ALIAS utf8cpp::utf8cpp)
 
 else()
     message(STATUS "ignoring system-deps extlib_utf8.cmake")
