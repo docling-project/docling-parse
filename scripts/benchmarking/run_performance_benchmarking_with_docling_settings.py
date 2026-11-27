@@ -47,6 +47,7 @@
 # and belong to run_performance_benchmarking.py, which is deliberately unchanged.
 # Run each backend/profile in a fresh process for comparable peak RSS.
 # Imports/provenance are outside timing; metadata consumption/streaming is inside.
+# docling-pdf loads each PDF from memory: the file is read before its timer.
 # Multiple --threads values share warmed state and cumulative process peak RSS.
 # Example: python this_script.py --selection selection.json --dataset-root /pdfs \
 #   --backend threaded --threads 4 --dataset-revision REV --output result.json
@@ -74,6 +75,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from importlib.metadata import version
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -1264,10 +1266,13 @@ def measure(path, pages, backend, parser_config, decode, output, progress=None):
     rows = 0
     first = None
     if backend == "threaded":
+        # Read before the timer, as run_scaling does: disk I/O is not measured.
+        data = BytesIO(path.read_bytes())
+        start = time.perf_counter()
         parser = DoclingThreadedPdfParser(
             parser_config=parser_config, decode_config=decode
         )
-        key = parser.load(path, page_numbers=pages)
+        key = parser.load(data, page_numbers=pages)
         iterator = (
             ThreadedDoclingParsePageBackend(result)
             for result in parser.iterate_results()
