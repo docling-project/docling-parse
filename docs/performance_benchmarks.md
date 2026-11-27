@@ -16,16 +16,23 @@ A publication updates only its dataset/setup; results from other setups remain a
 
 | Experiment | What the reported wall time includes |
 |---|---|
-| Native C++ scaling | Decoder construction, decoding, optional word/line computation, rasterization, canvas extraction, result collection and timing CSV output. Document loading is outside the timer. |
+| Native C++ scaling | Per-document engine construction, loading from memory, decoding, optional word/line computation, rasterization, reading the same content as the replay (cells, bitmap bounds, shape queries, an RGB copy of the canvas), timing CSV output and unloading. Reading each file is outside the timer. |
 | Python scaling with Docling settings | Per-document parser construction/loading, processing, text-model and page-image consumption, separator queries, JSONL output and unloading. |
 | Cross-package comparison, when collected | Each selected package's corpus workload, including document loading. The Docling row uses the public threaded Python API. |
+
+Since step 3a.1 (8.0.0-dev) the native and replay drivers run the same workload
+through the C++ engine and through the Python binding; the
+[Python-binding gate spec](performance_benchmarks/python-binding-gate.md) fixes
+every element. Pages measured before it (7.25.0, 7.26.0) used an earlier native
+workload: all documents preloaded and pipelined through one pool, no memory
+release and no content read, so their native and replay rows are not comparable.
 
 Native profiles produce page-images in native RGBA canvases. `render-only` disables
 word/line cell construction; `render-with-text` enables both. Both decode character
 and bitmap geometry needed for drawing. Neither materializes Python models.
 
-The Python replay creates RGB page-images, materializes word/line models and bitmap
-bounds, and queries separator geometry. It follows selected backend operations
+The Python replay loads each PDF from memory, creates RGB page-images, materializes
+word/line models and bitmap bounds, and queries separator geometry. It follows selected backend operations
 from pinned Docling revision `07154cdc82500058ad9377bac92beed3de820458`.
 It excludes OCR, layout/table inference and Docling framework construction.
 Exact parity with the full Docling backend has not been independently established.

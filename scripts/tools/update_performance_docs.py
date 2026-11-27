@@ -190,6 +190,7 @@ def provenance(
         "python",
         "script_sha256",
         "launcher_sha256",
+        "uv_lock_sha256",
         "threads",
         "repeats",
         "scale",

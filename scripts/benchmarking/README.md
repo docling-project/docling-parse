@@ -375,14 +375,16 @@ performance tables, speedups and figures. Reporting requires full attempted-page
 coverage, matching checkpoint provenance and checksums; missing pages and native
 errors still fail validation. Original CSVs, checkpoints and metadata are retained.
 
-Native stage timers and CSV output are enabled; glyph diagnostics and PNG
-saving are disabled. Every repetition runs both `render-only` (word/line cell
-construction disabled) and `render-with-text` (both enabled), with separate
-fresh processes for each profile/thread count. Both decode characters and bitmap
-geometry needed for drawing; Python models and separate bitmap-bound outputs
-are not materialized. The native wall clock excludes document preload. Replay
-wall time sums document totals including construction/load, processing and
-unload. Comparison wall time comes from the exact completed-series checkpoint,
+Native stage timers and CSV output are enabled. Every repetition runs both
+`render-only` (word/line cell construction disabled) and `render-with-text`
+(both enabled), with separate fresh processes for each profile/thread count.
+`run_scaling` drives the library's threaded engine (`src/engine/`) exactly as
+the replay drives it through Python: one engine per document, each PDF loaded
+from memory (read before its timer), the same queue bound and memory release,
+and the same content read (word and line cells, bitmap bounds, both shape
+queries and an RGB copy of the canvas). Native and replay wall times are both
+sums of document timers from engine construction through unload. The frozen
+comparison is [the Python-binding gate spec](../../docs/performance_benchmarks/python-binding-gate.md). Comparison wall time comes from the exact completed-series checkpoint,
 including document loading. Older bundles without checkpoints use rounded console
 wall times. The report checks console rounding against checkpoint timings,
 including older tables rounded to six significant digits. These remain separate

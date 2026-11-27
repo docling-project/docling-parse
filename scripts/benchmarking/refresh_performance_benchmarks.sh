@@ -389,6 +389,7 @@ metadata = {
                   "pymupdf", "pdfplumber", "pdfminer.six", "pypdf", "matplotlib"]},
     "script_sha256": {str(p): digest(p) for p in Path("scripts/benchmarking").glob("*.py")},
     "launcher_sha256": digest("scripts/benchmarking/refresh_performance_benchmarks.sh"),
+    "uv_lock_sha256": digest("uv.lock"),
     "memory_collection": {"mode": os.environ.get("MEMORY_MODE", "off"),
         "interval_ms": int(os.environ.get("MEMORY_INTERVAL_MS", "50")) if os.environ.get("MEMORY_MODE") == "profile" else None},
 }
