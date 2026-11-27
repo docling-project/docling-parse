@@ -105,14 +105,20 @@ jobs:
           dnf config-manager --set-enabled crb
           dnf -y install gcc-c++ make cmake git pkgconf-pkg-config python3 python3-devel \
             zlib-ng-compat-devel qpdf-devel libjpeg-turbo-devel openjpeg2-devel lcms2-devel freetype-devel \
-            json-devel utf8cpp-devel cxxopts-devel loguru-devel glibc-langpack-de binutils
+            json-devel utf8cpp-devel cxxopts-devel loguru-devel glibc-langpack-de binutils \
+            dejavu-sans-fonts dejavu-serif-fonts dejavu-sans-mono-fonts liberation-sans-fonts \
+            liberation-serif-fonts liberation-mono-fonts urw-base35-fonts google-noto-sans-fonts \
+            google-noto-sans-cjk-fonts
       - uses: actions/checkout@v7
       - name: Build and install the wheel
         env:
           USE_SYSTEM_DEPS: "ON"
         run: |
           python3 -m venv /tmp/venv
-          /tmp/venv/bin/pip install setuptools pybind11 wheel pytest pytest-xdist pypdf==6.21.1 pypdfium2==5.14.0 huggingface-hub tqdm tabulate
+          /tmp/venv/bin/pip install uv setuptools pybind11 wheel
+          # The test dependencies at the versions of uv.lock.
+          /tmp/venv/bin/uv export --frozen --all-extras --no-emit-project --no-hashes -o /tmp/requirements.txt
+          /tmp/venv/bin/pip install -r /tmp/requirements.txt
           /tmp/venv/bin/pip wheel -v --no-build-isolation --no-deps -w dist .
           /tmp/venv/bin/pip install dist/*.whl
           # Test the installed wheel, not the in-tree package.
@@ -126,6 +132,8 @@ jobs:
           done
           if nm --defined-only -C "$so" | grep -q 'QPDF::'; then echo "qpdf is bundled"; exit 1; fi
       - name: Unit tests and parse regression
+        env:
+          DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
         run: |
           /tmp/venv/bin/python -m pytest -v tests/test_unit_*.py
           # One process: the threaded regression alone peaks near 15 GB RSS (arm64 container).
