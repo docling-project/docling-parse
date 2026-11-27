@@ -16,6 +16,7 @@
 #include <qpdf/QPDFObjectHandle.hh>
 #include <qpdf/QPDFOutlineDocumentHelper.hh>
 
+#include <parse/qpdf/outline_helper.h>
 #include <parse/utils/numeric.h>
 
 namespace pdflib

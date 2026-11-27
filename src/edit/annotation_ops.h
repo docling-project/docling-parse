@@ -68,7 +68,7 @@ namespace pdflib
       }
 
     std::map<QPDFObjGen, int> indices = pdf_object_json::page_indices(qpdf);
-    QPDFOutlineDocumentHelper resolver(qpdf);
+    QPDFOutlineDocumentHelper resolver = make_outline_helper(qpdf);
     const std::set<std::string> skipped = {"/P", "/Parent", "/Popup", "/AP", "/IRT"};
 
     for(QPDFObjectHandle& annotation : annotations.getArrayAsVector())

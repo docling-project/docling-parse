@@ -15,6 +15,8 @@
 #include <qpdf/QPDFOutlineDocumentHelper.hh>
 #include <qpdf/QPDFOutlineObjectHelper.hh>
 
+#include <parse/qpdf/outline_helper.h>
+
 namespace pdflib
 {
   // The document outline (12.3.3), also known as the bookmarks or the
@@ -94,7 +96,7 @@ namespace pdflib
 
     nlohmann::json outline = nlohmann::json::value_t::null;
 
-    QPDFOutlineDocumentHelper helper(qpdf_document);
+    QPDFOutlineDocumentHelper helper = make_outline_helper(qpdf_document);
 
     if(not helper.hasOutlines())
       {

@@ -9,6 +9,7 @@ from pypdf.generic import Fit, NameObject, NullObject
 from docling_pdf import PdfEditor
 from docling_pdf.compat.pypdf import PdfWriter
 from docling_pdf.pdf_errors import PdfEditError
+from tests.outline_fixtures import build_malformed_outline
 from tests.pdf_builder import build_pdf
 from tests.test_unit_pdf_compat import writer_bytes
 from tests.test_unit_pdf_editor import THREE, make_pdf
@@ -250,3 +251,19 @@ def test_writer_page_labels_remain_position_based_like_pypdf():
         assert writer.page_labels == ["i", "ii", "iii", "iv"]
         writer.remove_page(1)
         assert writer.page_labels == ["i", "ii", "iii"]
+
+
+def test_cyclic_outline_is_read_and_left_unchanged():
+    # qpdf 11 follows a /Next cycle below the top level forever; the editor
+    # cuts it while qpdf reads the outline and puts it back afterwards.
+    with PdfEditor(source=build_malformed_outline()) as editor:
+        titles = [item["title"] for item in editor.outline]
+        assert "looping next" in titles
+        reader = pypdf.PdfReader(BytesIO(editor.to_bytes()))
+    first = reader.trailer["/Root"]["/Outlines"]["/First"]
+    looping_child = first["/First"]
+    assert looping_child["/First"] == first
+    item, steps = looping_child["/First"], 0
+    while "/Next" in item and steps < 10:
+        item, steps = item["/Next"], steps + 1
+    assert steps == 10, "the /Next cycle must survive reading the outline"

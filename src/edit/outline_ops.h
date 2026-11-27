@@ -139,7 +139,7 @@ namespace pdflib
 
   inline nlohmann::json pdf_outline_ops::read(QPDF& qpdf)
   {
-    QPDFOutlineDocumentHelper helper(qpdf);
+    QPDFOutlineDocumentHelper helper = make_outline_helper(qpdf);
     if(not helper.hasOutlines())
       {
         return nlohmann::json::array();
@@ -223,7 +223,7 @@ namespace pdflib
   {
     if(id > 0)
       {
-        QPDFOutlineDocumentHelper outlines(qpdf);
+        QPDFOutlineDocumentHelper outlines = make_outline_helper(qpdf);
         auto item = find_item(outlines.getTopLevelOutlines(), id, 0);
         if(item.isDictionary())
           {
@@ -827,7 +827,7 @@ namespace pdflib
                                      const std::map<QPDFObjGen, int>& page_map,
                                      int parent)
   {
-    QPDFOutlineDocumentHelper helper(source);
+    QPDFOutlineDocumentHelper helper = make_outline_helper(source);
     if(not helper.hasOutlines())
       {
         return 0;

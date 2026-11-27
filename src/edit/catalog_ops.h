@@ -177,7 +177,7 @@ namespace pdflib
     result["viewer_preferences"] = preferences.isDictionary() ?
       pdf_object_json::to_json(preferences, 3) : nlohmann::json(nullptr);
 
-    QPDFOutlineDocumentHelper resolver(qpdf);
+    QPDFOutlineDocumentHelper resolver = make_outline_helper(qpdf);
     result["open_destination"] = pdf_object_json::destination_to_json(
       pdf_object_json::resolve_destination(root.getKey("/OpenAction"), resolver),
       pdf_object_json::page_indices(qpdf));
@@ -555,7 +555,7 @@ namespace pdflib
     nlohmann::json result = nlohmann::json::object();
 
     std::map<QPDFObjGen, int> indices = pdf_object_json::page_indices(qpdf);
-    QPDFOutlineDocumentHelper resolver(qpdf);
+    QPDFOutlineDocumentHelper resolver = make_outline_helper(qpdf);
     QPDFObjectHandle root = qpdf.getRoot();
 
     // PDF 1.1: a dictionary of names in the catalog.
