@@ -43,7 +43,9 @@ else()
       set(QPDF_EXTRA_C_FLAGS "-fPIC ")
       set(BUILD_SHARED_LIBS ON)
   elseif(WIN32)
-      set(QPDF_EXTRA_CXX_FLAGS "")
+      # Passing CMAKE_CXX_FLAGS replaces MSVC's default /EHsc: without it qpdf's
+      # exceptions skip destructors (C4530).
+      set(QPDF_EXTRA_CXX_FLAGS "/EHsc")
       set(QPDF_EXTRA_C_FLAGS "")
       set(BUILD_SHARED_LIBS OFF)
   else()
