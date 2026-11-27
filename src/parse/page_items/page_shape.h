@@ -57,6 +57,9 @@ namespace pdflib
     const std::vector<double>& get_seg_x() const { return seg_x; }
     const std::vector<double>& get_seg_y() const { return seg_y; }
 
+    // Frees the segment track once the shape instruction has its copy.
+    void clear_segments() { decltype(seg_ops)().swap(seg_ops); decltype(seg_x)().swap(seg_x); decltype(seg_y)().swap(seg_y); }
+
     size_t size();
 
     std::pair<double, double> front();

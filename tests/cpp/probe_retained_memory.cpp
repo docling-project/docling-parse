@@ -6,7 +6,8 @@
 // Run:   DOCLING_PDF_RESOURCES=... probe_retained_memory <pdf-dir> [every_n=25] [threads=12]
 // Samples every n-th page of the sorted corpus (global page index % n == 0),
 // renders it with the gate's configuration (run_scaling render-with-text), keeps
-// each page decoder and drops its image, whose bytes are reported separately.
+// each finished page (page storage since 3a.2, the page decoder before) and
+// drops its image, whose bytes are reported separately.
 // retained_bytes_per_page = (in use with all results kept - in use after they
 // are freed) / pages, so caches that outlive the pages are not counted.
 #include <engine/docling_threaded_renderer.h>
@@ -94,7 +95,7 @@ int main(int argc, char* argv[])
   std::cout << make_engine(threads).get_decode_config().to_string() << std::flush;
   const std::int64_t base = heap_in_use();
 
-  std::vector<std::shared_ptr<pdflib::pdf_decoder<pdflib::PAGE>>> kept;
+  std::vector<std::shared_ptr<pdflib::page_storage>> kept;
   std::int64_t image_bytes = 0;
   std::int64_t global_page = 0;
   int errors = 0;
@@ -127,7 +128,7 @@ int main(int argc, char* argv[])
           if(result.page_number < 0) { break; }
           if(not result.success) { ++errors; continue; }
           image_bytes += static_cast<std::int64_t>(result.image_data->size());
-          kept.push_back(std::move(result.page_decoder));
+          kept.push_back(std::move(result.page));
         }
       engine.unload_document(key);
     }

@@ -133,10 +133,12 @@ namespace
       {
         auto result = parser.get_task();
         require(result.success, "page " + std::to_string(result.page_number) + ": " + result.error_message);
-        auto json = result.page_decoder->get(parser.get_decode_config());
+        auto json = result.page->get(parser.get_decode_config());
         json.erase("timings");
-        json["widgets"] = result.page_decoder->get_page_widgets().get();
-        json["hyperlinks"] = result.page_decoder->get_page_hyperlinks().get();
+        json["widgets"] = result.page->get_page_widgets().get();
+        json["hyperlinks"] = result.page->get_page_hyperlinks().get();
+        json["words"] = result.page->get_word_cells().get();
+        json["lines"] = result.page->get_line_cells().get();
         results[result.page_number] = json.dump();
       }
     parser.unload_all_documents();

@@ -716,98 +716,93 @@ PYBIND11_MODULE(pdf_parsers, m) {
 
   // ============= Page Decoder Binding =============
 
-  // PdfPageDecoder - provides typed access to decoded page data
-  pybind11::class_<pdflib::pdf_decoder<pdflib::PAGE>,
-		   std::shared_ptr<pdflib::pdf_decoder<pdflib::PAGE>>>(m, "PdfPageDecoder")
-    .def("get_page_number", &pdflib::pdf_decoder<pdflib::PAGE>::get_page_number,
+  // PdfPageDecoder - provides typed access to decoded page data. Bound to the
+  // finalized page storage since 3a.2; the name stays until 5b (migration rule).
+  pybind11::class_<pdflib::page_storage,
+		   std::shared_ptr<pdflib::page_storage>>(m, "PdfPageDecoder")
+    .def("get_page_number", &pdflib::page_storage::get_page_number,
 	 "Get the page number (0-indexed)")
-    .def("get_page_dimension", &pdflib::pdf_decoder<pdflib::PAGE>::get_page_dimension,
+    .def("get_page_dimension", &pdflib::page_storage::get_page_dimension,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get page dimension/geometry")
-    .def("get_char_cells", &pdflib::pdf_decoder<pdflib::PAGE>::get_char_cells,
+    .def("get_char_cells", &pdflib::page_storage::get_char_cells,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get individual character cells")
-    .def("get_marked_content", [](pdflib::pdf_decoder<pdflib::PAGE>& self) {
+    .def("get_marked_content", [](pdflib::page_storage& self) {
       pybind11::gil_scoped_release release;
       return self.get_marked_content();
     }, "Batch export of character-cell linkage, text and geometry")
-    .def("get_word_cells", &pdflib::pdf_decoder<pdflib::PAGE>::get_word_cells,
+    .def("get_word_cells", &pdflib::page_storage::get_word_cells,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get word cells (aggregated from char cells)")
-    .def("get_line_cells", &pdflib::pdf_decoder<pdflib::PAGE>::get_line_cells,
+    .def("get_line_cells", &pdflib::page_storage::get_line_cells,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get line cells (aggregated from char cells)")
-    .def("get_page_shapes", &pdflib::pdf_decoder<pdflib::PAGE>::get_page_shapes,
+    .def("get_page_shapes", &pdflib::page_storage::get_page_shapes,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get graphic shapes on the page")
-    .def("get_page_images", &pdflib::pdf_decoder<pdflib::PAGE>::get_page_images,
+    .def("get_page_images", &pdflib::page_storage::get_page_images,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get bitmap/image resources on the page")
-    .def("get_page_widgets", &pdflib::pdf_decoder<pdflib::PAGE>::get_page_widgets,
+    .def("get_page_widgets", &pdflib::page_storage::get_page_widgets,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get form field widgets on the page")
-    .def("get_page_hyperlinks", &pdflib::pdf_decoder<pdflib::PAGE>::get_page_hyperlinks,
+    .def("get_page_hyperlinks", &pdflib::page_storage::get_page_hyperlinks,
 	 pybind11::return_value_policy::reference_internal,
 	 "Get hyperlink annotations on the page")
-    .def("has_word_cells", &pdflib::pdf_decoder<pdflib::PAGE>::has_word_cells,
+    .def("has_word_cells", &pdflib::page_storage::has_word_cells,
 	 "Check if word cells have been created")
-    .def("has_line_cells", &pdflib::pdf_decoder<pdflib::PAGE>::has_line_cells,
+    .def("has_line_cells", &pdflib::page_storage::has_line_cells,
 	 "Check if line cells have been created")
-    .def("intersects_with", &pdflib::pdf_decoder<pdflib::PAGE>::intersects_with,
+    .def("intersects_with", &pdflib::page_storage::intersects_with,
          pybind11::arg("bbox"),
          pybind11::arg("chars") = false,
          pybind11::arg("shapes") = true,
          pybind11::arg("bitmaps") = true,
          "Check whether visible chars, shapes, or bitmaps intersect [left, bottom, right, top]")
-    .def("get_shape_lines", &pdflib::pdf_decoder<pdflib::PAGE>::get_shape_lines,
+    .def("get_shape_lines", &pdflib::page_storage::get_shape_lines,
          pybind11::arg("horizontal") = true,
          pybind11::arg("vertical") = true,
          pybind11::arg("tolerance") = 1e-3,
          "Return visible horizontal and/or vertical stroked shape segments as [left, bottom, right, top]")
     .def("get_connected_shape_bounding_boxes",
-         &pdflib::pdf_decoder<pdflib::PAGE>::get_connected_shape_bounding_boxes,
+         &pdflib::page_storage::get_connected_shape_bounding_boxes,
          pybind11::arg("tolerance") = 0.0,
          "Return bboxes of visible shapes connected through overlapping bboxes")
-    .def("get_timings", [](pdflib::pdf_decoder<pdflib::PAGE>& self) {
+    .def("get_timings", [](pdflib::page_storage& self) {
 	   // Return as Dict[str, float] (sums) for backward compatibility
 	   return self.get_timings().to_sum_map();
 	 },
 	 "Get timing information for page decoding as Dict[str, float]")
-    .def("get_timings_raw", [](pdflib::pdf_decoder<pdflib::PAGE>& self) {
+    .def("get_timings_raw", [](pdflib::page_storage& self) {
 	   // Return as Dict[str, List[float]] for detailed timing data
 	   return self.get_timings().get_raw_data();
 	 },
 	 "Get detailed timing information as Dict[str, List[float]]")
-    .def("get_static_timings", [](pdflib::pdf_decoder<pdflib::PAGE>& self) {
+    .def("get_static_timings", [](pdflib::page_storage& self) {
 	   return self.get_timings().get_static_timings();
 	 },
 	 "Get only static (constant) timing keys as Dict[str, float]")
-    .def("get_dynamic_timings", [](pdflib::pdf_decoder<pdflib::PAGE>& self) {
+    .def("get_dynamic_timings", [](pdflib::page_storage& self) {
 	   return self.get_timings().get_dynamic_timings();
 	 },
 	 "Get only dynamic timing keys as Dict[str, float]")
-    .def("create_word_cells", &pdflib::pdf_decoder<pdflib::PAGE>::create_word_cells,
-	 pybind11::arg("config"),
-	 "Recompute word cells from char cells with the given config")
-    .def("create_line_cells", &pdflib::pdf_decoder<pdflib::PAGE>::create_line_cells,
-	 pybind11::arg("config"),
-	 "Recompute line cells from char cells with the given config")
     .def("export_render_instructions_json",
-         [](pdflib::pdf_decoder<pdflib::PAGE>& self) -> pybind11::dict {
+         [](pdflib::page_storage& self) -> pybind11::dict {
            render_instruction_export_visitor visitor;
            self.get_instructions().iterate_over_instructions(visitor);
            return visitor.root;
          },
          "Export render instructions in deterministic decode order")
     .def("export_bitmap_artifacts",
-         [](pdflib::pdf_decoder<pdflib::PAGE>& self) -> pybind11::list {
+         [](pdflib::page_storage& self) -> pybind11::list {
            bitmap_artifact_export_visitor visitor;
            self.get_instructions().iterate_over_instructions(visitor);
            return visitor.artifacts;
          },
          "Export bitmap artifacts as inspectable image bytes plus raw payload bytes")
     .def("render_image",
-         [](pdflib::pdf_decoder<pdflib::PAGE>& self,
+         [](pdflib::page_storage& self,
             const pdflib::render_config& config) -> pybind11::tuple {
            pdflib::renderer<pdflib::BLEND2D> rnd(config);
            {
@@ -930,14 +925,14 @@ PYBIND11_MODULE(pdf_parsers, m) {
     )")
     .def_readonly("timings", &docling::page_decode_result::timings)
     .def("get", [](docling::page_decode_result& self)
-         -> std::pair<std::shared_ptr<pdflib::pdf_decoder<pdflib::PAGE>>,
+         -> std::pair<std::shared_ptr<pdflib::page_storage>,
                       std::unordered_map<std::string, double>> {
            if(!self.success)
              {
                throw std::runtime_error("Cannot get result from failed task: " + self.error_message);
              }
-           auto timings_map = self.page_decoder->get_timings().to_sum_map();
-           return std::make_pair(self.page_decoder, timings_map);
+           auto timings_map = self.page->get_timings().to_sum_map();
+           return std::make_pair(self.page, timings_map);
          },
          R"(
     Get the page decoder and timing information.
@@ -1227,14 +1222,14 @@ PYBIND11_MODULE(pdf_parsers, m) {
     )")
     .def_readonly("timings", &docling::page_render_result::timings)
     .def("get", [](docling::page_render_result& self)
-         -> std::pair<std::shared_ptr<pdflib::pdf_decoder<pdflib::PAGE>>,
+         -> std::pair<std::shared_ptr<pdflib::page_storage>,
                       std::unordered_map<std::string, double>> {
            if(!self.success)
              {
                throw std::runtime_error("Cannot get result from failed task: " + self.error_message);
              }
-           auto timings_map = self.page_decoder->get_timings().to_sum_map();
-           return std::make_pair(self.page_decoder, timings_map);
+           auto timings_map = self.page->get_timings().to_sum_map();
+           return std::make_pair(self.page, timings_map);
          },
          R"(
     Get the page decoder and decoder-internal timing information.

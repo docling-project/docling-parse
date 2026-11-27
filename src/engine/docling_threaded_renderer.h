@@ -156,8 +156,6 @@ namespace docling
                   result.timings.render_page_s
                     = std::chrono::duration<double>(clock_type::now() - stage_start).count();
 
-                  result.success = true;
-                  result.page_decoder = page_decoder;
                   result.image_data   = rnd.get_canvas();
                   result.image_shape  = rnd.get_shape();
 
@@ -176,8 +174,14 @@ namespace docling
                   pdflib::pdf_timings::KEY_RENDER_PAGE,
                   std::chrono::duration<double>(clock_type::now() - stage_start).count());
 
+                // Finalization: the decoder, its resources and QPDF handles, the
+                // one-page QPDF and its buffer go before the page is published.
+                result.page = page_decoder->finalize();
+                page_decoder.reset();
+
                 result.timings.total_s
                   = std::chrono::duration<double>(clock_type::now() - total_start).count();
+                result.success = true;
               }
           }
         catch(const std::exception& exc)

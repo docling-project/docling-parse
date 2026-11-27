@@ -84,8 +84,8 @@ namespace
           result.doc_key = key;
           result.page_number = page;
           result.success = true;
-          // Real decoders log when destroyed; a buffered result must die outside queue_mutex.
-          result.page_decoder = decltype(result.page_decoder)(nullptr, [this](auto) {
+          // A buffered result must die outside queue_mutex (its destructor may log or take locks).
+          result.page = decltype(result.page)(nullptr, [this](auto) {
             auto probe = std::async(std::launch::async, [this] { return all_scheduled_work_completed(); });
             require(probe.wait_for(5s) == std::future_status::ready, "a result was destroyed under queue_mutex");
           });

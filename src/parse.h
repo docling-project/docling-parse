@@ -137,5 +137,6 @@
 #include <parse/pdf_decoder.h>
 #include <parse/pdf_decoders/stream_enums.h>
 #include <parse/pdf_decoders/stream.h>
+#include <parse/pdf_decoders/page_storage.h>
 #include <parse/pdf_decoders/page.h>
 #include <parse/pdf_decoders/document.h>

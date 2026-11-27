@@ -36,7 +36,7 @@ namespace
 {
   using clock_type = std::chrono::steady_clock;
   using doc_decoder_type = pdflib::pdf_decoder<pdflib::DOCUMENT>;
-  using page_decoder_type = pdflib::pdf_decoder<pdflib::PAGE>;
+  using page_type = pdflib::page_storage;
 
   enum class run_mode
   {
@@ -725,7 +725,7 @@ namespace
 
   // Python reads the page size, word and line cells, bitmap bounds, widgets and
   // hyperlinks (get_segmented_page), then both shape queries at their defaults.
-  void consume_page(page_decoder_type& page, consumption& sink)
+  void consume_page(page_type& page, consumption& sink)
   {
     const auto crop = page.get_page_dimension().get_crop_bbox();
     sink.coordinates += crop[2] - crop[0] + crop[3] - crop[1];
@@ -834,7 +834,7 @@ namespace
 
             if(task.success)
               {
-                consume_page(*task.page_decoder, sink);
+                consume_page(*task.page, sink);
                 if constexpr(requires { task.image_data; })
                   {
                     result.timings.render_page_s = task.timings.render_page_s;
@@ -850,7 +850,7 @@ namespace
               {
                 if(task.success)
                   {
-                    collect_detail_timings(result, task.page_decoder->get_timings());
+                    collect_detail_timings(result, task.page->get_timings());
                   }
                 summary.add(result);
                 const auto csv_start = clock_type::now();
