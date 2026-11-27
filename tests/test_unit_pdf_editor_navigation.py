@@ -9,7 +9,7 @@ from pypdf.generic import Fit, NameObject, NullObject
 from docling_pdf import PdfEditor
 from docling_pdf.compat.pypdf import PdfWriter
 from docling_pdf.pdf_errors import PdfEditError
-from tests.outline_fixtures import build_malformed_outline
+from tests.outline_fixtures import build_deep_outline_cycle, build_malformed_outline
 from tests.pdf_builder import build_pdf
 from tests.test_unit_pdf_compat import writer_bytes
 from tests.test_unit_pdf_editor import THREE, make_pdf
@@ -267,3 +267,12 @@ def test_cyclic_outline_is_read_and_left_unchanged():
     while "/Next" in item and steps < 10:
         item, steps = item["/Next"], steps + 1
     assert steps == 10, "the /Next cycle must survive reading the outline"
+
+
+def test_outline_cycle_below_the_depth_limit_is_read():
+    # qpdf 11 still walks the /Next list of a depth-50 item's children.
+    with PdfEditor(source=build_deep_outline_cycle()) as editor:
+        items, depth = editor.outline, 1
+        while items[0]["children"]:
+            items, depth = items[0]["children"], depth + 1
+    assert (depth, [item["title"] for item in items]) == (51, ["depth 51"])

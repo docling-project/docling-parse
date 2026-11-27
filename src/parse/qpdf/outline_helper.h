@@ -15,16 +15,13 @@ namespace pdflib
 #if QPDF_MAJOR_VERSION < 12
   namespace outline_helper_detail
   {
-    // Walk the outline as qpdf 11's QPDFOutlineObjectHelper does (depth > 50
-    // stops, an item's children are read once) and cut each /Next that leads
-    // back into its own sibling list, where qpdf 12 stops the list.
+    // Walk the outline as qpdf 11's QPDFOutlineObjectHelper does (an item's
+    // children are read once; items deeper than 50 are listed, not expanded)
+    // and cut each /Next that leads back into its own sibling list, where
+    // qpdf 12 stops the list.
     inline void cut_sibling_cycles(QPDFObjectHandle first, int depth, QPDFObjGen::set& expanded,
                                    std::vector<std::pair<QPDFObjectHandle, QPDFObjectHandle>>& cut)
     {
-      if(depth > 50)
-        {
-          return;
-        }
       QPDFObjGen::set siblings;
       QPDFObjectHandle previous;
       for(QPDFObjectHandle item = first; not item.isNull(); item = item.getKey("/Next"))
@@ -35,7 +32,7 @@ namespace pdflib
               previous.removeKey("/Next");
               return;
             }
-          if(expanded.add(item))
+          if(depth <= 50 and expanded.add(item))
             {
               cut_sibling_cycles(item.getKey("/First"), depth + 1, expanded, cut);
             }
@@ -69,11 +66,9 @@ namespace pdflib
           }
       }
     } guard{cut};
-    QPDFOutlineDocumentHelper helper(qpdf);
-    return helper;
-#else
-    return QPDFOutlineDocumentHelper(qpdf);
 #endif
+    // A prvalue: the outline items keep a reference to this helper, so it must not be copied.
+    return QPDFOutlineDocumentHelper(qpdf);
   }
 }
 
