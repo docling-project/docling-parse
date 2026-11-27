@@ -6,7 +6,7 @@
 // handles, the one-page QPDF and its buffer, the document, the engine and the
 // source bytes. Run under ASan/UBSan, a read of any of those is a
 // use-after-free; in a plain build it shows as a difference from a reference
-// taken with everything alive. Each page is checked on two routes:
+// taken with everything alive (values and logged warnings). Each page is checked on two routes:
 //   direct: decode, finalize, destroy the decoder and document (weak_ptrs
 //           expire), then the first render and query;
 //   engine: the renderer engine decodes, renders eagerly and finalizes in its
@@ -29,12 +29,13 @@ namespace
   // ctest's SKIP_RETURN_CODE
   constexpr int skipped = 77;
 
-  // The scoping report's slice pages (step3a-scoping.md §3), first page each.
+  // The scoping report's slice pages (step3a-scoping.md §3), first page each; its
+  // fourth, cases/case_10.pdf, has an empty /Pattern dictionary, so 14911938… brings the tiling pattern.
   const std::vector<std::string> slice_pages = {
     "regression/14445963425523837694-2.pdf",
     "errors/4858995.pdf",
     "regression/71fcd26c-8105-4690-8958-cf10be9b9787-2.pdf",
-    "cases/case_10.pdf",
+    "regression/14911938403731335361-1.pdf",
   };
 
   // The JPEG of 71fcd26c is reduced at scale 1; the finer render reaches its redecoder.
@@ -50,17 +51,12 @@ namespace
       }
   }
 
-  // Warnings and errors logged while a destroyed page is read.
-  int late_warnings = 0;
-  bool counting = false;
+  // Warnings and errors logged while a snapshot is taken (rendering logs some on its own).
+  int* warnings = nullptr;
 
-  void count_warning(void*, const loguru::Message& message)
+  void count_warning(void*, const loguru::Message&)
   {
-    if(counting)
-      {
-        late_warnings++;
-        std::cerr << "late log: " << message.message << std::endl;
-      }
+    if(warnings) { (*warnings)++; }
   }
 
   std::uint64_t fnv1a(const void* data, std::size_t size, std::uint64_t hash = 1469598103934665603ull)
@@ -128,18 +124,21 @@ namespace
     return hash;
   }
 
-  // What the page covers, read from its storage (plan §14 "3a" slice-page list).
+  // What the page covers, read from its storage: plan §14 "3a"'s slice-page list,
+  // then the §8 item-1 buffer kinds the scoping report added the last two pages for.
   struct coverage
   {
     bool text = false, shapes = false, reduced_jpeg = false, clipping = false;
     bool embedded_font = false, type3_font = false, marked_content = false, widget = false;
-    bool tint_colorspace = false;
+    bool tint_colorspace = false, indexed_palette = false, soft_mask = false, shading = false, tiling = false;
 
     coverage& operator|=(const coverage& other)
     {
       text |= other.text; shapes |= other.shapes; reduced_jpeg |= other.reduced_jpeg;
       clipping |= other.clipping; embedded_font |= other.embedded_font; type3_font |= other.type3_font;
       marked_content |= other.marked_content; widget |= other.widget; tint_colorspace |= other.tint_colorspace;
+      indexed_palette |= other.indexed_palette; soft_mask |= other.soft_mask; shading |= other.shading;
+      tiling |= other.tiling;
       return *this;
     }
 
@@ -149,7 +148,8 @@ namespace
       for(auto [flag, name] : {std::pair{text, "text"}, {shapes, "shapes"}, {reduced_jpeg, "reduced JPEG"},
                                {clipping, "clipping"}, {embedded_font, "embedded font"}, {type3_font, "Type3 font"},
                                {marked_content, "marked content"}, {widget, "widget"},
-                               {tint_colorspace, "tint colour space"}})
+                               {tint_colorspace, "tint colour space"}, {indexed_palette, "indexed palette"},
+                               {soft_mask, "soft mask"}, {shading, "shading"}, {tiling, "tiling pattern"}})
         {
           if(not flag) { result += std::string(" ") + name; }
         }
@@ -172,16 +172,25 @@ namespace
       {
         result.shapes = true;
         result.clipping |= shape.get_clip_state().has_clip();
+        result.tiling |= shape.has_tiling_paint();
+        result.soft_mask |= shape.has_soft_mask();
       }
     for(const auto& bitmap : instructions.get_bitmap_instructions())
       {
         result.clipping |= bitmap.get_clip_state().has_clip();
+        result.soft_mask |= bitmap.has_soft_mask();
         bool jpeg = false;
         for(const auto& filter : bitmap.get_filters()) { jpeg |= filter == "/DCTDecode"; }
         // runs the redecoder: the encoded bytes it captured must still be there
         result.reduced_jpeg |= jpeg and bitmap.redecoded_for(finer_scale).has_value();
       }
-    for(auto& image : page.get_page_images()) { result.tint_colorspace |= image.tint_colorspace != nullptr; }
+    result.shading = not instructions.get_shading_instructions().empty();
+    for(auto& image : page.get_page_images())
+      {
+        result.tint_colorspace |= image.tint_colorspace != nullptr;
+        result.indexed_palette |= image.indexed_palette and not image.indexed_palette->empty();
+        result.soft_mask |= image.soft_mask_data != nullptr;
+      }
     result.marked_content = not page.get_marked_content().empty();
     result.widget = page.get_page_widgets().size() > 0;
     return result;
@@ -233,13 +242,15 @@ namespace
     coverage features;
   };
 
-  // Reads of a page whose sources are gone, counting late warnings.
-  std::string late_snapshot(pdflib::page_storage& page)
+  // A snapshot that also records how many warnings its reads logged.
+  std::string counted_snapshot(pdflib::page_storage& page)
   {
-    counting = true;
-    std::string result = snapshot(page, renderable_config());
-    counting = false;
-    return result;
+    int count = 0;
+    warnings = &count;
+    nlohmann::json result = nlohmann::json::parse(snapshot(page, renderable_config()));
+    warnings = nullptr;
+    result["warnings"] = count;
+    return result.dump();
   }
 
   // Everything alive: the decoder and the document outlive the reads.
@@ -254,7 +265,9 @@ namespace
     decoder->create_word_cells(config);
     decoder->create_line_cells(config);
     auto page = decoder->finalize();
-    return {snapshot(*page, config), covered(*page)};
+    // the first reads warm process-wide font state, whose one-time warnings are not the page's
+    counted_snapshot(*page);
+    return {counted_snapshot(*page), covered(*page)};
   }
 
   // decode -> finalize -> destroy everything else; the caller does the first read.
@@ -331,7 +344,7 @@ int main(int argc, char** argv)
 
   // decode chatter logs at WARNING; the callback still sees it
   loguru::g_stderr_verbosity = loguru::Verbosity_FATAL;
-  loguru::add_callback("late_warnings", count_warning, nullptr, loguru::Verbosity_WARNING);
+  loguru::add_callback("snapshot_warnings", count_warning, nullptr, loguru::Verbosity_WARNING);
 
   // the font tables the engine loads in its constructor; the reference decodes before any engine exists
   nlohmann::json font_config = {{pdflib::pdf_resource<pdflib::PAGE_FONT>::RESOURCE_DIR_KEY,
@@ -346,11 +359,11 @@ int main(int argc, char** argv)
       const reference expected = take_reference(path);
       all |= expected.features;
 
-      const std::string direct = late_snapshot(*direct_route(path));
+      const std::string direct = counted_snapshot(*direct_route(path));
       require(direct == expected.snapshot, name + ": direct route differs" + first_difference(expected.snapshot, direct));
 
       const auto [engine_page, eager] = engine_route(path);
-      const std::string engine = late_snapshot(*engine_page);
+      const std::string engine = counted_snapshot(*engine_page);
       require(engine == expected.snapshot, name + ": engine route differs" + first_difference(expected.snapshot, engine));
       const std::string eager_expected = nlohmann::json::parse(expected.snapshot)["render_eager"];
       require(eager == eager_expected, name + ": the eager render " + eager + " differs from " + eager_expected);
@@ -358,7 +371,6 @@ int main(int argc, char** argv)
     }
 
   require(all.missing().empty(), "the slice pages do not cover:" + all.missing());
-  require(late_warnings == 0, std::to_string(late_warnings) + " warnings while reading finalized pages");
   std::cout << "ok: " << slice_pages.size() << " pages, every feature covered" << std::endl;
   return EXIT_SUCCESS;
 }
