@@ -236,6 +236,22 @@ namespace
     return utils::filesystem::read_binary_file(path.string());
   }
 
+  // The tables a page holds, read alike from the decoder before finalize() and from the storage after it:
+  // the reference is taken from the storage, so only this catches a field finalize() does not move.
+  template<typename page_like>
+  std::string tables(page_like& page)
+  {
+    auto& instructions = page.get_instructions();
+    return nlohmann::json{{"dimension", page.get_page_dimension().get()}, {"chars", page.get_char_cells().get()},
+                          {"words", page.get_word_cells().get()}, {"lines", page.get_line_cells().get()},
+                          {"shapes", page.get_page_shapes().get()}, {"images", page.get_page_images().get()},
+                          {"widgets", page.get_page_widgets().get()}, {"links", page.get_page_hyperlinks().get()},
+                          {"text", instructions.get_text_instructions().size()},
+                          {"shape", instructions.get_shape_instructions().size()},
+                          {"bitmap", instructions.get_bitmap_instructions().size()},
+                          {"shading", instructions.get_shading_instructions().size()}}.dump();
+  }
+
   struct reference
   {
     std::string snapshot;
@@ -264,7 +280,9 @@ namespace
     decoder->decode_page(config);
     decoder->create_word_cells(config);
     decoder->create_line_cells(config);
+    const std::string before = tables(*decoder);
     auto page = decoder->finalize();
+    require(tables(*page) == before, path.string() + ": finalize() did not move every table");
     // the first reads warm process-wide font state, whose one-time warnings are not the page's
     counted_snapshot(*page);
     return {counted_snapshot(*page), covered(*page)};
@@ -299,7 +317,8 @@ namespace
   std::pair<std::shared_ptr<pdflib::page_storage>, std::string> engine_route(const std::filesystem::path& path)
   {
     std::shared_ptr<pdflib::page_storage> page;
-    std::string eager;
+    std::shared_ptr<std::vector<unsigned char>> image;
+    std::array<int, 3> shape{};
     {
       docling::docling_threaded_renderer engine("fatal", 1, 1, pdflib::decode_config{}, at_scale(eager_scale));
       auto bytes = read_file(path);
@@ -311,12 +330,14 @@ namespace
           auto result = engine.get_task();
           require(result.success, path.string() + ": " + result.error_message);
           page = result.page;
-          eager = image_digest(result.image_data, result.image_shape);
+          image = result.image_data;
+          shape = result.image_shape;
         }
       engine.unload_all_documents();
     }
     require(page != nullptr, "the engine published no page for " + path.string());
-    return {page, eager};
+    // read only now, with the engine and its workers gone
+    return {page, image_digest(image, shape)};
   }
 
   std::string first_difference(const std::string& expected, const std::string& actual)
