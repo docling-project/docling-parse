@@ -139,3 +139,22 @@ The same checks on the tree before the outline fix (`91feb08` content) gave 13/1
 ## 8. Logs
 
 `/tmp/step2e1/` on the Mac: `inside-sys.sh`, `inside-test.sh`, `inside-parse.sh`, `inside-bundled.sh`, `ci-job.sh`, `run-sys*.log`, `test-sys*.log`, `test-bundled.log`, `parse-sys.log`, `mac/`, `mac2/`.
+
+## 9. Fix-up: known qpdf 11 difference (L38, option d)
+
+Commits `64dd37c` (the exception and the CI variable) and `a9537d6` (the exact URIs: the first commit expected `https://riverpublishers.com` for both documents, and the strict check failed it in the container, see below). Test-only; no API or parser change.
+
+- `tests/test_regression_parse.py`: `verify_SegmentedPdfPage`, used by both parse regressions, calls `_expected_qpdf11_hyperlinks`. Only when `DOCLING_PDF_TEST_SYSTEM_QPDF=11` **and** the page belongs to `annots_01.pdf` or `annots_02.pdf` (`QPDF11_EXTRA_HYPERLINK`), it asserts that the parser found exactly one hyperlink more than the groundtruth, with the expected URI (`https://riverpublishers.com/`, `http://laurainthekitchen.com/`; the model normalizes a bare host with a trailing `/`), and then compares the rest against the groundtruth as usual. Any other outcome fails, like `xfail(strict=True)` scoped to those two documents. Every other document and every other field stay gated. The comment gives the reason (qpdf 11.8 keeps object 200001, which qpdf 12 drops as an "impossibly large object id").
+- `checks.yml`, job `rhel10-system-deps`, test step: `DOCLING_PDF_TEST_SYSTEM_QPDF: "11"`.
+
+Verification:
+
+| Run | Result |
+|---|---|
+| Fresh arm64 `quay.io/centos/centos:stream10` container `d2e1-fix`, the CI job replayed at `64dd37c` (as §3.3) | install, build (all switches `ON`), link check ok; unit **1159 passed, 26 skipped**; threaded regression failed on the two documents with `expected the known qpdf 11 difference (one extra hyperlink https://riverpublishers.com), got ['https://riverpublishers.com/']` (and `http://laurainthekitchen.com/` for `annots_02`): the strict check caught my wrong expectation |
+| Same container, `a9537d6` test file, `DOCLING_PDF_TEST_SYSTEM_QPDF=11` | `test_regression_threaded_parse.py` **15 passed**; `test_regression_parse.py` **19 passed, 1 skipped** |
+| Same container, variable unset | threaded regression **fails**, only `annots_01/02`: `0 == 1` |
+| macOS bundled (qpdf 12), variable unset | threaded **15 passed**, parse **19 passed, 1 skipped**: unchanged, the two documents pass normally |
+| macOS bundled, `DOCLING_PDF_TEST_SYSTEM_QPDF=11` (difference absent) | threaded **fails**, only `annots_01/02`: `expected the known qpdf 11 difference (...), got []` |
+
+`pre-commit` on the changed files: green. `d2e1-fix` removed; `docker ps -a` empty. Logs: `/tmp/step2e1/fix/`. Not verified: x86_64 and the job on GitHub (Q16).
