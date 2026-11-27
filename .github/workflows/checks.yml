@@ -134,6 +134,8 @@ jobs:
       - name: Unit tests and parse regression
         env:
           DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
+          # RHEL 10 ships qpdf 11.8: the parse regression expects its one known difference (L38).
+          DOCLING_PDF_TEST_SYSTEM_QPDF: "11"
         run: |
           /tmp/venv/bin/python -m pytest -v tests/test_unit_*.py
           # One file per process: the threaded regression alone peaks near 15 GB RSS.

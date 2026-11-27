@@ -559,6 +559,34 @@ def verify_hyperlinks(
     return True
 
 
+# Known difference of the system-library build (ledger L38). With
+# DOCLING_PDF_TEST_SYSTEM_QPDF=11 (set by the CentOS Stream 10 job), these
+# documents must show exactly it: qpdf 11.8 keeps the link annotation (object
+# 200001) that qpdf 12, which made the groundtruth, drops as an "impossibly
+# large object id". Any other outcome fails, as xfail(strict=True) would.
+QPDF11_EXTRA_HYPERLINK = {
+    "annots_01.pdf": "https://riverpublishers.com",
+    "annots_02.pdf": "https://riverpublishers.com",
+}
+
+
+def _expected_qpdf11_hyperlinks(
+    true_page: SegmentedPdfPage, pred_page: SegmentedPdfPage, filename: str
+) -> List[PdfHyperlink] | None:
+    """The hyperlinks to compare against the groundtruth, or None if no exception applies."""
+    document = os.path.basename(filename).split(".page_no_")[0]
+    if os.getenv("DOCLING_PDF_TEST_SYSTEM_QPDF") != "11":
+        return None
+    if document not in QPDF11_EXTRA_HYPERLINK:
+        return None
+    extra = [str(h.uri) for h in pred_page.hyperlinks[len(true_page.hyperlinks) :]]
+    assert extra == [QPDF11_EXTRA_HYPERLINK[document]], (
+        f"{document}: expected the known qpdf 11 difference (one extra hyperlink "
+        f"{QPDF11_EXTRA_HYPERLINK[document]}), got {extra}"
+    )
+    return pred_page.hyperlinks[: len(true_page.hyperlinks)]
+
+
 def verify_SegmentedPdfPage(
     true_page: SegmentedPdfPage,
     pred_page: SegmentedPdfPage,
@@ -590,7 +618,10 @@ def verify_SegmentedPdfPage(
 
     verify_shapes(true_page.shapes, pred_page.shapes, eps=eps)
     verify_widgets(true_page.widgets, pred_page.widgets, eps=eps)
-    verify_hyperlinks(true_page.hyperlinks, pred_page.hyperlinks, eps=eps)
+    pred_hyperlinks = _expected_qpdf11_hyperlinks(true_page, pred_page, filename)
+    if pred_hyperlinks is None:
+        pred_hyperlinks = pred_page.hyperlinks
+    verify_hyperlinks(true_page.hyperlinks, pred_hyperlinks, eps=eps)
 
 
 def test_reference_documents_from_filenames(update_groundtruth: bool):
