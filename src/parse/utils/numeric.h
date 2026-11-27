@@ -163,11 +163,12 @@ namespace utils
     public:
 
 #if defined(_WIN32)
-      c_numeric_locale_scope():
-        previous_mode(_configthreadlocale(_ENABLE_PER_THREAD_LOCALE))
+      c_numeric_locale_scope()
       {
+        // copy the name before switching modes: a throwing copy then leaves the thread as it was
         const char* current = std::setlocale(LC_NUMERIC, nullptr);
         previous = current == nullptr ? "C" : current;
+        previous_mode = _configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
         std::setlocale(LC_NUMERIC, "C");
       }
 
@@ -212,7 +213,7 @@ namespace utils
     private:
 
 #if defined(_WIN32)
-      int previous_mode;
+      int previous_mode = -1;
       std::string previous;
 #else
       locale_t numeric = static_cast<locale_t>(0);
