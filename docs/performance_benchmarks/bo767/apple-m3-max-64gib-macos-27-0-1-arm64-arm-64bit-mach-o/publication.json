@@ -1,0 +1,37 @@
+{
+  "dataset": "bo767",
+  "files": {
+    "assets/memory_native_render-only.png": "1ac60cdf09304562b77780255a0d9e02421b149457354c0f34a0c1c2c6e2b131",
+    "assets/memory_native_render-with-text.png": "93831d2852761d855c67655790e61992cb6bdb95cfb2f27d681693162b33dbce",
+    "assets/memory_replay_render.png": "98b194bb6e997a89d41ca2a3c6c0daa7a1d8bdc5343d063ebdf0f6d27747ca77",
+    "assets/native_render_only_distribution.png": "eb98fb9d6622b02cccba746ceed1c9f4267a1dda17fa6975c04b2a2fb7e4979f",
+    "assets/native_render_only_phases.png": "a42192ea28808d49f9f405649863c178782f8ab5803fadda51e45f5327f90ccc",
+    "assets/native_render_only_runtime.png": "45f562c6d51438bb2bc35b926bd4ca7445ecc5e0091a73d0f548a516de81eed1",
+    "assets/native_render_only_scaling.png": "0c56e5e40e4f9b64c6b1239e8539552223e0e53bfbf5bb45b49247a661acd0fe",
+    "assets/native_render_with_text_distribution.png": "0d163672a029aaa9e72eecd91b37f1522c62ac8dc00dd5a80bc69cc9cd98c874",
+    "assets/native_render_with_text_phases.png": "94571ee71467cef535428c5a091a85f41361a6fd64db439c5764bbf1335ba7cb",
+    "assets/native_render_with_text_runtime.png": "3a8d03af4dfb78f11021a2da3aab98bf0764188e71e3c0fb706d96f4fae7fc96",
+    "assets/native_render_with_text_scaling.png": "8843f20ba3ac062321f4644a0d5d540f4baa00f4ba37d9223df9dc34cf5b1fa9",
+    "assets/replay_distribution.png": "72f40ca21aebec92391ca843b30ee62e39f3eab33674387b1b0f9f455932672c",
+    "assets/replay_phases.png": "7fa05c18373307c6099a4db05f3035b71c57c9b9b491b018463806c87e76b0a1",
+    "assets/replay_runtime.png": "1dfe529c3227bacdc79086c8b0e0867d6d03038f66236ed70120ceb69539d4c2",
+    "assets/replay_scaling.png": "2284776cce01f47198d7daaaa79cb26a07b1c17ff9c977671c448642c68d502c",
+    "index.md": "86b471d532df7e79582ed201791d1aa5d1f54b9e412506feba141ad85f0a5bbd",
+    "provenance.json": "3eff25c03f1e7a7c99e1d434fef6917924e9114bcf7f2622d88d808ee953de28"
+  },
+  "label": "Apple M3 Max / 64 GiB / macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "machine": {
+    "cpu": "Apple M3 Max",
+    "machine": "arm64",
+    "memory_bytes": 68719476736,
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O"
+  },
+  "measured_at": "2026-11-27T10:31:04",
+  "run": "scratch-performance-refresh-20261127-103104-3a1",
+  "schema_version": 1,
+  "setup": "apple-m3-max-64gib-macos-27-0-1-arm64-arm-64bit-mach-o",
+  "workloads": [
+    "native",
+    "replay"
+  ]
+}
