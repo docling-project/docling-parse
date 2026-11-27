@@ -9,6 +9,7 @@
 #include <clocale>
 #include <cstddef>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -20,6 +21,7 @@
 
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
+#include <parse/utils/numeric.h>
 
 namespace
 {
@@ -81,9 +83,16 @@ namespace
     return pdf;
   }
 
+  // Reals outside double's normal range: atof gives +-HUGE_VAL, a subnormal
+  // or -0 for them, and the page must still parse.
+  const std::string overflow = std::string(310, '9') + ".0";
+  const std::string subnormal = "0." + std::string(323, '0') + "5";
+  const std::string underflow = "-0." + std::string(400, '0') + "1";
+
   // Real numbers in the page boxes, /UserUnit, a Type3 /FontMatrix, the text
-  // state, a form widget's /Rect and its /DA font size, and a link's /Rect.
-  // Two pages, so the parser copies each page into a PDF of its own.
+  // state, a form widget's /Rect and its /DA font size, and a link's /Rect;
+  // an unused pattern with out-of-range reals. Two pages, so the parser
+  // copies each page into a PDF of its own.
   std::string real_number_pdf()
   {
     return build_pdf({
@@ -92,7 +101,8 @@ namespace
         "<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612.5 792.25]"
         " /TrimBox [10.5 10.25 600.75 780.5] /UserUnit 1.5"
-        " /Resources << /Font << /F1 5 0 R /T3 7 0 R >> >> /Contents 4 0 R /Annots [6 0 R 9 0 R] >>",
+        " /Resources << /Font << /F1 5 0 R /T3 7 0 R >> /Pattern << /P1 11 0 R >> >>"
+        " /Contents 4 0 R /Annots [6 0 R 9 0 R] >>",
         stream_object("", "BT /F1 12.5 Tf 0.25 Tc 72.5 700.25 Td (Hello world) Tj ET\n"
                           "BT /T3 10.5 Tf 72.5 650.5 Td (aa) Tj ET"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
@@ -105,6 +115,9 @@ namespace
         "<< /Type /Annot /Subtype /Link /Rect [72.5 690.25 140.75 712.5]"
         " /A << /S /URI /URI (https://example.com/) >> >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300.5 400.25] >>",
+        stream_object("/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10]"
+                      " /XStep " + overflow + " /YStep " + subnormal + " /Matrix [1 0 0 1 " + underflow + " 0]"
+                      " /Resources << >>", "0 0 5 5 re f"),
       });
   }
 
@@ -195,6 +208,47 @@ namespace
 #endif
   }
 
+  bool stod_rejects(const std::string& text)
+  {
+    try
+      {
+        utils::numeric::locale_safe_stod(text);
+        return false;
+      }
+    catch(const std::invalid_argument&)
+      {
+        return true;
+      }
+  }
+
+  // The helper itself, on this unguarded thread under the comma locale.
+  void check_locale_safe_stod()
+  {
+    const auto stod = [](const std::string& text, std::size_t* consumed = nullptr)
+    {
+      try
+        {
+          return utils::numeric::locale_safe_stod(text, consumed);
+        }
+      catch(const std::exception& exc)
+        {
+          require(false, std::string("locale_safe_stod threw: ") + exc.what());
+          return 0.0;
+        }
+    };
+    require(stod("72.5") == 72.5 and stod("-0.25") == -0.25 and stod("1e3") == 1000.0, "ordinary reals");
+    std::size_t consumed = 0;
+    require(stod("1.5abc", &consumed) == 1.5 and consumed == 3, "consumed");
+    require(std::isinf(stod(overflow)) and stod(overflow) > 0, "overflow is not +inf");
+    require(std::isinf(stod("-" + overflow)) and stod("-" + overflow) < 0, "negative overflow is not -inf");
+    require(stod(subnormal) > 0 and stod(subnormal) < 1e-300, "subnormal");
+    require(stod(underflow) == 0 and std::signbit(stod(underflow)), "underflow is not -0");
+    for(const char* text : {"", "abc", "0x10", "0X10", "inf", "-INF", "nan", "NaN"})
+      {
+        require(stod_rejects(text), std::string("locale_safe_stod accepted \"") + text + "\"");
+      }
+  }
+
   const char* use_comma_locale()
   {
     for(const char* name : {"de_DE.UTF-8", "de_DE.utf8", "fr_FR.UTF-8", "fr_FR.utf8",
@@ -230,6 +284,7 @@ int main(int argc, char** argv)
       std::cout << "SKIPPED: no comma-decimal locale installed (tried de_DE, fr_FR, pt_BR, es_ES)" << std::endl;
       return skipped;
     }
+  check_locale_safe_stod();
 
   int differences = 0;
   for(int i = 1; i < argc; i++)

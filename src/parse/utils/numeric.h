@@ -8,7 +8,7 @@
 // corrupted — "72.5" parses as 72.0 because the '.' is not recognised
 // as a decimal point.
 //
-// Solution: parse using the classic C locale instead of the process locale.
+// Solution: parse with strtod_l in the C locale instead of the process locale.
 // We provide two helpers:
 //
 //   1. locale_safe_stod(str)         — drop-in replacement for std::stod
@@ -24,8 +24,7 @@
 #include <algorithm>
 #include <clocale>
 #include <cstddef>
-#include <locale>
-#include <sstream>
+#include <cstdlib>
 #include <string>
 #include <stdexcept>
 
@@ -42,22 +41,35 @@ namespace utils
 
     // Locale-independent replacement for std::stod().
     //
-    // Uses a stream imbued with std::locale::classic(), which ignores the
-    // current LC_NUMERIC setting and remains portable across the older
-    // standard libraries used by the wheel build matrix.
+    // strtod in the C locale: out-of-range values give what atof gave there
+    // before routing (+-HUGE_VAL, a subnormal or +-0) instead of failing the
+    // page, the same on libc++ and libstdc++.
     //
-    // Throws std::invalid_argument on parse failure, matching the
-    // contract of std::stod(). Like std::stod(), it stores the number of
-    // characters read in *consumed if that is not null.
+    // Throws std::invalid_argument if nothing converts or the token holds an
+    // x/X or n/N (hex, inf and nan are not PDF numbers), and
+    // std::runtime_error if the C locale cannot be created. Like std::stod(),
+    // it stores the number of characters read in *consumed if that is not null.
     inline double locale_safe_stod(const std::string& str, std::size_t* consumed = nullptr)
     {
-      std::istringstream stream(str);
-      stream.imbue(std::locale::classic());
+#if defined(_WIN32)
+      static const _locale_t c_locale = _create_locale(LC_NUMERIC, "C");
+      if (c_locale == nullptr)
+        {
+          throw std::runtime_error("locale_safe_stod: _create_locale(LC_NUMERIC, \"C\") failed");
+        }
+      char* end = nullptr;
+      const double value = _strtod_l(str.c_str(), &end, c_locale);
+#else
+      static const locale_t c_locale = newlocale(LC_NUMERIC_MASK, "C", static_cast<locale_t>(0));
+      if (c_locale == static_cast<locale_t>(0))
+        {
+          throw std::runtime_error("locale_safe_stod: newlocale(LC_NUMERIC_MASK, \"C\") failed");
+        }
+      char* end = nullptr;
+      const double value = strtod_l(str.c_str(), &end, c_locale);
+#endif
 
-      double value = 0.0;
-      stream >> value;
-
-      if (stream.fail())
+      if (end == str.c_str() or str.find_first_of("xXnN") != std::string::npos)
         {
           throw std::invalid_argument(
             "locale_safe_stod: no valid conversion for \"" + str + "\"");
@@ -65,7 +77,7 @@ namespace utils
 
       if (consumed != nullptr)
         {
-          *consumed = stream.eof() ? str.size() : static_cast<std::size_t>(stream.tellg());
+          *consumed = static_cast<std::size_t>(end - str.c_str());
         }
 
       return value;
