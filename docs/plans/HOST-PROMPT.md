@@ -140,11 +140,12 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to 2d are **approved** (see the step log). Version 8.0.0 (L21). **Step 2e (packaging)** is in progress as
-2e.1 (RHEL 10 system libraries) then 2e.2 (Windows MSVC) (L37); the user gave the go in advance (L34): continue without
-asking unless a genuine decision comes up. Check the 2e step log row and `git log` for where it stands.
+Steps 0 to 2e are **approved** (see the step log; 2e's CI exit parts are pending Q16). Version 8.0.0 (L21). `main` is at the 2e
+approval commit or later, tree clean. Start **step 3a, baseline and Page finalization (parser path)** (plan §14 "3a", §8),
+**only after the user's go**.
 
-- Baseline: pytest 1290 passed / 2 failed / 15 skipped (the 2 environment-dependent `test_unit_performance_report`
-  failures), ctest 13/13 (normal) and 5/5 (`build-native`, Python off), pre-commit green.
-- CI exit parts are pending Q16 (nothing is pushed). Local routes per plan §13.5.
-- After 2e: 3a starts only on the user's go.
+1. Read the ledger (especially L38–L42 and the Post-v1 backlog) and plan §8, §14 "3a", §15.2. Confirm with the user that 3a is
+   next; ask only genuine decisions, each with a recommendation. 3a is large: plan its split by context (as L17, L23, L37).
+2. Baseline: pytest 1292 passed / 2 failed / 15 skipped (the 2 environment-dependent `test_unit_performance_report`
+   failures), ctest 13/13 (normal) and 5/5 (`build-native`, Python off), pre-commit green.
+3. Then the usual cycle (rule 4), with verification proportional to the claim (L40) and no bug hunting (L42).
