@@ -1233,6 +1233,7 @@ def test_launcher_downloads_selected_repository_and_checks_snapshot_counts(
     header = repo / "externals/include/qpdf/DLL.h"
     header.parent.mkdir(parents=True)
     header.write_text('#define QPDF_VERSION "12.4.2"\n')
+    (repo / "uv.lock").write_text("fixture lock\n")  # the launcher hashes it
     downloads = []
 
     def download(**kwargs):
@@ -1315,6 +1316,9 @@ def test_launcher_downloads_selected_repository_and_checks_snapshot_counts(
             == hashlib.sha256(b"2").hexdigest()
         )
         assert (out / "dataset-revision.txt").read_text().strip() == revision
+        assert (
+            metadata["uv_lock_sha256"] == hashlib.sha256(b"fixture lock\n").hexdigest()
+        )
     assert downloads == [
         {
             "repo_id": repository,
