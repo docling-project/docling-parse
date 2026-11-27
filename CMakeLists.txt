@@ -222,6 +222,10 @@ if(DOCLING_PDF_BUILD_MEMORY_PROBE)
     add_dependencies(test_memory_on_lines ${DEPENDENCIES})
     target_link_libraries(test_memory_on_lines PRIVATE ${DEPENDENCIES} ${LIB_LINK})
 
+    # Retained heap per kept page result (step 3a.1); a manual probe, no test.
+    add_executable(probe_retained_memory tests/cpp/probe_retained_memory.cpp)
+    target_link_libraries(probe_retained_memory PRIVATE docling_pdf_core)
+
     add_executable(stream_callback_regression tests/cpp/test_stream_callbacks.cpp)
     add_dependencies(stream_callback_regression ${DEPENDENCIES})
     target_link_libraries(stream_callback_regression PRIVATE ${DEPENDENCIES} ${LIB_LINK})
