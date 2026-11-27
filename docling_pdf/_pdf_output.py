@@ -96,7 +96,6 @@ def _linux_acl(fd: int, source: str | None) -> None:
 def _windows_temporary(parent: str) -> tuple[int, str]:
     import msvcrt
 
-    import ntsecuritycon  # type: ignore[import-untyped]
     import pywintypes  # type: ignore[import-untyped]
     import win32api  # type: ignore[import-untyped]
     import win32con  # type: ignore[import-untyped]
@@ -111,14 +110,11 @@ def _windows_temporary(parent: str) -> tuple[int, str]:
             user, _ = security.GetTokenInformation(token, security.TokenUser)
         finally:
             token.Close()
-        acl = security.ACL()
-        acl.AddAccessAllowedAce(
-            security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, user
-        )
-        descriptor = security.SECURITY_DESCRIPTOR()
-        descriptor.SetSecurityDescriptorDacl(True, acl, False)
-        descriptor.SetSecurityDescriptorControl(
-            security.SE_DACL_PROTECTED, security.SE_DACL_PROTECTED
+        # A protected DACL granting the user full access. SDDL, because
+        # pywin32's SetSecurityDescriptorControl fails on ARM64 (error 87).
+        descriptor = security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            f"D:P(A;;FA;;;{security.ConvertSidToStringSid(user)})",
+            security.SDDL_REVISION_1,
         )
         attributes = pywintypes.SECURITY_ATTRIBUTES()
         attributes.SECURITY_DESCRIPTOR = descriptor
