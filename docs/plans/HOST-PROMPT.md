@@ -78,18 +78,20 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
       most, not 1000 per build per test).
    2. You write a self-contained review prompt to `docs/plans/review/<step>-external-review-prompt.md`. It
       gives the context, the resources (ledger, plan sections, commit range), what to check, the caveats you
-      know of, and the output path `docs/plans/review/<step>-external-review.md`. Run it through the reviewer(s)
-      above, or hand it to the user.
+      know of, and the output path `docs/plans/review/<step>-external-review-codex.md` (the skill's naming). Run it
+      with `/external-review`.
    3. When the review is in, a subagent **validates** it. Every finding is classified LEGITIMATE,
       LEGITIMATE-MINOR, OVERENGINEERED/OVER-CAUTIOUS, WRONG (with counter-evidence) or NOISE. Each claim is
-      checked against the code, trusting neither side. The validation also separates what must be fixed now
-      from what can wait for a later step. Output: `docs/plans/review/<step>-external-review-validation.md`.
-   4. You bring the user the legitimate changes and the decisions only the user can make. Then a subagent
-      applies the accepted fixes. You record the outcome and commit.
+      checked against the code, trusting neither side, and marked introduced / pre-existing / upstream. The validation
+      separates what must be fixed now (rule 7) from what goes to the Post-v1 backlog or a later step that needs it. Output: `docs/plans/review/<step>-external-review-validation.md`.
+   4. You record the fix-up decisions in the ledger (host decisions unless the user must decide) and bring the user
+      the decisions only the user can make. Then a subagent applies the accepted fixes (for a small fix-up, the
+      validator itself, which already has the evidence). One read-only Codex check of the fix-up follows; if it
+      finds something, validate that too. You record the outcome and commit.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L43**, next question **Q17**.
+   its date, reasoning, and source. Continue the numbering: next decision **L43**, next question **Q18**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -113,7 +115,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - The system-library build is kept, with a per-library opt-in switch and bundled versions by default. It
   targets RHEL 10 only (L11, L12, Q13).
 
-## Operational lessons from steps 1a–2c
+## Operational lessons from steps 1a–2e
 
 - **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors, e.g. when the user closes the lid or the machine sleeps (expected: the user travels; keep-awake cannot be promised). Their work is not lost: builds pause and resume, commits and the agent's transcript are kept. **On a failure notification caused by a connection error, resume the agent at once without asking the user:** check `git log`/`git status`, leftover processes and containers, then `SendMessage` it the state you see and tell it to verify that before continuing. If the app itself was quit, check on the next user message. Every implementation brief asks for **small checkpoint commits** (each building and passing), so a resume is cheap.
 - **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
@@ -131,9 +133,25 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - **Small fix-ups get one read-only Codex check** of the fix-up commit(s) only (L16, L19, L22).
 - **Codex log noise.** Git LFS errors in Codex's log come from the read-only sandbox. A grep for "usage limit"
   can also match quoted ledger text. Check the actual output.
-- **Fix-ups can regress; the fix-up Codex check earns its keep.** In 2c, L31's one-line `clear()` (an allocation fix) moved result destruction under the lock; the fix-up check caught it, and its validation disproved the host's own simpler alternative by reproduction. Briefs for fix-ups in threaded code keep the bite-check and load-loop requirements.
+- **Fix-ups can regress; the fix-up Codex check earns its keep.** In 2c, L31's one-line `clear()` (an allocation fix) moved result
+  destruction under the lock; in 2d, L35's whole-string `x`/`n` check lost Type 3 glyphs followed by a comment. Both were caught by
+  the fix-up check, and 2c's validation disproved the host's own simpler alternative by reproduction. Keep the fix-up check;
+  size its tests per L40.
+- **Network outages leave you idle.** In 2d a fix-up agent died on `ENOTFOUND` at 23:14; this conversation had no network either
+  and nothing woke it until the user wrote at ~02:25 (~3¾ h lost; the 2c–2e run took ~14.5 h). During unattended runs, arm a
+  **session-only watchdog** (`CronCreate`, recurring, not durable, every ~20 min, off-minute) that checks for dead agents and
+  resumes them; delete it when the run ends.
+- **Wait loops.** `while pgrep -f "<pattern>"` matches its own shell and never ends (one ran ~7 h after 2c). Briefs tell agents
+  to wait on a PID or use background tasks.
+- **Verification costs.** The threaded regression needs ~14.5 GB in the CentOS container (run it alone); cap crafted-input runs
+  with `docker run --memory`. The UTM VM has VS 2022 Build Tools, CMake, git, uv and x64/arm64 CPython 3.13 installed (2e.2),
+  with ~7.4 GB free on C: (stop and ask before growing the disk). Remove containers after each run.
 - **Open items to keep in mind:**
-  - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated.
+  - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated; 2e's CI exit parts are
+    recorded as pending Q16.
+  - **Post-v1 backlog** in the ledger (B1–B4): add new non-critical findings there (L42).
+  - Deferred into the plan because a step needs them: L29's font-table initialisation race → 3b; L31's thread-start failure →
+    4a; the bundled Linux module's exported library symbols → 5c (§13.2).
   - Q14: restoring the page-selection tool, before 5a.
   - Q15: the new repo needs the `v7.x` tags before the first release.
   - **No CI, Mac only:** steps that touch Windows, RHEL 10, Linux or CI verify on the local routes of plan §13.5 (L26): RHEL 10 and manylinux in **arm64** containers in Rancher Desktop, Windows in the user's UTM VM over `ssh windows-vm`. Never computer use. Q16 (pushing for CI, the only native x86_64 route) is deferred by the user.
