@@ -111,15 +111,14 @@ def build_local(num_threads: int):
         if name.startswith("DOCLING_PDF_SYSTEM_")
     )
 
-    # Forward CMAKE_GENERATOR so callers (e.g. the CI workflow) can switch the
-    # generator without patching this script (e.g. "Visual Studio 17 2022" for
-    # MSVC on Windows ARM64 vs "MSYS Makefiles" for MinGW on Windows AMD64).
+    # Forward CMAKE_GENERATOR so callers (e.g. the CI workflow) can pick the
+    # generator without patching this script (e.g. "Visual Studio 18 2026").
     cmake_generator = os.getenv("CMAKE_GENERATOR")
     if cmake_generator:
         config_cmd.extend(["-G", cmake_generator])
 
-    # Forward extra cmake flags supplied via CMAKE_ARGS (e.g. "-A ARM64
-    # -DZLIB_ROOT=...").  Split on whitespace but respect quoted strings.
+    # Forward extra cmake flags supplied via CMAKE_ARGS (e.g. "-A ARM64" or
+    # "-A x64", "-DZLIB_ROOT=...").  Split on whitespace but respect quoted strings.
     cmake_args_env = os.getenv("CMAKE_ARGS", "").strip()
     if cmake_args_env:
         import shlex
@@ -135,10 +134,10 @@ def build_local(num_threads: int):
         "cmake",
         "--build", f"{BUILD_DIR}",
         "--target=install",
-        # Authoritative for multi-config generators (e.g. Visual Studio on Windows
-        # ARM64): builds Release so MSVC uses /O2 and the redistributable release
-        # CRT. Ignored by single-config generators (Makefiles/Ninja on Linux,
-        # macOS and MinGW), where the optimization level comes from CMAKE_CXX_FLAGS.
+        # Authoritative for multi-config generators (Visual Studio on Windows):
+        # builds Release so MSVC uses /O2 and the redistributable release CRT
+        # (/MD). Ignored by single-config generators (Makefiles/Ninja on Linux
+        # and macOS), where the optimization level comes from CMAKE_CXX_FLAGS.
         "--config", "Release",
     ]
     if num_threads > 1:
