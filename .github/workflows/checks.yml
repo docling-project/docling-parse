@@ -93,3 +93,40 @@ jobs:
           ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Build with uv
         run: uv build
+  rhel10-system-deps:
+    # RHEL 10 packaging (plan §13.4): every DOCLING_PDF_SYSTEM_* switch on, the
+    # libraries from CentOS Stream 10 (AppStream, CRB) and EPEL 10.
+    runs-on: ubuntu-24.04
+    container: quay.io/centos/centos:stream10
+    steps:
+      - name: Install the system libraries
+        run: |
+          dnf -y install dnf-plugins-core epel-release
+          dnf config-manager --set-enabled crb
+          dnf -y install gcc-c++ make cmake git pkgconf-pkg-config python3 python3-devel \
+            zlib-ng-compat-devel qpdf-devel libjpeg-turbo-devel openjpeg2-devel lcms2-devel freetype-devel \
+            json-devel utf8cpp-devel cxxopts-devel loguru-devel glibc-langpack-de binutils
+      - uses: actions/checkout@v7
+      - name: Build and install the wheel
+        env:
+          USE_SYSTEM_DEPS: "ON"
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install setuptools pybind11 wheel pytest pytest-xdist pypdf==6.21.1 pypdfium2==5.14.0 huggingface-hub tqdm tabulate
+          /tmp/venv/bin/pip wheel -v --no-build-isolation --no-deps -w dist .
+          /tmp/venv/bin/pip install dist/*.whl
+          # Test the installed wheel, not the in-tree package.
+          rm -rf docling_pdf
+      - name: Check that the system libraries are linked
+        run: |
+          so=$(/tmp/venv/bin/python -c "import docling_pdf, pathlib; print(next(pathlib.Path(docling_pdf.__file__).parent.glob('pdf_parsers*.so')))")
+          ldd "$so"
+          for lib in libqpdf libjpeg libopenjp2 liblcms2 libfreetype libz libloguru; do
+            ldd "$so" | grep -q "$lib\.so" || { echo "$lib is not linked"; exit 1; }
+          done
+          if nm --defined-only -C "$so" | grep -q 'QPDF::'; then echo "qpdf is bundled"; exit 1; fi
+      - name: Unit tests and parse regression
+        run: |
+          /tmp/venv/bin/python -m pytest -v tests/test_unit_*.py
+          # One process: the threaded regression alone peaks near 15 GB RSS (arm64 container).
+          /tmp/venv/bin/python -m pytest -v tests/test_regression_threaded_parse.py tests/test_regression_parse.py
