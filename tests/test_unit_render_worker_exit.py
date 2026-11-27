@@ -1,7 +1,7 @@
 """Render workers must exit without touching freed thread-local storage.
 
-The Windows wheel is built with MinGW, whose emulated TLS frees a thread's
-storage before the C++ thread_local destructors run. The renderer kept its
+Until step 2e the win_amd64 wheel was built with MinGW, whose emulated TLS
+frees a thread's storage before the C++ thread_local destructors run. The renderer kept its
 spare page canvas (a BLImage) and the CMYK conversion memo (two std::vectors)
 in thread_local objects, so every render worker that exited destroyed them on
 freed memory. Windows swallows the fault inside the loader's thread-detach
@@ -69,7 +69,7 @@ print("done")
 
 @pytest.mark.skipif(
     sys.platform != "win32",
-    reason="the fault needs MinGW's emulated TLS, which only the Windows build uses",
+    reason="the fault needed MinGW's emulated TLS, which only the Windows build used",
 )
 def test_render_workers_exit_without_access_violation() -> None:
     result = subprocess.run(

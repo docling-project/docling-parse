@@ -85,7 +85,7 @@ if (WIN32)
         # Source files are UTF-8. Without /utf-8, MSVC reads multi-byte characters
         # (e.g. the curly quotes and en/em dashes in src/parse/utils/string.h) as
         # multi-character constants -> error C2015. GCC/Clang assume UTF-8, so this
-        # only bites the MSVC/arm64 build.
+        # only bites the MSVC build.
         add_compile_options(/utf-8 /bigobj)
         # MSVC's <cmath> only exposes M_PI (used in src/parse/utils/values.h) when
         # _USE_MATH_DEFINES is defined before the include -> without it, C2065.
@@ -94,7 +94,7 @@ if (WIN32)
         # qpdf's QIntC.hh (and std::min/std::max in general) -> error C2589.
         add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
     else()
-        # MinGW/GCC toolchain (Windows amd64)
+        # MinGW/GCC (not used by the wheels: both Windows wheels build with MSVC /MD)
         set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-sign-compare -O3 ${ENV_ARCHFLAGS}")
     endif()
 else()
