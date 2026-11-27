@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L40; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
+   (L1–L42; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -89,12 +89,16 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L41**, next question **Q17**.
+   its date, reasoning, and source. Continue the numbering: next decision **L43**, next question **Q17**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
    recommendation.
-7. **Minimal scope.** Keeping things "just in case" is a cost, not a benefit. Push back on over-engineering in
+7. **Port, not bug hunt (L42).** Fix only what a step introduces, what blocks its exit, or what is critical (crash,
+   hang or memory exhaustion on ordinary documents, security, data corruption). Record every other bug, including
+   upstream (qpdf) and pre-existing ones, in the ledger's **Post-v1 backlog** and move on. Briefs and validations
+   classify findings as introduced / pre-existing / upstream.
+8. **Minimal scope.** Keeping things "just in case" is a cost, not a benefit. Push back on over-engineering in
    plans, reviews, and implementations. Never cut correctness, safety, or what the user asked for.
 
 ## Standing project directives (details in the ledger)
