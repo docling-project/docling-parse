@@ -274,7 +274,13 @@ def test_view_after_release() -> None:
     xs = page.shapes().x()
     # ASan sees tobytes()/bytes(): they copy through memcpy, which it intercepts; the
     # loads of tolist() and NumPy are in uninstrumented code (3c.3 bite).
-    before = (a.tolist(), bytes(px), [x.tobytes() for x in xs], np.asarray(a).copy(), a.tobytes())
+    before = (
+        a.tolist(),
+        bytes(px),
+        [x.tobytes() for x in xs],
+        np.asarray(a).copy(),
+        a.tobytes(),
+    )
 
     page.close()
     with pytest.raises(dp.Error) as e:
@@ -285,7 +291,8 @@ def test_view_after_release() -> None:
 
     assert bytes(px) == before[1]
     assert [x.tobytes() for x in xs] == before[2]
-    del px, xs  # the shape views retain the page: drop them, so only `a` holds the word cells
+    # the shape views retain the page: drop them, so only `a` holds the word cells
+    del px, xs
     gc.collect()
     assert a.tobytes() == before[4]
     assert a.tolist() == before[0] == pytest.approx([72.0, 102.672], abs=0.01)
