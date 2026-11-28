@@ -305,7 +305,7 @@ endif()
 
 # libdocling_pdf: the C ABI (include/docling_pdf.h). OFF until the Python
 # module links it (3c), so the wheel build compiles no second engine TU.
-option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI) and its C tests" OFF)
+option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI), the C++ SDK target and their tests" OFF)
 if(DOCLING_PDF_BUILD_C_API)
     # One translation unit: the header-only core defines symbols out of line.
     add_library(docling_pdf SHARED src/capi/docling_pdf.cpp)
@@ -329,7 +329,12 @@ if(DOCLING_PDF_BUILD_C_API)
             "${CMAKE_CURRENT_SOURCE_DIR}/src/capi/docling_pdf.map")
     endif()
     install(TARGETS docling_pdf LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
-    install(FILES include/docling_pdf.h DESTINATION include)
+    install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION include)
+
+    # The header-only C++ SDK (include/docling_pdf.hpp), written only against the C ABI.
+    add_library(docling_pdf_sdk INTERFACE)
+    target_link_libraries(docling_pdf_sdk INTERFACE docling_pdf)
+    target_compile_features(docling_pdf_sdk INTERFACE cxx_std_20)
 
     # The plain-C consumer (plan §9.1): C99, include/ only, the shared library only.
     add_executable(c_consumer tests/c/c_consumer.c)
@@ -354,6 +359,22 @@ if(DOCLING_PDF_BUILD_C_API)
         COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DAPPLE=${APPLE} -DLIBRARY=$<TARGET_FILE:docling_pdf>
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/c/check_exports.cmake")
     set_tests_properties(check_exports PROPERTIES TIMEOUT 60)
+
+    # The same rows through the C++ SDK; include/ only, like the C consumer.
+    add_executable(sdk_conformance tests/cpp/test_sdk_conformance.cpp)
+    set_target_properties(sdk_conformance PROPERTIES INCLUDE_DIRECTORIES "")
+    target_link_libraries(sdk_conformance PRIVATE docling_pdf_sdk)
+    add_test(NAME sdk_conformance
+        COMMAND sdk_conformance "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
+    set_tests_properties(sdk_conformance PROPERTIES TIMEOUT 120 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+
+    # L29: concurrent first parsers through dpdf_parser_create (the TSan proof builds this file).
+    add_executable(font_init_concurrency tests/cpp/test_font_init_concurrency.cpp)
+    set_target_properties(font_init_concurrency PROPERTIES INCLUDE_DIRECTORIES "")
+    target_link_libraries(font_init_concurrency PRIVATE docling_pdf)
+    add_test(NAME font_init_concurrency COMMAND font_init_concurrency)
+    set_tests_properties(font_init_concurrency PROPERTIES
+        TIMEOUT 60 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 endif()
 
 # ***************************

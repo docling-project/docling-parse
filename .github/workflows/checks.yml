@@ -85,13 +85,13 @@ jobs:
       - name: Test the native core and the C ABI without Python
         if: matrix.python-version == '3.12'
         # Its own build directory, so the configure is fresh and finds no Python (step 2b exit).
-        # The C ABI's plain-C consumer runs here (plan §9.1).
+        # The C ABI's plain-C consumer and the C++ SDK conformance run here (plan §9.1, §15.1).
         run: |
           cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
             -DDOCLING_PDF_BUILD_C_API=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_pybind11=ON
-          cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric page_finalization docling_pdf c_consumer --parallel 4
+          cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric page_finalization docling_pdf c_consumer sdk_conformance font_init_concurrency --parallel 4
           ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Build with uv
         run: uv build
