@@ -149,6 +149,9 @@ __pycache__/
 
 # C extensions
 *.so
+docling_pdf/*.dylib
+docling_pdf/*.dll
+docling_pdf/*.pyd
 
 # Distribution / packaging
 .Python

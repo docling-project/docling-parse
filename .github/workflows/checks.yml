@@ -68,7 +68,7 @@ jobs:
           # setuptools' editable_wheel demotes native build failures to a
           # warning, leaving an importable package without the extension;
           # fail loudly here instead of at pytest collection.
-          ls docling_pdf/pdf_parsers*.so
+          ls docling_pdf/pdf_parsers*.so docling_pdf/_native*.so docling_pdf/libdocling_pdf.so
       - name: Run styling check
         run: |
           uv run pre-commit run --all-files

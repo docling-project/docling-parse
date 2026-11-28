@@ -303,9 +303,9 @@ endif()
 # ***  C ABI              ***
 # ***************************
 
-# libdocling_pdf: the C ABI (include/docling_pdf.h). OFF until the Python
-# module links it (3c), so the wheel build compiles no second engine TU.
-option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI), the C++ SDK target and their tests" OFF)
+# libdocling_pdf: the C ABI (include/docling_pdf.h). ON since 3c: the Python
+# module docling_pdf._native links it. Its tests build with the threaded tests.
+option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI) and the C++ SDK target" ON)
 if(DOCLING_PDF_BUILD_C_API)
     # One translation unit: the header-only core defines symbols out of line.
     add_library(docling_pdf SHARED src/capi/docling_pdf.cpp)
@@ -314,8 +314,8 @@ if(DOCLING_PDF_BUILD_C_API)
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
     target_compile_definitions(docling_pdf PRIVATE DPDF_BUILDING)
     set_target_properties(docling_pdf PROPERTIES
-        C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
-        VERSION ${PROJECT_VERSION} SOVERSION 0)
+        C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    # No VERSION/SOVERSION until the system install (5c): a wheel cannot hold the symlinks.
     # Hidden visibility does not cover the bundled static libraries: only dpdf_* is exported.
     if(APPLE)
         target_link_options(docling_pdf PRIVATE
@@ -328,14 +328,21 @@ if(DOCLING_PDF_BUILD_C_API)
         set_property(TARGET docling_pdf APPEND PROPERTY LINK_DEPENDS
             "${CMAKE_CURRENT_SOURCE_DIR}/src/capi/docling_pdf.map")
     endif()
-    install(TARGETS docling_pdf LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
-    install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION include)
+    # The Python build installs the library into the package instead (below);
+    # its `install` target must not write to CMAKE_INSTALL_PREFIX (/usr/local by default).
+    if(NOT DOCLING_PDF_BUILD_PYTHON)
+        install(TARGETS docling_pdf LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
+        install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION include)
+    endif()
 
     # The header-only C++ SDK (include/docling_pdf.hpp), written only against the C ABI.
     add_library(docling_pdf_sdk INTERFACE)
     target_link_libraries(docling_pdf_sdk INTERFACE docling_pdf)
     target_compile_features(docling_pdf_sdk INTERFACE cxx_std_20)
+endif()
 
+# The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).
+if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     # The plain-C consumer (plan §9.1): C99, include/ only, the shared library only.
     add_executable(c_consumer tests/c/c_consumer.c)
     set_target_properties(c_consumer PROPERTIES
@@ -387,6 +394,8 @@ option(DOCLING_PDF_BUILD_PYTHON "Build the pybind11 Python module (needs Python 
 if(DOCLING_PDF_BUILD_PYTHON)
     # https://pybind11.readthedocs.io/en/stable/compiling.html
     # https://pybind11.readthedocs.io/en/stable/compiling.html#configuration-variables
+    # One interpreter for pybind11 and nanobind: pybind11 reuses a Python found before it.
+    find_package(Python 3.11 COMPONENTS Interpreter Development.Module REQUIRED)
     find_package(pybind11 CONFIG REQUIRED)
 
     pybind11_add_module(pdf_parsers "${TOPLEVEL_PREFIX_PATH}/app/pybind_parse.cpp")
@@ -400,4 +409,23 @@ if(DOCLING_PDF_BUILD_PYTHON)
     target_link_libraries(pdf_parsers PRIVATE docling_pdf_core)
 
     install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+
+    # docling_pdf._native (plan §9.3): nanobind over the C++ SDK, linked to libdocling_pdf.
+    if(DOCLING_PDF_BUILD_C_API)
+        find_package(nanobind CONFIG REQUIRED)
+        nanobind_add_module(_native "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
+        # include/ and the library only (L7): drop the directory-wide core include paths.
+        set_target_properties(_native PROPERTIES INCLUDE_DIRECTORIES "")
+        target_link_libraries(_native PRIVATE docling_pdf_sdk)
+        # libdocling_pdf sits beside the module, and pdf_resources beside the library
+        # (the asset lookup, src/resources.h); repair tools must not move it.
+        if(APPLE)
+            set_target_properties(_native PROPERTIES INSTALL_RPATH "@loader_path")
+        elseif(UNIX)
+            set_target_properties(_native PROPERTIES INSTALL_RPATH "$ORIGIN")
+        endif()
+        install(TARGETS _native DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+        # The DLL on Windows (not its import library), the .so/.dylib elsewhere.
+        install(PROGRAMS $<TARGET_FILE:docling_pdf> DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+    endif()
 endif()

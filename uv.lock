@@ -793,6 +793,7 @@ build = [
     { name = "cibuildwheel" },
     { name = "cmake" },
     { name = "delocate" },
+    { name = "nanobind" },
     { name = "pybind11" },
     { name = "setuptools" },
     { name = "wheel" },
@@ -836,6 +837,7 @@ build = [
     { name = "cmake", marker = "sys_platform != 'win32'", specifier = ">=3.27.0,<5.0.0" },
     { name = "cmake", marker = "sys_platform == 'win32'", specifier = ">=4.2.0,<5.0.0" },
     { name = "delocate", specifier = ">=0.11.0,<1.0.0" },
+    { name = "nanobind", specifier = "==3.1.0" },
     { name = "pybind11", specifier = ">=2.13.6" },
     { name = "setuptools", specifier = ">=77.0.3" },
     { name = "wheel", specifier = ">=0.43.0,<1.0.0" },
@@ -1806,6 +1808,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a2/6e/371856a3fb9d31ca8dac321cda606860fa4548858c0cc45d9d1d4ca2628b/mypy_extensions-1.1.0.tar.gz", hash = "sha256:52e68efc3284861e772bbcd66823fde5ae21fd2fdb51c62a211403730b916558", size = 6343, upload-time = "2025-04-22T14:54:24.164Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/79/7b/2c79738432f5c924bef5071f933bcc9efd0473bac3b4aa584a6f7c1c8df8/mypy_extensions-1.1.0-py3-none-any.whl", hash = "sha256:1be4cccdb0f2482337c4743e60421de3a356cd97508abadd57d47403e94f5505", size = 4963, upload-time = "2025-04-22T14:54:22.983Z" },
+]
+
+[[package]]
+name = "nanobind"
+version = "3.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c7/1f/e28fae715401e8f57400e72aeaff4fde12046d31828164f34f61f0816da8/nanobind-3.1.0.tar.gz", hash = "sha256:6661e3dc1434d78781ccf7913442d90361dab395c3424efadb63bbb6ddea7ea3", size = 1145390, upload-time = "2026-09-18T15:59:42.726Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/36/c1/6fd56f7a02a478d54a1a3e6000eccd34b446b1c45cbf0d002fe5d2937126/nanobind-3.1.0-py3-none-any.whl", hash = "sha256:96984dbe8154ffb86e653b1b60aaeed6985c710c5e75ad0279eb87943c66292d", size = 316917, upload-time = "2026-09-18T15:59:37.796Z" },
 ]
 
 [[package]]

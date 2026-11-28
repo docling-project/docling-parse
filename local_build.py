@@ -6,6 +6,7 @@ import sys
 
 import subprocess
 from typing import List
+import nanobind
 import pybind11
 
 ROOT_DIR = os.path.abspath("./")
@@ -102,6 +103,9 @@ def build_local(num_threads: int):
         f"-DCMAKE_BUILD_TYPE={CMAKE_BUILD_TYPE}",
         f"-DUSE_SYSTEM_DEPS={USE_SYSTEM_DEPS}",
         f"-DPYTHON_EXECUTABLE={sys.executable}",
+        # FindPython (both bindings) uses the mixed-case name.
+        f"-DPython_EXECUTABLE={sys.executable}",
+        f"-Dnanobind_DIR={nanobind.cmake_dir()}",
         "-DCMAKE_BUILD_TYPE=Release",
     ]
     # Per-library system switches (DOCLING_PDF_SYSTEM_QPDF=ON, ...), see CMakeLists.txt.
