@@ -14,7 +14,7 @@ namespace docling
   {
   public:
 
-    docling_threaded_parser(std::string loglevel,
+    docling_threaded_parser(std::optional<std::string> loglevel,
                             int num_threads,
                             int max_concurrent_results,
                             pdflib::decode_config config):

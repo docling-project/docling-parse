@@ -86,7 +86,8 @@ namespace docling
 
   public:
 
-    docling_threaded_base(std::string loglevel,
+    // `loglevel` sets the process-global log level; std::nullopt leaves it alone (plan §3 rule 5).
+    docling_threaded_base(std::optional<std::string> loglevel,
                           int num_threads,
                           int max_concurrent_results,
                           pdflib::decode_config config);
@@ -105,6 +106,13 @@ namespace docling
                                     std::optional<std::string> password,
                                     std::optional<std::vector<int>> page_numbers = std::nullopt,
                                     std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
+
+    // Shares `buffer` with the decoder, no copy; nobody may modify it afterwards.
+    bool load_document_from_buffer(std::string key,
+                                   std::shared_ptr<std::string> buffer,
+                                   std::optional<std::string> password,
+                                   std::optional<std::vector<int>> page_numbers = std::nullopt,
+                                   std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
 
     int number_of_pages(std::string key) const;
     int scheduled_number_of_pages(std::string key) const;
@@ -217,7 +225,7 @@ namespace docling
 
   template<typename Derived, typename ResultType>
   docling_threaded_base<Derived, ResultType>::docling_threaded_base(
-      std::string loglevel,
+      std::optional<std::string> loglevel,
       int num_threads,
       int max_concurrent_results,
       pdflib::decode_config config):
@@ -227,7 +235,10 @@ namespace docling
     key2doc({}),
     key2scheduled_pages({})
   {
-    set_loglevel_with_label(loglevel);
+    if(loglevel)
+      {
+        set_loglevel_with_label(*loglevel);
+      }
 
     // Force thread-safe mode since we're doing parallel decoding
     this->config.do_thread_safe = true;
@@ -379,6 +390,20 @@ namespace docling
       std::optional<std::vector<int>> page_numbers,
       std::optional<std::pair<std::int64_t, std::int64_t>> page_range)
   {
+    auto data_buffer = std::make_shared<std::string>(reinterpret_cast<const char*>(data.data()),
+                                                     data.size());
+    return load_document_from_buffer(std::move(key), std::move(data_buffer), std::move(password),
+                                     std::move(page_numbers), std::move(page_range));
+  }
+
+  template<typename Derived, typename ResultType>
+  bool docling_threaded_base<Derived, ResultType>::load_document_from_buffer(
+      std::string key,
+      std::shared_ptr<std::string> data_buffer,
+      std::optional<std::string> password,
+      std::optional<std::vector<int>> page_numbers,
+      std::optional<std::pair<std::int64_t, std::int64_t>> page_range)
+  {
     std::lock_guard<std::mutex> lock(queue_mutex);
     if(not validate_load_state(key))
       {
@@ -387,8 +412,6 @@ namespace docling
 
     LOG_S(INFO) << __FILE__ << ":" << __LINE__ << "\t" << __FUNCTION__;
 
-    auto data_buffer = std::make_shared<std::string>(reinterpret_cast<const char*>(data.data()),
-                                                     data.size());
     load_errors.erase(key);
 
     try

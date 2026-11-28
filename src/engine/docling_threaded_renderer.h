@@ -17,7 +17,7 @@ namespace docling
   {
   public:
 
-    docling_threaded_renderer(std::string loglevel,
+    docling_threaded_renderer(std::optional<std::string> loglevel,
                               int num_threads,
                               int max_concurrent_results,
                               pdflib::decode_config decode_config,
@@ -44,7 +44,7 @@ namespace docling
 
   };
 
-  inline docling_threaded_renderer::docling_threaded_renderer(std::string loglevel,
+  inline docling_threaded_renderer::docling_threaded_renderer(std::optional<std::string> loglevel,
                                                               int num_threads,
                                                               int max_concurrent_results,
                                                               pdflib::decode_config decode_config,

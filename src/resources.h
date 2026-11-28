@@ -32,6 +32,8 @@ public:
 
 public:
 
+  // Startup only: the font tables read the folder once per process, so a call
+  // after the first engine is constructed changes nothing (dpdf_set_resources_dir refuses it).
   static bool set_resources_dir(std::filesystem::path path)
   {
     resources_dir() = path;
