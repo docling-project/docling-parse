@@ -418,6 +418,9 @@ if(DOCLING_PDF_BUILD_PYTHON)
         # Probe only (L56 A2): split mode (abi3, 3.11 floor) needs nanobind-backend at run time; not shipped.
         option(DOCLING_PDF_NANOBIND_SPLIT "Build _native in nanobind split mode (probe only)" OFF)
         if(DOCLING_PDF_NANOBIND_SPLIT)
+            if(WIN32)  # the abi3 module links python3.lib
+                find_package(Python 3.11 COMPONENTS Interpreter Development.Module Development.SABIModule REQUIRED)
+            endif()
             nanobind_add_module(_native BACKEND_MODULE nanobind_backend STABLE_ABI_VERSION 3.11
                                 "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
             # Split mode puts the Python and nanobind headers on the module itself.
