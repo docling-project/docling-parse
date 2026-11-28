@@ -72,6 +72,12 @@ jobs:
       - name: Run styling check
         run: |
           uv run pre-commit run --all-files
+      - name: Check the committed _native stub
+        # stubgen output may differ between CPython minors: the stub is generated with 3.15.
+        if: matrix.python-version == '3.15'
+        run: |
+          uv run python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi
+          git diff --exit-code docling_pdf/_native.pyi
       - name: Testing
         env:
           # Pin the substituted CJK face. Which file the resolver would pick on
@@ -127,12 +133,15 @@ jobs:
           rm -rf docling_pdf
       - name: Check that the system libraries are linked
         run: |
-          so=$(/tmp/venv/bin/python -c "import docling_pdf, pathlib; print(next(pathlib.Path(docling_pdf.__file__).parent.glob('pdf_parsers*.so')))")
-          ldd "$so"
-          for lib in libqpdf libjpeg libopenjp2 liblcms2 libfreetype libz libloguru; do
-            ldd "$so" | grep -q "$lib\.so" || { echo "$lib is not linked"; exit 1; }
+          pkg=$(/tmp/venv/bin/python -c "import docling_pdf, pathlib; print(pathlib.Path(docling_pdf.__file__).parent)")
+          # The pybind11 module and libdocling_pdf (which _native loads) both link the core.
+          for so in "$pkg"/pdf_parsers*.so "$pkg"/libdocling_pdf.so; do
+            ldd "$so"
+            for lib in libqpdf libjpeg libopenjp2 liblcms2 libfreetype libz libloguru; do
+              ldd "$so" | grep -q "$lib\.so" || { echo "$lib is not linked into $so"; exit 1; }
+            done
+            if nm -D --defined-only -C "$so" | grep -q 'QPDF::'; then echo "qpdf is bundled in $so"; exit 1; fi
           done
-          if nm -D --defined-only -C "$so" | grep -q 'QPDF::'; then echo "qpdf is bundled"; exit 1; fi
       - name: Unit tests and parse regression
         env:
           DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
