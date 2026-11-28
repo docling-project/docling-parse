@@ -366,21 +366,34 @@ def test_close_raises_closed() -> None:
 
 
 def test_views_keep_their_owner_alive() -> None:
+    # Each kind of view must keep the page alive on its own, so every other holder is gone
+    # before it is read, and the read is tobytes(): ASan sees its memcpy, not the loads of
+    # tolist() or x[i] (3c.3 bite).
+    def floats(view: memoryview) -> list[Any]:
+        assert view.format == "d"
+        return memoryview(view.tobytes()).cast("d").tolist()
+
     d = _doc(CONFORMANCE / "slice.pdf")
     words = d.pages[1].cells(dp.CellKind.word_cells)
     cells = list(words)
     x0 = words.r_x0
-    shapes = d.pages[1].shapes()
-    ys = shapes.y()
     words.close()  # the row views and columns already taken stay valid
-    shapes.close()
-    del d, words, shapes
+    del d, words
     gc.collect()
     assert [c.text for c in cells] == ["Hello", "world"]
-    assert cells[0].r_x0 == x0[0] == pytest.approx(72.0, abs=0.01)
+    assert cells[0].r_x0 == pytest.approx(72.0, abs=0.01)
     assert cells[1].left_to_right is True and cells[1].rendering_mode == -1
-    assert ys[0].tolist() == pytest.approx([500, 500, 600, 600, 500], abs=0.01)
-    assert ys[1].tolist() == pytest.approx([400, 400], abs=0.01)
+    del cells  # the row views retain the page too
+    gc.collect()
+    assert floats(x0) == pytest.approx([72.0, 102.672], abs=0.01)
+
+    shapes = _doc(CONFORMANCE / "slice.pdf").pages[1].shapes()
+    ys = shapes.y()
+    shapes.close()
+    del shapes
+    gc.collect()
+    assert floats(ys[0]) == pytest.approx([500, 500, 600, 600, 500], abs=0.01)
+    assert floats(ys[1]) == pytest.approx([400, 400], abs=0.01)
 
 
 def test_copy_rules() -> None:
