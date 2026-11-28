@@ -413,9 +413,19 @@ if(DOCLING_PDF_BUILD_PYTHON)
     # docling_pdf._native (plan §9.3): nanobind over the C++ SDK, linked to libdocling_pdf.
     if(DOCLING_PDF_BUILD_C_API)
         find_package(nanobind CONFIG REQUIRED)
-        nanobind_add_module(_native "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
+        # Probe only (L56 A2): split mode (abi3, 3.11 floor) needs nanobind-backend at run time; not shipped.
+        option(DOCLING_PDF_NANOBIND_SPLIT "Build _native in nanobind split mode (probe only)" OFF)
+        if(DOCLING_PDF_NANOBIND_SPLIT)
+            nanobind_add_module(_native BACKEND_MODULE nanobind_backend STABLE_ABI_VERSION 3.11
+                                "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
+            # Split mode puts the Python and nanobind headers on the module itself.
+            set(native_include_dirs ${Python_INCLUDE_DIRS} ${NB_DIR}/include)
+        else()
+            nanobind_add_module(_native "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
+            set(native_include_dirs "")
+        endif()
         # include/ and the library only (L7): drop the directory-wide core include paths.
-        set_target_properties(_native PROPERTIES INCLUDE_DIRECTORIES "")
+        set_target_properties(_native PROPERTIES INCLUDE_DIRECTORIES "${native_include_dirs}")
         target_link_libraries(_native PRIVATE docling_pdf_sdk)
         # libdocling_pdf sits beside the module, and pdf_resources beside the library
         # (the asset lookup, src/resources.h); repair tools must not move it.

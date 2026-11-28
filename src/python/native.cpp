@@ -49,18 +49,42 @@ namespace
 
   // ---- GIL -------------------------------------------------------------------
 
+#if defined(Py_LIMITED_API)
+  // Split mode (DOCLING_PDF_NANOBIND_SPLIT): PyGILState_Check is not in the limited API,
+  // Py_IsFinalizing only from 3.13. Called with the GIL held.
+  bool holds_gil() { return NB_CALL(gil_check)(); }
+  bool is_finalizing()
+  {
+#if Py_LIMITED_API + 0 >= 0x030D0000
+    return Py_IsFinalizing();
+#else
+    PyObject* f = PySys_GetObject("is_finalizing"); // borrowed; gone late in finalization
+    PyObject* r = f != nullptr ? PyObject_CallNoArgs(f) : nullptr;
+    const bool finalizing = r == nullptr or PyObject_IsTrue(r) != 0;
+    Py_XDECREF(r);
+    if(r == nullptr) { PyErr_Clear(); }
+    return finalizing;
+#endif
+  }
+#else
+  bool holds_gil() { return PyGILState_Check() != 0; }
+  bool is_finalizing()
+  {
+#if PY_VERSION_HEX >= 0x030D0000
+    return Py_IsFinalizing();
+#else
+    return _Py_IsFinalizing();
+#endif
+  }
+#endif
+
   // Released only while this thread holds the GIL and Python is not finalizing.
   class release_gil
   {
   public:
     release_gil()
     {
-#if PY_VERSION_HEX >= 0x030D0000
-      const bool finalizing = Py_IsFinalizing();
-#else
-      const bool finalizing = _Py_IsFinalizing();
-#endif
-      if(Py_IsInitialized() and PyGILState_Check() and not finalizing) { release_.emplace(); }
+      if(Py_IsInitialized() and holds_gil() and not is_finalizing()) { release_.emplace(); }
     }
 
   private:
