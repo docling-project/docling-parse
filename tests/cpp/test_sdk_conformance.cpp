@@ -38,7 +38,10 @@ static_assert(not std::is_copy_constructible_v<dp::Parser> and not std::is_copy_
 template<typename C> concept span_from_temporary = requires { std::declval<C>().as_span(); };
 template<typename C> concept row_from_temporary = requires { std::declval<C>()[0]; };
 template<typename C> concept iterator_from_temporary = requires { std::declval<C>().begin(); };
+template<typename C> concept data_from_temporary = requires { std::declval<C>().data(); };
 static_assert(not span_from_temporary<dp::Column<std::uint8_t>> and span_from_temporary<const dp::Column<std::uint8_t>&>);
+static_assert(not data_from_temporary<dp::Column<double>> and data_from_temporary<const dp::Column<double>&>);
+static_assert(not data_from_temporary<const dp::TextColumn&>); // scalar columns only
 static_assert(not row_from_temporary<dp::TextColumn> and not row_from_temporary<dp::SpanColumn<double>>);
 static_assert(row_from_temporary<dp::Column<double>> and row_from_temporary<const dp::TextColumn&>);
 static_assert(not iterator_from_temporary<dp::Column<double>> and not iterator_from_temporary<dp::Run>);
@@ -324,6 +327,9 @@ namespace
                "stride");
         expect(r, not col.is_contiguous(), "a strided column reports contiguous");
         expect_status(r, "invalid_argument", [&] { (void)col.as_span(); });
+        double last = 0; // data() is row 0, and row i is i * stride() bytes further
+        std::memcpy(&last, col.data() + (std::int64_t(col.size()) - 1) * col.stride(), sizeof(double));
+        expect(r, last == col[std::int64_t(col.size()) - 1], "data() and stride()");
         std::size_t i = 0;
         for(double x : col) { expect_near(r, x, r.expn.at(i++), r.tol); }
         for(i = 0; i < col.size(); ++i) { expect_near(r, col[std::int64_t(i)], r.expn[i], r.tol); }

@@ -289,6 +289,15 @@ namespace docling_pdf
       return {static_cast<const T*>(d_.data), size()};
     }
 
+    // Row 0 of a scalar column, for strided array views (rows are stride() bytes apart);
+    // NULL when empty. Borrowed: keep the column.
+    const std::byte* data() const&& = delete;
+    const std::byte* data() const&
+      requires std::is_arithmetic_v<T>
+    {
+      return static_cast<const std::byte*>(d_.data);
+    }
+
   private:
     std::shared_ptr<const void> owner_;
     dpdf_column_t d_{nullptr, 0, static_cast<std::int64_t>(sizeof(T)), traits::dtype, 0};

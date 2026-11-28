@@ -121,9 +121,10 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
   a column stays valid after every wrapper is gone. A column is indexed (`[i]` unchecked, `at(i)` throws
   `invalid_argument`), has `size()` and `stride()`, and is a range with a random-access iterator that
   advances by `stride` bytes. `as_span()` exists only for scalar columns and only when `is_contiguous()`
-  (`stride == sizeof(T)`); on a strided column it throws `invalid_argument`. Image pixels are a contiguous
-  `Column<std::uint8_t>`.
-- **Borrows.** A `std::string_view` or `std::span` row, `as_span()` and a column's iterators borrow from
+  (`stride == sizeof(T)`); on a strided column it throws `invalid_argument`. `data()` (scalar columns only)
+  is the address of row 0 as `const std::byte*`, NULL when empty, for building a strided array view
+  (row `i` is `i * stride()` bytes further). Image pixels are a contiguous `Column<std::uint8_t>`.
+- **Borrows.** A `std::string_view` or `std::span` row, `as_span()`, `data()` and a column's iterators borrow from
   the column object and are valid while it lives (plan §3 rule 2); a `Run` iterator borrows from its run.
   None of them can be taken from a temporary (the `&&` overloads are deleted), so
   `page.render(1.0).pixels().as_span()` does not compile: keep the column first. A scalar row is a copy
