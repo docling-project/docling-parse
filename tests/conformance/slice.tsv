@@ -1,0 +1,56 @@
+# Conformance rows of the 3b slice (docs/api/spec.md §10). Tab-separated:
+# file	verb	args	expected	tolerance
+# Expected values were taken from the C ABI and cross-checked once against the
+# Python path (review/step3b1-implementation-report.md §5).
+-	abi_version	-	0	-
+-	log_level	9	invalid_argument	-
+-	resources_dir	no_such_dir	io	-
+-	resources_dir	late	invalid_argument	-
+-	parser_create	0 1	invalid_argument	-
+-	parser_create	1 0	invalid_argument	-
+-	parser_create	1 1	ok	-
+not_a_pdf.bin	load_error	-	damaged	-
+slice.pdf	page_count	-	2	-
+slice.pdf	source_bytes	-	2	-
+slice.pdf	run_total	-	2	-
+slice.pdf	run_order	1	1,2	-
+# page 1: "Hello world" in Helvetica 12 at (72, 700)
+slice.pdf	rows	1 char	11	-
+slice.pdf	rows	1 word	2	-
+slice.pdf	rows	1 line	1	-
+slice.pdf	text	1 word 0	Hello	-
+slice.pdf	text	1 word 1	world	-
+slice.pdf	text	1 line 0	Hello world	-
+slice.pdf	f64	1 word 0 r_x0	72.0	0.01
+slice.pdf	f64	1 word 0 r_y0	697.516	0.01
+slice.pdf	f64	1 word 0 r_x2	99.336	0.01
+slice.pdf	f64	1 word 0 r_y2	708.616	0.01
+slice.pdf	f64	1 word 1 r_x0	102.672	0.01
+slice.pdf	f64	1 line 0 r_x1	131.34	0.01
+slice.pdf	i32	1 char 0 rendering_mode	-1	-
+slice.pdf	u8	1 char 0 left_to_right	1	-
+slice.pdf	column	1 char r_x0	72.0,80.664,87.336,90.0,92.664,99.336,102.672,111.336,118.008,122.004,124.668	0.01
+slice.pdf	bad_field	1 word no_such_field	invalid_argument	-
+# page 1 shapes: the filled rectangle, then the stroked line
+slice.pdf	rows	1 shapes	2	-
+slice.pdf	points	1 shapes 0 x	100,300,300,100,100	0.01
+slice.pdf	points	1 shapes 0 y	500,500,600,600,500	0.01
+slice.pdf	points	1 shapes 1 x	100,400	0.01
+slice.pdf	points	1 shapes 1 y	400,400	0.01
+slice.pdf	bad_field	1 shapes text	invalid_argument	-
+slice.pdf	intersects	1 chars 70 695 135 712	1	-
+slice.pdf	intersects	1 chars 400 100 500 200	0	-
+slice.pdf	intersects	1 shapes 150 395 160 405	1	-
+slice.pdf	intersects	1 shapes 70 695 135 712	0	-
+slice.pdf	render	1 1.0	612 792 2448	-
+slice.pdf	pixel	1 1.0 200 242	0 0 0 255	0
+slice.pdf	pixel	1 1.0 500 50	255 255 255 255	0
+slice.pdf	render_unrenderable	1 1.0	missing_content	-
+# page 2: /Rotate 90, one word
+slice.pdf	rows	2 word	1	-
+slice.pdf	text	2 word 0	Rotated	-
+slice.pdf	f64	2 word 0 r_x0	697.516	0.01
+slice.pdf	f64	2 word 0 r_y0	540.0	0.01
+slice.pdf	rows	2 shapes	0	-
+slice.pdf	render	2 1.0	792 612 3168	-
+slice.pdf	view_after_release	1 word r_x0	72.0 Hello	0.01

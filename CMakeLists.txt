@@ -300,6 +300,63 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
 endif()
 
 # ***************************
+# ***  C ABI              ***
+# ***************************
+
+# libdocling_pdf: the C ABI (include/docling_pdf.h). OFF until the Python
+# module links it (3c), so the wheel build compiles no second engine TU.
+option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI) and its C tests" OFF)
+if(DOCLING_PDF_BUILD_C_API)
+    # One translation unit: the header-only core defines symbols out of line.
+    add_library(docling_pdf SHARED src/capi/docling_pdf.cpp)
+    target_link_libraries(docling_pdf PRIVATE docling_pdf_core)
+    target_include_directories(docling_pdf PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+    target_compile_definitions(docling_pdf PRIVATE DPDF_BUILDING)
+    set_target_properties(docling_pdf PROPERTIES
+        C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+        VERSION ${PROJECT_VERSION} SOVERSION 0)
+    # Hidden visibility does not cover the bundled static libraries: only dpdf_* is exported.
+    if(APPLE)
+        target_link_options(docling_pdf PRIVATE
+            "LINKER:-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/src/capi/docling_pdf.exp")
+        set_property(TARGET docling_pdf APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/capi/docling_pdf.exp")
+    elseif(UNIX)
+        target_link_options(docling_pdf PRIVATE
+            "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/capi/docling_pdf.map")
+        set_property(TARGET docling_pdf APPEND PROPERTY LINK_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/capi/docling_pdf.map")
+    endif()
+    install(TARGETS docling_pdf LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
+    install(FILES include/docling_pdf.h DESTINATION include)
+
+    # The plain-C consumer (plan §9.1): C99, include/ only, the shared library only.
+    add_executable(c_consumer tests/c/c_consumer.c)
+    set_target_properties(c_consumer PROPERTIES
+        C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
+        INCLUDE_DIRECTORIES "")  # drop the directory-wide src/ include paths
+    if(NOT MSVC)
+        target_compile_options(c_consumer PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    target_link_libraries(c_consumer PRIVATE docling_pdf)
+    enable_testing()
+    # The assets come only through dpdf_set_resources_dir.
+    add_test(NAME c_consumer
+        COMMAND c_consumer "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
+    set_tests_properties(c_consumer PROPERTIES TIMEOUT 120 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+    # The same rows under a comma-decimal locale; the C ABI must not change the locale.
+    add_test(NAME c_consumer_comma_locale
+        COMMAND c_consumer "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}" locale)
+    set_tests_properties(c_consumer_comma_locale PROPERTIES
+        TIMEOUT 120 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=;LC_ALL=de_DE.UTF-8")
+    add_test(NAME check_exports
+        COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DAPPLE=${APPLE} -DLIBRARY=$<TARGET_FILE:docling_pdf>
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/c/check_exports.cmake")
+    set_tests_properties(check_exports PROPERTIES TIMEOUT 60)
+endif()
+
+# ***************************
 # ***  Python-binding     ***
 # ***************************
 

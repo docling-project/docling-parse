@@ -1,0 +1,197 @@
+/* SPDX-License-Identifier: MIT */
+
+/* docling-pdf C ABI: the single stable boundary (plan §3). Plain C99.
+ * Status: UNFROZEN (DPDF_ABI_VERSION 0); see docs/api/spec.md, the normative
+ * description of every entry below. */
+
+#ifndef DOCLING_PDF_H
+#define DOCLING_PDF_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(_WIN32)
+#  if defined(DPDF_BUILDING)
+#    define DPDF_API __declspec(dllexport)
+#  else
+#    define DPDF_API __declspec(dllimport)
+#  endif
+#elif defined(__GNUC__) || defined(__clang__)
+#  define DPDF_API __attribute__((visibility("default")))
+#else
+#  define DPDF_API
+#endif
+
+/* 0 = unfrozen: a wrapper requires dpdf_abi_version() == DPDF_ABI_VERSION. */
+#define DPDF_ABI_VERSION 0
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- status codes (an int32_t, never an enum type) --------------------- */
+
+typedef int32_t dpdf_status;
+
+#define DPDF_OK                   0
+/* load */
+#define DPDF_ERR_PASSWORD         1
+#define DPDF_ERR_DAMAGED          2
+#define DPDF_ERR_UNSUPPORTED      3
+#define DPDF_ERR_IO               4
+#define DPDF_ERR_UNKNOWN          5
+/* edit (reserved, step 4e) */
+#define DPDF_ERR_INVALID_EDIT    10
+#define DPDF_ERR_STALE_HANDLE    11
+#define DPDF_ERR_WRITE           12
+/* general */
+#define DPDF_ERR_INVALID_ARGUMENT 20
+#define DPDF_ERR_MISSING_CONTENT  21
+#define DPDF_ERR_CLOSED           22
+#define DPDF_ERR_CANCELLED        23
+#define DPDF_ERR_FATAL            24
+#define DPDF_ERR_INTERNAL         25
+
+/* ---- enumerations ------------------------------------------------------- */
+
+#define DPDF_LOG_INFO    0
+#define DPDF_LOG_WARNING 1
+#define DPDF_LOG_ERROR   2
+#define DPDF_LOG_FATAL   3
+
+#define DPDF_RUN_PAGE       1
+#define DPDF_RUN_PAGE_ERROR 2
+#define DPDF_RUN_DONE       3
+#define DPDF_RUN_FATAL      4
+
+#define DPDF_TABLE_CHAR_CELLS 1
+#define DPDF_TABLE_WORD_CELLS 2
+#define DPDF_TABLE_LINE_CELLS 3
+#define DPDF_TABLE_SHAPES     4
+
+#define DPDF_DTYPE_F64       1
+#define DPDF_DTYPE_I32       2
+#define DPDF_DTYPE_U8        3
+#define DPDF_DTYPE_SPAN_UTF8 4
+#define DPDF_DTYPE_SPAN_F64  5
+
+#define DPDF_CONTENT_CHARS   1u
+#define DPDF_CONTENT_SHAPES  2u
+#define DPDF_CONTENT_BITMAPS 4u
+
+#define DPDF_PIXEL_RGBA8 1
+
+/* ---- handles (opaque, reference-counted) --------------------------------- */
+
+typedef struct dpdf_error  dpdf_error_t;
+typedef struct dpdf_source dpdf_source_t;
+typedef struct dpdf_parser dpdf_parser_t;
+typedef struct dpdf_run    dpdf_run_t;
+typedef struct dpdf_page   dpdf_page_t;
+typedef struct dpdf_table  dpdf_table_t;
+typedef struct dpdf_image  dpdf_image_t;
+
+/* ---- descriptors (the only public structs) -------------------------------- */
+
+/* One column of a table: row i is at (const char*)data + i * stride.
+ * Valid while the table it came from is retained. */
+typedef struct dpdf_column_t {
+    const void* data;     /* first element; NULL when length == 0 */
+    int64_t     length;   /* rows */
+    int64_t     stride;   /* bytes between rows; a multiple of the element size */
+    int32_t     dtype;    /* DPDF_DTYPE_* */
+    int32_t     reserved; /* 0 */
+} dpdf_column_t;
+
+/* A span-dtype row: UTF-8 bytes (not NUL-terminated) or f64 elements. */
+typedef struct dpdf_span_t {
+    const void* data;
+    int64_t     length;
+} dpdf_span_t;
+
+/* ---- lib ---------------------------------------------------------------- */
+
+DPDF_API uint32_t dpdf_abi_version(void);
+/* Process-global; set it before creating parsers. */
+DPDF_API dpdf_status dpdf_set_log_level(int32_t level, dpdf_error_t** err);
+/* Process-global, startup only: refused once the assets are loaded. */
+DPDF_API dpdf_status dpdf_set_resources_dir(const char* utf8_path, dpdf_error_t** err);
+
+/* ---- error -------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_error_category(const dpdf_error_t* error);
+DPDF_API const char* dpdf_error_message(const dpdf_error_t* error);
+DPDF_API dpdf_status dpdf_error_page_number(const dpdf_error_t* error, bool* has_page,
+                                            int32_t* page_number);
+DPDF_API void dpdf_error_release(dpdf_error_t* error);
+
+/* ---- source ------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* password_or_null,
+                                           dpdf_source_t** out, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
+                                            const char* password_or_null,
+                                            dpdf_source_t** out, dpdf_error_t** err);
+DPDF_API void dpdf_source_retain(dpdf_source_t* source);
+DPDF_API void dpdf_source_release(dpdf_source_t* source);
+
+/* ---- parser ------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_results,
+                                        bool renderable, dpdf_parser_t** out,
+                                        dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t* source,
+                                      uint64_t* doc, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_parser_page_count(const dpdf_parser_t* parser, uint64_t doc,
+                                            int32_t* count, dpdf_error_t** err);
+DPDF_API void dpdf_parser_retain(dpdf_parser_t* parser);
+DPDF_API void dpdf_parser_release(dpdf_parser_t* parser);
+
+/* ---- run ---------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser, dpdf_run_t** out,
+                                     dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_run_total(const dpdf_run_t* run, int64_t* total);
+DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* doc,
+                                   int32_t* page_number, dpdf_page_t** page,
+                                   dpdf_error_t** err);
+DPDF_API void dpdf_run_retain(dpdf_run_t* run);
+DPDF_API void dpdf_run_release(dpdf_run_t* run);
+
+/* ---- page --------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_page_number(const dpdf_page_t* page, int32_t* page_number);
+DPDF_API dpdf_status dpdf_page_is_renderable(const dpdf_page_t* page, bool* renderable);
+DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
+                                     dpdf_table_t** out, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,
+                                      dpdf_image_t** out, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_page_intersects(const dpdf_page_t* page, double x0, double y0,
+                                          double x1, double y1, uint32_t content_mask,
+                                          bool* out, dpdf_error_t** err);
+DPDF_API void dpdf_page_retain(dpdf_page_t* page);
+DPDF_API void dpdf_page_release(dpdf_page_t* page);
+
+/* ---- table -------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_table_row_count(const dpdf_table_t* table, int64_t* rows);
+DPDF_API dpdf_status dpdf_table_column(const dpdf_table_t* table, const char* field,
+                                       dpdf_column_t* out, dpdf_error_t** err);
+DPDF_API void dpdf_table_retain(dpdf_table_t* table);
+DPDF_API void dpdf_table_release(dpdf_table_t* table);
+
+/* ---- image -------------------------------------------------------------- */
+
+DPDF_API dpdf_status dpdf_image_info(const dpdf_image_t* image, int32_t* width, int32_t* height,
+                                     int64_t* stride, int32_t* format);
+DPDF_API dpdf_status dpdf_image_pixels(const dpdf_image_t* image, const uint8_t** data,
+                                       size_t* size);
+DPDF_API void dpdf_image_retain(dpdf_image_t* image);
+DPDF_API void dpdf_image_release(dpdf_image_t* image);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* DOCLING_PDF_H */

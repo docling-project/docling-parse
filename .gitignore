@@ -31,6 +31,7 @@ docs/performance_benchmarks/*.csv
 !docs/quality_benchmarks/rendering-examples/*.png
 !docs/quality_benchmarks/text/histogram-f1-layout.pdf
 !docs/quality_benchmarks/text/histogram-f1-plain.pdf
+!tests/conformance/*.pdf
 !docs/performance_benchmarks/*/*/assets/*.png
 !docs/performance_benchmarks/*/*/provenance.json
 !docs/performance_benchmarks/*/*/publication.json
@@ -316,6 +317,7 @@ pyrightconfig.json
 # http://iamzed.com/2009/05/07/a-primer-on-virtualenv/
 [Bb]in
 [Ii]nclude
+!/include/
 [Ll]ib
 [Ll]ib64
 [Ll]ocal
