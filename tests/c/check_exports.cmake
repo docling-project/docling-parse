@@ -1,35 +1,53 @@
 # SPDX-License-Identifier: MIT
 #
 # Plan §3 rule 4: libdocling_pdf exports dpdf_* and nothing else.
-# cmake -DNM=<nm> -DAPPLE=<1 on macOS> -DLIBRARY=<path> -P check_exports.cmake
+# cmake -DNM=<nm> -DAPPLE=<1 on macOS> -DMSVC=<1 under MSVC> -DLINKER=<link.exe> -DLIBRARY=<path> -P check_exports.cmake
 
 cmake_minimum_required(VERSION 3.12)
 
-if(APPLE)
-    set(nm_args -gU)            # external, defined
-    set(prefix "_dpdf_")        # Mach-O prepends an underscore
-    set(allowed "")
+set(prefix "dpdf_")
+set(allowed "")
+set(name_regex "([^ \t]+)$")    # nm: the name is the last field
+if(MSVC)
+    # dumpbin /exports is a front end for this; CMAKE_NM is empty under MSVC.
+    set(command "${LINKER}" /dump /exports "${LIBRARY}")
+    # A row is "ordinal hint RVA name"; any other row (forwarded, [NONAME], C++) counts as foreign.
+    set(name_regex "^ *[0-9]+ +[0-9A-F]+ +[0-9A-F]+ +([^ ]+)")
+elseif(APPLE)
+    set(command "${NM}" -gU "${LIBRARY}")   # external, defined
+    set(prefix "_dpdf_")                    # Mach-O prepends an underscore
 else()
-    set(nm_args -D --defined-only)
-    set(prefix "dpdf_")
+    set(command "${NM}" -D --defined-only "${LIBRARY}")
     # Linker-defined symbols some toolchains leave in the dynamic table.
     set(allowed _init _fini _edata _end __bss_start)
 endif()
 
-execute_process(COMMAND "${NM}" ${nm_args} "${LIBRARY}"
-    OUTPUT_VARIABLE listing RESULT_VARIABLE result)
+execute_process(COMMAND ${command} OUTPUT_VARIABLE listing RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
-    message(FATAL_ERROR "${NM} failed on ${LIBRARY}")
+    message(FATAL_ERROR "${command} failed")
+endif()
+string(REPLACE "\r" "" listing "${listing}")
+if(MSVC)
+    # Keep only the export table; a DLL without exports has none.
+    if(listing MATCHES "\n *ordinal +hint +RVA +name\n(.*)\n *Summary\n")
+        set(listing "${CMAKE_MATCH_1}")
+    else()
+        set(listing "")
+    endif()
 endif()
 
 string(REPLACE "\n" ";" lines "${listing}")
 set(exported 0)
 set(foreign "")
 foreach(line IN LISTS lines)
-    if(line STREQUAL "")
+    if(line MATCHES "^[ \t]*$")
         continue()
     endif()
-    string(REGEX MATCH "[^ \t]+$" name "${line}")
+    if(line MATCHES "${name_regex}")
+        set(name "${CMAKE_MATCH_1}")
+    else()
+        set(name "${line}")
+    endif()
     string(FIND "${name}" "${prefix}" at)
     if(at EQUAL 0)
         math(EXPR exported "${exported} + 1")

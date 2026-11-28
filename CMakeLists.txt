@@ -356,7 +356,8 @@ if(DOCLING_PDF_BUILD_C_API)
     set_tests_properties(c_consumer_comma_locale PROPERTIES
         TIMEOUT 120 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=;LC_ALL=de_DE.UTF-8")
     add_test(NAME check_exports
-        COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DAPPLE=${APPLE} -DLIBRARY=$<TARGET_FILE:docling_pdf>
+        COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DAPPLE=${APPLE} -DMSVC=${MSVC} "-DLINKER=${CMAKE_LINKER}"
+                -DLIBRARY=$<TARGET_FILE:docling_pdf>
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/c/check_exports.cmake")
     set_tests_properties(check_exports PROPERTIES TIMEOUT 60)
 
