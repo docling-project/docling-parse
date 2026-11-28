@@ -1,7 +1,7 @@
 # docling-pdf API specification
 
 **Status: UNFROZEN until step 4a. ABI version 0.** This file is the one list of the public surface (plan §3).
-The C header (`include/docling_pdf.h`), the C++ SDK (step 3b.2), the Python stubs (3c) and the Rust crate (4a)
+The C header (`include/docling_pdf.h`), the C++ SDK (`include/docling_pdf.hpp`), the Python stubs (3c) and the Rust crate (4a)
 are checked against it in review. Step 3b covers the vertical slice of plan §14 "3b"; §11 lists what is not
 specified yet.
 
@@ -33,7 +33,8 @@ Each entry has one row per language. Columns not yet built say so.
 
 - A page, table or image outlives the run, parser and source it came from.
 - A binding that exports a view retains its owner for the view's lifetime. `close()` on a wrapper releases
-  only that wrapper's reference; later calls on it fail with `CLOSED` (3b.2, C++).
+  only that wrapper's reference; later calls on it fail with `CLOSED` (C++: every wrapper; a moved-from
+  wrapper is closed too).
 
 ### 1.3 Errors
 
@@ -46,7 +47,7 @@ error the caller releases with `dpdf_error_release`; on success `*err` is NULL. 
 allocated, the status is still returned and `*err` is NULL. A few getters that can fail only on a NULL
 argument have no `err` parameter.
 
-| Code | Name | Category | C++ `ErrorCategory` (3b.2) | Python (3c) |
+| Code | Name | Category | C++ `ErrorCategory` | Python (3c) |
 |---:|---|---|---|---|
 | 0 | `DPDF_OK` | — | — | — |
 | 1 | `DPDF_ERR_PASSWORD` | load: encrypted, password missing or wrong | `password` | 3c |
@@ -54,17 +55,22 @@ argument have no `err` parameter.
 | 3 | `DPDF_ERR_UNSUPPORTED` | load: a feature the reader does not implement | `unsupported` | 3c |
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | 3c |
 | 5 | `DPDF_ERR_UNKNOWN` | load or page failure without a finer category | `unknown` | 3c |
-| 10 | `DPDF_ERR_INVALID_EDIT` | reserved (4e) | | |
-| 11 | `DPDF_ERR_STALE_HANDLE` | reserved (4e) | | |
-| 12 | `DPDF_ERR_WRITE` | reserved (4e) | | |
+| 10 | `DPDF_ERR_INVALID_EDIT` | reserved (4e) | `invalid_edit` | |
+| 11 | `DPDF_ERR_STALE_HANDLE` | reserved (4e) | `stale_handle` | |
+| 12 | `DPDF_ERR_WRITE` | reserved (4e) | `write` | |
 | 20 | `DPDF_ERR_INVALID_ARGUMENT` | a NULL, out-of-range or ill-timed argument | `invalid_argument` | 3c |
 | 21 | `DPDF_ERR_MISSING_CONTENT` | the content was not produced (e.g. render on a non-renderable page) | `missing_content` | 3c |
 | 22 | `DPDF_ERR_CLOSED` | a call on a closed wrapper (SDK and bindings) | `closed` | 3c |
-| 23 | `DPDF_ERR_CANCELLED` | reserved (4a) | | |
+| 23 | `DPDF_ERR_CANCELLED` | reserved (4a) | `cancelled` | |
 | 24 | `DPDF_ERR_FATAL` | the run failed outside a page; it is over | `fatal` | 3c |
 | 25 | `DPDF_ERR_INTERNAL` | anything unclassified, including out of memory | `internal` | 3c |
 
 An error carries a category (its status code), a UTF-8 message, and a page number when it names a page.
+
+**C++.** Every non-OK status becomes one exception type, `docling_pdf::Error : std::exception`, with
+`category()` (`ErrorCategory`, the codes above), `what()` (the message) and `std::optional<int> page_number()`.
+Per-category types and their names are settled with Python's error classes in 4a. The SDK converts on its own
+side: no exception crosses the library boundary.
 
 **3b limits.** A page error has category `UNKNOWN` and the 1-based page number. Its message is the engine's
 and names the **0-based** page ("Error decoding page 0 of …"); 4a rewrites it (plan §10).
@@ -102,25 +108,47 @@ UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data,
   `dpdf_set_resources_dir`, the `DOCLING_PDF_RESOURCES` environment variable, `pdf_resources` beside the loaded
   library. It is read once, when the first parser is created.
 
+### 1.8 C++ SDK
+
+`include/docling_pdf.hpp`, namespace `docling_pdf`, C++20, header-only over `docling_pdf.h` and the standard
+library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
+
+- **Wrappers.** `Source`, `Page`, `CellTable`, `ShapeTable` (both a `Table`) and `Image`: copy = retain,
+  destructor = release. `Parser` and `Run` are move-only. Every wrapper has `close()` and `is_closed()`
+  (§1.2).
+- **Views.** `Column<T>` (`T` = `double`, `std::int32_t`, `std::uint8_t`), `TextColumn` (rows are
+  `std::string_view`) and `SpanColumn<double>` (rows are `std::span<const double>`) **retain their owner**:
+  a view stays valid after every wrapper is gone. A view is indexed (`[i]` unchecked, `at(i)` throws
+  `invalid_argument`), has `size()` and `stride()`, and is a range with a random-access iterator that
+  advances by `stride` bytes. `as_span()` exists only for scalar columns and only when `is_contiguous()`
+  (`stride == sizeof(T)`); on a strided column it throws `invalid_argument`. Image pixels are a contiguous
+  `Column<std::uint8_t>`.
+- **ABI check.** The first call that creates a source or parser, or sets process state, compares
+  `dpdf_abi_version()` with `DPDF_ABI_VERSION` and throws `internal` on a mismatch.
+- **Run.** `for (const PageResult& r : run)` yields every result once; `next()` returns
+  `std::optional<PageResult>`, empty at `DONE`. A fatal run throws `Error(fatal)` from `next()` and from the
+  iterator's increment. A `PageResult` is true for a page; `page()` throws the page's error otherwise;
+  `error()`, `document()` (`DocumentId`), `page_number()` (1-based).
+
 ## 2. Library
 
-| C | C++ (3b.2) | Python (3c) | Rust (4a) | Parameters | Errors |
+| C | C++ | Python (3c) | Rust (4a) | Parameters | Errors |
 |---|---|---|---|---|---|
-| `uint32_t dpdf_abi_version(void)` | | | | — | — |
-| `dpdf_set_log_level(int32_t level, err)` | | | | `DPDF_LOG_INFO 0`, `_WARNING 1`, `_ERROR 2`, `_FATAL 3` | `INVALID_ARGUMENT` (unknown level) |
-| `dpdf_set_resources_dir(const char* utf8_path, err)` | | | | an existing directory | `INVALID_ARGUMENT` (NULL; or a parser was already created: the assets are loaded once per process), `IO` (not a directory) |
+| `uint32_t dpdf_abi_version(void)` | `std::uint32_t abi_version()` | | | — | — |
+| `dpdf_set_log_level(int32_t level, err)` | `void set_log_level(LogLevel)` (`info`, `warning`, `error`, `fatal`) | | | `DPDF_LOG_INFO 0`, `_WARNING 1`, `_ERROR 2`, `_FATAL 3` | `INVALID_ARGUMENT` (unknown level) |
+| `dpdf_set_resources_dir(const char* utf8_path, err)` | `void set_resources_dir(const std::string& utf8_path)` | | | an existing directory | `INVALID_ARGUMENT` (NULL; or a parser was already created: the assets are loaded once per process), `IO` (not a directory) |
 
 The log level is a plain process-global value that worker threads read; setting it while parsers run is a
 benign race (backlog B8), so set it at startup.
 
 ## 3. Error
 
-| C | Parameters | Returns |
+| C | C++ (`Error`) | Returns |
 |---|---|---|
-| `dpdf_status dpdf_error_category(const dpdf_error_t*)` | — | the status code; `INVALID_ARGUMENT` for NULL |
-| `const char* dpdf_error_message(const dpdf_error_t*)` | — | UTF-8, NUL-terminated, valid until release; `""` for NULL |
-| `dpdf_error_page_number(const dpdf_error_t*, bool* has_page, int32_t* page_number)` | — | the 1-based page when `has_page`; `INVALID_ARGUMENT` for NULL |
-| `void dpdf_error_release(dpdf_error_t*)` | — | — |
+| `dpdf_status dpdf_error_category(const dpdf_error_t*)` | `ErrorCategory category()` | the status code; `INVALID_ARGUMENT` for NULL |
+| `const char* dpdf_error_message(const dpdf_error_t*)` | `const char* what()` | UTF-8, NUL-terminated, valid until release; `""` for NULL |
+| `dpdf_error_page_number(const dpdf_error_t*, bool* has_page, int32_t* page_number)` | `std::optional<int> page_number()` | the 1-based page when `has_page`; `INVALID_ARGUMENT` for NULL |
+| `void dpdf_error_release(dpdf_error_t*)` | (the SDK copies the error into the exception and releases it) | — |
 
 An error is owned by the caller alone; it has no `retain`.
 
@@ -128,22 +156,22 @@ An error is owned by the caller alone; it has no `retain`.
 
 Immutable input bytes and an optional password.
 
-| C | Parameters | Errors | Lifetime |
-|---|---|---|---|
-| `dpdf_source_from_file(const char* utf8_path, const char* password_or_null, dpdf_source_t** out, err)` | the file is read once, now | `IO` (missing or unreadable), `INVALID_ARGUMENT` (NULL) | — |
-| `dpdf_source_from_bytes(const void* data, size_t size, const char* password_or_null, dpdf_source_t** out, err)` | the bytes are copied once, now; the caller's buffer may go afterwards | `INVALID_ARGUMENT` (NULL, `size == 0`) | — |
-| `dpdf_source_retain` / `dpdf_source_release` | | | Every parser that loads the source shares its bytes; the source may be released after the load. |
+| C | C++ (`Source`) | Parameters | Errors | Lifetime |
+|---|---|---|---|---|
+| `dpdf_source_from_file(const char* utf8_path, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_file(const std::string& utf8_path, const std::optional<std::string>& password = {})` | the file is read once, now | `IO` (missing or unreadable), `INVALID_ARGUMENT` (NULL) | — |
+| `dpdf_source_from_bytes(const void* data, size_t size, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_bytes(std::span<const std::byte>, const std::optional<std::string>& password = {})` | the bytes are copied once, now; the caller's buffer may go afterwards | `INVALID_ARGUMENT` (NULL, `size == 0`) | — |
+| `dpdf_source_retain` / `dpdf_source_release` | copy / destructor, `close()` | | | Every parser that loads the source shares its bytes; the source may be released after the load. |
 
 The password is passed to the PDF reader unchanged.
 
 ## 5. Parser
 
-| C | Parameters | Errors |
-|---|---|---|
-| `dpdf_parser_create(int32_t threads, int32_t max_pending_results, bool renderable, dpdf_parser_t** out, err)` | `threads ≥ 1` workers; at most `max_pending_results ≥ 1` finished pages wait for the consumer; `renderable` keeps what `dpdf_page_render` needs (embedded font programs) | `INVALID_ARGUMENT` (`threads < 1`, `max_pending_results < 1`), `IO` (asset folder missing) |
-| `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | returns the document id | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (after the run was created) |
-| `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | | `INVALID_ARGUMENT` (unknown doc) |
-| `dpdf_parser_retain` / `dpdf_parser_release` | | The last release stops and joins the workers. A run retains its parser. |
+| C | C++ (`Parser`, move-only) | Parameters | Errors |
+|---|---|---|---|
+| `dpdf_parser_create(int32_t threads, int32_t max_pending_results, bool renderable, dpdf_parser_t** out, err)` | `explicit Parser(const ParserOptions& = {})`; `ParserOptions{int threads = 4; int max_pending_results = 32; bool renderable = false;}` (today's Python defaults) | `threads ≥ 1` workers; at most `max_pending_results ≥ 1` finished pages wait for the consumer; `renderable` keeps what `dpdf_page_render` needs (embedded font programs) | `INVALID_ARGUMENT` (`threads < 1`, `max_pending_results < 1`), `IO` (asset folder missing) |
+| `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | `DocumentId load(const Source&)` | returns the document id | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (after the run was created) |
+| `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | `int page_count(DocumentId)` | | `INVALID_ARGUMENT` (unknown doc) |
+| `dpdf_parser_retain` / `dpdf_parser_release` | destructor, `close()` | | The last release stops and joins the workers. A run retains its parser. |
 
 The decode options are fixed in 3b: the engine defaults, with word and line cells created. Per-request options
 come in 4a.
@@ -153,12 +181,12 @@ come in 4a.
 One run per parser in 3b. It covers every page of every loaded document; selection, cancel and unload come
 in 4a.
 
-| C | Parameters | Errors |
-|---|---|---|
-| `dpdf_run_create(dpdf_parser_t*, dpdf_run_t** out, err)` | starts the workers; retains the parser | `INVALID_ARGUMENT` (a second run), `FATAL` |
-| `dpdf_run_total(const dpdf_run_t*, int64_t* total)` | pages the run will deliver | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_run_next(dpdf_run_t*, int32_t* state, uint64_t* doc, int32_t* page_number, dpdf_page_t** page, err)` | blocks for the next result; single consumer | see below |
-| `dpdf_run_retain` / `dpdf_run_release` | | |
+| C | C++ (`Run`, move-only) | Parameters | Errors |
+|---|---|---|---|
+| `dpdf_run_create(dpdf_parser_t*, dpdf_run_t** out, err)` | `Run Parser::run()` | starts the workers; retains the parser | `INVALID_ARGUMENT` (a second run), `FATAL` |
+| `dpdf_run_total(const dpdf_run_t*, int64_t* total)` | `std::int64_t total()` | pages the run will deliver | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_run_next(dpdf_run_t*, int32_t* state, uint64_t* doc, int32_t* page_number, dpdf_page_t** page, err)` | `std::optional<PageResult> next()`; `begin()`/`end()` | blocks for the next result; single consumer | see below |
+| `dpdf_run_retain` / `dpdf_run_release` | destructor, `close()` | | |
 
 `state` after `dpdf_run_next`:
 
@@ -173,14 +201,14 @@ Pages arrive in completion order; with `threads = 1` that is document order.
 
 ## 7. Page
 
-| C | Parameters | Errors |
-|---|---|---|
-| `dpdf_page_number(const dpdf_page_t*, int32_t*)` | 1-based | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_page_is_renderable(const dpdf_page_t*, bool*)` | the parser's `renderable` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the cells were not created) |
-| `dpdf_page_render(const dpdf_page_t*, double scale, dpdf_image_t** out, err)` | `scale` in multiples of 72 ppi | `INVALID_ARGUMENT` (`scale` not finite or ≤ 0), `MISSING_CONTENT` (not renderable) |
-| `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | a box in the cell frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits) |
-| `dpdf_page_retain` / `dpdf_page_release` | | |
+| C | C++ (`Page`) | Parameters | Errors |
+|---|---|---|---|
+| `dpdf_page_number(const dpdf_page_t*, int32_t*)` | `int number()` | 1-based | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_page_is_renderable(const dpdf_page_t*, bool*)` | `bool is_renderable()` | the parser's `renderable` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `CellTable cells(CellKind)` (`char_cells`, `word_cells`, `line_cells`); `ShapeTable shapes()` | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the cells were not created) |
+| `dpdf_page_render(const dpdf_page_t*, double scale, dpdf_image_t** out, err)` | `Image render(double scale)` | `scale` in multiples of 72 ppi | `INVALID_ARGUMENT` (`scale` not finite or ≤ 0), `MISSING_CONTENT` (not renderable) |
+| `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | `bool intersects(const Rect&, ContentMask)`; `Rect{x0, y0, x1, y1}`; `ContentMask::chars`, `shapes`, `bitmaps`, combined with `\|` | a box in the cell frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits) |
+| `dpdf_page_retain` / `dpdf_page_release` | copy / destructor, `close()` | | |
 
 ## 8. Tables and columns
 
@@ -207,43 +235,43 @@ copied.
 | `DPDF_DTYPE_SPAN_UTF8` | 4 | `dpdf_span_t` over UTF-8 bytes |
 | `DPDF_DTYPE_SPAN_F64` | 5 | `dpdf_span_t` over `double`s |
 
-| C | Errors |
-|---|---|
-| `dpdf_table_row_count(const dpdf_table_t*, int64_t* rows)` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_table_column(const dpdf_table_t*, const char* field, dpdf_column_t* out, err)` | `INVALID_ARGUMENT` (unknown field for the kind) |
-| `dpdf_table_retain` / `dpdf_table_release` | |
+| C | C++ (`Table`, `CellTable`, `ShapeTable`) | Errors |
+|---|---|---|
+| `dpdf_table_row_count(const dpdf_table_t*, int64_t* rows)` | `std::size_t size()` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_table_column(const dpdf_table_t*, const char* field, dpdf_column_t* out, err)` | `template<T> Column<T> column(const std::string& field)`; the typed accessors below | `INVALID_ARGUMENT` (unknown field for the kind; C++ also: `T` does not match the dtype) |
+| `dpdf_table_retain` / `dpdf_table_release` | copy / destructor, `close()`; every view retains its table | |
 
 ### 8.1 Cells (`CHAR_CELLS`, `WORD_CELLS`, `LINE_CELLS`)
 
-| Field | dtype | Meaning | Since |
-|---|---|---|---|
-| `r_x0`, `r_y0` … `r_x3`, `r_y3` | F64 | the four corners of the cell's quadrilateral, in PDF points, in the page frame (origin bottom-left of the page boundary, after `/Rotate`) | 3b |
-| `rendering_mode` | I32 | the PDF text rendering mode (0–7); −1 when the content stream never set one (`Tr`) | 3b |
-| `left_to_right` | U8 | 1 for left-to-right text | 3b |
-| `text` | SPAN_UTF8 | the cell text | 3b |
+| Field | dtype | C++ (`CellTable`) | Meaning | Since |
+|---|---|---|---|---|
+| `r_x0`, `r_y0` … `r_x3`, `r_y3` | F64 | `Column<double> r_x0()` … `r_y3()` | the four corners of the cell's quadrilateral, in PDF points, in the page frame (origin bottom-left of the page boundary, after `/Rotate`) | 3b |
+| `rendering_mode` | I32 | `Column<std::int32_t> rendering_mode()` | the PDF text rendering mode (0–7); −1 when the content stream never set one (`Tr`) | 3b |
+| `left_to_right` | U8 | `Column<std::uint8_t> left_to_right()` | 1 for left-to-right text | 3b |
+| `text` | SPAN_UTF8 | `TextColumn text()` | the cell text | 3b |
 
 ### 8.2 Shapes (`SHAPES`)
 
 One row per flattened subpath.
 
-| Field | dtype | Meaning | Since |
-|---|---|---|---|
-| `x`, `y` | SPAN_F64 | the subpath's point coordinates, in the page frame | 3b |
+| Field | dtype | C++ (`ShapeTable`) | Meaning | Since |
+|---|---|---|---|---|
+| `x`, `y` | SPAN_F64 | `SpanColumn<double> x()`, `y()` | the subpath's point coordinates, in the page frame | 3b |
 
 ## 9. Image
 
-| C | Parameters | Errors |
-|---|---|---|
-| `dpdf_image_info(const dpdf_image_t*, int32_t* width, int32_t* height, int64_t* stride, int32_t* format)` | `format` is `DPDF_PIXEL_RGBA8` (1): 8-bit RGBA, straight alpha, rows top to bottom in display orientation, `stride = width * 4` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_image_pixels(const dpdf_image_t*, const uint8_t** data, size_t* size)` | `size = stride * height`; valid while the image is retained | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_image_retain` / `dpdf_image_release` | | |
+| C | C++ (`Image`) | Parameters | Errors |
+|---|---|---|---|
+| `dpdf_image_info(const dpdf_image_t*, int32_t* width, int32_t* height, int64_t* stride, int32_t* format)` | `int width()`, `int height()`, `std::int64_t stride()`, `PixelFormat format()` (`rgba8`) | `format` is `DPDF_PIXEL_RGBA8` (1): 8-bit RGBA, straight alpha, rows top to bottom in display orientation, `stride = width * 4` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_image_pixels(const dpdf_image_t*, const uint8_t** data, size_t* size)` | `Column<std::uint8_t> pixels()` (contiguous: `as_span()`) | `size = stride * height`; valid while the image is retained | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_image_retain` / `dpdf_image_release` | copy / destructor, `close()` | | |
 
 An image is independent of its page.
 
 ## 10. Conformance
 
-`tests/conformance/slice.tsv` runs through every language (C now: `tests/c/c_consumer.c`; C++ 3b.2; Python
-3c; Rust 4a). Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
+`tests/conformance/slice.tsv` runs through every language (C: `tests/c/c_consumer.c`; C++: `tests/cpp/test_sdk_conformance.cpp`;
+Python 3c; Rust 4a). Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
 black rectangle and a stroked line; page 2 `/Rotate 90` with one word) and `not_a_pdf.bin`, written by
 `make_fixtures.py`.
 
@@ -271,7 +299,10 @@ within a field, values are separated by spaces or commas. Numbers use `.` and ar
 | `render` | page, scale | width, height, stride | image layout |
 | `pixel` | page, scale, x, y | r, g, b, a | one pixel (no cross-platform image hash) |
 | `render_unrenderable` | page, scale | status | `renderable = false` gives `missing_content` |
-| `view_after_release` | page, table, field | the field and text of row 0 | a column stays valid after its page, run, parser and source are released, while its table is retained |
+| `view_after_release` | page, table, field | the field and text of row 0 | a column stays valid after its page, run, parser and source are released, while its table is retained. C++: the column, the text column and the page's render pixels, read in full after `close()` and every wrapper is gone |
+
+C++ also runs `closed` (no row): calls on a closed or moved-from wrapper throw `closed`, while copies and
+views stay valid.
 
 Tables are `char`, `word`, `line`, `shapes`. Tolerances are absolute.
 
