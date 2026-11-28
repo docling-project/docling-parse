@@ -33,6 +33,16 @@ static_assert(std::random_access_iterator<dp::TextColumn::iterator>);
 static_assert(std::input_iterator<dp::Run::iterator>);
 static_assert(not std::is_copy_constructible_v<dp::Parser> and not std::is_copy_constructible_v<dp::Run>);
 
+// Borrowed views (a span, a string_view or span row, an iterator) cannot come from a temporary owner;
+// a scalar row is a copy and may.
+template<typename C> concept span_from_temporary = requires { std::declval<C>().as_span(); };
+template<typename C> concept row_from_temporary = requires { std::declval<C>()[0]; };
+template<typename C> concept iterator_from_temporary = requires { std::declval<C>().begin(); };
+static_assert(not span_from_temporary<dp::Column<std::uint8_t>> and span_from_temporary<const dp::Column<std::uint8_t>&>);
+static_assert(not row_from_temporary<dp::TextColumn> and not row_from_temporary<dp::SpanColumn<double>>);
+static_assert(row_from_temporary<dp::Column<double>> and row_from_temporary<const dp::TextColumn&>);
+static_assert(not iterator_from_temporary<dp::Column<double>> and not iterator_from_temporary<dp::Run>);
+
 namespace
 {
   struct row_t
@@ -372,9 +382,15 @@ namespace
         auto col = table.column<double>(r.args[2]);
         auto text = table.text();
         auto px = page.render(1.0).pixels();
+        auto xs = page.shapes().x();
         const std::uint64_t reference = checksum(px);
         std::vector<double> col_before(col.begin(), col.end());
         std::vector<std::string> text_before(text.begin(), text.end());
+        // borrowed from the retained columns, read after the release below
+        const std::span<const std::uint8_t> px_span = px.as_span();
+        const std::string_view text0 = text[0];
+        const std::span<const double> xs0 = xs[0];
+        const std::vector<double> xs0_before(xs0.begin(), xs0.end());
 
         page.close();
         expect_status(r, "closed", [&] { (void)page.number(); });
@@ -386,6 +402,11 @@ namespace
         expect(r, std::equal(col.begin(), col.end(), col_before.begin(), col_before.end()), "column after release");
         expect(r, std::equal(text.begin(), text.end(), text_before.begin(), text_before.end()), "text after release");
         expect(r, checksum(px) == reference, "pixels after release");
+        expect(r, std::accumulate(px_span.begin(), px_span.end(), std::uint64_t(0),
+                                  [](std::uint64_t h, std::uint8_t b) { return h * 1099511628211ull ^ b; }) == reference,
+               "pixel span after release");
+        expect(r, text0 == r.exp[1], "text row after release");
+        expect(r, std::equal(xs0.begin(), xs0.end(), xs0_before.begin(), xs0_before.end()), "shape row after release");
       }
     else { fail(r, "unknown verb"); }
   }
@@ -420,6 +441,23 @@ namespace
     dp::Run run = std::move(d.run);
     run.close();
     expect_status(r, "closed", [&] { (void)run.next(); });
+  }
+
+  // The native message survives the SDK (a by-value `err` read before the call loses it).
+  void message_case()
+  {
+    row_t r;
+    r.verb = "native message";
+    try
+      {
+        dp::Parser parser({.threads = 0});
+        fail(r, "no error");
+      }
+    catch(const dp::Error& e)
+      {
+        expect(r, e.category() == dp::ErrorCategory::invalid_argument and std::string(e.what()) == "threads must be >= 1",
+               std::string("got: ") + e.what());
+      }
   }
 }
 
@@ -460,6 +498,7 @@ int main(int argc, char** argv)
   try
     {
       closed_case();
+      message_case();
     }
   catch(const dp::Error& e)
     {

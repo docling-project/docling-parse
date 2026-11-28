@@ -146,10 +146,12 @@ static const char* status_name(dpdf_status s)
     }
 }
 
-/* Compares a status with the row's expected name; the error must agree with it. */
-static void expect_status(const row_t* r, dpdf_status s, dpdf_error_t* err)
+/* Compares a status with the row's expected name; the error must agree with it.
+   `errp`, not the error: read here, after the call that fills it (argument order is unspecified). */
+static void expect_status(const row_t* r, dpdf_status s, dpdf_error_t** errp)
 {
     char msg[512];
+    dpdf_error_t* err = *errp;
     if (strcmp(status_name(s), r->exp[0]) != 0) {
         snprintf(msg, sizeof msg, "status %s, expected %s (%s)", status_name(s), r->exp[0],
                  err ? dpdf_error_message(err) : "no error");
@@ -161,9 +163,10 @@ static void expect_status(const row_t* r, dpdf_status s, dpdf_error_t* err)
     dpdf_error_release(err);
 }
 
-static int ok(const row_t* r, dpdf_status s, dpdf_error_t* err, const char* call)
+static int ok(const row_t* r, dpdf_status s, dpdf_error_t** errp, const char* call)
 {
     char msg[512];
+    dpdf_error_t* err = errp ? *errp : NULL; /* NULL: a call without err */
     if (s == DPDF_OK) {
         return 1;
     }
@@ -226,10 +229,10 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, doc_t* d)
     dpdf_error_t* err = NULL;
     memset(d, 0, sizeof *d);
     fixture_path(r, path, sizeof path);
-    if (!ok(r, dpdf_source_from_file(path, NULL, &d->source, &err), err, "source_from_file") ||
-        !ok(r, dpdf_parser_create(threads, 4, renderable, &d->parser, &err), err, "parser_create") ||
-        !ok(r, dpdf_parser_load(d->parser, d->source, &d->doc, &err), err, "parser_load") ||
-        !ok(r, dpdf_run_create(d->parser, &d->run, &err), err, "run_create") ||
+    if (!ok(r, dpdf_source_from_file(path, NULL, &d->source, &err), &err, "source_from_file") ||
+        !ok(r, dpdf_parser_create(threads, 4, renderable, &d->parser, &err), &err, "parser_create") ||
+        !ok(r, dpdf_parser_load(d->parser, d->source, &d->doc, &err), &err, "parser_load") ||
+        !ok(r, dpdf_run_create(d->parser, &d->run, &err), &err, "run_create") ||
         !ok(r, dpdf_run_total(d->run, &d->total), NULL, "run_total")) {
         close_doc(d);
         return 0;
@@ -238,7 +241,7 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, doc_t* d)
         int32_t state = 0, page_number = 0, number = 0;
         uint64_t doc = 0;
         dpdf_page_t* page = NULL;
-        if (!ok(r, dpdf_run_next(d->run, &state, &doc, &page_number, &page, &err), err, "run_next")) {
+        if (!ok(r, dpdf_run_next(d->run, &state, &doc, &page_number, &page, &err), &err, "run_next")) {
             close_doc(d);
             return 0;
         }
@@ -273,7 +276,7 @@ static dpdf_table_t* table_of(const row_t* r, doc_t* d)
     dpdf_error_t* err = NULL;
     dpdf_table_t* table = NULL;
     dpdf_page_t* page = page_of(r, d, 0);
-    if (page == NULL || !ok(r, dpdf_page_table(page, table_kind(r->args[1]), &table, &err), err, "page_table")) {
+    if (page == NULL || !ok(r, dpdf_page_table(page, table_kind(r->args[1]), &table, &err), &err, "page_table")) {
         return NULL;
     }
     return table;
@@ -282,7 +285,7 @@ static dpdf_table_t* table_of(const row_t* r, doc_t* d)
 static int column_of(const row_t* r, const dpdf_table_t* table, const char* field, dpdf_column_t* col)
 {
     dpdf_error_t* err = NULL;
-    return ok(r, dpdf_table_column(table, field, col, &err), err, "table_column");
+    return ok(r, dpdf_table_column(table, field, col, &err), &err, "table_column");
 }
 
 static const void* row_at(const dpdf_column_t* col, int64_t i)
@@ -305,7 +308,7 @@ static void run_row(const row_t* r)
         return;
     }
     if (strcmp(v, "log_level") == 0) {
-        expect_status(r, dpdf_set_log_level((int32_t)r->argn[0], &err), err);
+        expect_status(r, dpdf_set_log_level((int32_t)r->argn[0], &err), &err);
         return;
     }
     if (strcmp(v, "resources_dir") == 0) {
@@ -313,7 +316,7 @@ static void run_row(const row_t* r)
         dpdf_parser_t* parser = NULL;
         if (strcmp(r->args[0], "late") == 0) {
             /* after a parser exists, even the right folder is refused */
-            if (!ok(r, dpdf_parser_create(1, 1, false, &parser, &err), err, "parser_create")) {
+            if (!ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create")) {
                 return;
             }
             dpdf_parser_release(parser);
@@ -321,7 +324,7 @@ static void run_row(const row_t* r)
         } else {
             snprintf(path, sizeof path, "%s/%s", conformance_dir, r->args[0]);
         }
-        expect_status(r, dpdf_set_resources_dir(path, &err), err);
+        expect_status(r, dpdf_set_resources_dir(path, &err), &err);
         return;
     }
     if (strcmp(v, "parser_create") == 0) {
@@ -331,7 +334,7 @@ static void run_row(const row_t* r)
             row_fail(r, "out handle does not match the status");
         }
         dpdf_parser_release(parser);
-        expect_status(r, s, err);
+        expect_status(r, s, &err);
         return;
     }
     if (strcmp(v, "load_error") == 0) {
@@ -340,9 +343,9 @@ static void run_row(const row_t* r)
         dpdf_parser_t* parser = NULL;
         uint64_t doc = 0;
         fixture_path(r, path, sizeof path);
-        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), err, "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, false, &parser, &err), err, "parser_create")) {
-            expect_status(r, dpdf_parser_load(parser, source, &doc, &err), err);
+        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
+            ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create")) {
+            expect_status(r, dpdf_parser_load(parser, source, &doc, &err), &err);
         }
         dpdf_parser_release(parser);
         dpdf_source_release(source);
@@ -355,10 +358,10 @@ static void run_row(const row_t* r)
         uint64_t doc = 0;
         int32_t count = 0;
         fixture_path(r, path, sizeof path);
-        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), err, "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, false, &parser, &err), err, "parser_create") &&
-            ok(r, dpdf_parser_load(parser, source, &doc, &err), err, "parser_load") &&
-            ok(r, dpdf_parser_page_count(parser, doc, &count, &err), err, "page_count")) {
+        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
+            ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create") &&
+            ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
+            ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
             expect_near(r, count, r->expn[0], 0);
         }
         dpdf_parser_release(parser);
@@ -383,11 +386,11 @@ static void run_row(const row_t* r)
         }
         size = fread(buffer, 1, sizeof buffer, f);
         fclose(f);
-        if (ok(r, dpdf_source_from_bytes(buffer, size, NULL, &source, &err), err, "source_from_bytes")) {
+        if (ok(r, dpdf_source_from_bytes(buffer, size, NULL, &source, &err), &err, "source_from_bytes")) {
             memset(buffer, 0, size);
-            if (ok(r, dpdf_parser_create(1, 1, false, &parser, &err), err, "parser_create") &&
-                ok(r, dpdf_parser_load(parser, source, &doc, &err), err, "parser_load") &&
-                ok(r, dpdf_parser_page_count(parser, doc, &count, &err), err, "page_count")) {
+            if (ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create") &&
+                ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
+                ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
                 expect_near(r, count, r->expn[0], 0);
             }
         }
@@ -489,7 +492,7 @@ static void run_row(const row_t* r)
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;
         if (table) {
-            expect_status(r, dpdf_table_column(table, r->args[2], &col, &err), err);
+            expect_status(r, dpdf_table_column(table, r->args[2], &col, &err), &err);
         }
         dpdf_table_release(table);
     } else if (strcmp(v, "intersects") == 0) {
@@ -500,13 +503,13 @@ static void run_row(const row_t* r)
                                                             : 0u;
         bool hit = false;
         if (page && ok(r, dpdf_page_intersects(page, r->argn[2], r->argn[3], r->argn[4], r->argn[5], mask,
-                                               &hit, &err), err, "intersects")) {
+                                               &hit, &err), &err, "intersects")) {
             expect_near(r, hit ? 1 : 0, r->expn[0], 0);
         }
     } else if (strcmp(v, "render") == 0 || strcmp(v, "pixel") == 0) {
         dpdf_page_t* page = page_of(r, &d, 0);
         dpdf_image_t* image = NULL;
-        if (page && ok(r, dpdf_page_render(page, r->argn[1], &image, &err), err, "render")) {
+        if (page && ok(r, dpdf_page_render(page, r->argn[1], &image, &err), &err, "render")) {
             int32_t w = 0, h = 0, format = 0;
             int64_t stride = 0;
             const uint8_t* px = NULL;
@@ -539,7 +542,7 @@ static void run_row(const row_t* r)
             if (dpdf_page_is_renderable(page, &renderable) != DPDF_OK || renderable) {
                 row_fail(r, "is_renderable");
             }
-            expect_status(r, dpdf_page_render(page, r->argn[1], &image, &err), err);
+            expect_status(r, dpdf_page_render(page, r->argn[1], &image, &err), &err);
         }
         dpdf_image_release(image);
     } else if (strcmp(v, "view_after_release") == 0) {

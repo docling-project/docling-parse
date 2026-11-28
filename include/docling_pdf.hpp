@@ -76,7 +76,8 @@ namespace docling_pdf
                    has_page ? std::optional<int>(page) : std::nullopt);
     }
 
-    inline void check(dpdf_status status, dpdf_error_t* err = nullptr)
+    // `err` by reference: read in the body, after the native call that fills it (argument order is unspecified).
+    inline void check(dpdf_status status, dpdf_error_t* const& err = nullptr)
     {
       if(status != DPDF_OK) { throw take_error(status, err); }
       dpdf_error_release(err);
@@ -256,16 +257,23 @@ namespace docling_pdf
     bool empty() const noexcept { return d_.length == 0; }
     std::int64_t stride() const noexcept { return d_.stride; }
 
+    // A string_view or span row borrows from this column, so none from a temporary column.
+    static constexpr bool borrows_rows = not std::is_arithmetic_v<T>;
+
     // Unchecked, as for std::vector.
-    T operator[](std::int64_t i) const { return traits::read(static_cast<const char*>(d_.data) + i * d_.stride); }
-    T at(std::int64_t i) const
+    T operator[](std::int64_t i) const& { return traits::read(static_cast<const char*>(d_.data) + i * d_.stride); }
+    T operator[](std::int64_t i) const&& requires borrows_rows = delete;
+    T at(std::int64_t i) const&& requires borrows_rows = delete;
+    T at(std::int64_t i) const&
     {
       if(i < 0 or i >= d_.length) { throw Error(ErrorCategory::invalid_argument, "row out of range"); }
       return (*this)[i];
     }
 
-    iterator begin() const { return iterator(this, 0); }
-    iterator end() const { return iterator(this, d_.length); }
+    iterator begin() const& { return iterator(this, 0); }
+    iterator end() const& { return iterator(this, d_.length); }
+    iterator begin() const&& = delete; // the iterator points at this column
+    iterator end() const&& = delete;
 
     // Plan §4: a std::span only where the descriptor is contiguous.
     bool is_contiguous() const noexcept
@@ -273,7 +281,8 @@ namespace docling_pdf
     {
       return d_.stride == static_cast<std::int64_t>(sizeof(T));
     }
-    std::span<const T> as_span() const
+    std::span<const T> as_span() const&& = delete; // borrowed: keep the column
+    std::span<const T> as_span() const&
       requires std::is_arithmetic_v<T>
     {
       if(not is_contiguous()) { throw Error(ErrorCategory::invalid_argument, "the column is strided, not contiguous"); }
@@ -585,7 +594,8 @@ namespace docling_pdf
       std::optional<PageResult> current_;
     };
 
-    iterator begin() { return iterator(this); }
+    iterator begin() & { return iterator(this); }
+    iterator begin() && = delete; // the iterator points at this run
     iterator end() { return iterator(); }
   };
 

@@ -118,11 +118,16 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
   (§1.2).
 - **Views.** `Column<T>` (`T` = `double`, `std::int32_t`, `std::uint8_t`), `TextColumn` (rows are
   `std::string_view`) and `SpanColumn<double>` (rows are `std::span<const double>`) **retain their owner**:
-  a view stays valid after every wrapper is gone. A view is indexed (`[i]` unchecked, `at(i)` throws
+  a column stays valid after every wrapper is gone. A column is indexed (`[i]` unchecked, `at(i)` throws
   `invalid_argument`), has `size()` and `stride()`, and is a range with a random-access iterator that
   advances by `stride` bytes. `as_span()` exists only for scalar columns and only when `is_contiguous()`
   (`stride == sizeof(T)`); on a strided column it throws `invalid_argument`. Image pixels are a contiguous
   `Column<std::uint8_t>`.
+- **Borrows.** A `std::string_view` or `std::span` row, `as_span()` and a column's iterators borrow from
+  the column object and are valid while it lives (plan §3 rule 2); a `Run` iterator borrows from its run.
+  None of them can be taken from a temporary (the `&&` overloads are deleted), so
+  `page.render(1.0).pixels().as_span()` does not compile: keep the column first. A scalar row is a copy
+  and may come from a temporary.
 - **ABI check.** The first call that creates a source or parser, or sets process state, compares
   `dpdf_abi_version()` with `DPDF_ABI_VERSION` and throws `internal` on a mismatch.
 - **Run.** `for (const PageResult& r : run)` yields every result once; `next()` returns
