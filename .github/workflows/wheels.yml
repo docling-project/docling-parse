@@ -302,8 +302,10 @@ jobs:
           CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
           # /MD links MSVCP140.dll, which CPython does not ship: delvewheel copies it into
           # docling_pdf.libs/ (vcruntime140*.dll come with CPython and stay out).
+          # docling_pdf.dll stays beside its assets (--ignore-existing: _native finds it in
+          # the wheel, unmoved); --with-mangle still rewrites its MSVCP140 import.
           CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel==1.13.3"
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair -w {dest_dir} {wheel}"
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair --ignore-existing --with-mangle -w {dest_dir} {wheel}"
           CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
           BUILD_THREADS: 4
           ASM_NASM: "C:/nasm/nasm.exe"
