@@ -38,6 +38,13 @@ namespace
     "regression/14911938403731335361-1.pdf",
   };
 
+  // No slice page is rotated or has its crop box off the origin, so their page frame is the identity. These two
+  // are, with the crop box as the file holds it (qpdf): the frame must map it onto [0, 0, width, height].
+  const std::vector<std::pair<std::string, std::array<double, 4>>> frame_pages = {
+    {"regression/3b2181f5-2213-44d1-8ae8-a7c4cdedbe2d-51.pdf", {0, 0, 841.92, 595.2}},  // /Rotate 270
+    {"regression/rotated_text_01.pdf", {122.727, 328.366, 490.906, 749.728}},
+  };
+
   // The JPEG of 71fcd26c is reduced at scale 1; the finer render reaches its redecoder.
   constexpr float eager_scale = 1.0f;
   constexpr float finer_scale = 2.0f;
@@ -288,6 +295,24 @@ namespace
     return {counted_snapshot(*page), covered(*page)};
   }
 
+  // The page frame (angle, delta, origin) is not readable from the decoder, so check it against the file.
+  void check_page_frame(const std::filesystem::path& path, const std::array<double, 4>& crop_in_file)
+  {
+    std::optional<std::string> password;
+    auto document = std::make_unique<pdflib::pdf_decoder<pdflib::DOCUMENT>>();
+    require(document->process_document_from_bytesio(read_file(path), password), "load " + path.string());
+    auto decoder = document->make_thread_safe_page_decoder(0, false);
+    decoder->decode_page(pdflib::decode_config{});
+    auto page = decoder->finalize();
+    const auto crop = page->get_page_dimension().get_crop_bbox();
+    const auto [ax, ay] = page->to_page_frame_point(crop_in_file[0], crop_in_file[1]);
+    const auto [bx, by] = page->to_page_frame_point(crop_in_file[2], crop_in_file[3]);
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    require(near(std::min(ax, bx), 0) and near(std::min(ay, by), 0) and near(std::max(ax, bx), crop[2] - crop[0])
+              and near(std::max(ay, by), crop[3] - crop[1]),
+            path.string() + ": finalize() did not move the page frame");
+  }
+
   // decode -> finalize -> destroy everything else; the caller does the first read.
   std::shared_ptr<pdflib::page_storage> direct_route(const std::filesystem::path& path)
   {
@@ -354,7 +379,9 @@ int main(int argc, char** argv)
 {
   require(argc == 2, "usage: page_finalization <tests/data>");
   const std::filesystem::path data = argv[1];
-  for(const auto& page : slice_pages)
+  std::vector<std::string> pages = slice_pages;
+  for(const auto& [page, crop] : frame_pages) { pages.push_back(page); }
+  for(const auto& page : pages)
     {
       if(not std::filesystem::exists(data / page))
         {
@@ -392,6 +419,11 @@ int main(int argc, char** argv)
     }
 
   require(all.missing().empty(), "the slice pages do not cover:" + all.missing());
+  for(const auto& [page, crop] : frame_pages)
+    {
+      check_page_frame(data / page, crop);
+      std::cout << "ok " << page << " page frame" << std::endl;
+    }
   std::cout << "ok: " << slice_pages.size() << " pages, every feature covered" << std::endl;
   return EXIT_SUCCESS;
 }
