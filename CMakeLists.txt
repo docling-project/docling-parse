@@ -303,6 +303,10 @@ endif()
 # ***  C ABI              ***
 # ***************************
 
+# OFF configures the core and the C++ tests without looking for Python.
+# Declared before the C ABI section, whose install rules read it.
+option(DOCLING_PDF_BUILD_PYTHON "Build the pybind11 Python module (needs Python and pybind11)" ON)
+
 # libdocling_pdf: the C ABI (include/docling_pdf.h). ON since 3c: the Python
 # module docling_pdf._native links it. Its tests build with the threaded tests.
 option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI) and the C++ SDK target" ON)
@@ -389,8 +393,6 @@ endif()
 # ***  Python-binding     ***
 # ***************************
 
-# OFF configures the core and the C++ tests without looking for Python.
-option(DOCLING_PDF_BUILD_PYTHON "Build the pybind11 Python module (needs Python and pybind11)" ON)
 if(DOCLING_PDF_BUILD_PYTHON)
     # https://pybind11.readthedocs.io/en/stable/compiling.html
     # https://pybind11.readthedocs.io/en/stable/compiling.html#configuration-variables

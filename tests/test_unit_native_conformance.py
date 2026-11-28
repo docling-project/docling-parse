@@ -272,7 +272,9 @@ def test_view_after_release() -> None:
     text = page.cells(dp.CellKind.word_cells).text()
     px = page.render(1.0).pixels
     xs = page.shapes().x()
-    before = (a.tolist(), bytes(px), [x.tolist() for x in xs], np.asarray(a).copy())
+    # ASan sees tobytes()/bytes(): they copy through memcpy, which it intercepts; the
+    # loads of tolist() and NumPy are in uninstrumented code (3c.3 bite).
+    before = (a.tolist(), bytes(px), [x.tobytes() for x in xs], np.asarray(a).copy(), a.tobytes())
 
     page.close()
     with pytest.raises(dp.Error) as e:
@@ -281,9 +283,12 @@ def test_view_after_release() -> None:
     del page, d
     gc.collect()  # every PageResult, page, run, parser and source is gone
 
-    assert a.tolist() == before[0] == pytest.approx([72.0, 102.672], abs=0.01)
     assert bytes(px) == before[1]
-    assert [x.tolist() for x in xs] == before[2]
+    assert [x.tobytes() for x in xs] == before[2]
+    del px, xs  # the shape views retain the page: drop them, so only `a` holds the word cells
+    gc.collect()
+    assert a.tobytes() == before[4]
+    assert a.tolist() == before[0] == pytest.approx([72.0, 102.672], abs=0.01)
     assert np.array_equal(np.asarray(a), before[3])
     assert text == ["Hello", "world"]
     # read-only, strided, no hidden copy
