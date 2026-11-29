@@ -396,6 +396,77 @@ def test_views_keep_their_owner_alive() -> None:
     assert floats(ys[1]) == pytest.approx([400, 400], abs=0.01)
 
 
+def _heap_in_use() -> int | None:
+    """Bytes the C heap has handed out (macOS, glibc >= 2.33), else None."""
+    import ctypes
+
+    if sys.platform == "win32":
+        return None
+    libc = ctypes.CDLL(None)
+    if hasattr(libc, "malloc_zone_statistics"):
+        stats = (ctypes.c_size_t * 4)()  # blocks (padded), size_in_use, max, allocated
+        libc.malloc_zone_statistics(None, stats)
+        return int(stats[1])
+    if hasattr(libc, "mallinfo2"):
+        names = "arena ordblks smblks hblks hblkhd usmblks fsmblks uordblks fordblks keepcost"
+        fields = [(n, ctypes.c_size_t) for n in names.split()]
+        libc.mallinfo2.restype = type(
+            "mallinfo2", (ctypes.Structure,), {"_fields_": fields}
+        )
+        info = libc.mallinfo2()
+        return int(info.uordblks + info.hblkhd)
+    return None
+
+
+@pytest.mark.parametrize("how", ["close", "exit"])
+def test_closed_cell_table_releases_its_page(how: str) -> None:
+    # Row access caches owning columns in the table; closing must drop them (3c review P2).
+    if _heap_in_use() is None:
+        pytest.skip("no C heap statistics on this platform")
+    pdf_bytes = build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            content_stream(
+                "BT /F1 1 Tf " + "1 0 0 1 10 10 Tm (ab cd) Tj " * 2000 + "ET"
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]
+    )
+
+    def closed_table(keep_row: bool) -> tuple[dp.CellTable, Any]:
+        parser = dp.Parser(threads=1, max_pending_results=1)
+        parser.load(dp.Source.from_bytes(pdf_bytes))
+        result = parser.run().next()
+        assert result
+        table = result.page.cells(dp.CellKind.word_cells)
+        row = table[0]
+        if how == "close":
+            table.close()
+        else:
+            with table:
+                pass
+        return table, row if keep_row else None  # page, run, parser and source end here
+
+    def held(keep_row: bool) -> int:
+        gc.collect()
+        base = _heap_in_use()
+        table, row = closed_table(keep_row)
+        gc.collect()
+        grown = _heap_in_use() - base  # type: ignore[operator]
+        if keep_row:
+            assert row.text == "ab"  # a surviving row keeps reading its page
+        del table, row
+        return grown
+
+    held(False)  # warm-up: font and resource caches
+    with_row, without_row = held(True), held(False)
+    assert with_row > 1_000_000  # the probe sees the page
+    assert without_row < with_row / 10, (without_row, with_row)
+
+
 def test_copy_rules() -> None:
     d = _doc(CONFORMANCE / "slice.pdf")
     page = d.pages[1]

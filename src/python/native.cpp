@@ -210,6 +210,13 @@ namespace
       return {columns, i};
     }
 
+    // Hides the base close(): the cached columns co-own the page; rows taken keep their own share.
+    void close() noexcept
+    {
+      dp::CellTable::close();
+      columns.reset();
+    }
+
     mutable std::shared_ptr<const cell_columns> columns;
   };
 
@@ -390,6 +397,8 @@ NB_MODULE(_native, m)
                                     cell_iterator{&t, n});
          },
          nb::keep_alive<0, 1>())
+    .def("close", [](cell_table& t) { t.close(); }, "Releases this wrapper's reference; later calls raise Error(closed).")
+    .def("__exit__", [](cell_table& t, nb::args) { t.close(); })
     .def("__copy__", [](const cell_table& t) { return t; })
     .def("__deepcopy__", [](const cell_table& t, nb::handle) { return t; }, nb::arg("memo"));
 

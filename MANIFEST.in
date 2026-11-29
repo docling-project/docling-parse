@@ -6,6 +6,7 @@ include LICENSE
 
 recursive-include app *
 recursive-include cmake *
+recursive-include include *.h *.hpp
 recursive-include src *
 recursive-include tests *
 prune tests/data
