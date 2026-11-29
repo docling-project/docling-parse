@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L42; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28), the step log, the open
+   (L1–L58; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L43**, next question **Q18**.
+   its date, reasoning, and source. Continue the numbering: next decision **L59**, next question **Q18**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -158,12 +158,13 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to 2e are **approved** (see the step log; 2e's CI exit parts are pending Q16). Version 8.0.0 (L21). `main` is at the 2e
-approval commit or later, tree clean. Start **step 3a, baseline and Page finalization (parser path)** (plan §14 "3a", §8),
-**only after the user's go**.
+Steps 0 to 3c are **approved** (see the step log; CI exit parts pending Q16). `main` is at the 3c approval commit or later,
+tree clean. Each of 3a, 3b and 3c started with a read-only scoping pass (`review/step3x-scoping.md`) that proposed the split
+and the user decisions; keep that pattern. Next is **step 4a, parser slice and Rust start** (plan §14 "4a"), **only after
+the user's go**. Items already assigned to 4a: the log callback and the library's default log level (L52 A2, L53), the
+thread-start failure (L31), per-category error types and 1-based page-error messages (L52 b13), the load under
+`queue_mutex` (3b scoping §5.4), `has_tasks`/`get_task` removal, Python `Parser` replacing `DoclingThreadedPdfParser` and the
+re-export from `docling_pdf/__init__.py` (L56 b4). The Python-vs-C++ throughput comparison waits for 5c (L46).
 
-1. Read the ledger (especially L38–L42 and the Post-v1 backlog) and plan §8, §14 "3a", §15.2. Confirm with the user that 3a is
-   next; ask only genuine decisions, each with a recommendation. 3a is large: plan its split by context (as L17, L23, L37).
-2. Baseline: pytest 1292 passed / 2 failed / 15 skipped (the 2 environment-dependent `test_unit_performance_report`
-   failures), ctest 13/13 (normal) and 5/5 (`build-native`, Python off), pre-commit green.
-3. Then the usual cycle (rule 4), with verification proportional to the claim (L40) and no bug hunting (L42).
+Baseline: pytest 1350 passed / 2 failed / 15 skipped of 1367 (the 2 environment-dependent `test_unit_performance_report`
+failures), ctest 19/19 (normal) and 11/11 (`build-native`, Python off, C API on), pre-commit green. VM: ~9.6 GB free on C:.
