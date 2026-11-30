@@ -150,7 +150,7 @@ namespace
     expect(drain(next, iteration) == 5, "the new run lost pages", iteration);
   }
 
-  // Four threads read one page's text (both modes) and one fresh table's span columns and shape
+  // Four threads read one page's text (both modes, in turn) and one fresh table's span columns and shape
   // bounds at once: each is built on its first read, once, under std::call_once (b2, b3, 4b.1 D2).
   void first_reads_race(int iteration)
   {
@@ -170,7 +170,7 @@ namespace
         threads.emplace_back([&, t] {
           waiting.fetch_sub(1);
           while(waiting.load() > 0) {} // start together
-          texts[t] = page.text(t % 2 == 0 ? dp::TextMode::plain : dp::TextMode::layout);
+          texts[t] = page.text(dp::TextMode::plain) + page.text(dp::TextMode::layout);
           const auto font = words.font_name();
           const auto text = words.text();
           fonts[t] = std::string(font[0]) + std::string(text[1]);
@@ -178,7 +178,8 @@ namespace
         });
       }
     for(auto& thread : threads) { thread.join(); }
-    expect(texts[0] == texts[2] and texts[1] == texts[3] and texts[0].rfind("Range 1-2\n", 0) == 0,
+    expect(texts[0] == texts[1] and texts[0] == texts[2] and texts[0] == texts[3]
+             and texts[0].rfind("Range 1-2\n", 0) == 0,
            "page text", iteration);
     for(int t = 0; t < 4; ++t)
       {

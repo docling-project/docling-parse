@@ -217,6 +217,9 @@ content.pdf	select_error	keep_shapes=0 renderable=1 all	invalid_argument	-
 content.pdf	rows	keep_bitmaps=0 renderable=0 1 images	missing_content	-
 content.pdf	intersects	keep_bitmaps=0 renderable=0 1 bitmaps 0 0 612 792	missing_content	-
 content.pdf	select_error	keep_bitmaps=0 renderable=1 all	invalid_argument	-
+# a parse-only page decodes no image samples (b8) but keeps the placements and their metadata
+content.pdf	i32	renderable=0 1 images 0 image_width	3	-
+content.pdf	u8	renderable=0 1 images 1 is_visible	0	-
 # keep_clips: the clip box of a cell is kept without shapes, unless clips are off too
 content.pdf	u8	keep_shapes=0 renderable=0 1 word 2 has_clip_bbox	1	-
 content.pdf	u8	keep_shapes=0 keep_clips=0 renderable=0 1 word 2 has_clip_bbox	0	-
