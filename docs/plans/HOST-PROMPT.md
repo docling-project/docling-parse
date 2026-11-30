@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L62**, next question **Q18**.
+   its date, reasoning, and source. Continue the numbering: next decision **L63**, next question **Q18**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -161,10 +161,11 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 Steps 0 to 3c are **approved** (see the step log; CI exit parts pending Q16). Step **4a** is in progress: scoping
 `review/step4a-scoping.md`, decisions **L60** (split 4a.1 engine run contract + legacy port / 4a.2 C ABI + C++ SDK +
 TSan exit / 4a.3 Python / 4a.4 Rust + final checks, reviewed together), **4a.1 done** `91f5cc4..1c9d7fe`
-(`review/step4a1-implementation-report.md`, host-checked in the step log). **On hold (L61):** a holistic external
-review of the whole effort runs in a separate conversation (`review/holistic-review-prompt.md` →
-`review/holistic-review-codex.md`). Before 4a.2: validate that review, bring the user its decisions, record them, and
-amend the plan and the 4a split as decided. Only then, on the user's go, 4a.2.
+(`review/step4a1-implementation-report.md`, host-checked in the step log). **Holistic review done (L61, L62):** `review/holistic-review-codex.md`, validated in
+`review/holistic-review-validation-part1.md` and `-part2.md`; decisions **L62** (4a.2 run contract: detached old
+handles, no overlapping (document, page) in one run, no order promised; Rust `&mut` iteration + `Canceller`, `Page`
+without `Clone`; parser has no random-access reader, the editor does; verification budget 4b–5c). The plan carries
+inline "(L62)" amendments. Next: 4a.2, on the user's go, with L62 (a)–(c) in its brief.
 
 Standing 4a constraints (L60, memory "no unrelated deletions"): do not touch `release_native_memory_every_n_pages`,
 `native_memory.h`, `do_thread_safe` or the parser/renderer split in 4a; delete only what the new API replaces; explain
