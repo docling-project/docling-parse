@@ -1,0 +1,52 @@
+//! The Rust log trampoline (scoping §3.1): it takes no lock, so the setter on one thread cannot
+//! deadlock against threads that log through the callback, and a panic in the callback is caught
+//! before it reaches the library. Its own process: the log level and callback are process-global.
+
+use docling_pdf::{page_count, set_log_callback, set_log_level, LogLevel, Source};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
+
+#[test]
+fn trampoline_takes_no_lock_and_catches_panics() {
+    let source = Source::from_file(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/slice.pdf"),
+        None,
+    )
+    .unwrap();
+    set_log_level(LogLevel::Info).unwrap(); // the load logs at INFO
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {})); // quiet: the panics below are expected
+    set_log_callback(Some(Box::new(|_, _| {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        panic!("from the log callback");
+    })))
+    .unwrap();
+    assert_eq!(page_count(&source).unwrap(), 2);
+    set_log_callback(None).unwrap();
+    std::panic::set_hook(hook);
+    assert!(
+        CALLS.load(Ordering::Relaxed) > 0,
+        "the callback was not called"
+    );
+
+    // setters on this thread while four threads log through the callback
+    let stop = AtomicBool::new(false);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    page_count(&source).unwrap();
+                }
+            });
+        }
+        for _ in 0..500 {
+            set_log_callback(Some(Box::new(|_, message| assert!(!message.is_empty())))).unwrap();
+            set_log_callback(None).unwrap();
+        }
+        stop.store(true, Ordering::Relaxed);
+    });
+    set_log_level(LogLevel::Fatal).unwrap();
+}

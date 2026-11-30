@@ -1,0 +1,131 @@
+//! The thread markers of L62 (b) and spec §1.4, beside the conformance rows: a run is consumed on
+//! one thread (one worker, so it mostly waits in `next`) and cancelled from others through its
+//! `Canceller`; pages move to another thread;
+//! tables and columns are read from several. The negative markers (`Run`, `Page`, `Parser` are not
+//! `Sync`; `Page` is not `Clone`) are `compile_fail` doctests in `src/lib.rs`.
+
+use docling_pdf::{
+    set_log_level, set_resources_dir, Canceller, CellKind, CellTable, Column, Image, LogLevel,
+    Page, PageRequest, PageResult, Parser, ParserOptions, Run, ShapeTable, Source, SpanColumn,
+    TextColumn,
+};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Once;
+use std::thread;
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/conformance")
+        .join(name)
+}
+
+fn setup() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        set_log_level(LogLevel::Fatal).unwrap();
+        let assets = std::env::var_os("DOCLING_PDF_RESOURCES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docling_pdf/pdf_resources")
+            });
+        set_resources_dir(assets).unwrap();
+    });
+}
+
+#[test]
+fn markers() {
+    fn send<T: Send>() {}
+    fn send_sync<T: Send + Sync>() {}
+    fn clone_send_sync<T: Clone + Send + Sync>() {}
+    send::<Parser>();
+    send::<Run>();
+    send::<Page>();
+    send::<PageResult>();
+    clone_send_sync::<Canceller>();
+    clone_send_sync::<Source>();
+    clone_send_sync::<CellTable>();
+    clone_send_sync::<ShapeTable>();
+    clone_send_sync::<Column<f64>>();
+    clone_send_sync::<TextColumn>();
+    clone_send_sync::<SpanColumn>();
+    clone_send_sync::<Image>();
+    send_sync::<docling_pdf::Error>();
+}
+
+#[test]
+fn run_consumed_on_one_thread_cancelled_from_others() {
+    setup();
+    let parser = Parser::new(ParserOptions {
+        threads: 1,
+        max_pending_results: 1,
+    })
+    .unwrap();
+    let source = Source::from_file(fixture("pages.pdf"), None).unwrap();
+    let requests: Vec<_> = (0..1000)
+        .map(|_| PageRequest::all(parser.load(&source).unwrap()))
+        .collect();
+    let mut run = parser.run(&requests).unwrap();
+    let total = run.total();
+    let canceller = run.canceller();
+    let seen = AtomicUsize::new(0);
+    thread::scope(|s| {
+        let seen = &seen;
+        let consumer = s.spawn(move || {
+            for result in &mut run {
+                assert!(result.unwrap().error().is_none());
+                seen.fetch_add(1, Ordering::SeqCst);
+            }
+            run // a cancelled run ends quietly (A4), and stays ended
+        });
+        while seen.load(Ordering::SeqCst) == 0 {
+            thread::yield_now();
+        }
+        let canceller = &canceller; // shared by reference: Sync
+        let cancellers: Vec<_> = (0..2)
+            .map(|_| s.spawn(move || canceller.cancel().unwrap()))
+            .collect();
+        cancellers.into_iter().for_each(|c| c.join().unwrap());
+        let mut run = consumer.join().unwrap();
+        assert!(run.next().is_none());
+    });
+    let seen = seen.into_inner() as i64;
+    assert!(
+        seen >= 1 && seen < total,
+        "{seen} of {total} pages: the cancel came too late"
+    );
+    canceller.cancel().unwrap(); // a no-op on a finished run
+    parser.load(&source).unwrap(); // the parser takes loads again
+}
+
+#[test]
+fn pages_tables_and_columns_cross_threads() {
+    setup();
+    let parser = Parser::new(ParserOptions {
+        threads: 2,
+        max_pending_results: 2,
+    })
+    .unwrap();
+    let doc = parser
+        .load(&Source::from_file(fixture("slice.pdf"), None).unwrap())
+        .unwrap();
+    let pages: Vec<Page> = parser
+        .run(&[PageRequest::all(doc)])
+        .unwrap()
+        .map(|r| r.unwrap().into_page().unwrap())
+        .collect();
+    drop(parser);
+    let page = pages.into_iter().find(|p| p.number() == 1).unwrap();
+    let words = thread::spawn(move || page.cells(CellKind::WordCells).unwrap())
+        .join()
+        .unwrap(); // Page: Send
+    let x0 = words.r_x0().unwrap();
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                assert_eq!(words.text().unwrap().get(1).unwrap(), "world");
+                assert!((x0.get(0).unwrap() - 72.0).abs() < 0.01);
+            });
+        }
+    });
+}

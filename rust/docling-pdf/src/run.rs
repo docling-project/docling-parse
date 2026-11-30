@@ -1,0 +1,383 @@
+use crate::error::{call, Error, ErrorKind, Result};
+use crate::handle::Handle;
+use crate::page::Page;
+use crate::{c_path, c_string, require_abi};
+use docling_pdf_sys as sys;
+use std::path::Path;
+use std::ptr;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// Immutable input bytes and an optional password (spec §4). Clone = retain.
+#[derive(Clone)]
+pub struct Source(pub(crate) Handle<sys::dpdf_source_t>);
+
+// Read-only once created (spec §1.4).
+unsafe impl Send for Source {}
+unsafe impl Sync for Source {}
+
+impl Source {
+    /// Reads the file once, now. The password is passed to the PDF reader unchanged.
+    pub fn from_file(path: impl AsRef<Path>, password: Option<&str>) -> Result<Source> {
+        require_abi()?;
+        let path = c_path(path.as_ref())?;
+        let password = password.map(c_string).transpose()?;
+        let pw = password.as_ref().map_or(ptr::null(), |p| p.as_ptr());
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_source_from_file(path.as_ptr(), pw, out, err)
+        })
+        .map(Source)
+    }
+
+    /// Copies the bytes once, now; `data` may go afterwards.
+    pub fn from_bytes(data: &[u8], password: Option<&str>) -> Result<Source> {
+        require_abi()?;
+        let password = password.map(c_string).transpose()?;
+        let pw = password.as_ref().map_or(ptr::null(), |p| p.as_ptr());
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_source_from_bytes(data.as_ptr().cast(), data.len(), pw, out, err)
+        })
+        .map(Source)
+    }
+
+    /// Fills `password_supplied` of a password error.
+    pub(crate) fn load_error(&self, mut e: Error) -> Error {
+        if e.kind == ErrorKind::Password {
+            let mut has = false;
+            unsafe { sys::dpdf_source_has_password(self.0.as_ptr(), &mut has) };
+            e.password_supplied = Some(has);
+        }
+        e
+    }
+}
+
+/// A loaded document of a [`Parser`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DocumentId(pub u64);
+
+/// [`Parser::new`]'s options (today's Python defaults).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParserOptions {
+    /// Worker threads, ≥ 1.
+    pub threads: i32,
+    /// Finished results queued for the consumer, ≥ 1 (spec §6.2).
+    pub max_pending_results: i32,
+}
+
+impl Default for ParserOptions {
+    fn default() -> Self {
+        ParserOptions {
+            threads: 4,
+            max_pending_results: 32,
+        }
+    }
+}
+
+/// The C calls on a parser and its runs, one at a time (spec §1.4); `cancel` bypasses it.
+type Calls = Arc<Mutex<()>>;
+
+fn lock(calls: &Calls) -> MutexGuard<'_, ()> {
+    calls.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The threaded parser (spec §5). Not `Clone`; dropping it stops and joins the workers, or
+/// leaves that to its last [`Run`].
+pub struct Parser {
+    handle: Handle<sys::dpdf_parser_t>,
+    calls: Calls,
+}
+
+// Used by one thread at a time; the C bookkeeping lets the last release come from any thread.
+unsafe impl Send for Parser {}
+
+impl Parser {
+    pub fn new(options: ParserOptions) -> Result<Parser> {
+        require_abi()?;
+        let handle = Handle::create(|out, err| unsafe {
+            sys::dpdf_parser_create(options.threads, options.max_pending_results, out, err)
+        })?;
+        Ok(Parser {
+            handle,
+            calls: Calls::default(),
+        })
+    }
+
+    /// Loads a source before or between runs; refused while a run is running.
+    pub fn load(&self, source: &Source) -> Result<DocumentId> {
+        let _calls = lock(&self.calls);
+        let mut doc = 0;
+        call(|err| unsafe {
+            sys::dpdf_parser_load(self.handle.as_ptr(), source.0.as_ptr(), &mut doc, err)
+        })
+        .map_err(|e| source.load_error(e))?;
+        Ok(DocumentId(doc))
+    }
+
+    /// Frees the document's parsed structure; pages already returned stay valid. Refused while
+    /// pages of a run are outstanding.
+    pub fn unload(&self, doc: DocumentId) -> Result<()> {
+        let _calls = lock(&self.calls);
+        call(|err| unsafe { sys::dpdf_parser_unload(self.handle.as_ptr(), doc.0, err) })
+    }
+
+    pub fn page_count(&self, doc: DocumentId) -> Result<i32> {
+        let _calls = lock(&self.calls);
+        let mut n = 0;
+        call(|err| unsafe {
+            sys::dpdf_parser_page_count(self.handle.as_ptr(), doc.0, &mut n, err)
+        })?;
+        Ok(n)
+    }
+
+    /// Starts a run over `requests` (at least one); one running run at a time, and a new run
+    /// detaches the previous, finished one. The run retains the parser.
+    pub fn run(&self, requests: &[PageRequest]) -> Result<Run> {
+        let owned = requests
+            .iter()
+            .map(PageRequest::to_c)
+            .collect::<Result<Vec<_>>>()?;
+        let handles: Vec<*const sys::dpdf_request_t> =
+            owned.iter().map(|q| q.0 as *const _).collect();
+        let _calls = lock(&self.calls);
+        let handle = Handle::create(|out, err| unsafe {
+            sys::dpdf_run_create(
+                self.handle.as_ptr(),
+                handles.as_ptr(),
+                handles.len(),
+                out,
+                err,
+            )
+        })?;
+        Ok(Run {
+            handle,
+            calls: Arc::clone(&self.calls),
+            ended: false,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Selection {
+    All,
+    Range(i32, i32),
+    Pages(Vec<i32>),
+}
+
+/// One document, a selection of its pages (1-based) and how to decode them (spec §6.1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PageRequest {
+    doc: DocumentId,
+    selection: Selection,
+    renderable: bool,
+}
+
+struct CRequest(*mut sys::dpdf_request_t);
+
+impl Drop for CRequest {
+    fn drop(&mut self) {
+        unsafe { sys::dpdf_request_release(self.0) }
+    }
+}
+
+impl PageRequest {
+    /// Every page, parse-only.
+    pub fn all(doc: DocumentId) -> PageRequest {
+        PageRequest {
+            doc,
+            selection: Selection::All,
+            renderable: false,
+        }
+    }
+
+    /// Pages `first..=last`; a `last` beyond the document is clipped.
+    pub fn range(doc: DocumentId, first: i32, last: i32) -> PageRequest {
+        PageRequest {
+            doc,
+            selection: Selection::Range(first, last),
+            renderable: false,
+        }
+    }
+
+    /// These pages, sorted and de-duplicated.
+    pub fn pages(doc: DocumentId, pages: &[i32]) -> PageRequest {
+        PageRequest {
+            doc,
+            selection: Selection::Pages(pages.to_vec()),
+            renderable: false,
+        }
+    }
+
+    /// Keep what [`Page::render`] needs (C++ `DecodeOptions::renderable`).
+    pub fn renderable(mut self, renderable: bool) -> PageRequest {
+        self.renderable = renderable;
+        self
+    }
+
+    pub fn document(&self) -> DocumentId {
+        self.doc
+    }
+
+    fn to_c(&self) -> Result<CRequest> {
+        let mut out = ptr::null_mut();
+        call(|err| unsafe { sys::dpdf_request_create(self.doc.0, &mut out, err) })?;
+        let q = CRequest(out);
+        match &self.selection {
+            Selection::All => {}
+            Selection::Range(first, last) => {
+                call(|err| unsafe { sys::dpdf_request_set_range(q.0, *first, *last, err) })?
+            }
+            Selection::Pages(pages) => call(|err| unsafe {
+                sys::dpdf_request_set_pages(q.0, pages.as_ptr(), pages.len(), err)
+            })?,
+        }
+        call(|err| unsafe { sys::dpdf_request_set_renderable(q.0, self.renderable, err) })?;
+        Ok(q)
+    }
+}
+
+/// One result of a run: a page, or the error of one page (the run goes on).
+#[derive(Debug)]
+pub struct PageResult {
+    document: DocumentId,
+    page_number: i32,
+    page: Result<Page>,
+}
+
+impl PageResult {
+    pub fn document(&self) -> DocumentId {
+        self.document
+    }
+
+    /// 1-based.
+    pub fn page_number(&self) -> i32 {
+        self.page_number
+    }
+
+    /// The page, or its error ([`ErrorKind::Unknown`] with the page number).
+    pub fn page(&self) -> Result<&Page, &Error> {
+        self.page.as_ref()
+    }
+
+    pub fn into_page(self) -> Result<Page> {
+        self.page
+    }
+
+    pub fn error(&self) -> Option<&Error> {
+        self.page.as_ref().err()
+    }
+}
+
+/// A run (spec §6.2): an iterator over its results by `&mut` (one consumer), in completion
+/// order. A fatal run yields one `Err` and ends; done and cancelled runs simply end (A4).
+/// `Send`, not `Sync` and not `Clone`: other threads cancel through a [`Canceller`] (L62 (b)).
+/// Dropping it cancels it.
+pub struct Run {
+    handle: Handle<sys::dpdf_run_t>,
+    calls: Calls,
+    ended: bool, // by an error: the iterator is fused
+}
+
+unsafe impl Send for Run {}
+
+/// Cancels a run from any thread, also while another thread waits in its `next` (spec §1.4).
+/// Retains the run; calls on a finished or detached run are no-ops.
+#[derive(Clone)]
+pub struct Canceller(Handle<sys::dpdf_run_t>);
+
+unsafe impl Send for Canceller {}
+unsafe impl Sync for Canceller {}
+
+fn cancel(run: &Handle<sys::dpdf_run_t>) -> Result<()> {
+    call(|err| unsafe { sys::dpdf_run_cancel(run.as_ptr(), err) })
+}
+
+fn cancel_document(run: &Handle<sys::dpdf_run_t>, doc: DocumentId) -> Result<()> {
+    call(|err| unsafe { sys::dpdf_run_cancel_document(run.as_ptr(), doc.0, err) })
+}
+
+impl Canceller {
+    /// Drops every undelivered page; the run's iteration then ends.
+    pub fn cancel(&self) -> Result<()> {
+        cancel(&self.0)
+    }
+
+    /// Drops one document's undelivered pages; the run goes on with the others.
+    pub fn cancel_document(&self, doc: DocumentId) -> Result<()> {
+        cancel_document(&self.0, doc)
+    }
+}
+
+impl Run {
+    /// The sum of the selection sizes, unchanged by cancel.
+    pub fn total(&self) -> i64 {
+        let mut n = 0;
+        unsafe { sys::dpdf_run_total(self.handle.as_ptr(), &mut n) };
+        n
+    }
+
+    pub fn cancel(&self) -> Result<()> {
+        cancel(&self.handle)
+    }
+
+    pub fn cancel_document(&self, doc: DocumentId) -> Result<()> {
+        cancel_document(&self.handle, doc)
+    }
+
+    pub fn canceller(&self) -> Canceller {
+        Canceller(self.handle.clone())
+    }
+}
+
+impl Iterator for Run {
+    type Item = Result<PageResult>;
+
+    fn next(&mut self) -> Option<Result<PageResult>> {
+        if self.ended {
+            return None;
+        }
+        let (mut state, mut doc, mut page_number) = (0, 0, 0);
+        let (mut page, mut err) = (ptr::null_mut(), ptr::null_mut());
+        let status = {
+            let _calls = lock(&self.calls);
+            unsafe {
+                sys::dpdf_run_next(
+                    self.handle.as_ptr(),
+                    &mut state,
+                    &mut doc,
+                    &mut page_number,
+                    &mut page,
+                    &mut err,
+                )
+            }
+        };
+        if status != sys::DPDF_OK {
+            self.ended = true;
+            return Some(Err(unsafe { Error::take(status, err) }));
+        }
+        let page = match state {
+            sys::DPDF_RUN_PAGE => Handle::adopt(page).map(Page),
+            sys::DPDF_RUN_PAGE_ERROR => Err(unsafe { Error::take(sys::DPDF_ERR_UNKNOWN, err) }),
+            sys::DPDF_RUN_DONE | sys::DPDF_RUN_CANCELLED => return None,
+            other => {
+                self.ended = true;
+                return Some(Err(Error::new(
+                    ErrorKind::Internal,
+                    format!("unknown run state {other}"),
+                )));
+            }
+        };
+        Some(Ok(PageResult {
+            document: DocumentId(doc),
+            page_number,
+            page,
+        }))
+    }
+}
+
+impl std::iter::FusedIterator for Run {}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        // A Canceller may hold the last reference: end the run with its consumer.
+        let _ = self.cancel();
+    }
+}

@@ -1,0 +1,711 @@
+//! Every row of tests/conformance/slice.tsv through the Rust crate (docs/api/spec.md §10), as
+//! tests/c/c_consumer.c runs them through C. One test: the rows share process state (log level,
+//! log callback, asset folder) and run in file order.
+//!
+//! Rows that do not apply to Rust: `log_level 9` (a `LogLevel` cannot hold 9: the C error cannot
+//! be reached). C++'s `closed` check (no row) does not apply either: ownership makes a closed
+//! handle unrepresentable.
+
+use docling_pdf::{
+    page_count, set_log_callback, set_log_level, set_resources_dir, CellKind, CellTable,
+    ContentMask, DocumentId, Error, ErrorKind, LogLevel, Page, PageRequest, Parser, ParserOptions,
+    Rect, Run, ShapeTable, Source,
+};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+struct Row {
+    line: usize,
+    file: String,
+    verb: String,
+    args: Vec<String>,
+    exp: Vec<String>,
+    exp_raw: String,
+    tol: f64,
+}
+
+impl Row {
+    fn argn(&self, i: usize) -> f64 {
+        self.args[i].parse().unwrap_or(f64::NAN)
+    }
+    fn argi(&self, i: usize) -> i32 {
+        self.argn(i) as i32
+    }
+    fn expn(&self, i: usize) -> f64 {
+        self.exp[i].parse().unwrap_or(f64::NAN)
+    }
+    fn want(&self) -> &str {
+        self.exp.first().map_or("", String::as_str)
+    }
+}
+
+/// A row failure: a message, from a check or an unexpected error.
+struct Fail(String);
+
+impl From<Error> for Fail {
+    fn from(e: Error) -> Fail {
+        Fail(format!("{:?}: {}", e.kind, e.message))
+    }
+}
+
+type Check = Result<(), Fail>;
+
+macro_rules! ensure {
+    ($cond:expr, $($msg:tt)*) => {
+        if !$cond {
+            return Err(Fail(format!($($msg)*)));
+        }
+    };
+}
+
+fn conformance_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance")
+}
+
+fn asset_dir() -> PathBuf {
+    std::env::var_os("DOCLING_PDF_RESOURCES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docling_pdf/pdf_resources")
+        })
+}
+
+fn split(field: &str) -> Vec<String> {
+    if field == "-" {
+        return Vec::new();
+    }
+    field
+        .split([' ', ','])
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+fn rows() -> Vec<Row> {
+    let text = std::fs::read_to_string(conformance_dir().join("slice.tsv")).expect("slice.tsv");
+    let mut rows = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        assert_eq!(
+            f.len(),
+            5,
+            "slice.tsv:{}: expected 5 tab-separated fields",
+            i + 1
+        );
+        rows.push(Row {
+            line: i + 1,
+            file: f[0].into(),
+            verb: f[1].into(),
+            args: split(f[2]),
+            exp: split(f[3]),
+            exp_raw: f[3].into(),
+            tol: split(f[4]).first().map_or(0.0, |t| t.parse().unwrap()),
+        });
+    }
+    rows
+}
+
+fn kind_name(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::Password => "password",
+        ErrorKind::Damaged => "damaged",
+        ErrorKind::Unsupported => "unsupported",
+        ErrorKind::Io => "io",
+        ErrorKind::Unknown => "unknown",
+        ErrorKind::InvalidEdit => "invalid_edit",
+        ErrorKind::StaleHandle => "stale_handle",
+        ErrorKind::Write => "write",
+        ErrorKind::InvalidArgument => "invalid_argument",
+        ErrorKind::MissingContent => "missing_content",
+        ErrorKind::Closed => "closed",
+        ErrorKind::Cancelled => "cancelled",
+        ErrorKind::Fatal => "fatal",
+        _ => "internal",
+    }
+}
+
+/// "ok" or the error's category; every error has a message, and only a password error says
+/// whether a password was supplied.
+fn status<T>(r: &Result<T, Error>) -> String {
+    match r {
+        Ok(_) => "ok".into(),
+        Err(e) => {
+            assert!(!e.message.is_empty(), "an error without a message");
+            assert_eq!(
+                e.password_supplied.is_some(),
+                e.kind == ErrorKind::Password,
+                "{e:?}"
+            );
+            kind_name(e.kind).into()
+        }
+    }
+}
+
+fn expect_status<T>(row: &Row, r: &Result<T, Error>) -> Check {
+    let got = status(r);
+    ensure!(got == row.want(), "status {got}, expected {}", row.want());
+    Ok(())
+}
+
+fn near(got: f64, want: f64, tol: f64) -> Check {
+    if (got - want).abs() <= tol {
+        Ok(()) // false for NaN
+    } else {
+        Err(Fail(format!("{got}, expected {want} +- {tol}")))
+    }
+}
+
+fn path_of(row: &Row) -> PathBuf {
+    conformance_dir().join(&row.file)
+}
+
+fn table_kind(name: &str) -> CellKind {
+    match name {
+        "char" => CellKind::CharCells,
+        "word" => CellKind::WordCells,
+        "line" => CellKind::LineCells,
+        other => panic!("not a cell table: {other}"),
+    }
+}
+
+fn one_thread() -> ParserOptions {
+    ParserOptions {
+        threads: 1,
+        max_pending_results: 1,
+    }
+}
+
+/// Reads a run to its end: the sorted page numbers (L62: no order is promised). Every result
+/// must name `doc` (when given) and be a page whose number matches.
+fn drain(run: &mut Run, doc: Option<DocumentId>) -> Result<Vec<i32>, Fail> {
+    let mut pages = Vec::new();
+    for result in run {
+        let result = result?;
+        ensure!(
+            doc.map_or(true, |d| result.document() == d),
+            "a page of another document"
+        );
+        let page = result.page().map_err(|e| Fail(e.message.clone()))?;
+        ensure!(page.number() == result.page_number(), "page number");
+        pages.push(result.page_number());
+    }
+    pages.sort_unstable();
+    Ok(pages)
+}
+
+fn expect_pages(row: &Row, pages: &[i32], from: usize) -> Check {
+    let want: Vec<i32> = row.exp[from..].iter().map(|e| e.parse().unwrap()).collect();
+    ensure!(
+        pages == want.as_slice(),
+        "pages {pages:?}, expected {want:?}"
+    );
+    Ok(())
+}
+
+/// Requests from the args, split at "/": all | range a b | pages a b ...
+fn requests(row: &Row, doc: DocumentId) -> Vec<PageRequest> {
+    row.args
+        .split(|a| a == "/")
+        .map(|sel| match sel.first().map(String::as_str) {
+            Some("range") => {
+                PageRequest::range(doc, sel[1].parse().unwrap(), sel[2].parse().unwrap())
+            }
+            Some("pages") => PageRequest::pages(
+                doc,
+                &sel[1..]
+                    .iter()
+                    .map(|p| p.parse().unwrap())
+                    .collect::<Vec<_>>(),
+            ),
+            _ => PageRequest::all(doc),
+        })
+        .collect()
+}
+
+/// One document, parsed to the end of its run, by page number.
+struct Doc {
+    total: i64,
+    order: Vec<i32>,
+    pages: BTreeMap<i32, Page>,
+}
+
+fn open_doc(row: &Row, threads: i32, renderable: bool) -> Result<Doc, Fail> {
+    let parser = Parser::new(ParserOptions {
+        threads,
+        max_pending_results: 4,
+    })?;
+    let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
+    let mut run = parser.run(&[PageRequest::all(doc).renderable(renderable)])?;
+    let total = run.total();
+    let mut d = Doc {
+        total,
+        order: Vec::new(),
+        pages: BTreeMap::new(),
+    };
+    for result in &mut run {
+        let result = result?;
+        ensure!(result.document() == doc, "unexpected document");
+        let page = result.into_page()?;
+        d.order.push(page.number());
+        d.pages.insert(page.number(), page);
+    }
+    Ok(d) // the run, parser and source go here; the pages stay valid
+}
+
+fn page<'a>(row: &Row, d: &'a Doc) -> Result<&'a Page, Fail> {
+    d.pages
+        .get(&row.argi(0))
+        .ok_or_else(|| Fail("no such page".into()))
+}
+
+fn cells(row: &Row, d: &Doc) -> Result<CellTable, Fail> {
+    Ok(page(row, d)?.cells(table_kind(&row.args[1]))?)
+}
+
+fn shapes(row: &Row, d: &Doc) -> Result<ShapeTable, Fail> {
+    Ok(page(row, d)?.shapes()?)
+}
+
+fn rows_of(row: &Row, d: &Doc) -> Result<usize, Fail> {
+    Ok(if row.args[1] == "shapes" {
+        shapes(row, d)?.len()
+    } else {
+        cells(row, d)?.len()
+    })
+}
+
+/// The verbs of the request/run contract (4a.2), on one parser with the row file loaded.
+fn contract_row(row: &Row) -> Check {
+    let source = Source::from_file(path_of(row), None)?;
+    let parser = Parser::new(one_thread())?; // keeps a run running until the row consumes it
+    let doc = parser.load(&source)?;
+    let all = [PageRequest::all(doc)];
+    match row.verb.as_str() {
+        "select" => {
+            let mut run = parser.run(&requests(row, doc))?;
+            let total = run.total();
+            expect_pages(row, &drain(&mut run, Some(doc))?, 0)?;
+            ensure!(total == row.exp.len() as i64, "total {total}");
+        }
+        "select_error" | "overlap" => expect_status(row, &parser.run(&requests(row, doc)))?,
+        "request_renderable" => {
+            let (first, second) = (row.argi(0), row.argi(1));
+            let run = parser.run(&[
+                PageRequest::pages(doc, &[first]).renderable(true),
+                PageRequest::pages(doc, &[second]),
+            ])?;
+            let mut seen = 0;
+            for result in run {
+                let result = result?;
+                let which = if result.page_number() == first { 0 } else { 1 };
+                let page = result.page().map_err(|e| Fail(e.message.clone()))?;
+                ensure!(
+                    page.is_renderable() == (which == 0),
+                    "renderable is not the request's"
+                );
+                let got = status(&page.render(1.0));
+                ensure!(
+                    got == row.exp[which],
+                    "render {got}, expected {}",
+                    row.exp[which]
+                );
+                seen += 1;
+            }
+            ensure!(seen == 2, "{seen} results");
+        }
+        "second_run" => {
+            let mut run = parser.run(&all)?;
+            if row.args[0] == "running" {
+                expect_status(row, &parser.run(&all))?;
+            } else {
+                drain(&mut run, Some(doc))?;
+                let doc2 = parser.load(&source)?; // between runs
+                let mut retry = parser.run(&[PageRequest::all(doc), PageRequest::all(doc2)])?;
+                expect_pages(row, &drain(&mut retry, None)?, 0)?;
+            }
+        }
+        "load_during_run" => {
+            let _run = parser.run(&all)?;
+            expect_status(row, &parser.load(&source))?;
+        }
+        "detached" => {
+            // L62: a new run detaches the finished one; the old handle cannot touch the new run
+            let mut old = parser.run(&all)?;
+            let cancelled = row.args[0] == "next";
+            if cancelled {
+                old.cancel()?;
+            }
+            drain(&mut old, Some(doc))?;
+            let mut run = parser.run(&all)?;
+            match row.args[0].as_str() {
+                "next" => ensure!(old.next().is_none(), "the old run's stored state"), // cancelled
+                "cancel" => {
+                    old.cancel()?;
+                    old.cancel_document(doc)?;
+                    old.canceller().cancel()?;
+                }
+                _ => drop(old), // cancels, then releases
+            }
+            expect_pages(row, &drain(&mut run, Some(doc))?, cancelled as usize)?;
+        }
+        "cancel_document" => {
+            let doc2 = parser.load(&source)?;
+            let mut run = parser.run(&[PageRequest::all(doc), PageRequest::all(doc2)])?;
+            run.cancel_document(doc)?;
+            run.canceller().cancel_document(doc)?; // repeated
+            run.cancel_document(DocumentId(999))?; // unknown
+            expect_pages(row, &drain(&mut run, Some(doc2))?, 0)?;
+        }
+        "cancel_run" => {
+            // A4: a cancelled run ends quietly
+            let mut run = parser.run(&all)?;
+            run.cancel()?;
+            run.canceller().cancel()?; // repeated
+            ensure!(
+                run.next().is_none() && run.next().is_none(),
+                "a result after cancel"
+            );
+            run.cancel()?;
+            ensure!(row.want() == "cancelled", "expected {}", row.want());
+        }
+        "unload" => {
+            let mut run = parser.run(&all)?;
+            if row.args[0] == "done" {
+                drain(&mut run, Some(doc))?;
+                expect_status(row, &parser.unload(doc))?;
+                ensure!(
+                    status(&parser.page_count(doc)) == "invalid_argument",
+                    "the document is still loaded"
+                );
+            } else {
+                expect_status(row, &parser.unload(doc))?;
+                run.cancel()?;
+                parser.unload(doc)?; // cancel, then unload
+            }
+        }
+        "view_after_unload" => {
+            let mut run = parser.run(&[PageRequest::pages(doc, &[row.argi(0)])])?;
+            let taken = run
+                .next()
+                .ok_or_else(|| Fail("no page".into()))??
+                .into_page()?;
+            drain(&mut run, Some(doc))?;
+            parser.unload(doc)?;
+            let table = taken.cells(table_kind(&row.args[1]))?;
+            near(
+                table.column::<f64>(&row.args[2])?.get(0).unwrap(),
+                row.expn(0),
+                row.tol,
+            )?;
+            ensure!(table.text()?.get(0)? == row.exp[1], "text after unload");
+        }
+        "page_error" => {
+            let mut errors = 0;
+            for result in parser.run(&all)? {
+                let result = result?;
+                let Some(error) = result.error() else {
+                    continue;
+                };
+                errors += 1;
+                let n = row.argi(0);
+                ensure!(
+                    result.page_number() == n && error.page_number == Some(n),
+                    "page error page"
+                );
+                ensure!(
+                    error.message.contains(&format!("page {n}")),
+                    "message {}",
+                    error.message
+                );
+                ensure!(kind_name(error.kind) == row.want(), "kind {:?}", error.kind);
+                ensure!(result.page().is_err(), "page() of a failed page");
+            }
+            ensure!(errors == 1, "{errors} page errors");
+        }
+        other => return Err(Fail(format!("unknown verb {other}"))),
+    }
+    Ok(())
+}
+
+const CONTRACT_VERBS: &[&str] = &[
+    "select",
+    "select_error",
+    "overlap",
+    "request_renderable",
+    "second_run",
+    "load_during_run",
+    "detached",
+    "cancel_document",
+    "cancel_run",
+    "unload",
+    "view_after_unload",
+    "page_error",
+];
+
+fn run_row(row: &Row) -> Check {
+    let v = row.verb.as_str();
+    if CONTRACT_VERBS.contains(&v) {
+        return contract_row(row);
+    }
+    match v {
+        "abi_version" => {
+            ensure!(
+                docling_pdf::abi_version() == row.want().parse::<u32>().unwrap(),
+                "abi version"
+            );
+            return Ok(());
+        }
+        "log_level" => {
+            // does not apply: a LogLevel cannot hold an unknown level
+            ensure!(row.want() == "invalid_argument", "expected {}", row.want());
+            return Ok(());
+        }
+        "resources_dir" => {
+            let target = if row.args[0] == "late" {
+                Parser::new(one_thread())?; // after a parser, even the right folder is refused
+                asset_dir()
+            } else {
+                conformance_dir().join(&row.args[0])
+            };
+            return expect_status(row, &set_resources_dir(target));
+        }
+        "parser_create" => {
+            let options = ParserOptions {
+                threads: row.argi(0),
+                max_pending_results: row.argi(1),
+            };
+            return expect_status(row, &Parser::new(options));
+        }
+        "load_error" => {
+            let source = Source::from_file(path_of(row), row.args.first().map(String::as_str))?;
+            let result = Parser::new(one_thread())?.load(&source);
+            expect_status(row, &result)?;
+            if let Err(e) = &result {
+                if e.kind == ErrorKind::Password {
+                    ensure!(
+                        e.password_supplied == Some(!row.args.is_empty()),
+                        "password_supplied"
+                    );
+                }
+            }
+            return Ok(());
+        }
+        "page_count_source" => {
+            let source = Source::from_file(path_of(row), row.args.first().map(String::as_str))?;
+            let result = page_count(&source);
+            if row.want().parse::<i32>().is_ok() {
+                near(f64::from(result?), row.expn(0), 0.0)?;
+            } else {
+                expect_status(row, &result)?;
+                if let Err(e) = &result {
+                    if e.kind == ErrorKind::Password {
+                        ensure!(
+                            e.password_supplied == Some(!row.args.is_empty()),
+                            "password_supplied"
+                        );
+                    }
+                }
+            }
+            return Ok(());
+        }
+        "log_callback" => {
+            // at level ERROR a failed page count delivers ERROR records and nothing below
+            let counts: Arc<[AtomicUsize; 4]> = Arc::default();
+            let seen = Arc::clone(&counts);
+            let source = Source::from_file(path_of(row), None)?;
+            set_log_level(LogLevel::Error)?;
+            set_log_callback(Some(Box::new(move |level, _message| {
+                seen[level as usize].fetch_add(1, Ordering::Relaxed);
+            })))?;
+            let result = page_count(&source);
+            let [info, warning, error, _] = &*counts;
+            let delivered = (
+                info.load(Ordering::Relaxed),
+                warning.load(Ordering::Relaxed),
+                error.load(Ordering::Relaxed),
+            );
+            set_log_callback(None)?;
+            set_log_level(LogLevel::Fatal)?;
+            ensure!(
+                status(&result) == "damaged",
+                "page count {}",
+                status(&result)
+            );
+            ensure!(
+                delivered.2 >= 1 && delivered.0 + delivered.1 == 0,
+                "records {delivered:?}"
+            );
+            error.store(0, Ordering::Relaxed);
+            let _ = page_count(&source);
+            ensure!(
+                error.load(Ordering::Relaxed) == 0,
+                "a record after the callback was unset"
+            );
+            ensure!(row.want() == "error", "expected {}", row.want());
+            return Ok(());
+        }
+        "page_count" => {
+            let parser = Parser::new(one_thread())?;
+            let n = parser.page_count(parser.load(&Source::from_file(path_of(row), None)?)?)?;
+            return near(f64::from(n), row.expn(0), 0.0);
+        }
+        "source_bytes" => {
+            let mut data = std::fs::read(path_of(row)).map_err(|e| Fail(e.to_string()))?;
+            let source = Source::from_bytes(&data, None)?;
+            data.fill(0); // from_bytes copied it
+            let parser = Parser::new(one_thread())?;
+            let n = parser.page_count(parser.load(&source)?)?;
+            return near(f64::from(n), row.expn(0), 0.0);
+        }
+        _ => {}
+    }
+
+    // the verbs below read a fully parsed document
+    let threads = if v == "run_order" { row.argi(0) } else { 2 };
+    let d = open_doc(row, threads, v != "render_unrenderable")?;
+    match v {
+        "run_total" => near(d.total as f64, row.expn(0), 0.0)?,
+        "run_order" => {
+            let mut order = d.order.clone();
+            order.sort_unstable(); // no order is promised (L62)
+            expect_pages(row, &order, 0)?;
+        }
+        "rows" => near(rows_of(row, &d)? as f64, row.expn(0), 0.0)?,
+        "text" => {
+            let text = cells(row, &d)?.text()?;
+            ensure!(text.get(row.argi(2) as usize)? == row.exp_raw, "text");
+        }
+        "f64" => {
+            let col = cells(row, &d)?.column::<f64>(&row.args[3])?;
+            near(
+                col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?,
+                row.expn(0),
+                row.tol,
+            )?;
+        }
+        "i32" => {
+            let col = cells(row, &d)?.column::<i32>(&row.args[3])?;
+            near(
+                f64::from(col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?),
+                row.expn(0),
+                0.0,
+            )?;
+        }
+        "u8" => {
+            let col = cells(row, &d)?.column::<u8>(&row.args[3])?;
+            near(
+                f64::from(col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?),
+                row.expn(0),
+                0.0,
+            )?;
+        }
+        "column" => {
+            // every row of a multi-row, non-unit-stride column through its stride
+            let col = cells(row, &d)?.column::<f64>(&row.args[2])?;
+            ensure!(
+                col.len() == row.exp.len() && col.len() >= 2,
+                "{} rows",
+                col.len()
+            );
+            ensure!(
+                !col.is_contiguous() && col.as_slice().is_none(),
+                "a strided column as a slice"
+            );
+            for (i, x) in col.iter().enumerate() {
+                near(x, row.expn(i), row.tol)?;
+            }
+        }
+        "points" => {
+            let table = shapes(row, &d)?;
+            let col = if row.args[3] == "x" {
+                table.x()?
+            } else {
+                table.y()?
+            };
+            let points = col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?;
+            ensure!(points.len() == row.exp.len(), "{} points", points.len());
+            for (i, p) in points.iter().enumerate() {
+                near(*p, row.expn(i), row.tol)?;
+            }
+        }
+        "bad_field" => {
+            if row.args[1] == "shapes" {
+                expect_status(row, &shapes(row, &d)?.column::<f64>(&row.args[2]))?;
+            } else {
+                expect_status(row, &cells(row, &d)?.column::<f64>(&row.args[2]))?;
+            }
+        }
+        "intersects" => {
+            let mask = match row.args[1].as_str() {
+                "chars" => ContentMask::CHARS,
+                "shapes" => ContentMask::SHAPES,
+                _ => ContentMask::BITMAPS,
+            };
+            let rect = Rect {
+                x0: row.argn(2),
+                y0: row.argn(3),
+                x1: row.argn(4),
+                y1: row.argn(5),
+            };
+            let hit = page(row, &d)?.intersects(rect, mask)?;
+            near(f64::from(u8::from(hit)), row.expn(0), 0.0)?;
+        }
+        "render" | "pixel" => {
+            let image = page(row, &d)?.render(row.argn(1))?;
+            let (w, h, stride) = (image.width(), image.height(), image.stride());
+            let px = image.pixels();
+            ensure!(px.len() as i64 == stride * i64::from(h), "image layout");
+            if v == "render" {
+                near(f64::from(w), row.expn(0), 0.0)?;
+                near(f64::from(h), row.expn(1), 0.0)?;
+                near(stride as f64, row.expn(2), 0.0)?;
+            } else {
+                let (x, y) = (row.argi(2), row.argi(3));
+                ensure!(x >= 0 && y >= 0 && x < w && y < h, "pixel out of range");
+                let at = (i64::from(y) * stride + i64::from(x) * 4) as usize;
+                for c in 0..4 {
+                    near(f64::from(px[at + c]), row.expn(c), row.tol)?;
+                }
+            }
+        }
+        "render_unrenderable" => {
+            let page = page(row, &d)?;
+            ensure!(!page.is_renderable(), "is_renderable");
+            expect_status(row, &page.render(row.argn(1)))?;
+        }
+        "view_after_release" => {
+            // the columns stay valid after their table, page, run, parser and source are gone
+            let table = cells(row, &d)?;
+            let (col, text) = (table.column::<f64>(&row.args[2])?, table.text()?);
+            drop(table);
+            drop(d);
+            near(col.get(0).ok_or(Fail("row".into()))?, row.expn(0), row.tol)?;
+            ensure!(text.get(0)? == row.exp[1], "text after release");
+        }
+        other => return Err(Fail(format!("unknown verb {other}"))),
+    }
+    Ok(())
+}
+
+#[test]
+fn conformance_rows() {
+    set_log_level(LogLevel::Fatal).unwrap(); // first (L53)
+    set_resources_dir(asset_dir()).unwrap();
+    let rows = rows();
+    let mut failures = Vec::new();
+    for row in &rows {
+        if let Err(Fail(why)) = run_row(row) {
+            failures.push(format!(
+                "line {} ({} {}): {why}",
+                row.line, row.file, row.verb
+            ));
+        }
+    }
+    println!("{} rows, {} failures", rows.len(), failures.len());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
