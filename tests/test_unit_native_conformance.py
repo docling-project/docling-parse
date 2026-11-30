@@ -38,6 +38,7 @@ class Row:
     exp: list[str]
     exp_raw: str
     tol: float
+    opts: dict[str, str]  # the decode options: the name=value args (4b.2)
 
     @property
     def argn(self) -> list[float]:
@@ -68,15 +69,17 @@ def _rows() -> list[Row]:
         f = line.split("\t")
         assert len(f) == 5, f"slice.tsv:{lineno}: expected 5 tab-separated fields"
         tol = _split(f[4])
+        args = _split(f[2])
         rows.append(
             Row(
                 lineno,
                 f[0],
                 f[1],
-                _split(f[2]),
+                [a for a in args if "=" not in a],
                 _split(f[3]),
                 f[3],
                 float(tol[0]) if tol else 0.0,
+                dict(a.split("=", 1) for a in args if "=" in a),
             )
         )
     return rows
@@ -128,11 +131,31 @@ class Doc:
     pages: dict[int, dp.Page] = field(default_factory=dict)
 
 
-def _doc(path: Path, threads: int = 2, renderable: bool = True) -> Doc:
+def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
+    """The PageRequest keyword arguments of a row's name=value args, over `renderable`."""
+    kw: dict[str, Any] = {"renderable": renderable}
+    for name, value in opts.items():
+        if name == "page_boundary":
+            kw[name] = getattr(
+                dp.PageBoundary, value, value
+            )  # a box outside the enum stays a str
+        elif name == "min_visible_clip_extent":
+            kw[name] = float(value)
+        else:
+            kw[name] = value != "0"
+    return kw
+
+
+def _doc(
+    path: Path,
+    threads: int = 2,
+    renderable: bool = True,
+    opts: dict[str, str] | None = None,
+) -> Doc:
     source = dp.Source.from_file(path)  # os.PathLike (L62 (d))
     parser = dp.Parser(threads=threads, max_pending_results=4)
     doc_id = parser.load(source)
-    run = parser.run([dp.PageRequest.all(doc_id, renderable=renderable)])
+    run = parser.run([dp.PageRequest.all(doc_id, **_options(opts or {}, renderable))])
     d = Doc(source, parser, run, doc_id, run.total)
     for result in run:
         assert result and result.document == doc_id
@@ -149,23 +172,36 @@ KINDS = {
 }
 
 
-def _table(page: dp.Page, name: str) -> dp.Table:
-    return page.shapes() if name == "shapes" else page.cells(KINDS[name])
+def _table(page: dp.Page, name: str) -> Any:
+    if name in KINDS:
+        return page.cells(KINDS[name])
+    return getattr(page, name)()  # shapes, images, widgets, hyperlinks, timings
 
 
-def _request(args: list[str], doc: int) -> dp.PageRequest:
+def _request(
+    args: list[str], doc: int, opts: dict[str, str] | None = None
+) -> dp.PageRequest:
     """A request from selection tokens: all | range a b | pages a b ..."""
+    kw = _options(opts or {})
     if args and args[0] == "range":
-        return dp.PageRequest.range(doc, int(args[1]), int(args[2]))
+        return dp.PageRequest.range(doc, int(args[1]), int(args[2]), **kw)
     if args and args[0] == "pages":
-        return dp.PageRequest.pages(doc, [int(a) for a in args[1:]])
-    return dp.PageRequest.all(doc)
+        return dp.PageRequest.pages(doc, [int(a) for a in args[1:]], **kw)
+    return dp.PageRequest.all(doc, **kw)
 
 
-def _requests(args: list[str], doc: int) -> list[dp.PageRequest]:
+def _requests(
+    args: list[str], doc: int, opts: dict[str, str] | None = None
+) -> list[dp.PageRequest]:
     """The requests of the args, split at "/"."""
     text = " ".join(args).split("/")
-    return [_request(part.split(), doc) for part in text]
+    return [_request(part.split(), doc, opts) for part in text]
+
+
+def _unbindable_boundary(row: Row) -> bool:
+    """A page_boundary outside PageBoundary (trim): the binding refuses it before the library."""
+    value = row.opts.get("page_boundary")
+    return value is not None and not hasattr(dp.PageBoundary, value)
 
 
 def _drain(run: dp.Run, doc: int | None = None) -> list[int]:
@@ -199,8 +235,13 @@ def _contract_row(row: Row) -> None:
         run = parser.run(_requests(row.args, doc))
         assert run.total == len(pages)
         assert _drain(run, doc) == pages
+    elif v in ("select_error", "overlap") and _unbindable_boundary(row):
+        # as log_level 9: a box outside the enum cannot reach the library (TypeError)
+        assert want == "invalid_argument"
+        with pytest.raises(TypeError):
+            _requests(row.args, doc, row.opts)
     elif v in ("select_error", "overlap"):
-        assert _status(lambda: parser.run(_requests(row.args, doc))) == want
+        assert _status(lambda: parser.run(_requests(row.args, doc, row.opts))) == want
     elif v == "request_renderable":
         first, second = int(row.args[0]), int(row.args[1])
         run = parser.run(
@@ -299,11 +340,6 @@ def _contract_row(row: Row) -> None:
         pytest.fail(f"unknown verb {v}")
 
 
-# 4b.1's rows (content.pdf and the geometry verb) are bound in Python by 4b.3, which removes this.
-def _pending_4b3(row: Row) -> bool:
-    return row.file == "content.pdf" or row.verb == "geometry"
-
-
 CONTRACT_VERBS = {
     "select",
     "select_error",
@@ -320,12 +356,125 @@ CONTRACT_VERBS = {
 }
 
 
+CONTENT_VERBS = {
+    "text",
+    "geometry",
+    "f64",
+    "i32",
+    "u8",
+    "column",
+    "points",
+    "intersects",
+    "page_text",
+    "shape_lines",
+    "connected_bounds",
+}
+
+
+def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
+    """The verbs that read one page's content (3b, 4b.1, 4b.2)."""
+    v, want = row.verb, (row.exp[0] if row.exp else "")
+    if v == "text":
+        # field `text` unless args[3] names one; row `*` is any row; `-` expects ""
+        table = _table(page, row.args[1])
+        name = row.args[3] if len(row.args) > 3 else "text"
+        texts = getattr(table, name)()
+        expected = "" if row.exp_raw == "-" else row.exp_raw
+        if row.args[2] == "*":
+            assert expected in texts
+            assert expected in [getattr(r, name) for r in table]
+        else:
+            i = int(row.args[2])
+            assert texts[i] == expected
+            assert getattr(table[i], name) == expected  # the row view
+    elif v == "geometry":
+        g = page.geometry
+        what = row.args[1]
+        if what in ("media", "crop", "bleed", "trim", "art"):
+            box = getattr(g, what)
+            got = [box.x0, box.y0, box.x1, box.y1]
+        elif what == "size":
+            got = [g.width, g.height]
+        else:
+            got = [getattr(g, what)]  # rotation, user_unit
+        assert got == pytest.approx(row.expn, abs=row.tol)
+    elif v in ("f64", "i32", "u8"):
+        table = _table(page, row.args[1])
+        i, name = int(row.args[2]), row.args[3]
+        got = table.column(name)[i]
+        assert got == pytest.approx(row.expn[0], abs=row.tol if v == "f64" else 0)
+        assert getattr(table, name)[i] == got  # the typed property
+        assert getattr(table[i], name) == got  # the row view reads the same value
+    elif v == "column":
+        # a multi-row, non-unit-stride column: zero-copy, strided, read-only
+        cells = page.cells(KINDS[row.args[1]])
+        col = getattr(cells, row.args[2])
+        assert len(col) == len(row.exp) >= 2
+        assert col.readonly and col.ndim == 1 and col.format == "d"
+        assert col.strides[0] > 8 and col.strides[0] % 8 == 0
+        assert not col.c_contiguous
+        assert col.tolist() == pytest.approx(row.expn, abs=row.tol)
+        assert [getattr(c, row.args[2]) for c in cells] == pytest.approx(
+            row.expn, abs=row.tol
+        )
+    elif v == "points":
+        # a SPAN_F64 field of one shape: the table's per-row views and the row view's
+        shapes = page.shapes()
+        i, name = int(row.args[2]), row.args[3]
+        assert getattr(shapes, name)()[i].tolist() == pytest.approx(
+            row.expn, abs=row.tol
+        )
+        assert getattr(shapes[i], name).tolist() == pytest.approx(row.expn, abs=row.tol)
+    elif v == "intersects":
+        mask = getattr(dp.ContentMask, row.args[1])
+        box = dp.Rect(*row.argn[2:6])
+        if want.isdigit():
+            assert page.intersects(box, mask) == bool(int(row.exp[0]))
+        else:
+            assert _status(lambda: page.intersects(box, mask)) == want
+    elif v == "page_text":
+        # read after the run, parser and source are released: the text is the page's
+        for handle in (d.run, d.parser, d.source):
+            handle.close()
+        d.pages.clear()
+        gc.collect()
+        mode = getattr(dp.TextMode, row.args[1], None)
+        if mode is None:
+            # as log_level 9: a mode outside the enum cannot reach the library (TypeError)
+            assert want == "invalid_argument"
+            with pytest.raises(TypeError):
+                page.text(row.args[1])  # type: ignore[arg-type]
+        elif want in ("missing_content", "invalid_argument"):
+            assert _status(lambda: page.text(mode)) == want
+        else:
+            assert page.text(mode) == row.exp_raw.replace("\\n", "\n")
+    elif v in ("shape_lines", "connected_bounds"):
+
+        def query() -> dp.BoxTable:
+            if v == "shape_lines":
+                return page.shape_lines(
+                    horizontal=row.argn[1] != 0,
+                    vertical=row.argn[2] != 0,
+                    tolerance=row.argn[3],
+                )
+            return page.connected_shape_bounds(tolerance=row.argn[1])
+
+        if want in ("missing_content", "invalid_argument"):
+            assert _status(query) == want
+        else:
+            boxes = query()
+            columns = [boxes.x0, boxes.y0, boxes.x1, boxes.y1]
+            assert all(c.c_contiguous and c.format == "d" for c in columns)
+            got = [x for i in range(len(boxes)) for x in (c[i] for c in columns)]
+            assert got == pytest.approx(row.expn, abs=row.tol)
+    else:
+        pytest.fail(f"unknown verb {v}")
+
+
 @pytest.mark.parametrize("row", _rows(), ids=lambda r: f"{r.line}-{r.verb}")
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
-    if _pending_4b3(row):
-        pytest.skip("4b.1 content rows: Python binds them in 4b.3")
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return
@@ -403,7 +552,10 @@ def test_conformance_row(row: Row) -> None:
 
     # the verbs below read a fully parsed document
     d = _doc(
-        path, int(row.args[0]) if v == "run_order" else 2, v != "render_unrenderable"
+        path,
+        int(row.args[0]) if v == "run_order" else 2,
+        v != "render_unrenderable",
+        row.opts,
     )
     page = d.pages.get(int(row.args[0])) if v != "run_order" and row.args else None
 
@@ -413,47 +565,18 @@ def test_conformance_row(row: Row) -> None:
         assert sorted(d.order) == [
             int(e) for e in row.exp
         ]  # no order is promised (L62)
+    elif v in CONTENT_VERBS:
+        assert page is not None
+        _content_row(row, d, page)
+    elif v == "rows" and not want.isdigit():
+        # the status of opening the table (missing_content)
+        assert page is not None and _status(lambda: _table(page, row.args[1])) == want
     elif v == "rows":
         assert page is not None and len(_table(page, row.args[1])) == int(row.exp[0])
-    elif v == "text":
-        assert page is not None
-        cells = page.cells(KINDS[row.args[1]])
-        i = int(row.args[2])
-        assert cells.text()[i] == row.exp_raw
-        assert cells[i].text == row.exp_raw
-    elif v in ("f64", "i32", "u8"):
-        assert page is not None
-        table = _table(page, row.args[1])
-        i, name = int(row.args[2]), row.args[3]
-        got = table.column(name)[i]
-        assert got == pytest.approx(row.expn[0], abs=row.tol if v == "f64" else 0)
-        if isinstance(table, dp.CellTable):
-            assert getattr(table[i], name) == got  # the row view reads the same value
-    elif v == "column":
-        # a multi-row, non-unit-stride column: zero-copy, strided, read-only
-        assert page is not None
-        cells = page.cells(KINDS[row.args[1]])
-        col = getattr(cells, row.args[2])
-        assert len(col) == len(row.exp) >= 2
-        assert col.readonly and col.ndim == 1 and col.format == "d"
-        assert col.strides[0] > 8 and col.strides[0] % 8 == 0
-        assert not col.c_contiguous
-        assert col.tolist() == pytest.approx(row.expn, abs=row.tol)
-        assert [c.r_x0 for c in cells] == pytest.approx(row.expn, abs=row.tol)
-    elif v == "points":
-        assert page is not None
-        shapes = page.shapes()
-        xs = shapes.x() if row.args[3] == "x" else shapes.y()
-        assert xs[int(row.args[2])].tolist() == pytest.approx(row.expn, abs=row.tol)
     elif v == "bad_field":
         assert page is not None
         table = _table(page, row.args[1])
         assert _status(lambda: table.column(row.args[2])) == want
-    elif v == "intersects":
-        assert page is not None
-        mask = getattr(dp.ContentMask, row.args[1])
-        box = dp.Rect(*row.argn[2:6])
-        assert page.intersects(box, mask) == bool(int(row.exp[0]))
     elif v in ("render", "pixel"):
         assert page is not None
         image = page.render(row.argn[1])
@@ -571,6 +694,12 @@ def test_close_raises_closed() -> None:
     assert closed(lambda: page.shapes())
     assert closed(lambda: page.render(1.0))
     assert closed(lambda: page.intersects(dp.Rect(0, 0, 1, 1), dp.ContentMask.chars))
+    assert closed(lambda: page.geometry)
+    assert closed(lambda: page.text())
+    assert closed(lambda: page.shape_lines())
+    assert closed(lambda: page.connected_shape_bounds())
+    for name in ("images", "widgets", "hyperlinks", "timings"):
+        assert closed(getattr(page, name))
     assert page_copy.number == 1  # a copy stays open
 
     words.close()
@@ -580,6 +709,8 @@ def test_close_raises_closed() -> None:
     assert closed(lambda: words[0])
     shapes.close()
     assert closed(lambda: shapes.x())
+    assert closed(lambda: shapes.x0)
+    assert closed(lambda: shapes[0])
     image.close()
     assert closed(lambda: image.pixels)
     assert closed(lambda: image.width)
@@ -625,6 +756,52 @@ def test_views_keep_their_owner_alive() -> None:
     gc.collect()
     assert floats(ys[0]) == pytest.approx([500, 500, 600, 600, 500], abs=0.01)
     assert floats(ys[1]) == pytest.approx([400, 400], abs=0.01)
+
+
+def test_content_views_keep_their_owner_alive() -> None:
+    # 4b.3: the new views, by the pattern above. Each is read only once every other
+    # holder is gone; string fields are first read through a row view after its table
+    # is closed (the row view takes that column then).
+    def floats(view: memoryview) -> list[Any]:
+        assert view.format == "d"
+        return memoryview(view.tobytes()).cast("d").tolist()
+
+    page = _doc(CONFORMANCE / "content.pdf").pages[1]
+    words, shapes, images = (
+        page.cells(dp.CellKind.word_cells),
+        page.shapes(),
+        page.images(),
+    )
+    widgets, links, timings = page.widgets(), page.hyperlinks(), page.timings()
+    lines = page.shape_lines()
+    word0, word4, shape0, image1 = words[0], words[4], shapes[0], images[1]
+    widget0, link0, timing_rows = widgets[0], links[0], list(timings)
+    clip_x0, bounds, dashes = words.clip_x0, shapes.x0, shapes.dash_array()
+    visible_x1, line_x0, seconds = images.visible_x1, lines.x0, timings.seconds
+    for table in (words, shapes, images, widgets, links, timings, lines):
+        table.close()
+    del page, words, shapes, images, widgets, links, timings, lines
+    gc.collect()
+
+    assert word0.font_name == "/Helvetica" and word4.artifact_subtype == "/Footer"
+    assert widget0.text == "Value" and link0.uri == "https://example.com/a"
+    assert "decode_page" in [t.key for t in timing_rows]
+    assert image1.is_visible is False and shape0.line_cap == 1
+    del word0, word4, widget0, link0, timing_rows, image1
+    gc.collect()
+    assert floats(shape0.dash_array) == [4.0, 2.0]
+    assert floats(shape0.x) == pytest.approx([300, 400, 400, 300, 300], abs=0.01)
+    del shape0
+    gc.collect()
+    assert floats(clip_x0)[2] == pytest.approx(72.0, abs=0.01)
+    assert floats(bounds) == pytest.approx([300.0], abs=0.01)
+    assert floats(dashes[0]) == [4.0, 2.0]
+    assert floats(visible_x1)[0] == pytest.approx(350.0, abs=0.01)
+    assert floats(line_x0) == pytest.approx([300, 400, 300, 300], abs=0.01)
+    assert len(floats(seconds)) >= 1
+    assert (
+        bounds.c_contiguous and line_x0.c_contiguous
+    )  # owned by the table, not strided
 
 
 def _heap_in_use() -> int | None:
@@ -703,7 +880,22 @@ def test_copy_rules() -> None:
     page = d.pages[1]
     words = page.cells(dp.CellKind.word_cells)
     image = page.render(1.0)
-    for obj in (d.source, page, words, page.shapes(), image, words[0]):
+    shapes = page.shapes()
+    for obj in (
+        d.source,
+        page,
+        words,
+        shapes,
+        image,
+        words[0],
+        shapes[0],
+        page.images(),
+        page.widgets(),
+        page.hyperlinks(),
+        page.timings(),
+        page.timings()[0],
+        page.shape_lines(),
+    ):
         for twin in (copy.copy(obj), copy.deepcopy(obj)):
             assert type(twin) is type(obj) and twin is not obj
     twin_words = copy.copy(words)

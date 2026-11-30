@@ -34,11 +34,14 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -371,72 +374,219 @@ namespace
     return out;
   }
 
-  // ---- cells -----------------------------------------------------------------
+  // ---- tables and row views --------------------------------------------------
 
-  // The columns behind the row views, taken once per table wrapper.
-  struct cell_columns
+  // The columns behind a table wrapper's row views. Each is taken on its first read through a
+  // row view and then shared, so a row view builds the span index only of the fields it reads
+  // (scoping §3.2). Used with the GIL held.
+  struct row_columns
   {
-    explicit cell_columns(const dp::CellTable& t):
-      r_x0(t.r_x0()), r_y0(t.r_y0()), r_x1(t.r_x1()), r_y1(t.r_y1()), r_x2(t.r_x2()), r_y2(t.r_y2()),
-      r_x3(t.r_x3()), r_y3(t.r_y3()), rendering_mode(t.rendering_mode()), left_to_right(t.left_to_right()),
-      text(t.text())
+    row_columns(dp::Table t, std::size_t fields): table(std::move(t)), slots(fields) {}
+
+    template<typename T>
+    const dp::Column<T>& get(std::size_t slot, const char* name)
     {
+      auto& s = slots[slot];
+      if(not s) { s = std::make_shared<const dp::Column<T>>(table.column<T>(name)); }
+      return *static_cast<const dp::Column<T>*>(s.get());
     }
-    dp::Column<double> r_x0, r_y0, r_x1, r_y1, r_x2, r_y2, r_x3, r_y3;
-    dp::Column<std::int32_t> rendering_mode;
-    dp::Column<std::uint8_t> left_to_right;
-    dp::TextColumn text;
+
+    dp::Table table; // retains the C table: a row view outlives its wrapper
+    std::vector<std::shared_ptr<const void>> slots;
   };
 
-  // A row view: one cell, read from the shared columns.
-  struct cell
+  // A row view of a table of kind Tag: one row, read from the shared columns.
+  template<typename Tag>
+  struct row_view
   {
-    std::shared_ptr<const cell_columns> c;
+    std::shared_ptr<row_columns> c;
     std::int64_t i = 0;
   };
 
-  struct cell_table : dp::CellTable
+  // A table wrapper with row views; Tag::fields counts its fields (set when it is bound).
+  template<typename Base, typename Tag>
+  struct row_table : Base
   {
-    explicit cell_table(dp::CellTable t): dp::CellTable(std::move(t)) {}
+    explicit row_table(Base t): Base(std::move(t)) {}
 
-    cell row(std::int64_t i) const
+    row_view<Tag> row(std::int64_t i) const
     {
-      const auto n = std::int64_t(size()); // throws closed
+      const auto n = std::int64_t(this->size()); // throws closed
       if(i < 0) { i += n; }
-      if(i < 0 or i >= n) { throw nb::index_error("cell index out of range"); }
-      if(not columns) { columns = std::make_shared<const cell_columns>(*this); }
+      if(i < 0 or i >= n) { throw nb::index_error("row index out of range"); }
+      if(not columns) { columns = std::make_shared<row_columns>(dp::Table(*this), Tag::fields); }
       return {columns, i};
     }
 
     // Hides the base close(): the cached columns co-own the page; rows taken keep their own share.
     void close() noexcept
     {
-      dp::CellTable::close();
+      Base::close();
       columns.reset();
     }
 
-    mutable std::shared_ptr<const cell_columns> columns;
+    mutable std::shared_ptr<row_columns> columns;
   };
 
-  struct cell_iterator
+  template<typename Table>
+  struct row_iterator
   {
-    const cell_table* table;
+    const Table* table;
     std::int64_t i;
-    cell operator*() const { return table->row(i); }
-    cell_iterator& operator++()
+    auto operator*() const { return table->row(i); }
+    row_iterator& operator++()
     {
       ++i;
       return *this;
     }
-    bool operator==(const cell_iterator& o) const { return i == o.i; }
+    bool operator==(const row_iterator& o) const { return i == o.i; }
   };
 
-  // The scalar fields; any other name is passed on, so the SDK reports it.
+  struct cell_tag { static inline std::size_t fields = 0; };
+  struct shape_tag { static inline std::size_t fields = 0; };
+  struct image_tag { static inline std::size_t fields = 0; };
+  struct widget_tag { static inline std::size_t fields = 0; };
+  struct link_tag { static inline std::size_t fields = 0; };
+  struct timing_tag { static inline std::size_t fields = 0; };
+  struct box_tag { static inline std::size_t fields = 0; }; // no row views
+
+  using cell_table = row_table<dp::CellTable, cell_tag>;
+  using shape_table = row_table<dp::ShapeTable, shape_tag>;
+  using image_table = row_table<dp::ImageTable, image_tag>;
+  using widget_table = row_table<dp::WidgetTable, widget_tag>;
+  using link_table = row_table<dp::LinkTable, link_tag>;
+  using timing_table = row_table<dp::TimingTable, timing_tag>;
+
+  // The dtype of every scalar field name, filled as the fields are bound, for Table.column.
+  // A name has one dtype in every table kind (checked when bound).
+  enum class scalar_kind { f64, i32, u8 };
+  std::map<std::string, scalar_kind>& scalar_kinds()
+  {
+    static std::map<std::string, scalar_kind> kinds;
+    return kinds;
+  }
+
+  // A scalar field by name; any other name is passed on as F64, so the SDK reports it.
   nb::object table_column(const dp::Table& t, const std::string& field)
   {
-    if(field == "rendering_mode") { return nb::cast(column_view(t.column<std::int32_t>(field))); }
-    if(field == "left_to_right") { return nb::cast(column_view(t.column<std::uint8_t>(field))); }
+    const auto it = scalar_kinds().find(field);
+    const scalar_kind kind = it == scalar_kinds().end() ? scalar_kind::f64 : it->second;
+    if(kind == scalar_kind::i32) { return nb::cast(column_view(t.column<std::int32_t>(field))); }
+    if(kind == scalar_kind::u8) { return nb::cast(column_view(t.column<std::uint8_t>(field))); }
     return nb::cast(column_view(t.column<double>(field)));
+  }
+
+  // Binds the fields of one table kind (spec §8): a scalar is a memoryview property of the table
+  // and a float, int or bool (U8) of the row view; a string field is a method of the table that
+  // copies every row into str, and a str of the row view; a span field is a method of the table
+  // giving one memoryview per row, and a memoryview of the row view. `rows` may be null.
+  template<typename Table, typename Tag>
+  struct field_binder
+  {
+    using row_t = row_view<Tag>;
+
+    nb::class_<Table, dp::Table> table;
+    std::optional<nb::class_<row_t>> rows;
+
+    template<typename T>
+    field_binder& scalar(const char* name)
+    {
+      const scalar_kind kind = std::is_same_v<T, double>         ? scalar_kind::f64
+                               : std::is_same_v<T, std::int32_t> ? scalar_kind::i32
+                                                                 : scalar_kind::u8;
+      if(not scalar_kinds().emplace(name, kind).second and scalar_kinds().at(name) != kind)
+        {
+          throw std::logic_error(std::string("field ") + name + " has two dtypes");
+        }
+      table.def_prop_ro(name, [name](const Table& t) { return column_view(t.template column<T>(name)); },
+                        nb::rv_policy::automatic);
+      if(rows)
+        {
+          const std::size_t slot = Tag::fields++;
+          rows->def_prop_ro(name, [name, slot](const row_t& r) {
+            const T v = r.c->template get<T>(slot, name)[r.i];
+            if constexpr(std::is_same_v<T, std::uint8_t>) { return v != 0; }
+            else { return v; }
+          });
+        }
+      return *this;
+    }
+
+    field_binder& text(const char* name)
+    {
+      table.def(name, [name](const Table& t) { return text_list(t.template column<std::string_view>(name)); },
+                "Every row's value, copied into str.");
+      if(rows)
+        {
+          const std::size_t slot = Tag::fields++;
+          rows->def_prop_ro(name, [name, slot](const row_t& r) {
+            const std::string_view s = r.c->template get<std::string_view>(slot, name)[r.i];
+            return nb::str(s.data(), s.size());
+          });
+        }
+      return *this;
+    }
+
+    field_binder& spans(const char* name)
+    {
+      table.def(name, [name](const Table& t) { return span_views(t.template column<std::span<const double>>(name)); },
+                "One read-only memoryview per row, sharing one owner.");
+      if(rows)
+        {
+          const std::size_t slot = Tag::fields++;
+          rows->def_prop_ro(
+            name,
+            [name, slot](const row_t& r) {
+              const auto& column = r.c->template get<std::span<const double>>(slot, name);
+              static const double empty = 0;
+              const std::span<const double> s = column[r.i];
+              const std::size_t shape[1] = {s.size()};
+              return view<double>(s.empty() ? &empty : s.data(), 1, shape, own(dp::SpanColumn<double>(column)));
+            },
+            nb::rv_policy::automatic);
+        }
+      return *this;
+    }
+
+    field_binder& box()
+    {
+      for(const char* name : {"x0", "y0", "x1", "y1"}) { scalar<double>(name); }
+      return *this;
+    }
+  };
+
+  // A table class whose copies keep their kind.
+  template<typename Table, typename Tag>
+  field_binder<Table, Tag> bind_table(nb::module_& m, const char* name)
+  {
+    nb::class_<Table, dp::Table> t(m, name);
+    t.def("__copy__", [](const Table& tb) { return tb; })
+      .def("__deepcopy__", [](const Table& tb, nb::handle) { return tb; }, nb::arg("memo"));
+    return {t, std::nullopt};
+  }
+
+  // A table class with row views: indexing (negative from the end), iteration, and a close()
+  // that also drops the cached columns.
+  template<typename Table, typename Tag>
+  field_binder<Table, Tag> bind_rows(nb::module_& m, const char* name, const char* row_name, const char* iterator_name)
+  {
+    auto b = bind_table<Table, Tag>(m, name);
+    nb::class_<row_view<Tag>> r(m, row_name);
+    r.def("__copy__", [](const row_view<Tag>& v) { return v; })
+      .def("__deepcopy__", [](const row_view<Tag>& v, nb::handle) { return v; }, nb::arg("memo"));
+    b.table.def("__getitem__", &Table::row, nb::arg("i"))
+      .def(
+        "__iter__",
+        [iterator_name](const Table& tb) {
+          const auto n = std::int64_t(tb.size());
+          return nb::make_iterator<nb::rv_policy::move>(nb::type<Table>(), iterator_name, row_iterator<Table>{&tb, 0},
+                                                        row_iterator<Table>{&tb, n});
+        },
+        nb::keep_alive<0, 1>())
+      .def("close", [](Table& tb) { tb.close(); }, "Releases this wrapper's reference; later calls raise Error(closed).")
+      .def("__exit__", [](Table& tb, nb::args) { tb.close(); });
+    b.rows = r;
+    return b;
   }
 
   // ---- shared idioms ---------------------------------------------------------
@@ -505,6 +655,12 @@ NB_MODULE(_native, m)
     .value("bitmaps", dp::ContentMask::bitmaps);
 
   nb::enum_<dp::PixelFormat>(m, "PixelFormat").value("rgba8", dp::PixelFormat::rgba8);
+
+  nb::enum_<dp::TextMode>(m, "TextMode").value("plain", dp::TextMode::plain).value("layout", dp::TextMode::layout);
+
+  nb::enum_<dp::PageBoundary>(m, "PageBoundary")
+    .value("crop", dp::PageBoundary::crop)
+    .value("media", dp::PageBoundary::media);
 
   // ---- Error -----------------------------------------------------------------
 
@@ -595,54 +751,38 @@ NB_MODULE(_native, m)
          "A scalar column by field name (spec §8).");
   handle_idioms(table);
 
-  nb::class_<cell>(m, "Cell")
-    .def_prop_ro("r_x0", [](const cell& c) { return c.c->r_x0[c.i]; })
-    .def_prop_ro("r_y0", [](const cell& c) { return c.c->r_y0[c.i]; })
-    .def_prop_ro("r_x1", [](const cell& c) { return c.c->r_x1[c.i]; })
-    .def_prop_ro("r_y1", [](const cell& c) { return c.c->r_y1[c.i]; })
-    .def_prop_ro("r_x2", [](const cell& c) { return c.c->r_x2[c.i]; })
-    .def_prop_ro("r_y2", [](const cell& c) { return c.c->r_y2[c.i]; })
-    .def_prop_ro("r_x3", [](const cell& c) { return c.c->r_x3[c.i]; })
-    .def_prop_ro("r_y3", [](const cell& c) { return c.c->r_y3[c.i]; })
-    .def_prop_ro("rendering_mode", [](const cell& c) { return c.c->rendering_mode[c.i]; })
-    .def_prop_ro("left_to_right", [](const cell& c) { return c.c->left_to_right[c.i] != 0; })
-    .def_prop_ro("text", [](const cell& c) {
-      const std::string_view s = c.c->text[c.i];
-      return nb::str(s.data(), s.size());
-    })
-    .def("__copy__", [](const cell& c) { return c; })
-    .def("__deepcopy__", [](const cell& c, nb::handle) { return c; }, nb::arg("memo"));
+  // Field order and names as spec §8 and the C++ accessors.
+  bind_rows<cell_table, cell_tag>(m, "CellTable", "Cell", "CellIterator")
+    .scalar<double>("r_x0").scalar<double>("r_y0").scalar<double>("r_x1").scalar<double>("r_y1")
+    .scalar<double>("r_x2").scalar<double>("r_y2").scalar<double>("r_x3").scalar<double>("r_y3")
+    .scalar<std::int32_t>("rendering_mode").scalar<std::uint8_t>("left_to_right").text("text")
+    .box().scalar<double>("space_width").text("font_name").text("font_key").scalar<std::uint8_t>("widget")
+    .scalar<std::uint8_t>("has_clip_bbox").scalar<double>("clip_x0").scalar<double>("clip_y0")
+    .scalar<double>("clip_x1").scalar<double>("clip_y1").scalar<std::int32_t>("mcid").text("artifact_type")
+    .text("artifact_subtype");
 
-  nb::class_<cell_table, dp::Table>(m, "CellTable")
-    .def_prop_ro("r_x0", [](const cell_table& t) { return column_view(t.r_x0()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_y0", [](const cell_table& t) { return column_view(t.r_y0()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_x1", [](const cell_table& t) { return column_view(t.r_x1()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_y1", [](const cell_table& t) { return column_view(t.r_y1()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_x2", [](const cell_table& t) { return column_view(t.r_x2()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_y2", [](const cell_table& t) { return column_view(t.r_y2()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_x3", [](const cell_table& t) { return column_view(t.r_x3()); }, nb::rv_policy::automatic)
-    .def_prop_ro("r_y3", [](const cell_table& t) { return column_view(t.r_y3()); }, nb::rv_policy::automatic)
-    .def_prop_ro("rendering_mode", [](const cell_table& t) { return column_view(t.rendering_mode()); }, nb::rv_policy::automatic)
-    .def_prop_ro("left_to_right", [](const cell_table& t) { return column_view(t.left_to_right()); }, nb::rv_policy::automatic)
-    .def("text", [](const cell_table& t) { return text_list(t.text()); }, "Every row's text, copied into str.")
-    .def("__getitem__", &cell_table::row, nb::arg("i"))
-    .def("__iter__",
-         [](const cell_table& t) {
-           const auto n = std::int64_t(t.size());
-           return nb::make_iterator<nb::rv_policy::move>(nb::type<cell_table>(), "CellIterator", cell_iterator{&t, 0},
-                                    cell_iterator{&t, n});
-         },
-         nb::keep_alive<0, 1>())
-    .def("close", [](cell_table& t) { t.close(); }, "Releases this wrapper's reference; later calls raise Error(closed).")
-    .def("__exit__", [](cell_table& t, nb::args) { t.close(); })
-    .def("__copy__", [](const cell_table& t) { return t; })
-    .def("__deepcopy__", [](const cell_table& t, nb::handle) { return t; }, nb::arg("memo"));
+  bind_rows<shape_table, shape_tag>(m, "ShapeTable", "Shape", "ShapeIterator")
+    .spans("x").spans("y").box().scalar<std::uint8_t>("has_graphics_state").scalar<double>("line_width")
+    .scalar<double>("miter_limit").scalar<std::int32_t>("line_cap").scalar<std::int32_t>("line_join")
+    .scalar<double>("dash_phase").spans("dash_array").scalar<double>("flatness")
+    .scalar<std::int32_t>("rgb_stroking_r").scalar<std::int32_t>("rgb_stroking_g").scalar<std::int32_t>("rgb_stroking_b")
+    .scalar<std::int32_t>("rgb_filling_r").scalar<std::int32_t>("rgb_filling_g").scalar<std::int32_t>("rgb_filling_b");
 
-  nb::class_<dp::ShapeTable, dp::Table>(m, "ShapeTable")
-    .def("x", [](const dp::ShapeTable& t) { return span_views(t.x()); }, "Each subpath's x coordinates.")
-    .def("y", [](const dp::ShapeTable& t) { return span_views(t.y()); }, "Each subpath's y coordinates.")
-    .def("__copy__", [](const dp::ShapeTable& t) { return t; })
-    .def("__deepcopy__", [](const dp::ShapeTable& t, nb::handle) { return t; }, nb::arg("memo"));
+  // The row view is not "Image": that is a rendered image (§9).
+  bind_rows<image_table, image_tag>(m, "ImageTable", "ImagePlacement", "ImagePlacementIterator")
+    .box().scalar<std::uint8_t>("is_visible").scalar<std::uint8_t>("has_visible_bbox").scalar<double>("visible_x0")
+    .scalar<double>("visible_y0").scalar<double>("visible_x1").scalar<double>("visible_y1")
+    .scalar<std::int32_t>("image_width").scalar<std::int32_t>("image_height");
+
+  bind_rows<widget_table, widget_tag>(m, "WidgetTable", "Widget", "WidgetIterator")
+    .box().text("text").text("description").text("field_name").text("field_type").scalar<std::int32_t>("field_flags")
+    .text("appearance_state");
+
+  bind_rows<link_table, link_tag>(m, "LinkTable", "Link", "LinkIterator").box().text("uri");
+
+  bind_rows<timing_table, timing_tag>(m, "TimingTable", "Timing", "TimingIterator").text("key").scalar<double>("seconds");
+
+  bind_table<dp::BoxTable, box_tag>(m, "BoxTable").box();
 
   // ---- Image -----------------------------------------------------------------
 
@@ -667,11 +807,28 @@ NB_MODULE(_native, m)
 
   // ---- Page ------------------------------------------------------------------
 
+  nb::class_<dp::Geometry>(m, "Geometry")
+    .def_ro("media", &dp::Geometry::media)
+    .def_ro("crop", &dp::Geometry::crop)
+    .def_ro("bleed", &dp::Geometry::bleed)
+    .def_ro("trim", &dp::Geometry::trim)
+    .def_ro("art", &dp::Geometry::art)
+    .def_ro("width", &dp::Geometry::width)
+    .def_ro("height", &dp::Geometry::height)
+    .def_ro("rotation", &dp::Geometry::rotation)
+    .def_ro("user_unit", &dp::Geometry::user_unit);
+
   nb::class_<dp::Page> page(m, "Page");
   page.def_prop_ro("number", &dp::Page::number)
     .def_prop_ro("is_renderable", &dp::Page::is_renderable)
+    .def_prop_ro("geometry", &dp::Page::geometry,
+                 "The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate and /UserUnit.")
     .def("cells", [](const dp::Page& p, dp::CellKind kind) { return cell_table(p.cells(kind)); }, nb::arg("kind"))
-    .def("shapes", &dp::Page::shapes)
+    .def("shapes", [](const dp::Page& p) { return shape_table(p.shapes()); })
+    .def("images", [](const dp::Page& p) { return image_table(p.images()); })
+    .def("widgets", [](const dp::Page& p) { return widget_table(p.widgets()); })
+    .def("hyperlinks", [](const dp::Page& p) { return link_table(p.hyperlinks()); })
+    .def("timings", [](const dp::Page& p) { return timing_table(p.timings()); })
     .def(
       "render",
       [](const dp::Page& p, double scale) {
@@ -680,7 +837,33 @@ NB_MODULE(_native, m)
         return local.render(scale);
       },
       nb::arg("scale"))
-    .def("intersects", &dp::Page::intersects, nb::arg("box"), nb::arg("mask"));
+    .def("intersects", &dp::Page::intersects, nb::arg("box"), nb::arg("mask"))
+    .def(
+      "text",
+      [](const dp::Page& p, dp::TextMode mode) {
+        dp::Page local = p;
+        release_gil r; // the first call per mode builds the text
+        return local.text(mode);
+      },
+      nb::arg("mode") = dp::TextMode::plain, "A copy of the page's text.")
+    .def(
+      "shape_lines",
+      [](const dp::Page& p, bool horizontal, bool vertical, double tolerance) {
+        dp::Page local = p;
+        release_gil r;
+        return local.shape_lines({horizontal, vertical, tolerance});
+      },
+      nb::arg("horizontal") = dp::ShapeLineOptions{}.horizontal, nb::arg("vertical") = dp::ShapeLineOptions{}.vertical,
+      nb::arg("tolerance") = dp::ShapeLineOptions{}.tolerance,
+      "The visible stroked segments within `tolerance` of horizontal or vertical, as boxes.")
+    .def(
+      "connected_shape_bounds",
+      [](const dp::Page& p, double tolerance) {
+        dp::Page local = p;
+        release_gil r;
+        return local.connected_shape_bounds(tolerance);
+      },
+      nb::arg("tolerance") = 0.0, "The bounds of each group of visible shapes whose boxes touch within `tolerance`.");
   handle_idioms(page);
 
   // ---- Source ----------------------------------------------------------------
@@ -749,24 +932,50 @@ NB_MODULE(_native, m)
 
   // ---- PageRequest -----------------------------------------------------------
 
+  // DecodeOptions as keyword arguments of the factories (spec §6.1); only renderable is positional.
+#define DOCLING_PDF_DECODE_PARAMS                                                                                    \
+  bool renderable, bool keep_shapes, bool keep_bitmaps, bool keep_clips, bool keep_char_cells, bool create_word_cells, \
+    bool create_line_cells, bool keep_glyphs, bool char_normalization, bool apply_actual_text,                         \
+    bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent
+#define DOCLING_PDF_DECODE_OPTIONS                                                                                \
+  dp::DecodeOptions{renderable,      keep_shapes,        keep_bitmaps,      keep_clips,                         \
+                    keep_char_cells, create_word_cells,  create_line_cells, keep_glyphs,                        \
+                    char_normalization, apply_actual_text, remove_duplicate_cells, page_boundary,              \
+                    min_visible_clip_extent}
+#define DOCLING_PDF_DECODE_ARG(name) nb::arg(#name) = dp::DecodeOptions{}.name
+#define DOCLING_PDF_DECODE_ARGS                                                                                     \
+  DOCLING_PDF_DECODE_ARG(renderable), nb::kw_only(), DOCLING_PDF_DECODE_ARG(keep_shapes),                          \
+    DOCLING_PDF_DECODE_ARG(keep_bitmaps), DOCLING_PDF_DECODE_ARG(keep_clips), DOCLING_PDF_DECODE_ARG(keep_char_cells), \
+    DOCLING_PDF_DECODE_ARG(create_word_cells), DOCLING_PDF_DECODE_ARG(create_line_cells),                          \
+    DOCLING_PDF_DECODE_ARG(keep_glyphs), DOCLING_PDF_DECODE_ARG(char_normalization),                               \
+    DOCLING_PDF_DECODE_ARG(apply_actual_text), DOCLING_PDF_DECODE_ARG(remove_duplicate_cells),                     \
+    DOCLING_PDF_DECODE_ARG(page_boundary), DOCLING_PDF_DECODE_ARG(min_visible_clip_extent)
+
   nb::class_<dp::PageRequest>(m, "PageRequest")
     .def_static(
-      "all", [](std::uint64_t doc, bool renderable) { return dp::PageRequest::all(dp::DocumentId(doc), {renderable}); },
-      nb::arg("doc"), nb::arg("renderable") = false, "Every page of the document.")
+      "all",
+      [](std::uint64_t doc, DOCLING_PDF_DECODE_PARAMS) {
+        return dp::PageRequest::all(dp::DocumentId(doc), DOCLING_PDF_DECODE_OPTIONS);
+      },
+      nb::arg("doc"), DOCLING_PDF_DECODE_ARGS, "Every page of the document.")
     .def_static(
       "pages",
-      [](std::uint64_t doc, std::vector<std::int32_t> pages, bool renderable) {
-        return dp::PageRequest::pages(dp::DocumentId(doc), std::move(pages), {renderable});
+      [](std::uint64_t doc, std::vector<std::int32_t> pages, DOCLING_PDF_DECODE_PARAMS) {
+        return dp::PageRequest::pages(dp::DocumentId(doc), std::move(pages), DOCLING_PDF_DECODE_OPTIONS);
       },
-      nb::arg("doc"), nb::arg("pages"), nb::arg("renderable") = false, "These pages (1-based), sorted and de-duplicated.")
+      nb::arg("doc"), nb::arg("pages"), DOCLING_PDF_DECODE_ARGS, "These pages (1-based), sorted and de-duplicated.")
     .def_static(
       "range",
-      [](std::uint64_t doc, int first, int last, bool renderable) {
-        return dp::PageRequest::range(dp::DocumentId(doc), first, last, {renderable});
+      [](std::uint64_t doc, int first, int last, DOCLING_PDF_DECODE_PARAMS) {
+        return dp::PageRequest::range(dp::DocumentId(doc), first, last, DOCLING_PDF_DECODE_OPTIONS);
       },
-      nb::arg("doc"), nb::arg("first"), nb::arg("last"), nb::arg("renderable") = false,
+      nb::arg("doc"), nb::arg("first"), nb::arg("last"), DOCLING_PDF_DECODE_ARGS,
       "Pages first..last inclusive (1-based); a last beyond the document is clipped.")
     .def_prop_ro("document", [](const dp::PageRequest& q) { return std::uint64_t(q.document()); });
+#undef DOCLING_PDF_DECODE_ARGS
+#undef DOCLING_PDF_DECODE_ARG
+#undef DOCLING_PDF_DECODE_OPTIONS
+#undef DOCLING_PDF_DECODE_PARAMS
 
   // ---- Parser ----------------------------------------------------------------
 
