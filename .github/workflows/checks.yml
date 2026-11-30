@@ -99,6 +99,17 @@ jobs:
             -DCMAKE_DISABLE_FIND_PACKAGE_pybind11=ON
           cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric page_finalization docling_pdf c_consumer sdk_conformance run_lifecycle font_init_concurrency --parallel 4
           ctest --test-dir build-native --no-tests=error --output-on-failure
+      - name: Test the Rust crates against the no-Python build
+        if: matrix.python-version == '3.12'
+        # The conformance rows in Rust (spec §10) on stable and on the MSRV. The bindgen drift check
+        # (rust/docling-pdf-sys/bindgen.sh) runs locally with its pinned generator, not here.
+        env:
+          DOCLING_PDF_LIB_DIR: ${{ github.workspace }}/build-native
+          DOCLING_PDF_RESOURCES: ${{ github.workspace }}/docling_pdf/pdf_resources
+        run: |
+          cargo test --manifest-path rust/Cargo.toml --locked
+          rustup toolchain install 1.75 --profile minimal
+          cargo +1.75 test --manifest-path rust/Cargo.toml --locked
       - name: Build with uv
         run: uv build
   rhel10-system-deps:
