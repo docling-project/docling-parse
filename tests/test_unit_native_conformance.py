@@ -1,4 +1,4 @@
-"""docling_pdf._native (step 3c): the conformance rows and the lifetime rules.
+"""docling_pdf._native (steps 3c, 4a.3): the conformance rows and the lifetime rules.
 
 Every row of tests/conformance/slice.tsv runs through the nanobind binding, as
 tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them through C
@@ -11,6 +11,8 @@ import gc
 import pickle
 import subprocess
 import sys
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -79,12 +81,35 @@ def _rows() -> list[Row]:
     return rows
 
 
-def _status(call: Any) -> str:
-    """Runs `call`; "ok" or the error's category name."""
+# The class each category raises (scoping b9); the edit categories raise Error until 4e.
+ERROR_TYPES = {
+    dp.ErrorCategory.password: dp.PasswordError,
+    dp.ErrorCategory.damaged: dp.DamagedError,
+    dp.ErrorCategory.unsupported: dp.UnsupportedError,
+    dp.ErrorCategory.io: dp.IoError,
+    dp.ErrorCategory.unknown: dp.UnknownError,
+    dp.ErrorCategory.invalid_argument: dp.InvalidArgumentError,
+    dp.ErrorCategory.missing_content: dp.MissingContentError,
+    dp.ErrorCategory.closed: dp.ClosedError,
+    dp.ErrorCategory.cancelled: dp.CancelledError,
+    dp.ErrorCategory.fatal: dp.FatalError,
+    dp.ErrorCategory.internal: dp.InternalError,
+}
+
+
+def _status(call: Any, password_supplied: bool | None = None) -> str:
+    """Runs `call`; "ok" or the error's category name.
+
+    Every error must be its category's class; a PasswordError must say whether
+    the source carried a password.
+    """
     try:
         call()
     except dp.Error as e:
         assert str(e), "an error without a message"
+        assert type(e) is ERROR_TYPES.get(e.category, dp.Error), type(e)
+        if isinstance(e, dp.PasswordError) and password_supplied is not None:
+            assert e.password_supplied is password_supplied
         return e.category.name
     return "ok"
 
@@ -103,10 +128,10 @@ class Doc:
 
 
 def _doc(path: Path, threads: int = 2, renderable: bool = True) -> Doc:
-    source = dp.Source.from_file(str(path))
-    parser = dp.Parser(threads=threads, max_pending_results=4, renderable=renderable)
+    source = dp.Source.from_file(path)  # os.PathLike (L62 (d))
+    parser = dp.Parser(threads=threads, max_pending_results=4)
     doc_id = parser.load(source)
-    run = parser.run()
+    run = parser.run([dp.PageRequest.all(doc_id, renderable=renderable)])
     d = Doc(source, parser, run, doc_id, run.total)
     for result in run:
         assert result and result.document == doc_id
@@ -127,8 +152,139 @@ def _table(page: dp.Page, name: str) -> dp.Table:
     return page.shapes() if name == "shapes" else page.cells(KINDS[name])
 
 
-# The request/run contract rows of 4a.2 (C and C++); Python binds them in 4a.3.
-PENDING_4A3 = {
+def _request(args: list[str], doc: int) -> dp.PageRequest:
+    """A request from selection tokens: all | range a b | pages a b ..."""
+    if args and args[0] == "range":
+        return dp.PageRequest.range(doc, int(args[1]), int(args[2]))
+    if args and args[0] == "pages":
+        return dp.PageRequest.pages(doc, [int(a) for a in args[1:]])
+    return dp.PageRequest.all(doc)
+
+
+def _requests(args: list[str], doc: int) -> list[dp.PageRequest]:
+    """The requests of the args, split at "/"."""
+    text = " ".join(args).split("/")
+    return [_request(part.split(), doc) for part in text]
+
+
+def _drain(run: dp.Run, doc: int | None = None) -> list[int]:
+    """Reads a run to its end: the pages' numbers, sorted (L62: no order is promised)."""
+    pages = []
+    for result in run:
+        assert result and (doc is None or result.document == doc)
+        assert result.page.number == result.page_number
+        pages.append(result.page_number)
+    return sorted(pages)
+
+
+def _contract_row(row: Row) -> None:
+    """The request/run contract (4a.2). One worker and one pending result keep a run
+    running until the row consumes it."""
+    v, want = row.verb, (row.exp[0] if row.exp else "")
+    pages = [int(e) for e in row.exp if e.isdigit()]
+    source = dp.Source.from_file(CONFORMANCE / row.file)
+    parser = dp.Parser(threads=1, max_pending_results=1)
+    doc = parser.load(source)
+
+    if v == "select":
+        run = parser.run(_requests(row.args, doc))
+        assert run.total == len(pages)
+        assert _drain(run, doc) == pages
+    elif v in ("select_error", "overlap"):
+        assert _status(lambda: parser.run(_requests(row.args, doc))) == want
+    elif v == "request_renderable":
+        first, second = int(row.args[0]), int(row.args[1])
+        run = parser.run(
+            [
+                dp.PageRequest.pages(doc, [first], renderable=True),
+                dp.PageRequest.pages(doc, [second]),
+            ]
+        )
+        seen = 0
+        for result in run:
+            which = 0 if result.page_number == first else 1
+            assert result.page.is_renderable == (which == 0)
+            assert _status(lambda: result.page.render(1.0)) == row.exp[which]
+            seen += 1
+        assert seen == 2
+    elif v == "second_run":
+        run = parser.run([dp.PageRequest.all(doc)])
+        if row.args[0] == "running":
+            assert _status(lambda: parser.run([dp.PageRequest.all(doc)])) == want
+        else:
+            _drain(run, doc)
+            doc2 = parser.load(source)  # between runs
+            retry = parser.run([dp.PageRequest.all(doc), dp.PageRequest.all(doc2)])
+            assert _drain(retry) == pages
+    elif v == "load_during_run":
+        run = parser.run([dp.PageRequest.all(doc)])
+        assert _status(lambda: parser.load(source)) == want
+    elif v == "detached":
+        old = parser.run([dp.PageRequest.all(doc)])
+        cancelled = row.args[0] == "next"
+        if cancelled:
+            old.cancel()
+        _drain(old, doc)
+        run = parser.run([dp.PageRequest.all(doc)])
+        if cancelled:
+            assert old.next() is None  # its stored state: cancelled
+        elif row.args[0] == "cancel":
+            old.cancel()
+            old.cancel_document(doc)
+        else:
+            old.close()
+        assert _drain(run, doc) == pages
+    elif v == "cancel_document":
+        doc2 = parser.load(source)
+        run = parser.run([dp.PageRequest.all(doc), dp.PageRequest.all(doc2)])
+        run.cancel_document(doc)
+        run.cancel_document(doc)
+        run.cancel_document(999)
+        assert _drain(run, doc2) == pages
+    elif v == "cancel_run":
+        run = parser.run([dp.PageRequest.all(doc)])
+        run.cancel()
+        run.cancel()
+        assert list(run) == []  # A4: iteration simply stops
+        assert run.next() is None and run.next() is None
+        run.cancel()
+    elif v == "unload":
+        run = parser.run([dp.PageRequest.all(doc)])
+        if row.args[0] == "done":
+            _drain(run, doc)
+            assert _status(lambda: parser.unload(doc)) == want
+            assert _status(lambda: parser.page_count(doc)) == "invalid_argument"
+        else:
+            assert _status(lambda: parser.unload(doc)) == want
+            run.cancel()
+            parser.unload(doc)  # cancel, then unload
+    elif v == "view_after_unload":
+        run = parser.run([dp.PageRequest.pages(doc, [int(row.args[0])])])
+        taken = run.next()
+        assert taken
+        page = taken.page
+        _drain(run, doc)
+        parser.unload(doc)
+        table = page.cells(KINDS[row.args[1]])
+        assert table.column(row.args[2])[0] == pytest.approx(row.expn[0], abs=row.tol)
+        assert table.text()[0] == row.exp[1]
+    elif v == "page_error":
+        errors = 0
+        for result in parser.run([dp.PageRequest.all(doc)]):
+            if result:
+                continue
+            errors += 1
+            assert result.page_number == int(row.args[0])
+            assert result.error is not None
+            assert result.error.page_number == result.page_number
+            assert f"page {row.args[0]}" in str(result.error)
+            assert _status(lambda: result.page) == want  # raised as UnknownError
+        assert errors == 1
+    else:
+        pytest.fail(f"unknown verb {v}")
+
+
+CONTRACT_VERBS = {
     "select",
     "select_error",
     "overlap",
@@ -141,8 +297,6 @@ PENDING_4A3 = {
     "unload",
     "view_after_unload",
     "page_error",
-    "page_count_source",
-    "log_callback",
 }
 
 
@@ -150,8 +304,9 @@ PENDING_4A3 = {
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
-    if v in PENDING_4A3:
-        pytest.skip("bound in 4a.3")
+    if v in CONTRACT_VERBS:
+        _contract_row(row)
+        return
 
     if v == "abi_version":
         assert dp.abi_version() == int(row.exp[0])
@@ -177,7 +332,38 @@ def test_conformance_row(row: Row) -> None:
     if v == "load_error":
         source = dp.Source.from_file(str(path), row.args[0] if row.args else None)
         parser = dp.Parser(threads=1, max_pending_results=1)
-        assert _status(lambda: parser.load(source)) == want
+        assert _status(lambda: parser.load(source), bool(row.args)) == want
+        return
+    if v == "page_count_source":
+        source = dp.Source.from_file(path, row.args[0] if row.args else None)
+        if want.isdigit():
+            assert dp.page_count(source) == int(want)
+        else:
+            assert _status(lambda: dp.page_count(source), bool(row.args)) == want
+        return
+    if v == "log_callback":
+        # deferred delivery (A3): records at the level reach the callable when the call returns
+        records: list[tuple[dp.LogLevel, str]] = []
+
+        def callback(level: dp.LogLevel, message: str) -> None:
+            records.append((level, message))
+            if not message:
+                raise ValueError("an empty record")  # goes to sys.unraisablehook
+
+        source = dp.Source.from_file(path)
+        dp.set_log_level(dp.LogLevel.error)
+        dp.set_log_callback(callback)
+        try:
+            assert _status(lambda: dp.page_count(source)) == "damaged"
+            levels = [level for level, _ in records]
+            assert levels.count(dp.LogLevel.error) >= 1
+            assert all(level.value >= dp.LogLevel.error.value for level in levels)
+        finally:
+            dp.set_log_callback(None)
+            dp.set_log_level(dp.LogLevel.fatal)
+        records.clear()
+        assert _status(lambda: dp.page_count(source)) == "damaged"
+        assert records == [], "a record after the callback was unset"
         return
     if v == "page_count":
         parser = dp.Parser(threads=1, max_pending_results=1)
@@ -385,7 +571,7 @@ def test_close_raises_closed() -> None:
     with d.parser as parser:
         assert parser is d.parser
     assert closed(lambda: d.parser.page_count(d.id))
-    assert closed(lambda: d.parser.run())
+    assert closed(lambda: d.parser.run([dp.PageRequest.all(d.id)]))
 
 
 def test_views_keep_their_owner_alive() -> None:
@@ -461,8 +647,8 @@ def test_closed_cell_table_releases_its_page(how: str) -> None:
 
     def closed_table(keep_row: bool) -> tuple[dp.CellTable, Any]:
         parser = dp.Parser(threads=1, max_pending_results=1)
-        parser.load(dp.Source.from_bytes(pdf_bytes))
-        result = parser.run().next()
+        doc = parser.load(dp.Source.from_bytes(pdf_bytes))
+        result = parser.run([dp.PageRequest.all(doc)]).next()
         assert result
         table = result.page.cells(dp.CellKind.word_cells)
         row = table[0]
@@ -521,6 +707,9 @@ def test_error() -> None:
     assert e.value.category == dp.ErrorCategory.invalid_argument
     assert e.value.page_number is None
     assert str(e.value) == "threads must be >= 1"  # the native message survives
+    assert type(e.value) is dp.InvalidArgumentError
+    assert all(issubclass(t, dp.Error) for t in ERROR_TYPES.values())
+    assert not issubclass(dp.IoError, OSError)  # not the builtin IOError
     with pytest.raises(TypeError):
         dp.Parser(threads="1")  # type: ignore[arg-type]
 
@@ -533,8 +722,8 @@ from docling_pdf import _native as dp
 dp.set_log_level(dp.LogLevel.fatal)
 sys.setswitchinterval(100)  # this thread hands over the GIL only when it blocks
 parser = dp.Parser(threads=1, max_pending_results=1)
-parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
-run = parser.run()
+doc = parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
+run = parser.run([dp.PageRequest.all(doc)])
 ticks, stop = [], threading.Event()
 def heartbeat():
     while not stop.wait(0.001):
@@ -582,8 +771,261 @@ def test_live_run_at_interpreter_exit() -> None:
 from docling_pdf import _native as dp
 dp.set_log_level(dp.LogLevel.fatal)
 parser = dp.Parser(threads=2, max_pending_results=1)
-parser.load(dp.Source.from_file({str(CONFORMANCE / "slice.pdf")!r}))
-run = parser.run()
+doc = parser.load(dp.Source.from_file({str(CONFORMANCE / "slice.pdf")!r}))
+run = parser.run([dp.PageRequest.all(doc)])
 first = run.next()
 """
     subprocess.run([sys.executable, "-c", code], check=True, timeout=60)
+
+
+# ---- cancel and close from another thread (scoping §3.5) ----------------------
+
+_SLOW_TEXT = "1 0 0 1 10 10 Tm (abcdefghij) Tj " * 60000
+
+
+def _slow_pdf(pages: int = 1) -> bytes:
+    """Pages that each take a worker well over a second."""
+    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(pages))
+    objects: list[str | bytes] = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
+    ]
+    font = 3 + 2 * pages
+    for i in range(pages):
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            f" /Resources << /Font << /F1 {font} 0 R >> >> /Contents {4 + 2 * i} 0 R >>"
+        )
+        objects.append(content_stream(f"BT /F1 1 Tf {_SLOW_TEXT}ET"))
+    objects.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    return build_pdf(objects)
+
+
+_CANCEL_CHILD = """
+import sys, threading, time
+from docling_pdf import _native as dp
+dp.set_log_level(dp.LogLevel.fatal)
+parser = dp.Parser(threads=1, max_pending_results=1)
+doc = parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
+run = parser.run([dp.PageRequest.all(doc)])
+def other():
+    time.sleep(0.3)  # the owner is blocked in next(), the worker inside the slow page
+    getattr(run, sys.argv[1])()
+helper = threading.Thread(target=other)
+helper.start()
+start = time.monotonic()
+assert run.next() is None  # woken by cancel (A4: quietly)
+woke = time.monotonic() - start
+helper.join()
+if sys.argv[1] == "close":
+    assert run.is_closed
+    try:
+        run.next()
+        raise AssertionError("next() after close")
+    except dp.ClosedError:
+        pass
+else:
+    assert run.next() is None and list(run) == []
+print(f"{woke:.3f}")
+"""
+
+
+@pytest.mark.parametrize("how", ["cancel", "close"])
+def test_cancel_and_close_wake_next(how: str) -> None:
+    # Bite: cancel or close behind the call mutex would wait for the slow page (> 1 s).
+    start = time.monotonic()
+    out = subprocess.run(
+        [sys.executable, "-c", _CANCEL_CHILD, how],
+        input=_slow_pdf(),
+        check=True,
+        timeout=60,
+        capture_output=True,
+    ).stdout
+    woke = float(out.split()[-1])
+    assert woke < 0.3 + 0.5, (woke, time.monotonic() - start)
+
+
+# ---- log callback (L60 A3, scoping §3.1) ---------------------------------------
+
+_DEFAULT_LEVEL_CHILD = """
+import sys
+from docling_pdf import _native as dp
+seen = []
+dp.set_log_callback(lambda level, message: seen.append(level))
+assert dp.page_count(dp.Source.from_file(sys.argv[1])) == 2  # the load logs INFO
+assert seen == [], seen
+try:
+    dp.page_count(dp.Source.from_file(sys.argv[2]))
+except dp.DamagedError:
+    pass
+assert dp.LogLevel.error in seen and set(seen) <= {dp.LogLevel.error, dp.LogLevel.fatal}, seen
+"""
+
+
+def test_default_log_level_is_error() -> None:
+    """A2: a process that never sets a level gets ERROR, as in C."""
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _DEFAULT_LEVEL_CHILD,
+            str(CONFORMANCE / "slice.pdf"),
+            str(CONFORMANCE / "not_a_pdf.bin"),
+        ],
+        check=True,
+        timeout=60,
+    )
+
+
+def test_log_callback_errors_and_reentry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A raising callback goes to sys.unraisablehook; one that calls docling-pdf does not recurse."""
+    unraisable: list[Any] = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+    damaged = dp.Source.from_file(CONFORMANCE / "not_a_pdf.bin")
+    calls = 0
+
+    def callback(level: dp.LogLevel, message: str) -> None:
+        nonlocal calls
+        calls += 1
+        with pytest.raises(dp.DamagedError):
+            dp.page_count(damaged)  # queues more records, delivered by a later drain
+        raise ValueError("from the callback")
+
+    dp.set_log_level(dp.LogLevel.error)
+    dp.set_log_callback(callback)
+    try:
+        with pytest.raises(dp.DamagedError):
+            dp.page_count(damaged)
+    finally:
+        dp.set_log_callback(None)  # delivers what is still queued
+        dp.set_log_level(dp.LogLevel.fatal)
+    assert calls >= 2  # the records the callback caused came in a later drain
+    assert len(unraisable) == calls
+    assert all(isinstance(u.exc_value, ValueError) for u in unraisable)
+    unraisable.clear()  # their tracebacks hold the callback, which holds a Source
+
+
+def _many_pages_pdf(pages: int) -> bytes:
+    kids = " ".join(f"{4 + i} 0 R" for i in range(pages))
+    objects: list[str | bytes] = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
+        content_stream("BT /F1 12 Tf 72 700 Td (Hello) Tj ET"),
+    ]
+    font = 4 + pages
+    for _ in range(pages):
+        objects.append(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
+            f" /Resources << /Font << /F1 {font} 0 R >> >> /Contents 3 0 R >>"
+        )
+    objects.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    return build_pdf(objects)
+
+
+def test_log_queue_drops_newest_and_counts() -> None:
+    """The queue keeps the oldest records and delivers one "N log records dropped"."""
+    pdf = _many_pages_pdf(LOG_DROP_PAGES)
+    messages: list[str] = []
+
+    def workload(wait: bool) -> int:
+        # the reference keeps one page ahead, so every drain finds a few records
+        ahead = LOG_DROP_PAGES if wait else 1
+        parser = dp.Parser(threads=4 if wait else 1, max_pending_results=ahead)
+        doc = parser.load(dp.Source.from_bytes(pdf))
+        run = parser.run([dp.PageRequest.all(doc)])
+        messages.clear()  # what the workers log from here on
+        if wait:
+            time.sleep(
+                1.0
+            )  # no docling-pdf call returns: the workers' records queue up
+        return sum(1 for _ in run)
+
+    dp.set_log_level(dp.LogLevel.info)
+    dp.set_log_callback(lambda level, message: messages.append(message))
+    try:
+        workload(
+            wait=False
+        )  # warm-up: the first use of a base font logs it once per process
+        assert workload(wait=False) == LOG_DROP_PAGES  # drained at every next()
+        total = len(messages)
+        assert workload(wait=True) == LOG_DROP_PAGES
+    finally:
+        dp.set_log_callback(None)
+        dp.set_log_level(dp.LogLevel.fatal)
+    assert total > LOG_QUEUE_CAPACITY, f"{total} records do not overflow the queue"
+    drops = [i for i, m in enumerate(messages) if m.endswith(" log records dropped")]
+    assert drops == [LOG_QUEUE_CAPACITY], drops  # the oldest kept, then one record
+    dropped = int(messages[drops[0]].split()[0])
+    assert len(messages) - 1 + dropped == total
+
+
+LOG_QUEUE_CAPACITY = 1024  # src/python/native.cpp log_queue::capacity
+LOG_DROP_PAGES = 400
+
+
+_DEADLOCK_CHILD = """
+import sys, threading, time
+from docling_pdf import _native as dp
+damaged, clean, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
+dp.set_log_level(dp.LogLevel.info)  # every load and page logs
+seen = []
+def callback(level, message):
+    seen.append(level)
+dp.set_log_callback(callback)
+stop = threading.Event()
+def consumer():
+    parser = dp.Parser(threads=4, max_pending_results=2)
+    source = dp.Source.from_file(damaged)
+    while not stop.is_set():
+        docs = [parser.load(source) for _ in range(4)]
+        for _ in parser.run([dp.PageRequest.all(d) for d in docs]):
+            pass
+        for d in docs:
+            parser.unload(d)
+consumers = [threading.Thread(target=consumer) for _ in range(2)]
+for t in consumers:
+    t.start()
+parser = dp.Parser(threads=1, max_pending_results=1)
+doc = parser.load(dp.Source.from_file(clean))
+run = parser.run([dp.PageRequest.all(doc)])
+page = run.next().page
+box = dp.Rect(70, 695, 135, 712)
+toggles = 0
+end = time.monotonic() + seconds
+while time.monotonic() < end:
+    # GIL-held calls while the workers log: the setter takes the logger's lock
+    dp.set_log_callback(None)
+    assert len(page.cells(dp.CellKind.word_cells)) == 2 and page.intersects(box, dp.ContentMask.chars)
+    dp.set_log_callback(callback)
+    assert run.total == 2
+    toggles += 1
+stop.set()
+for t in consumers:
+    t.join()
+dp.set_log_callback(None)
+assert toggles > 0 and dp.LogLevel.error in seen, (toggles, len(seen))
+print(toggles, len(seen))
+"""
+
+
+def _deadlock_child(seconds: float, timeout: float) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _DEADLOCK_CHILD,
+            str(CONFORMANCE / "damaged_page.pdf"),
+            str(CONFORMANCE / "slice.pdf"),
+            str(seconds),
+        ],
+        check=True,
+        timeout=timeout,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_log_callback_cannot_deadlock() -> None:
+    """Workers log (damaged pages, INFO) while the main thread toggles the callback and
+    calls GIL-held methods. Bite: a trampoline that takes the GIL hangs here (timeout)."""
+    _deadlock_child(seconds=2.0, timeout=60)

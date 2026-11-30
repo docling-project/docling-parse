@@ -1,7 +1,8 @@
-"""docling-pdf native API (step 3c slice, unfrozen; docs/api/spec.md)"""
+"""docling-pdf native API (unfrozen; docs/api/spec.md)"""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 import enum
+import os
 from typing import Annotated, overload
 
 
@@ -69,6 +70,42 @@ class Error(RuntimeError):
     @property
     def page_number(self) -> int | None: ...
 
+class PasswordError(Error):
+    """A docling-pdf error of this category."""
+
+    @property
+    def password_supplied(self) -> bool: ...
+
+class DamagedError(Error):
+    """A docling-pdf error of this category."""
+
+class UnsupportedError(Error):
+    """A docling-pdf error of this category."""
+
+class IoError(Error):
+    """A docling-pdf error of this category."""
+
+class UnknownError(Error):
+    """A docling-pdf error of this category."""
+
+class InvalidArgumentError(Error):
+    """A docling-pdf error of this category."""
+
+class MissingContentError(Error):
+    """A docling-pdf error of this category."""
+
+class ClosedError(Error):
+    """A docling-pdf error of this category."""
+
+class CancelledError(Error):
+    """A docling-pdf error of this category."""
+
+class FatalError(Error):
+    """A docling-pdf error of this category."""
+
+class InternalError(Error):
+    """A docling-pdf error of this category."""
+
 def abi_version() -> int: ...
 
 def set_log_level(level: LogLevel) -> None:
@@ -76,6 +113,12 @@ def set_log_level(level: LogLevel) -> None:
 
 def set_resources_dir(utf8_path: str) -> None:
     """Process-global, before the first parser (spec §1.7)."""
+
+def set_log_callback(callback: Callable[[LogLevel, str], None] | None) -> None:
+    """
+    Process-global. Records at or above the log level are queued and delivered on the calling thread
+    when a docling-pdf call that released the GIL returns, and in this call (spec §1.9). None restores stderr.
+    """
 
 class Rect:
     @overload
@@ -286,7 +329,7 @@ class Page:
 
 class Source:
     @staticmethod
-    def from_file(utf8_path: str, password: str | None = None) -> Source:
+    def from_file(utf8_path: str | os.PathLike, password: str | None = None) -> Source:
         """The file is read once, now."""
 
     @staticmethod
@@ -306,6 +349,11 @@ class Source:
     def __copy__(self) -> Source: ...
 
     def __deepcopy__(self, memo: object) -> Source: ...
+
+def page_count(source: Source) -> int:
+    """
+    The page count without loading the source into a parser; load errors as Parser.load.
+    """
 
 class PageResult:
     def __bool__(self) -> bool: ...
@@ -329,8 +377,16 @@ class Run:
 
     def next(self) -> PageResult | None:
         """
-        Blocks for the next result; None once the run is done. A fatal run raises Error(fatal).
+        Blocks for the next result; None once the run is done or cancelled. A fatal run raises FatalError.
         """
+
+    def cancel(self) -> None:
+        """
+        From any thread, also while another thread is in next(): undelivered pages are dropped, next() returns None.
+        """
+
+    def cancel_document(self, doc: int) -> None:
+        """As cancel(), for one document; the run goes on with the others."""
 
     def __iter__(self) -> Run: ...
 
@@ -350,15 +406,40 @@ class Run:
 
     def __deepcopy__(self, memo: object) -> None: ...
 
+class PageRequest:
+    @staticmethod
+    def all(doc: int, renderable: bool = False) -> PageRequest:
+        """Every page of the document."""
+
+    @staticmethod
+    def pages(doc: int, pages: Sequence[int], renderable: bool = False) -> PageRequest:
+        """These pages (1-based), sorted and de-duplicated."""
+
+    @staticmethod
+    def range(doc: int, first: int, last: int, renderable: bool = False) -> PageRequest:
+        """
+        Pages first..last inclusive (1-based); a last beyond the document is clipped.
+        """
+
+    @property
+    def document(self) -> int: ...
+
 class Parser:
-    def __init__(self, threads: int = 4, max_pending_results: int = 32, renderable: bool = False) -> None: ...
+    def __init__(self, threads: int = 4, max_pending_results: int = 32) -> None: ...
 
     def load(self, source: Source) -> int: ...
 
+    def unload(self, doc: int) -> None:
+        """
+        Refused while a run's pages are outstanding; pages already returned stay valid.
+        """
+
     def page_count(self, doc: int) -> int: ...
 
-    def run(self) -> Run:
-        """Starts the workers over every page of every loaded document."""
+    def run(self, requests: Sequence[PageRequest]) -> Run:
+        """
+        Starts the workers over the requests; one running run per parser, a new run detaches a finished one.
+        """
 
     def close(self) -> None:
         """Releases this wrapper's reference; later calls raise Error(closed)."""

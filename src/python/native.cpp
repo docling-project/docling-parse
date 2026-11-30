@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: MIT
 
-// docling_pdf._native (plan §9.3, step 3c): nanobind over the C++ SDK
+// docling_pdf._native (plan §9.3, steps 3c and 4a.3): nanobind over the C++ SDK
 // (include/docling_pdf.hpp) only, 1:1 under the spec names. No core header.
 //
 // - Columns and image pixels are read-only memoryviews whose owner capsule holds
 //   an SDK column, which retains its table or image (plan §3 rule 2).
-// - The GIL is released around native work (create, load, run, next, render,
-//   source reads, close and destruction of Parser and Run), but not while Python
-//   is finalizing.
-// - Parser and Run hold a mutex: close() from one thread waits for a call that
-//   another thread is running without the GIL, instead of freeing under it.
+// - The GIL is released around native work (create, load, run, next, cancel, render,
+//   source reads, page_count(source), close and destruction of Parser and Run), but
+//   not while Python is finalizing.
+// - Parser and Run hold a call mutex: close() from one thread waits for a call that
+//   another thread is running without the GIL, instead of freeing under it. Run's
+//   cancel() and cancel_document() do not take it, and close() cancels first, so a
+//   blocked next() returns (scoping §3.5).
+// - Log records are delivered late (L60 A3, scoping §3.1): the library's callback
+//   only queues them behind a leaf mutex and never touches the GIL; they reach the
+//   Python callable on the calling thread when a call that released the GIL returns,
+//   and in set_log_callback.
 
 #include <docling_pdf.hpp>
 
@@ -20,8 +26,13 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
+#include <nanobind/stl/filesystem.h>
+
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -37,14 +48,114 @@ namespace
 {
   // ---- errors ----------------------------------------------------------------
 
-  PyObject* error_type = nullptr; // docling_pdf._native.Error, kept for the process
+  PyObject* error_type = nullptr;        // docling_pdf._native.Error, kept for the process
+  PyObject* category_type[32] = {};      // its subclass per category code (NULL: the edit categories, 4e)
 
-  nb::object make_error(const dp::Error& e)
+  nb::object make_error(const dp::Error& e, std::optional<bool> password_supplied = std::nullopt)
   {
-    nb::object err = nb::borrow(error_type)(e.what());
+    const auto code = std::size_t(e.category());
+    PyObject* type = code < std::size(category_type) and category_type[code] ? category_type[code] : error_type;
+    nb::object err = nb::borrow(type)(e.what());
     err.attr("_category") = nb::cast(e.category());
     err.attr("_page_number") = e.page_number() ? nb::cast(*e.page_number()) : nb::none();
+    if(password_supplied) { err.attr("_password_supplied") = nb::cast(*password_supplied); }
     return err;
+  }
+
+  // ---- log records (L60 A3) ----------------------------------------------------
+
+  struct log_record
+  {
+    dp::LogLevel level;
+    std::string message;
+  };
+
+  // Behind a leaf mutex: nothing else is taken under it, and the GIL never.
+  struct log_queue
+  {
+    static constexpr std::size_t capacity = 1024;
+    std::mutex m;
+    std::deque<log_record> records;
+    std::size_t dropped = 0; // the newest records beyond capacity
+    dp::LogLevel dropped_level = dp::LogLevel::info;
+  };
+
+  log_queue& logs()
+  {
+    static auto* q = new log_queue; // never destroyed: the library may log during static destruction
+    return *q;
+  }
+
+  PyObject* log_callable = nullptr; // the Python callback (strong reference), read and written with the GIL
+
+  // The library's callback, on the logging thread; the library holds its logger's lock.
+  void queue_record(dp::LogLevel level, std::string_view message)
+  {
+    std::string text(message); // allocated before the lock
+    log_queue& q = logs();
+    std::lock_guard<std::mutex> g(q.m);
+    if(q.records.size() < log_queue::capacity) { q.records.push_back({level, std::move(text)}); }
+    else
+      {
+        ++q.dropped;
+        q.dropped_level = std::max(q.dropped_level, level);
+      }
+  }
+
+  // Delivers the queued records to the Python callback. With the GIL held.
+  void drain_logs() noexcept
+  {
+    static thread_local bool draining = false; // a callback that calls docling-pdf does not recurse
+    if(log_callable == nullptr or draining or PyErr_Occurred() != nullptr) { return; }
+    std::deque<log_record> batch;
+    std::size_t dropped = 0;
+    dp::LogLevel dropped_level = dp::LogLevel::info;
+    {
+      log_queue& q = logs();
+      std::lock_guard<std::mutex> g(q.m);
+      batch.swap(q.records);
+      dropped = std::exchange(q.dropped, 0);
+      dropped_level = std::exchange(q.dropped_level, dp::LogLevel::info);
+    }
+    if(dropped > 0) { batch.push_back({dropped_level, std::to_string(dropped) + " log records dropped"}); }
+    if(batch.empty()) { return; }
+    draining = true;
+    const nb::object fn = nb::borrow(log_callable); // the callback may replace itself
+    for(const log_record& r : batch)
+      {
+        try
+          {
+            nb::object text = nb::steal(PyUnicode_DecodeUTF8(r.message.data(), Py_ssize_t(r.message.size()), "replace"));
+            if(not text.is_valid()) { throw nb::python_error(); }
+            fn(r.level, text);
+          }
+        catch(nb::python_error& e)
+          {
+            e.discard_as_unraisable(fn);
+          }
+        catch(...)
+          {
+            // no C++ exception leaves the drain
+          }
+      }
+    draining = false;
+  }
+
+  void set_log_callback(nb::object fn)
+  {
+    if(not fn.is_none() and PyCallable_Check(fn.ptr()) == 0) { throw nb::type_error("the log callback must be callable or None"); }
+    drain_logs(); // what came before goes to the previous callback
+    if(fn.is_none())
+      {
+        if(log_callable == nullptr) { return; }
+        dp::set_log_callback({}); // no record is queued after it returns
+        drain_logs();
+        Py_CLEAR(log_callable);
+        return;
+      }
+    if(log_callable == nullptr) { dp::set_log_callback(&queue_record); }
+    PyObject* old = std::exchange(log_callable, fn.inc_ref().ptr());
+    Py_XDECREF(old);
   }
 
   // ---- GIL -------------------------------------------------------------------
@@ -78,13 +189,23 @@ namespace
   }
 #endif
 
-  // Released only while this thread holds the GIL and Python is not finalizing.
+  // Released only while this thread holds the GIL and Python is not finalizing. Queued
+  // log records are delivered once the GIL is back.
   class release_gil
   {
   public:
     release_gil()
     {
       if(Py_IsInitialized() and holds_gil() and not is_finalizing()) { release_.emplace(); }
+    }
+    release_gil(const release_gil&) = delete;
+    ~release_gil()
+    {
+      if(release_)
+        {
+          release_.reset();
+          drain_logs();
+        }
     }
 
   private:
@@ -116,23 +237,83 @@ namespace
       obj.close();
     }
 
+    bool is_closed() { return call([](T& o) { return o.is_closed(); }); }
+
     std::mutex m;
     T obj;
   };
 
-  // 3c's surface until 4a.3 binds requests: Parser(renderable=) and run() over every loaded
-  // document, as PageRequest::all with the parser's renderable.
-  struct parser_3c
-  {
-    dp::Parser parser;
-    bool renderable = false;
-    std::vector<dp::DocumentId> docs;
-    void close() { parser.close(); }
-    bool is_closed() const { return parser.is_closed(); }
-  };
+  using py_parser = guarded<dp::Parser>;
 
-  using py_parser = guarded<parser_3c>;
-  using py_run = guarded<dp::Run>;
+  // A Run whose cancel*() bypass the call mutex (scoping §3.5): they copy the SDK object
+  // under a short lock and call the thread-safe C functions, so close() can wake a next().
+  struct py_run
+  {
+    explicit py_run(dp::Run r): run(std::make_shared<dp::Run>(std::move(r))) {}
+    py_run(const py_run&) = delete;
+    ~py_run() { close(); }
+
+    std::shared_ptr<dp::Run> get()
+    {
+      std::lock_guard<std::mutex> g(ptr_m);
+      if(not run) { throw dp::ClosedError("the object is closed"); }
+      return run;
+    }
+
+    std::optional<dp::PageResult> next()
+    {
+      release_gil r; // released first, retaken last: the copy's release may join the workers
+      std::lock_guard<std::mutex> g(call_m);
+      return get()->next();
+    }
+
+    template<typename F>
+    void cancel(F&& f)
+    {
+      release_gil r;
+      f(*get());
+    }
+
+    // Cancel, then release (§3.5): a next() on another thread returns, then the call mutex is free.
+    void close() noexcept
+    {
+      release_gil r;
+      std::shared_ptr<dp::Run> mine;
+      {
+        std::lock_guard<std::mutex> g(ptr_m);
+        mine = run;
+      }
+      if(not mine) { return; }
+      try
+        {
+          mine->cancel();
+        }
+      catch(const dp::Error&)
+        {
+          // only for a NULL handle
+        }
+      std::lock_guard<std::mutex> g(call_m);
+      std::lock_guard<std::mutex> p(ptr_m);
+      run.reset();
+    } // `mine` goes first: the last release of the run, without the GIL
+
+    bool is_closed()
+    {
+      std::lock_guard<std::mutex> g(ptr_m);
+      return not run;
+    }
+
+    std::int64_t total() // under the short lock: a copy dropped here could be the last, with the GIL
+    {
+      std::lock_guard<std::mutex> g(ptr_m);
+      if(not run) { throw dp::ClosedError("the object is closed"); }
+      return run->total();
+    }
+
+    std::mutex call_m; // next() and close()
+    std::mutex ptr_m;  // `run` itself; held only to copy or reset it
+    std::shared_ptr<dp::Run> run;
+  };
 
   // ---- columns ---------------------------------------------------------------
 
@@ -271,7 +452,7 @@ namespace
   {
     const std::string msg = std::string("cannot copy a ") + name;
     c.def("close", [](G& self) { self.close(); }, "Releases this wrapper's reference; later calls raise Error(closed).")
-      .def_prop_ro("is_closed", [](G& self) { return self.call([](auto& o) { return o.is_closed(); }); })
+      .def_prop_ro("is_closed", [](G& self) { return self.is_closed(); })
       .def("__enter__", [](G& self) -> G& { return self; }, nb::rv_policy::reference)
       .def("__exit__", [](G& self, nb::args) { self.close(); })
       .def("__copy__", [msg](const G&) { throw nb::type_error(msg.c_str()); })
@@ -281,7 +462,7 @@ namespace
 
 NB_MODULE(_native, m)
 {
-  m.doc() = "docling-pdf native API (step 3c slice, unfrozen; docs/api/spec.md)";
+  m.doc() = "docling-pdf native API (unfrozen; docs/api/spec.md)";
 
   // ---- enums -----------------------------------------------------------------
 
@@ -333,14 +514,48 @@ NB_MODULE(_native, m)
       [](nb::handle self) { return nb::cast<std::optional<int>>(self.attr("_page_number")); }, nb::is_method()));
     m.attr("Error") = tp;
   }
+  {
+    // One subclass per category (scoping b9); the edit categories raise Error until 4e.
+    const std::pair<dp::ErrorCategory, const char*> subclasses[] = {
+      {dp::ErrorCategory::password, "PasswordError"},
+      {dp::ErrorCategory::damaged, "DamagedError"},
+      {dp::ErrorCategory::unsupported, "UnsupportedError"},
+      {dp::ErrorCategory::io, "IoError"},
+      {dp::ErrorCategory::unknown, "UnknownError"},
+      {dp::ErrorCategory::invalid_argument, "InvalidArgumentError"},
+      {dp::ErrorCategory::missing_content, "MissingContentError"},
+      {dp::ErrorCategory::closed, "ClosedError"},
+      {dp::ErrorCategory::cancelled, "CancelledError"},
+      {dp::ErrorCategory::fatal, "FatalError"},
+      {dp::ErrorCategory::internal, "InternalError"},
+    };
+    for(const auto& [category, name] : subclasses)
+      {
+        const std::string qualified = std::string("docling_pdf._native.") + name;
+        PyObject* t = PyErr_NewExceptionWithDoc(qualified.c_str(), "A docling-pdf error of this category.", error_type,
+                                                nullptr);
+        if(t == nullptr) { throw nb::python_error(); }
+        category_type[std::size_t(category)] = t;
+        m.attr(name) = nb::handle(t);
+      }
+    nb::object property = nb::module_::import_("builtins").attr("property");
+    nb::handle(category_type[std::size_t(dp::ErrorCategory::password)]).attr("password_supplied") =
+      property(nb::cpp_function([](nb::handle self) { return nb::cast<bool>(self.attr("_password_supplied")); },
+                                nb::is_method()));
+  }
   nb::register_exception_translator([](const std::exception_ptr& p, void*) {
     try
       {
         std::rethrow_exception(p);
       }
+    catch(const dp::PasswordError& e)
+      {
+        PyErr_SetObject(category_type[std::size_t(dp::ErrorCategory::password)], make_error(e, e.password_supplied()).ptr());
+      }
     catch(const dp::Error& e)
       {
-        PyErr_SetObject(error_type, make_error(e).ptr());
+        nb::object err = make_error(e);
+        PyErr_SetObject(reinterpret_cast<PyObject*>(Py_TYPE(err.ptr())), err.ptr());
       }
   });
 
@@ -350,6 +565,10 @@ NB_MODULE(_native, m)
   m.def("set_log_level", &dp::set_log_level, nb::arg("level"), "Process-global, startup only (spec §1.7).");
   m.def("set_resources_dir", &dp::set_resources_dir, nb::arg("utf8_path"),
         "Process-global, before the first parser (spec §1.7).");
+  m.def("set_log_callback", &set_log_callback, nb::arg("callback").none(),
+        nb::sig("def set_log_callback(callback: collections.abc.Callable[[LogLevel, str], None] | None) -> None"),
+        "Process-global. Records at or above the log level are queued and delivered on the calling thread\n"
+        "when a docling-pdf call that released the GIL returns, and in this call (spec §1.9). None restores stderr.");
 
   // ---- Rect ------------------------------------------------------------------
 
@@ -464,9 +683,11 @@ NB_MODULE(_native, m)
   source
     .def_static(
       "from_file",
-      [](const std::string& path, const std::optional<std::string>& password) {
+      [](const std::filesystem::path& path, const std::optional<std::string>& password) {
+        const std::u8string u8 = path.u8string();
+        const std::string utf8(u8.begin(), u8.end());
         release_gil r;
-        return dp::Source::from_file(path, password);
+        return dp::Source::from_file(utf8, password);
       },
       nb::arg("utf8_path"), nb::arg("password") = nb::none(), "The file is read once, now.")
     .def_static(
@@ -479,6 +700,15 @@ NB_MODULE(_native, m)
       },
       nb::arg("data"), nb::arg("password") = nb::none(), "The bytes are copied once, now.");
   handle_idioms(source);
+
+  m.def(
+    "page_count",
+    [](const dp::Source& s) {
+      dp::Source local = s;
+      release_gil r;
+      return dp::page_count(local);
+    },
+    nb::arg("source"), "The page count without loading the source into a parser; load errors as Parser.load.");
 
   // ---- Run -------------------------------------------------------------------
 
@@ -495,16 +725,42 @@ NB_MODULE(_native, m)
       nb::sig("def error(self) -> Error | None"));
 
   nb::class_<py_run> run(m, "Run");
-  run.def_prop_ro("total", [](py_run& r) { return r.call([](dp::Run& o) { return o.total(); }); })
-    .def("next", [](py_run& r) { return r.call([](dp::Run& o) { return o.next(); }); },
-         "Blocks for the next result; None once the run is done. A fatal run raises Error(fatal).")
+  run.def_prop_ro("total", &py_run::total)
+    .def("next", &py_run::next,
+         "Blocks for the next result; None once the run is done or cancelled. A fatal run raises FatalError.")
+    .def("cancel", [](py_run& r) { r.cancel([](dp::Run& o) { o.cancel(); }); },
+         "From any thread, also while another thread is in next(): undelivered pages are dropped, next() returns None.")
+    .def(
+      "cancel_document", [](py_run& r, std::uint64_t doc) { r.cancel([&](dp::Run& o) { o.cancel_document(dp::DocumentId(doc)); }); },
+      nb::arg("doc"), "As cancel(), for one document; the run goes on with the others.")
     .def("__iter__", [](py_run& r) -> py_run& { return r; }, nb::rv_policy::reference)
     .def("__next__", [](py_run& r) {
-      auto result = r.call([](dp::Run& o) { return o.next(); });
+      auto result = r.next();
       if(not result) { throw nb::stop_iteration(); }
       return std::move(*result);
     });
   move_only_idioms(run, "Run");
+
+  // ---- PageRequest -----------------------------------------------------------
+
+  nb::class_<dp::PageRequest>(m, "PageRequest")
+    .def_static(
+      "all", [](std::uint64_t doc, bool renderable) { return dp::PageRequest::all(dp::DocumentId(doc), {renderable}); },
+      nb::arg("doc"), nb::arg("renderable") = false, "Every page of the document.")
+    .def_static(
+      "pages",
+      [](std::uint64_t doc, std::vector<std::int32_t> pages, bool renderable) {
+        return dp::PageRequest::pages(dp::DocumentId(doc), std::move(pages), {renderable});
+      },
+      nb::arg("doc"), nb::arg("pages"), nb::arg("renderable") = false, "These pages (1-based), sorted and de-duplicated.")
+    .def_static(
+      "range",
+      [](std::uint64_t doc, int first, int last, bool renderable) {
+        return dp::PageRequest::range(dp::DocumentId(doc), first, last, {renderable});
+      },
+      nb::arg("doc"), nb::arg("first"), nb::arg("last"), nb::arg("renderable") = false,
+      "Pages first..last inclusive (1-based); a last beyond the document is clipped.")
+    .def_prop_ro("document", [](const dp::PageRequest& q) { return std::uint64_t(q.document()); });
 
   // ---- Parser ----------------------------------------------------------------
 
@@ -512,24 +768,24 @@ NB_MODULE(_native, m)
   parser
     .def(
       "__init__",
-      [](py_parser* self, int threads, int max_pending_results, bool renderable) {
+      [](py_parser* self, int threads, int max_pending_results) {
         release_gil r; // the first parser loads the font tables
-        new(self) py_parser(parser_3c{dp::Parser(dp::ParserOptions{threads, max_pending_results}), renderable, {}});
+        new(self) py_parser(dp::Parser(dp::ParserOptions{threads, max_pending_results}));
       },
-      nb::arg("threads") = 4, nb::arg("max_pending_results") = 32, nb::arg("renderable") = false)
+      nb::arg("threads") = 4, nb::arg("max_pending_results") = 32)
     .def("load", [](py_parser& p, const dp::Source& s) {
       dp::Source local = s;
-      return p.call([&](parser_3c& o) { return std::uint64_t(o.docs.emplace_back(o.parser.load(local))); });
+      return p.call([&](dp::Parser& o) { return std::uint64_t(o.load(local)); });
     }, nb::arg("source"))
+    .def("unload", [](py_parser& p, std::uint64_t doc) {
+      p.call([&](dp::Parser& o) { o.unload(dp::DocumentId(doc)); });
+    }, nb::arg("doc"), "Refused while a run's pages are outstanding; pages already returned stay valid.")
     .def("page_count", [](py_parser& p, std::uint64_t doc) {
-      return p.call([&](parser_3c& o) { return o.parser.page_count(dp::DocumentId(doc)); });
+      return p.call([&](dp::Parser& o) { return o.page_count(dp::DocumentId(doc)); });
     }, nb::arg("doc"))
-    .def("run", [](py_parser& p) {
-      return new py_run(p.call([](parser_3c& o) {
-        std::vector<dp::PageRequest> requests;
-        for(auto doc : o.docs) { requests.push_back(dp::PageRequest::all(doc, {.renderable = o.renderable})); }
-        return o.parser.run(requests);
-      }));
-    }, nb::rv_policy::take_ownership, "Starts the workers over every page of every loaded document.");
+    .def("run", [](py_parser& p, const std::vector<dp::PageRequest>& requests) {
+      return new py_run(p.call([&](dp::Parser& o) { return o.run(requests); }));
+    }, nb::arg("requests"), nb::rv_policy::take_ownership,
+       "Starts the workers over the requests; one running run per parser, a new run detaches a finished one.");
   move_only_idioms(parser, "Parser");
 }
