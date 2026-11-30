@@ -4,8 +4,8 @@
 The C header (`include/docling_pdf.h`), the C++ SDK (`include/docling_pdf.hpp`), the Python stubs
 (`docling_pdf/_native.pyi`) and the Rust crate (`rust/docling-pdf`)
 are checked against it in review. Steps 3b and 4a cover the vertical slice and the parser slice of plan §14,
-4b.1 the page content tables and geometry in C and C++ (Python 4b.3, Rust 4b.4); §11 lists what is not specified
-yet.
+4b.1 the page content tables and geometry in C and C++, 4b.2 the page text, the shape queries and the decode
+options in C and C++ (Python 4b.3, Rust 4b.4); §11 lists what is not specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
 (5c) a wrapper ships with, and is tested against, the library it was built with (the wheel bundles both).
@@ -32,7 +32,8 @@ Each entry has one row per language. Columns not yet built say so.
 
   | View | Owner |
   |---|---|
-  | `dpdf_column_t` and its spans | the `dpdf_table_t` it came from (the table co-owns the page content; the shape bounds and the timing rows are the table's own) |
+  | `dpdf_column_t` and its spans | the `dpdf_table_t` it came from (the table co-owns the page content; the shape bounds, the timing rows and a box table's rows are the table's own) |
+  | `dpdf_page_text` | the `dpdf_page_t` (it builds and keeps the text of each mode on its first call) |
   | `dpdf_image_pixels` | the `dpdf_image_t` |
   | `dpdf_error_message` | the `dpdf_error_t` |
 
@@ -105,12 +106,18 @@ and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; pla
 - Different pages may be read and rendered concurrently.
 - One page is used by one thread at a time until the closure audit (4c) certifies it.
 - Tables and images are read-only; any number of threads may read one concurrently.
+- `dpdf_page_text` may be called concurrently on one page: the text of each mode is built once, under
+  `std::call_once` (b2).
 
 **Which calls block.** On the calling thread: the first `dpdf_parser_create` of the process (it loads the font
 tables); `dpdf_parser_load` and `dpdf_page_count` (the PDF reader parses the file structure, not the pages);
 `dpdf_run_next` (until a result arrives or the run ends); the first `dpdf_table_column` of a span field (`text`,
 the other string fields, `x`, `y`, `dash_array`) or of the shape bounds on a table (it builds that column's index
-or the bounds once per table, under `std::call_once`, so concurrent first reads are safe; b3); `dpdf_page_table` of
+or the bounds once per table, under `std::call_once`, so concurrent first reads are safe; b3); the first
+`dpdf_page_text` of a mode on a page (it lays the text out once and keeps it, under `std::call_once`; b2; every
+later call is O(1)); `dpdf_page_shape_lines` and `dpdf_page_connected_shape_bounds` (they walk the page's shape
+instructions on every call and copy the boxes into a new table; the connected bounds are quadratic in the number of
+shapes); `dpdf_page_table` of
 `TIMINGS` (it copies the page's few dozen timing rows); `dpdf_page_render` (it renders now and converts the canvas to RGBA8). A run's last release, a parser's
 last release, a new run or a load after a finished run, and `dpdf_parser_unload` wait for the worker threads to
 finish the pages they are decoding. `dpdf_run_create` starts the workers and returns; `cancel` returns at once.
@@ -161,7 +168,7 @@ UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data,
 library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
 
 - **Wrappers.** `Source`, `Page`, `CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`,
-  `TimingTable` (each a `Table`) and `Image`: copy = retain,
+  `TimingTable`, `BoxTable` (each a `Table`) and `Image`: copy = retain,
   destructor = release. `Parser` and `Run` are move-only. Every wrapper has `close()` and `is_closed()`
   (§1.2).
 - **Views.** `Column<T>` (`T` = `double`, `std::int32_t`, `std::uint8_t`), `TextColumn` (rows are
@@ -336,8 +343,32 @@ the caller (no retain, like `dpdf_error_t`); `dpdf_run_create` copies it. In C++
 | `dpdf_request_create(uint64_t doc, dpdf_request_t** out, err)` | `static PageRequest all(DocumentId, DecodeOptions = {})` | `PageRequest.all(doc, renderable=False)` | `PageRequest::all(doc)` | every page, parse-only | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_request_set_range(dpdf_request_t*, int32_t first, int32_t last, err)` | `static PageRequest range(DocumentId, int first, int last, DecodeOptions = {})` | `PageRequest.range(doc, first, last, renderable=False)` | `PageRequest::range(doc, first, last)` | pages `first..last` inclusive (1-based); a `last` beyond the document is clipped | `INVALID_ARGUMENT` (`first < 1`, `last < first`) |
 | `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | `PageRequest.pages(doc, pages: Sequence[int], renderable=False)` | `PageRequest::pages(doc, &[i32])` | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
-| `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false;}` | `renderable=` of the factories; `request.document` | `.renderable(bool)` (a builder; C++ `DecodeOptions`); `request.document()` | keep what `dpdf_page_render` needs (embedded font programs) for this request's pages | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false; …}` | `renderable=` of the factories; `request.document` | `.renderable(bool)` (a builder; C++ `DecodeOptions`); `request.document()` | keep what `dpdf_page_render` needs (embedded font programs, image samples) for this request's pages; a parse-only page decodes no image samples (b8) | `INVALID_ARGUMENT` (NULL; at `dpdf_run_create`: `renderable` with `keep_shapes` or `keep_bitmaps` off, a render draws both) |
+| `dpdf_request_set_<option>(dpdf_request_t*, value, err)`, one per decode option below | the `DecodeOptions` field of the same name | 4b.3 | 4b.4 | the decode options of this request's pages; a request that sets none decodes as before 4b.2 | `INVALID_ARGUMENT` (NULL; a value outside its range) |
 | `dpdf_request_release(dpdf_request_t*)` | (the SDK builds and releases the C requests inside `Parser::run`) | (as C++) | (as C++) | | |
+
+**Decode options** (L69–L71; the defaults are the engine's `decode_config` defaults). Content switched off reads
+as `MISSING_CONTENT`, never as an empty result (plan §5).
+
+| Option (C setter `dpdf_request_set_…`, C++ `DecodeOptions::…`) | Type, default | Effect |
+|---|---|---|
+| `keep_shapes` | bool, true | off: no shapes are kept; `SHAPES`, `dpdf_page_shape_lines`, `dpdf_page_connected_shape_bounds` and `intersects` with `SHAPES` are `MISSING_CONTENT` (L69) |
+| `keep_bitmaps` | bool, true | off: no image placements are kept; `IMAGES` and `intersects` with `BITMAPS` are `MISSING_CONTENT` |
+| `keep_clips` | bool, true | track clip paths for the cells' clip box (`has_clip_bbox`, `clip_*`) also when shapes are off |
+| `keep_char_cells` | bool, true | off: `CHAR_CELLS` is `MISSING_CONTENT`; chars are still built for the word and line cells (L71) |
+| `create_word_cells` | bool, true | off: `WORD_CELLS` and `dpdf_page_text(LAYOUT)` are `MISSING_CONTENT` |
+| `create_line_cells` | bool, true | off: `LINE_CELLS` and `dpdf_page_text(PLAIN)` are `MISSING_CONTENT` |
+| `keep_glyphs` | bool, false | on: a glyph without a Unicode mapping reads `GLYPH<…>` instead of U+FFFD |
+| `char_normalization` | bool, true | fold typographic dashes (U+2012–U+2015) and the minus sign (U+2212) to `-` |
+| `apply_actual_text` | bool, true | substitute `/ActualText` for the text drawn under it |
+| `remove_duplicate_cells` | bool, true | drop text drawn twice over itself |
+| `page_boundary` | `int32_t` box, `DPDF_BOX_CROP` (C++ `PageBoundary::crop`, `media`) | the cell frame's origin and extent: the crop box or the media box; any other box is `INVALID_ARGUMENT` |
+| `min_visible_clip_extent` | double, `1e-3` | a clip path at most this wide or high does not clip an image (`is_visible`, `visible_*`); not finite or `< 0` is `INVALID_ARGUMENT` |
+
+With every cell switch off, `intersects` with `CHARS` is `MISSING_CONTENT` (the chars are not built). Not exposed
+(L70): the deprecated contraction fields, `populate_json_objects`, the render-internal font-program, image-sample
+and resolution switches (4c), `do_thread_safe` and `release_native_memory_every_n_pages` (L60), `do_sanitization`,
+`keep_qpdf_warnings`, and `max_num_lines`/`max_num_bitmaps` (no decoder reads them; `review/step4b2-implementation-report.md` D-item for the user).
 
 Several requests may name one document (for example pages 1–3 parse-only and page 5 renderable), but no two
 requests of one run may select the same (document, page): that run is refused with `INVALID_ARGUMENT` (L62).
@@ -384,9 +415,12 @@ There is no random access to one page of a parser: a page is read by running a r
 | `dpdf_page_number(const dpdf_page_t*, int32_t*)` | `int number()` | `number: int` | `number(&self) -> i32` | 1-based | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_page_is_renderable(const dpdf_page_t*, bool*)` | `bool is_renderable()` | `is_renderable: bool` | `is_renderable(&self) -> bool` | the `renderable` of the request that selected the page | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_page_box(const dpdf_page_t*, int32_t box, double* x0, double* y0, double* x1, double* y1, err)`; `dpdf_page_size(const dpdf_page_t*, double* width, double* height)`; `dpdf_page_rotation(const dpdf_page_t*, int32_t* degrees)`; `dpdf_page_user_unit(const dpdf_page_t*, double*)` | `Geometry geometry()`: `Rect media, crop, bleed, trim, art`; `double width, height`; `int rotation`; `double user_unit` | 4b.3 | 4b.4 | `DPDF_BOX_MEDIA 1`, `_CROP 2`, `_BLEED 3`, `_TRIM 4`, `_ART 5`. The boxes are in the frame they are stored in, after `/Rotate` (`slice.pdf` page 2, `/Rotate 90` on a 612 × 792 media box: crop box `0 0 792 612`); a missing box is the crop box (bleed, trim, art) or the media box (crop). `size` is the cell frame's (the crop box after `/Rotate`). `rotation` is the `/Rotate` the decoder applied, normalised to 0, 90, 180 or 270; it is not the legacy `PdfPageGeometry.angle`, which is the residual after normalisation (0 for that page; b11). `user_unit` is `/UserUnit`, 1 when absent; nothing else is scaled by it | `INVALID_ARGUMENT` (NULL; unknown `box`) |
-| `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `CellTable cells(CellKind)` (`char_cells`, `word_cells`, `line_cells`); `ShapeTable shapes()`; `ImageTable images()`; `WidgetTable widgets()`; `LinkTable hyperlinks()`; `TimingTable timings()` | `cells(kind: CellKind) -> CellTable`; `shapes() -> ShapeTable`; the others 4b.3 | `cells(&self, CellKind) -> Result<CellTable>` (`CharCells`, `WordCells`, `LineCells`); `shapes(&self) -> Result<ShapeTable>`; the others 4b.4 | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4`, `_IMAGES 5`, `_WIDGETS 6`, `_HYPERLINKS 7`, `_TIMINGS 8` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the cells were not created) |
+| `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `CellTable cells(CellKind)` (`char_cells`, `word_cells`, `line_cells`); `ShapeTable shapes()`; `ImageTable images()`; `WidgetTable widgets()`; `LinkTable hyperlinks()`; `TimingTable timings()` | `cells(kind: CellKind) -> CellTable`; `shapes() -> ShapeTable`; the others 4b.3 | `cells(&self, CellKind) -> Result<CellTable>` (`CharCells`, `WordCells`, `LineCells`); `shapes(&self) -> Result<ShapeTable>`; the others 4b.4 | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4`, `_IMAGES 5`, `_WIDGETS 6`, `_HYPERLINKS 7`, `_TIMINGS 8` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the table's content was switched off, §6.1) |
 | `dpdf_page_render(const dpdf_page_t*, double scale, dpdf_image_t** out, err)` | `Image render(double scale)` | `render(scale: float) -> Image` | `render(&self, scale: f64) -> Result<Image>` | `scale` in multiples of 72 ppi | `INVALID_ARGUMENT` (`scale` not finite or ≤ 0), `MISSING_CONTENT` (not renderable) |
-| `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | `bool intersects(const Rect&, ContentMask)`; `Rect{x0, y0, x1, y1}`; `ContentMask::chars`, `shapes`, `bitmaps`, combined with `\|` | `intersects(box: Rect, mask: ContentMask) -> bool`; `Rect(x0, y0, x1, y1)`; `ContentMask` is a flag enum (`\|`) | `intersects(&self, Rect, ContentMask) -> Result<bool>`; `Rect { x0, y0, x1, y1 }`; `ContentMask::CHARS`, `SHAPES`, `BITMAPS`, combined with `\|` | a box in the cell frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits) |
+| `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | `bool intersects(const Rect&, ContentMask)`; `Rect{x0, y0, x1, y1}`; `ContentMask::chars`, `shapes`, `bitmaps`, combined with `\|` | `intersects(box: Rect, mask: ContentMask) -> bool`; `Rect(x0, y0, x1, y1)`; `ContentMask` is a flag enum (`\|`) | `intersects(&self, Rect, ContentMask) -> Result<bool>`; `Rect { x0, y0, x1, y1 }`; `ContentMask::CHARS`, `SHAPES`, `BITMAPS`, combined with `\|` | a box in the cell frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits), `MISSING_CONTENT` (a masked content switched off, §6.1) |
+| `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | 4b.3 | 4b.4 | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (the algorithm of the editor's `extract_text`, one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
+| `dpdf_page_shape_lines(const dpdf_page_t*, bool horizontal, bool vertical, double tolerance, dpdf_table_t** out, err)` | `BoxTable shape_lines(const ShapeLineOptions& = {})`; `ShapeLineOptions{bool horizontal = true; bool vertical = true; double tolerance = 1e-3;}` | 4b.3 | 4b.4 | the visible stroked segments within `tolerance` of horizontal or vertical (in the cell frame, after `/Rotate`), clipped, as a **box table**: one row per segment, fields `x0`, `y0`, `x1`, `y1` (F64, contiguous, owned by the table; b9) | `INVALID_ARGUMENT` (NULL; `tolerance` not finite or `< 0`; neither direction), `MISSING_CONTENT` (`keep_shapes` off) |
+| `dpdf_page_connected_shape_bounds(const dpdf_page_t*, double tolerance, dpdf_table_t** out, err)` | `BoxTable connected_shape_bounds(double tolerance = 0)` | 4b.3 | 4b.4 | the bounds of each group of visible shapes whose boxes touch within `tolerance`, as a box table | as `shape_lines`, without the direction case |
 | `dpdf_page_retain` / `dpdf_page_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Drop` (no `Clone` until 4c, L62 (b)) | | |
 
 ## 8. Tables and columns
@@ -510,12 +544,16 @@ black rectangle and a stroked line; page 2 `/Rotate 90` with one word), `pages.p
 `damaged_page.pdf` (two pages; the file ends inside page 2's content stream), `encrypted.pdf` (one page, user
 password `secret`, written with the dev-only pypdf), `content.pdf` (4b.1; page 1 an en dash, text under a clip, a
 tagged span and an artifact, an image placed partly clipped and clipped away, a shape with a full graphics state, a
-link and a text widget with an appearance; page 2 five distinct page boxes and `/UserUnit 2`) and `not_a_pdf.bin`,
+link and a text widget with an appearance; page 2 five distinct page boxes and `/UserUnit 2`; page 3 (4b.2) a word
+drawn twice over itself, a word under `/ActualText` and a glyph without a Unicode mapping) and `not_a_pdf.bin`,
 written by `make_fixtures.py`. A verb
 enters this file only if it checks API behaviour (L63); results are compared sorted (L62).
 
 Format: tab-separated `file  verb  args  expected  tolerance`; `#` starts a comment, `-` is an empty field;
 within a field, values are separated by spaces or commas. Numbers use `.` and are read in the C locale.
+An arg `name=value` (4b.2) is not positional: it sets the decode option `name` (§6.1, plus `renderable`) on the
+row's request, for any verb; booleans are `0`/`1`, `page_boundary` takes a box name. The runners' documents are
+renderable unless a row sets `renderable=0`.
 
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
@@ -528,20 +566,23 @@ within a field, values are separated by spaces or commas. Numbers use `.` and ar
 | `source_bytes` | — | count | `from_bytes` copies (the caller's buffer is cleared before the load) |
 | `run_total` | — | count | `dpdf_run_total` |
 | `run_order` | threads | page numbers | 1-based identity, every page once, end of run as `DONE` |
-| `rows` | page, table | rows | row count |
+| `rows` | page, table | rows \| status | row count; an expected status is that of opening the table (`missing_content`) |
 | `text` | page, table, row [, field] | text | a text span of `field` (default `text`); row `*` passes when any row has the text; an expected `-` is the empty text |
 | `f64` / `i32` / `u8` | page, table, row, field | value | one field |
 | `column` | page, table, field | every row's value | a multi-row, non-unit-stride column read through its stride |
 | `points` | page, `shapes`, row, a SPAN_F64 field (`x`, `y`, `dash_array`) | values | a shape's span row |
 | `geometry` | page, `media`\|`crop`\|`bleed`\|`trim`\|`art`\|`size`\|`rotation`\|`user_unit` | values | the page boxes in the stored frame, the cell frame's size, the applied `/Rotate`, `/UserUnit` (4b.1) |
 | `bad_field` | page, table, field | status | unknown field |
-| `intersects` | page, `chars`\|`shapes`\|`bitmaps`, x0, y0, x1, y1 | 0 or 1 | `dpdf_page_intersects` |
+| `intersects` | page, `chars`\|`shapes`\|`bitmaps`, x0, y0, x1, y1 | 0 or 1 \| status | `dpdf_page_intersects` |
+| `page_text` | page, `plain`\|`layout` | text (`\n` is a newline) \| status | `dpdf_page_text`, read after the run, parser and source are released (the text is the page's; closure item 3) (4b.2) |
+| `shape_lines` | page, horizontal, vertical (0/1), tolerance | boxes `x0 y0 x1 y1, …` \| status | `dpdf_page_shape_lines`: the boxes in order, contiguous F64 columns; the `INVALID_ARGUMENT` cases (4b.2) |
+| `connected_bounds` | page, tolerance | boxes \| status | `dpdf_page_connected_shape_bounds` (4b.2) |
 | `render` | page, scale | width, height, stride | image layout |
 | `pixel` | page, scale, x, y | r, g, b, a | one pixel (no cross-platform image hash) |
 | `render_unrenderable` | page, scale | status | `renderable = false` gives `missing_content` |
 | `view_after_release` | page, table, field | the field and text of row 0 | a column stays valid after its page, run, parser and source are released, while its table is retained. C++: the column, the text column and the page's render pixels, read in full after `close()` and every wrapper is gone |
 | `select` | `all` \| `range a b` \| `pages a,b,…` | page numbers | the selection: clipping, sort and de-duplication; `run_total` is its size |
-| `select_error` | a selection | status | page 0, a page beyond the document, `first < 1`, `last < first` |
+| `select_error` | a selection | status | page 0, a page beyond the document, `first < 1`, `last < first`; a decode option out of range, `renderable` with `keep_shapes` or `keep_bitmaps` off (4b.2) |
 | `overlap` | two selections, `/` between | status | requests selecting one (document, page) twice are refused |
 | `request_renderable` | page a, page b | render status of a and b | two requests on one document; `is_renderable` and render follow the request |
 | `second_run` | `running` \| `done` | status \| page numbers | a run while one is running is refused; after `DONE` a load and a retry run over both documents work |
@@ -564,16 +605,18 @@ Rust does not run `log_level 9` (a `LogLevel` cannot hold 9) and has no `closed`
 thread markers (positive in `tests/threads.rs`, negative as `compile_fail` doctests), a run consumed on one thread
 and cancelled through its `Canceller` from two others, and in `tests/log_callback.rs` a panicking callback and the
 setter racing threads that log (the bite, a lock in the trampoline, hangs).
-`tests/cpp/test_run_lifecycle.cpp` (not a row) cancels and destroys runs from other threads through the SDK; it is
+`tests/cpp/test_run_lifecycle.cpp` (not a row) cancels and destroys runs from other threads through the SDK, and has
+four threads make the first reads of one page's text and one table's span columns and shape bounds at once; it is
 the TSan proof of §1.4.
 
 Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, `timings`. Tolerances are
-absolute. Until 4b.3 and 4b.4 bind them, Python and Rust skip the `content.pdf` and `geometry` rows.
+absolute. Until 4b.3 and 4b.4 bind them, Python and Rust skip the `content.pdf` and `geometry` rows (every 4b.2
+row is on `content.pdf`).
 
 ## 11. Not yet specified
 
-Plan §14: the 4b.1 tables and geometry in Python (4b.3) and Rust (4b.4); `text(mode)`, `shape_lines`,
-`connected_shape_bounds` and the per-request decode options (4b.2); `annotations()` and `diagnostics()` are out of
+Plan §14: the 4b.1 tables and geometry, `text(mode)`, `shape_lines`, `connected_shape_bounds` and the
+per-request decode options in Python (4b.3) and Rust (4b.4); `annotations()` and `diagnostics()` are out of
 4b (L69);
 `RenderConfig`, `RenderContext`, eager render, other pixel formats, `EncodedImage` (4c); `DocumentInfo` and
 `document_info` (4d); the editor (4e, 4f).
