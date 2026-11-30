@@ -252,7 +252,7 @@ DPDF_API dpdf_status dpdf_page_is_renderable(const dpdf_page_t* page, bool* rend
 /* A DPDF_BOX_* page box, in the stored (rotated) frame. */
 DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, int32_t box, double* x0, double* y0,
                                    double* x1, double* y1, dpdf_error_t** err);
-/* The size of the cell frame (the crop box after /Rotate). */
+/* The size of the cell frame (the page_boundary box, the crop box by default, after /Rotate). */
 DPDF_API dpdf_status dpdf_page_size(const dpdf_page_t* page, double* width, double* height);
 /* The /Rotate the decoder applied: 0, 90, 180 or 270. */
 DPDF_API dpdf_status dpdf_page_rotation(const dpdf_page_t* page, int32_t* degrees);

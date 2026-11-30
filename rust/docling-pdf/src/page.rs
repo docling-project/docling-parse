@@ -34,7 +34,7 @@ pub struct Geometry {
     pub bleed: Rect,
     pub trim: Rect,
     pub art: Rect,
-    /// The cell frame's size (the crop box after `/Rotate`).
+    /// The cell frame's size (the `page_boundary` box, the crop box by default, after `/Rotate`).
     pub width: f64,
     pub height: f64,
     /// The `/Rotate` the decoder applied: 0, 90, 180 or 270.
