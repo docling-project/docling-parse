@@ -911,7 +911,7 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
         run->total += static_cast<std::int64_t>(pages.size());
         auto config = std::make_shared<pdflib::decode_config>(q.config);
         config->extract_font_programs = q.renderable;
-        config->extract_bitmap_pixels = q.renderable; // parse-only pages need no image samples (b8)
+        config->extract_bitmap_pixels = q.renderable; // parse-only pages skip image XObject samples (b8; inline images still decode, B34)
         run->renderable.push_back(q.renderable);
         run->configs.push_back(config);
         run->docs.push_back(q.doc);
