@@ -944,10 +944,15 @@ def heartbeat():
         ticks.append(time.monotonic())
 helper = threading.Thread(target=heartbeat)
 helper.start()
+if sys.argv[1] == "text":
+    page = run.next().page  # outside the timed window
 time.sleep(0.1)  # the worker claims the slow page
 start = time.monotonic()
 if sys.argv[1] == "next":
     assert run.next()
+elif sys.argv[1] == "text":
+    for _ in range(10):  # ~4 ms to build, ~1 ms per copy of the 4.6 MB text
+        assert page.text(dp.TextMode.layout)
 else:
     run.close()  # the last references join the busy worker
     parser.close()
@@ -958,14 +963,22 @@ assert any(start < t < end for t in ticks), f"no heartbeat in {end - start:.3f} 
 """
 
 
-@pytest.mark.parametrize("mode", ["next", "close"])
+@pytest.mark.parametrize("mode", ["next", "close", "text"])
 def test_native_work_releases_the_gil(mode: str) -> None:
-    text = "1 0 0 1 10 10 Tm (abcdefghij) Tj " * 30000
+    if mode == "text":
+        # words on a grid (one spot would drop them as duplicates)
+        text = "".join(
+            f"1 0 0 1 {10 + 60 * (i % 100)} {10 + 2 * (i // 100)} Tm (abcdefghij) Tj "
+            for i in range(30000)
+        )
+    else:
+        text = "1 0 0 1 10 10 Tm (abcdefghij) Tj " * 30000
+    box = "0 0 6100 700" if mode == "text" else "0 0 200 200"  # the grid on the page
     pdf_bytes = build_pdf(
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [{box}]"
             " /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
             content_stream(f"BT /F1 1 Tf {text}ET"),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
