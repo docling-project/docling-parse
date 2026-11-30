@@ -1,4 +1,4 @@
-# Conformance rows of the 3b slice (docs/api/spec.md §10). Tab-separated:
+# Conformance rows of the 3b and 4a slices (docs/api/spec.md §10). Tab-separated:
 # file	verb	args	expected	tolerance
 # Expected values were taken from the C ABI and cross-checked once against the
 # Python path (review/step3b1-implementation-report.md §5).
