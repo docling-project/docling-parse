@@ -3,15 +3,90 @@
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from docling_pdf._native import (
+        CancelledError as CancelledError,
+        Cell as Cell,
+        CellKind as CellKind,
+        CellTable as CellTable,
+        ClosedError as ClosedError,
+        ContentMask as ContentMask,
+        DamagedError as DamagedError,
+        Error as Error,
+        ErrorCategory as ErrorCategory,
+        FatalError as FatalError,
+        Image as Image,
+        InternalError as InternalError,
+        InvalidArgumentError as InvalidArgumentError,
+        IoError as IoError,
+        LogLevel as LogLevel,
+        MissingContentError as MissingContentError,
+        Page as Page,
+        PageRequest as PageRequest,
+        PageResult as PageResult,
+        Parser as Parser,
+        PasswordError as PasswordError,
+        PixelFormat as PixelFormat,
+        Rect as Rect,
+        Run as Run,
+        ShapeTable as ShapeTable,
+        Source as Source,
+        Table as Table,
+        UnknownError as UnknownError,
+        UnsupportedError as UnsupportedError,
+        abi_version as abi_version,
+        page_count as page_count,
+        set_log_callback as set_log_callback,
+        set_log_level as set_log_level,
+        set_resources_dir as set_resources_dir,
+    )
     from docling_pdf.pdf_editor import (
         PdfEditor as PdfEditor,
         PdfExtractionMode as PdfExtractionMode,
     )
 
-# Load the PDF editing API only when it is first used.
+# The native API (docs/api/spec.md, docling_pdf._native); none of these names was public before.
+_NATIVE_EXPORTS = (
+    "ErrorCategory",
+    "LogLevel",
+    "CellKind",
+    "ContentMask",
+    "PixelFormat",
+    "Error",
+    "PasswordError",
+    "DamagedError",
+    "UnsupportedError",
+    "IoError",
+    "UnknownError",
+    "InvalidArgumentError",
+    "MissingContentError",
+    "ClosedError",
+    "CancelledError",
+    "FatalError",
+    "InternalError",
+    "abi_version",
+    "set_log_level",
+    "set_log_callback",
+    "set_resources_dir",
+    "page_count",
+    "Rect",
+    "Table",
+    "Cell",
+    "CellTable",
+    "ShapeTable",
+    "Image",
+    "Page",
+    "Source",
+    "PageRequest",
+    "PageResult",
+    "Run",
+    "Parser",
+)
+
+# Load each API only when it is first used.
 _LAZY_EXPORTS = {
     "PdfEditor": "docling_pdf.pdf_editor",
     "PdfExtractionMode": "docling_pdf.pdf_editor",
+    **dict.fromkeys(_NATIVE_EXPORTS, "docling_pdf._native"),
 }
 
 
