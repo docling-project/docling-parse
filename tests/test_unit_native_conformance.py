@@ -8,6 +8,7 @@ proof: a column read after its page is closed and every other wrapper is gone.
 
 import copy
 import gc
+import os
 import pickle
 import subprocess
 import sys
@@ -184,7 +185,15 @@ def _contract_row(row: Row) -> None:
     pages = [int(e) for e in row.exp if e.isdigit()]
     source = dp.Source.from_file(CONFORMANCE / row.file)
     parser = dp.Parser(threads=1, max_pending_results=1)
-    doc = parser.load(source)
+    try:
+        doc = parser.load(source)
+    except dp.DamagedError as error:
+        # As tests/test_unit_damaged_pages.py: only the system-qpdf build sets the variable (L38).
+        if os.getenv(
+            "DOCLING_PDF_TEST_SYSTEM_QPDF"
+        ) == "11" and "unable to find trailer dictionary" in str(error):
+            pytest.skip("qpdf < 12 does not recover a file without a trailer")
+        raise
 
     if v == "select":
         run = parser.run(_requests(row.args, doc))

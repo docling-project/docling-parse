@@ -283,7 +283,20 @@ fn rows_of(row: &Row, d: &Doc) -> Result<usize, Fail> {
 fn contract_row(row: &Row) -> Check {
     let source = Source::from_file(path_of(row), None)?;
     let parser = Parser::new(one_thread())?; // keeps a run running until the row consumes it
-    let doc = parser.load(&source)?;
+    let doc = match parser.load(&source) {
+        // as tests/test_unit_damaged_pages.py: only the system-qpdf build sets the variable (L38)
+        Err(e)
+            if std::env::var("DOCLING_PDF_TEST_SYSTEM_QPDF").as_deref() == Ok("11")
+                && e.message.contains("unable to find trailer dictionary") =>
+        {
+            println!(
+                "line {}: skipped, qpdf < 12 does not recover a file without a trailer",
+                row.line
+            );
+            return Ok(());
+        }
+        doc => doc?,
+    };
     let all = [PageRequest::all(doc)];
     match row.verb.as_str() {
         "select" => {
