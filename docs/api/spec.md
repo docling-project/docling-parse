@@ -145,8 +145,9 @@ UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data,
   must not block on a lock that a thread calling `dpdf_` might hold. Once `dpdf_set_log_callback` returns, the
   previous callback is not called again.
 - The level and the callback belong to the library's own copy of the logging library. In a build against the
-  system's shared loguru (`DOCLING_PDF_SYSTEM_LOGURU`) every loguru user in the process shares them (to verify in
-  4a.4).
+  system's shared loguru (`DOCLING_PDF_SYSTEM_LOGURU`) every loguru user in the process shares them: in the RHEL 10
+  build (4a.4, CentOS Stream 10) `pdf_parsers`, `libdocling_pdf` and `_native` load one `libloguru.so.2`, and a
+  record the legacy parser logs reaches a callback set through `_native`.
 - The asset folder (`cmap-resources`, `encodings`, `fonts`, `glyphs`) is found in this order:
   `dpdf_set_resources_dir`, the `DOCLING_PDF_RESOURCES` environment variable, `pdf_resources` beside the loaded
   library. It is read once, when the first parser is created.
