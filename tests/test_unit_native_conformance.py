@@ -281,7 +281,9 @@ def _contract_row(row: Row) -> None:
         # the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
         n = int(row.args[0])
         errors, healthy = 0, []
-        for result in parser.run([dp.PageRequest.pages(doc, [n]), dp.PageRequest.range(doc, 1, n - 1)]):
+        for result in parser.run(
+            [dp.PageRequest.pages(doc, [n]), dp.PageRequest.range(doc, 1, n - 1)]
+        ):
             if result:
                 healthy.append(result.page_number)
                 continue
