@@ -74,6 +74,7 @@ pub use run::{Canceller, DocumentId, PageRequest, PageResult, Parser, ParserOpti
 
 use docling_pdf_sys as sys;
 use error::call;
+use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
@@ -124,9 +125,11 @@ pub enum LogLevel {
 }
 
 /// Process-global, startup only. The default is [`LogLevel::Error`]. (A level outside the enum
-/// cannot be expressed, so the C `INVALID_ARGUMENT` for one cannot occur.)
+/// cannot be expressed, so the C `INVALID_ARGUMENT` for one cannot occur.) `InvalidArgument`
+/// when called from the log callback.
 pub fn set_log_level(level: LogLevel) -> Result<()> {
     require_abi()?;
+    not_in_log_callback()?;
     call(|err| unsafe { sys::dpdf_set_log_level(level as i32, err) })
 }
 
@@ -148,12 +151,29 @@ pub fn page_count(source: &Source) -> Result<i32> {
 }
 
 /// A log callback: called on the thread that logs, often a worker, one call at a time. It must
-/// not call docling-pdf. A panic in it is caught and dropped.
+/// not call docling-pdf; the log setters return `InvalidArgument` from inside it. A panic in it is
+/// caught and dropped.
 pub type LogCallback = Box<dyn Fn(LogLevel, &str) + Send + Sync>;
 
 // The installed callback (a `*mut LogCallback`), for the setter only: the trampoline never takes
 // this lock, because the library holds its logger's lock during the call (scoping §3.1).
 static LOG_CALLBACK: Mutex<usize> = Mutex::new(0);
+
+thread_local! {
+    static IN_LOG_CALLBACK: Cell<bool> = const { Cell::new(false) };
+}
+
+// A setter called from the callback would free the running closure and edit the logger's
+// callback list while the logger iterates it (L67 (1)).
+fn not_in_log_callback() -> Result<()> {
+    if IN_LOG_CALLBACK.with(Cell::get) {
+        return Err(Error::new(
+            ErrorKind::InvalidArgument,
+            "called from the log callback",
+        ));
+    }
+    Ok(())
+}
 
 unsafe extern "C" fn log_trampoline(user_data: *mut c_void, level: i32, message: *const c_char) {
     let callback = &*(user_data as *const LogCallback);
@@ -164,14 +184,18 @@ unsafe extern "C" fn log_trampoline(user_data: *mut c_void, level: i32, message:
         sys::DPDF_LOG_ERROR => LogLevel::Error,
         _ => LogLevel::Fatal,
     };
+    let outer = IN_LOG_CALLBACK.with(|f| f.replace(true)); // restored: the callback may log
     let _ = panic::catch_unwind(AssertUnwindSafe(|| callback(level, &message)));
+    IN_LOG_CALLBACK.with(|f| f.set(outer));
     // no unwind into C
 }
 
 /// Process-global, startup only. Records at or above the log level go to `callback` instead of
 /// stderr; `None` restores stderr. Once this returns, the previous callback is not called again.
+/// `InvalidArgument` when called from the log callback.
 pub fn set_log_callback(callback: Option<LogCallback>) -> Result<()> {
     require_abi()?;
+    not_in_log_callback()?;
     let new = callback.map_or(ptr::null_mut(), |c| Box::into_raw(Box::new(c)));
     let mut installed = LOG_CALLBACK.lock().unwrap_or_else(PoisonError::into_inner);
     let trampoline = if new.is_null() {

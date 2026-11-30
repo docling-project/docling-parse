@@ -2,9 +2,10 @@
 //! deadlock against threads that log through the callback, and a panic in the callback is caught
 //! before it reaches the library. Its own process: the log level and callback are process-global.
 
-use docling_pdf::{page_count, set_log_callback, set_log_level, LogLevel, Source};
+use docling_pdf::{page_count, set_log_callback, set_log_level, ErrorKind, LogLevel, Source};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::thread;
 
 #[test]
@@ -48,5 +49,28 @@ fn trampoline_takes_no_lock_and_catches_panics() {
         }
         stop.store(true, Ordering::Relaxed);
     });
+
+    // L67 (1): from inside the callback, the setters are refused instead of freeing the running
+    // closure or editing the logger's callback list. Statics only, so the bite fails cleanly.
+    static REFUSED: Mutex<Vec<ErrorKind>> = Mutex::new(Vec::new());
+    static ONCE: AtomicBool = AtomicBool::new(false);
+    set_log_callback(Some(Box::new(|_, _| {
+        if ONCE.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let level = set_log_level(LogLevel::Error).map_err(|e| e.kind);
+        let unset = set_log_callback(None).map_err(|e| e.kind);
+        REFUSED
+            .lock()
+            .unwrap()
+            .extend([level.err(), unset.err()].into_iter().flatten());
+    })))
+    .unwrap();
+    page_count(&source).unwrap();
+    set_log_callback(None).unwrap(); // outside the callback: allowed
+    assert_eq!(
+        *REFUSED.lock().unwrap(),
+        [ErrorKind::InvalidArgument, ErrorKind::InvalidArgument]
+    );
     set_log_level(LogLevel::Fatal).unwrap();
 }

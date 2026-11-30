@@ -269,7 +269,8 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   from another thread can wait until the run is consumed.
 - **Log callback.** `set_log_callback(Option<Box<dyn Fn(LogLevel, &str) + Send + Sync>>)`: direct delivery on the
   logging thread, as in C. The trampoline takes no lock (the setter is serialised by its own mutex) and catches a
-  panic of the callback, which never unwinds into the library.
+  panic of the callback, which never unwinds into the library. From inside the callback, `set_log_callback` and
+  `set_log_level` return `InvalidArgument` (L67 (1)).
 
 ## 2. Library
 
