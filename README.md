@@ -70,6 +70,9 @@ apart from the pypdf compat classes.
 - importing docling-pdf no longer changes the process locale: v7 switched
   `LC_NUMERIC` to `"C"` at import under a comma-decimal locale, v8 leaves it
   as it is and parses numbers the same under any locale
+- `DoclingThreadedPdfParser.has_tasks()` and `get_task()` are gone; iterate
+  over `iterate_results()` instead. Page-error messages name the 1-based page
+  (`"Error decoding page 1 of …"`), as `page_number` already did
 
 There is no `docling_parse` alias: old imports fail with `ModuleNotFoundError`.
 
@@ -161,8 +164,8 @@ has no results left to deliver.
 After consuming any remaining results, call `unload()` or `unload_all()`.
 These calls wait for running workers while other Python threads can continue.
 Use `all_scheduled_work_completed()` to check whether all results have been
-consumed or discarded and the workers have already exited. The check leaves
-batch startup to `has_tasks()`. Destroying the parser discards queued work and
+consumed or discarded and the workers have already exited. The check does not
+start the batch; `iterate_results()` does. Destroying the parser discards queued work and
 unread results across the batch and joins the workers.
 
 ## PDF reading and editing

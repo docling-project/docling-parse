@@ -79,7 +79,7 @@ example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_
 subclasses and their mapping onto `PdfLoadError`/`PdfPasswordError` are 4a.
 
 **3b limits.** A page error has category `UNKNOWN` and the 1-based page number. Its message is the engine's
-and names the **0-based** page ("Error decoding page 0 of …"); 4a rewrites it (plan §10).
+and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; plan §10).
 
 ### 1.4 Threads
 
