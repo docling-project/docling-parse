@@ -71,9 +71,15 @@ Answer each with evidence (file:line, commit, ledger ID) and a concrete recommen
    incompatible? Could it be kept, or read without docling-core, instead of a new format plus a conversion?
 8. **Hardening.** Not features, usage: what is missing for docling-pdf to be a hardened, easy-to-use asset in the
    same league as PyMuPDF or pypdfium2?
+9. **What the plan gets wrong.** Where is the plan (and the ledger's decisions) wrong, overclaimed, or hedging
+   too cautiously against risks that are unlikely or fictional? Check its claims against the code and the
+   evidence: stated problems that do not exist in docling-parse, guarantees it promises but cannot or need not
+   give, safeguards, gates and proofs whose cost exceeds the risk they cover.
+10. **Questions not asked.** Which other important questions about this effort should the user have asked here
+    and did not? Name each, and answer it.
 
 ## Output
 
 One Markdown document: a section per question (findings with evidence, verdict, recommendation), then a short list
 ordered by priority: **what to cut, defer or revert, and what to change in the plan before 4a.2 starts.** Say plainly
-where you could not verify something. Be concise; no tangents beyond these questions.
+where you could not verify something. Be concise; beyond question 10, no tangents.
