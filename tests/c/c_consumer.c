@@ -35,6 +35,9 @@ typedef struct {
     double expn[MAX_TOKENS];
     char exp_raw[TOKEN_LEN]; /* the expected field unsplit, for text with spaces */
     double tol;
+    int nopts; /* decode options: the name=value args, taken out of args */
+    char opts[MAX_TOKENS][TOKEN_LEN];
+    double optn[MAX_TOKENS]; /* their values as numbers, parsed before any setlocale */
 } row_t;
 
 static row_t rows[MAX_ROWS];
@@ -69,6 +72,26 @@ static int split(char* field, char out[][TOKEN_LEN], double* num)
         ++n;
     }
     return n;
+}
+
+/* Moves the name=value args into opts (4b.2: a request's decode options on any verb). */
+static void take_options(row_t* r)
+{
+    int i, n = 0;
+    for (i = 0; i < r->nargs; ++i) {
+        const char* eq = strchr(r->args[i], '=');
+        if (eq != NULL) {
+            copy_token(r->opts[r->nopts], r->args[i]);
+            r->optn[r->nopts++] = strtod(eq + 1, NULL);
+        } else {
+            if (n != i) {
+                memcpy(r->args[n], r->args[i], TOKEN_LEN);
+                r->argn[n] = r->argn[i];
+            }
+            ++n;
+        }
+    }
+    r->nargs = n;
 }
 
 static int read_fixture(const char* path)
@@ -113,6 +136,7 @@ static int read_fixture(const char* path)
         copy_token(r->verb, fields[1]);
         copy_token(r->exp_raw, fields[3]);
         r->nargs = split(fields[2], r->args, r->argn);
+        take_options(r);
         r->nexp = split(fields[3], r->exp, r->expn);
         r->tol = split(fields[4], tolstr, tol) ? tol[0] : 0.0;
     }
@@ -199,6 +223,63 @@ static int32_t table_kind(const char* name)
     return -1;
 }
 
+/* Is `s` a status name (an expected outcome rather than a value)? */
+static int is_status_name(const char* s)
+{
+    dpdf_status codes[] = {DPDF_OK, DPDF_ERR_INVALID_ARGUMENT, DPDF_ERR_MISSING_CONTENT};
+    size_t i;
+    for (i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
+        if (strcmp(s, status_name(codes[i])) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The row's decode options on `request`; the first failing status. */
+static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_error_t** err)
+{
+    static const char* const boxes[] = {"media", "crop", "bleed", "trim", "art"};
+    dpdf_status s = DPDF_OK;
+    int i, b;
+    for (i = 0; i < r->nopts && s == DPDF_OK; ++i) {
+        char name[TOKEN_LEN];
+        const char* value = strchr(r->opts[i], '=') + 1;
+        bool on = r->optn[i] != 0;
+        copy_token(name, r->opts[i]);
+        name[value - 1 - r->opts[i]] = '\0';
+#define DPDF_FLAG(option) else if (strcmp(name, #option) == 0) s = dpdf_request_set_##option(request, on, err)
+        if (0) {
+        }
+        DPDF_FLAG(renderable);
+        DPDF_FLAG(keep_shapes);
+        DPDF_FLAG(keep_bitmaps);
+        DPDF_FLAG(keep_clips);
+        DPDF_FLAG(keep_char_cells);
+        DPDF_FLAG(create_word_cells);
+        DPDF_FLAG(create_line_cells);
+        DPDF_FLAG(keep_glyphs);
+        DPDF_FLAG(char_normalization);
+        DPDF_FLAG(apply_actual_text);
+        DPDF_FLAG(remove_duplicate_cells);
+#undef DPDF_FLAG
+        else if (strcmp(name, "page_boundary") == 0) {
+            int32_t box = 0;
+            for (b = 0; b < 5; ++b) {
+                if (strcmp(value, boxes[b]) == 0) {
+                    box = b + DPDF_BOX_MEDIA;
+                }
+            }
+            s = dpdf_request_set_page_boundary(request, box, err);
+        } else if (strcmp(name, "min_visible_clip_extent") == 0) {
+            s = dpdf_request_set_min_visible_clip_extent(request, r->optn[i], err);
+        } else {
+            row_fail(r, "unknown option");
+        }
+    }
+    return s;
+}
+
 static void fixture_path(const row_t* r, char* out, size_t size)
 {
     snprintf(out, size, "%s/%s", conformance_dir, r->file);
@@ -235,6 +316,7 @@ static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool r
     dpdf_request_t* request = NULL;
     int started = ok(r, dpdf_request_create(doc, &request, &err), &err, "request_create") &&
                   ok(r, dpdf_request_set_renderable(request, renderable, &err), &err, "set_renderable") &&
+                  ok(r, apply_options(r, request, &err), &err, "options") &&
                   ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)&request, 1, run, &err), &err,
                      "run_create");
     dpdf_request_release(request);
@@ -331,6 +413,9 @@ static dpdf_status make_request(const row_t* r, int at, int end, uint64_t doc, b
     }
     if (s == DPDF_OK) {
         s = dpdf_request_set_renderable(*out, renderable, err);
+    }
+    if (s == DPDF_OK) {
+        s = apply_options(r, *out, err);
     }
     if (s != DPDF_OK) {
         dpdf_request_release(*out);
@@ -900,6 +985,14 @@ static void run_row(const row_t* r)
         for (i = 0; i < d.npages && i < r->nexp; ++i) {
             expect_near(r, d.order[i], r->expn[i], 0);
         }
+    } else if (strcmp(v, "rows") == 0 && is_status_name(r->exp[0])) {
+        /* the table cannot be opened: content switched off (4b.2) */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_table_t* table = NULL;
+        if (page) {
+            expect_status(r, dpdf_page_table(page, table_kind(r->args[1]), &table, &err), &err);
+        }
+        dpdf_table_release(table);
     } else if (strcmp(v, "rows") == 0) {
         dpdf_table_t* table = table_of(r, &d);
         int64_t n = -1;
@@ -1023,10 +1116,78 @@ static void run_row(const row_t* r)
                         : strcmp(r->args[1], "bitmaps") == 0 ? DPDF_CONTENT_BITMAPS
                                                             : 0u;
         bool hit = false;
-        if (page && ok(r, dpdf_page_intersects(page, r->argn[2], r->argn[3], r->argn[4], r->argn[5], mask,
-                                               &hit, &err), &err, "intersects")) {
+        if (page && is_status_name(r->exp[0])) {
+            expect_status(r, dpdf_page_intersects(page, r->argn[2], r->argn[3], r->argn[4], r->argn[5], mask, &hit,
+                                                  &err), &err);
+        } else if (page && ok(r, dpdf_page_intersects(page, r->argn[2], r->argn[3], r->argn[4], r->argn[5], mask,
+                                                      &hit, &err), &err, "intersects")) {
             expect_near(r, hit ? 1 : 0, r->expn[0], 0);
         }
+    } else if (strcmp(v, "page_text") == 0) {
+        /* read after the run, parser and source are released: the text is the page's (closure item 3) */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        int32_t mode = strcmp(r->args[1], "plain") == 0    ? DPDF_TEXT_PLAIN
+                       : strcmp(r->args[1], "layout") == 0 ? DPDF_TEXT_LAYOUT
+                                                           : 9;
+        dpdf_span_t span = {NULL, 0};
+        dpdf_status s;
+        if (page) {
+            dpdf_page_retain(page);
+            close_doc(&d);
+            s = dpdf_page_text(page, mode, &span, &err);
+            if (is_status_name(r->exp[0])) {
+                expect_status(r, s, &err);
+            } else if (ok(r, s, &err, "page_text")) {
+                char want[TOKEN_LEN];
+                size_t n = 0, k;
+                for (k = 0; r->exp_raw[k] != '\0'; ++k) { /* the expected text with \n for a newline */
+                    if (r->exp_raw[k] == '\\' && r->exp_raw[k + 1] == 'n') {
+                        want[n++] = '\n';
+                        ++k;
+                    } else {
+                        want[n++] = r->exp_raw[k];
+                    }
+                }
+                if (span.length != (int64_t)n || memcmp(span.data, want, n) != 0) {
+                    row_fail(r, "page text");
+                }
+            }
+            dpdf_page_release(page);
+        }
+    } else if (strcmp(v, "shape_lines") == 0 || strcmp(v, "connected_bounds") == 0) {
+        /* the boxes x0 y0 x1 y1, ... of a box table, or the expected status */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_table_t* table = NULL;
+        dpdf_status s = DPDF_OK;
+        if (page && v[0] == 's') {
+            s = dpdf_page_shape_lines(page, r->argn[1] != 0, r->argn[2] != 0, r->argn[3], &table, &err);
+        } else if (page) {
+            s = dpdf_page_connected_shape_bounds(page, r->argn[1], &table, &err);
+        }
+        if (page && r->nexp > 0 && is_status_name(r->exp[0])) {
+            expect_status(r, s, &err);
+        } else if (page && ok(r, s, &err, v)) {
+            static const char* const fields[] = {"x0", "y0", "x1", "y1"};
+            dpdf_column_t col[4];
+            int64_t n = -1, i;
+            int b, got = ok(r, dpdf_table_row_count(table, &n), NULL, "row_count");
+            for (b = 0; b < 4 && got; ++b) {
+                got = column_of(r, table, fields[b], &col[b]);
+                if (got && (col[b].dtype != DPDF_DTYPE_F64 || col[b].stride != (int64_t)sizeof(double))) {
+                    row_fail(r, "not a contiguous f64 column");
+                }
+            }
+            if (got && n * 4 != r->nexp) {
+                row_fail(r, "box count");
+            } else if (got) {
+                for (i = 0; i < n; ++i) {
+                    for (b = 0; b < 4; ++b) {
+                        expect_near(r, *(const double*)row_at(&col[b], i), r->expn[4 * i + b], r->tol);
+                    }
+                }
+            }
+        }
+        dpdf_table_release(table);
     } else if (strcmp(v, "render") == 0 || strcmp(v, "pixel") == 0) {
         dpdf_page_t* page = page_of(r, &d, 0);
         dpdf_image_t* image = NULL;

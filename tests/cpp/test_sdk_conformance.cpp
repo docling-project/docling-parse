@@ -57,6 +57,7 @@ namespace
     std::vector<std::string> args, exp;
     std::vector<double> argn, expn;
     double tol = 0;
+    std::vector<std::pair<std::string, std::string>> opts; // decode options: the name=value args
   };
 
   std::string conformance_dir, asset_dir;
@@ -109,7 +110,11 @@ namespace
         r.file = f[0];
         r.verb = f[1];
         r.exp_raw = f[3];
-        r.args = split(f[2]);
+        for(auto& a : split(f[2]))
+          {
+            if(auto eq = a.find('='); eq != std::string::npos) { r.opts.emplace_back(a.substr(0, eq), a.substr(eq + 1)); }
+            else { r.args.push_back(a); }
+          }
         r.exp = split(f[3]);
         for(auto& a : r.args) { r.argn.push_back(number(a)); }
         for(auto& e : r.exp) { r.expn.push_back(number(e)); }
@@ -222,16 +227,56 @@ namespace
     expect(r, pages == want, "pages of the run");
   }
 
+  // An expected status name rather than a value.
+  bool is_status_name(const std::string& s)
+  {
+    return s == "ok" or s == "invalid_argument" or s == "missing_content";
+  }
+
+  // The row's decode options over `renderable`.
+  dp::DecodeOptions options_of(const row_t& r, bool renderable)
+  {
+    dp::DecodeOptions o{.renderable = renderable};
+    const std::map<std::string, bool dp::DecodeOptions::*> flags = {
+      {"renderable", &dp::DecodeOptions::renderable},
+      {"keep_shapes", &dp::DecodeOptions::keep_shapes},
+      {"keep_bitmaps", &dp::DecodeOptions::keep_bitmaps},
+      {"keep_clips", &dp::DecodeOptions::keep_clips},
+      {"keep_char_cells", &dp::DecodeOptions::keep_char_cells},
+      {"create_word_cells", &dp::DecodeOptions::create_word_cells},
+      {"create_line_cells", &dp::DecodeOptions::create_line_cells},
+      {"keep_glyphs", &dp::DecodeOptions::keep_glyphs},
+      {"char_normalization", &dp::DecodeOptions::char_normalization},
+      {"apply_actual_text", &dp::DecodeOptions::apply_actual_text},
+      {"remove_duplicate_cells", &dp::DecodeOptions::remove_duplicate_cells}};
+    const std::map<std::string, std::int32_t> boxes = {
+      {"media", DPDF_BOX_MEDIA}, {"crop", DPDF_BOX_CROP}, {"bleed", DPDF_BOX_BLEED}, {"trim", DPDF_BOX_TRIM},
+      {"art", DPDF_BOX_ART}};
+    for(const auto& [name, value] : r.opts)
+      {
+        if(auto it = flags.find(name); it != flags.end()) { o.*(it->second) = number(value) != 0; }
+        else if(name == "page_boundary") { o.page_boundary = dp::PageBoundary(boxes.at(value)); }
+        else if(name == "min_visible_clip_extent") { o.min_visible_clip_extent = number(value); }
+        else { throw dp::Error(dp::ErrorCategory::internal, "unknown option " + name); }
+      }
+    return o;
+  }
+
   // A request from the selection tokens args[at..end): all | range a b | pages a b ...
   dp::PageRequest request_of(const row_t& r, std::size_t at, std::size_t end, dp::DocumentId doc)
   {
-    if(at < end and r.args[at] == "range") { return dp::PageRequest::range(doc, int(r.argn[at + 1]), int(r.argn[at + 2])); }
+    const auto options = options_of(r, false);
+    if(at < end and r.args[at] == "range")
+      {
+        return dp::PageRequest::range(doc, int(r.argn[at + 1]), int(r.argn[at + 2]), options);
+      }
     if(at < end and r.args[at] == "pages")
       {
         return dp::PageRequest::pages(doc, std::vector<std::int32_t>(r.argn.begin() + std::ptrdiff_t(at) + 1,
-                                                                     r.argn.begin() + std::ptrdiff_t(end)));
+                                                                     r.argn.begin() + std::ptrdiff_t(end)),
+                                      options);
       }
-    return dp::PageRequest::all(doc);
+    return dp::PageRequest::all(doc, options);
   }
 
   // The requests of the args, split at "/".
@@ -258,7 +303,7 @@ namespace
       source(dp::Source::from_file(path_of(r))), parser({.threads = threads, .max_pending_results = 4})
     {
       id = parser.load(source);
-      run = parser.run({dp::PageRequest::all(id, {.renderable = renderable})});
+      run = parser.run({dp::PageRequest::all(id, options_of(r, renderable))});
       total = run.total();
       for(const dp::PageResult& result : run)
         {
@@ -559,6 +604,7 @@ namespace
         expect(r, d.order.size() == r.expn.size(), "page count of the run");
         for(std::size_t i = 0; i < d.order.size() and i < r.expn.size(); ++i) { expect_near(r, d.order[i], r.expn[i], 0); }
       }
+    else if(v == "rows" and is_status_name(want)) { expect_status(r, want, [&] { (void)table_of(d.page(r, 0), r.args[1]); }); }
     else if(v == "rows") { expect_near(r, double(table_of(d.page(r, 0), r.args[1]).size()), r.expn[0], 0); }
     else if(v == "text")
       {
@@ -629,8 +675,47 @@ namespace
       {
         const auto& m = r.args[1];
         auto mask = m == "chars" ? dp::ContentMask::chars : m == "shapes" ? dp::ContentMask::shapes : dp::ContentMask::bitmaps;
-        bool hit = d.page(r, 0).intersects({r.argn[2], r.argn[3], r.argn[4], r.argn[5]}, mask);
-        expect_near(r, hit ? 1 : 0, r.expn[0], 0);
+        const dp::Rect box{r.argn[2], r.argn[3], r.argn[4], r.argn[5]};
+        if(is_status_name(want)) { expect_status(r, want, [&] { (void)d.page(r, 0).intersects(box, mask); }); }
+        else { expect_near(r, d.page(r, 0).intersects(box, mask) ? 1 : 0, r.expn[0], 0); }
+      }
+    else if(v == "page_text")
+      {
+        // read after the run, parser and source are released: the text is the page's (closure item 3)
+        auto page = d.page(r, 0);
+        { auto gone = std::move(d); }
+        const auto mode = r.args[1] == "plain" ? dp::TextMode::plain : r.args[1] == "layout" ? dp::TextMode::layout
+                                                                                             : dp::TextMode(9);
+        if(is_status_name(want)) { expect_status(r, want, [&] { (void)page.text(mode); }); }
+        else
+          {
+            std::string text = r.exp_raw; // \n stands for a newline
+            for(std::size_t at; (at = text.find("\\n")) != std::string::npos;) { text.replace(at, 2, "\n"); }
+            expect(r, page.text(mode) == text, "page text");
+          }
+      }
+    else if(v == "shape_lines" or v == "connected_bounds")
+      {
+        const auto& page = d.page(r, 0);
+        auto query = [&] {
+          return v == "shape_lines" ? page.shape_lines({.horizontal = r.argn[1] != 0, .vertical = r.argn[2] != 0,
+                                                        .tolerance = r.argn[3]})
+                                    : page.connected_shape_bounds(r.argn[1]);
+        };
+        if(is_status_name(want)) { expect_status(r, want, [&] { (void)query(); }); }
+        else
+          {
+            auto boxes = query();
+            const auto x0 = boxes.x0(), y0 = boxes.y0(), x1 = boxes.x1(), y1 = boxes.y1();
+            expect(r, boxes.size() * 4 == r.expn.size(), "box count");
+            expect(r, x0.is_contiguous() and y0.is_contiguous() and x1.is_contiguous() and y1.is_contiguous(),
+                   "contiguous box columns");
+            for(std::size_t i = 0; i < boxes.size() and 4 * i + 3 < r.expn.size(); ++i)
+              {
+                const double got[] = {x0[std::int64_t(i)], y0[std::int64_t(i)], x1[std::int64_t(i)], y1[std::int64_t(i)]};
+                for(std::size_t b = 0; b < 4; ++b) { expect_near(r, got[b], r.expn[4 * i + b], r.tol); }
+              }
+          }
       }
     else if(v == "render" or v == "pixel")
       {

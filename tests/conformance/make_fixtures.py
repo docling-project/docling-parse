@@ -92,13 +92,24 @@ CONTENT_1 = (
 )
 
 
+# Page 3 (4b.2's decode options): a word drawn twice over itself, a word under /ActualText, and
+# a glyph without a Unicode mapping (/F2 maps code 65 to the glyph-index name /g123).
+CONTENT_3 = (
+    "BT /F1 12 Tf 72 700 Td (Twice) Tj ET\n"
+    "BT /F1 12 Tf 72 700 Td (Twice) Tj ET\n"
+    "/Span << /ActualText (Replaced) >> BDC BT /F1 12 Tf 72 650 Td (Actual) Tj ET EMC\n"
+    "BT /F2 12 Tf 72 600 Td (A) Tj ET\n"
+)
+
+
 def content_pdf() -> bytes:
-    """Page 1: CONTENT_1. Page 2: one word, five distinct page boxes and /UserUnit 2."""
+    """Page 1: CONTENT_1. Page 2: one word, five distinct page boxes and /UserUnit 2.
+    Page 3: CONTENT_3."""
     font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
     return build_pdf(
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [4 0 R 11 0 R] /Count 2 >>",
+            "<< /Type /Pages /Kids [4 0 R 11 0 R 14 0 R] /Count 3 >>",
             font,
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
             " /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 6 0 R >> >>"
@@ -121,6 +132,11 @@ def content_pdf() -> bytes:
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [10 20 600 780]"
             " /BleedBox [5 10 605 785] /TrimBox [15 25 595 775] /ArtBox [20 30 590 770]"
             " /UserUnit 2 /Resources << /Font << /F1 3 0 R >> >> /Contents 10 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica"
+            " /Encoding << /Type /Encoding /Differences [65 /g123] >> >>",
+            content_stream(CONTENT_3),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
+            " /Resources << /Font << /F1 3 0 R /F2 12 0 R >> >> /Contents 13 0 R >>",
         ]
     )
 
