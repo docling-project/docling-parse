@@ -158,52 +158,20 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to 3c are **approved** (see the step log; CI exit parts pending Q16, still deferred). Step **4a** is in
-progress: scoping `review/step4a-scoping.md`, decisions **L60** (split 4a.1 engine run contract + legacy port / 4a.2
-C ABI + C++ SDK + TSan exit / 4a.3 Python / 4a.4 Rust + final checks, **reviewed together** by one Codex review after
-4a.4), **4a.1 done** `91f5cc4..1c9d7fe` (`review/step4a1-implementation-report.md`, host-checked in the step log).
-The holistic review is done and decided (**L61, L62**, `review/holistic-review-codex.md`, validations
-`review/holistic-review-validation-part1.md` and `-part2.md`); **L63** sets the test-growth rules.
+Steps 0 to 4a are **approved** (see the step log; CI exit parts pending Q16, still deferred). 4a's record: scoping
+`review/step4a-scoping.md`, decisions L60–L67 (4a.1–4a.4 and the fix-up; the 4a.2 brief that stood here is in git history
+before `L68`).
 
-**Status: 4a.2 done** `ca0d2ac..3453e72` (L64), **4a.3 done** `11d2289..08ade3b` (L65), **4a.4 done** `d4b074f..3e3d2e3` (L66); **step 4a is approved** (fix-up L67, Codex approved it). Next: **4b** (plan §14 "4b"), on the user's go; as for 3a–4a, a read-only scoping pass first. Rewrite this section for 4b then. The 4a.2 brief below is kept as the record. **The user has given the go for 4a.2** (pasting this prompt is the go). Your job: one implementation subagent for
-4a.2, then host-check its result (diff stat, commits, a grep or test output), record it in the step log, and ask the
-user before starting 4a.3. The 4a.2 brief is self-contained and names, at least:
-- **Scope:** scoping §6's 4a.2 row and §1.2's C and C++ rows, §3.1 (log callback, C direct delivery, no lock in any
-  trampoline), §3.2 (default level ERROR, L60 A2), §3.4 (cancel/destroy with empty and full queues), §3.6 (parser
-  bookkeeping mutex, non-slicing per-category SDK errors, `dpdf_page_count(Source)`), A4 (a cancelled run ends
-  quietly: `CANCELLED`, status OK, C++ `next()` → `nullopt`).
-- **L62 overrides of the scoping** (state them in the brief; the ledger wins):
-  - (1) **no order promised**: completion order for any `threads`, within or across documents; conformance rows
-    compare sorted; the spec loses "with threads = 1 that is document order" (`docs/api/spec.md:244`);
-  - (a) **detached old run handles**: when a new run starts, the previous terminal handle keeps returning its stored
-    terminal state, its `cancel*` are no-ops and its release does not end the new run; three C rows (`next`/`cancel`/
-    release of A while B runs);
-  - (a) **no overlapping (document, page)** in one run (`INVALID_ARGUMENT`); the engine result carries the request
-    index internally so the C layer takes `renderable` from the request (`src/capi/docling_pdf.cpp:468` reads it from
-    the parser today); no public request id; two overlap rows;
-  - (c) **spec**: status "UNFROZEN until 5c"; ABI 0 cannot tell two development builds apart, so wrappers ship with
-    their matching library until the freeze; name the costs behind "zero-copy" (table open builds a text index,
-    Python `text()` creates strings, render converts the canvas); §1.4 says which calls block and how memory is
-    released; the Run section says what `max_pending_results` bounds and that cancel lets claimed pages finish; spec
-    §11 moves `document_info` to 4d (scoping b16).
-- **L63 rule 1:** a verb enters the shared TSV only if it checks API behaviour; no corpus-scale checks per language.
-- **Not in 4a.2:** L62 (b) Rust (`&mut` iteration + `Canceller`, `Page` without `Clone`) is 4a.4; L62 (d)
-  (`Source.from_file` accepts `os.PathLike`, README examples and v8 migration note) is 4a.3.
-- **Verification (L40, scoping §5's 4a.2 row):** checkpoint commits: build + `c_consumer`, `sdk_conformance`; end of
-  sub-step once: ctest both builds, `run_lifecycle` under macOS TSan with bite (b) (≈200 iterations, not 1000), macOS
-  ASan/UBSan of `c_consumer`, `sdk_conformance` and `run_lifecycle` once, the `checks.yml` no-Python step replayed. No
-  VM, no RHEL replay (that is 4a.4). The report goes to `review/step4a2-implementation-report.md`.
-- **Hard rules in the brief:** rule 3's commit identity; port, not bug hunt (L42, findings classified introduced /
-  pre-existing / upstream, non-critical ones to the backlog); no unrelated deletions (below).
+**Step 4b** (plan §14 "4b": every table and field of §4, `shapes()`, `text(mode)`, `shape_lines`,
+`connected_shape_bounds`, O1, the page rows of §10) has the user's go (**L68**). Your job: one read-only scoping subagent
+writing `review/step4b-scoping.md` (split by context, surface per language, O1, verification per L62 (3) and L63), then
+bring the user the genuine decisions with a recommendation each, record them (next **L69**), and ask before starting the
+first 4b sub-step. Standing constraints: L60's no-unrelated-deletions (do not touch `release_native_memory_every_n_pages`,
+`native_memory.h`, `do_thread_safe` or the parser/renderer split; delete only what the new API replaces, ask deletions one
+by one); the parser has **no random-access page reader**, the editor keeps `ed.page(n)` (L62); no Windows VM and no RHEL
+replay in 4b (L62 (3)); a TSV verb only if it checks API behaviour (L63). The session-only watchdog (`CronCreate`) was
+refused by the permission check earlier; if it is refused again, tell the user.
 
-Standing 4a constraints (L60, memory "no unrelated deletions"): do not touch `release_native_memory_every_n_pages`,
-`native_memory.h`, `do_thread_safe` or the parser/renderer split in 4a; delete only what the new API replaces; explain
-the reason for any proposed deletion and ask user decisions one by one. The parser has **no random-access page
-reader**; the editor keeps `ed.page(n)` (L62 directive and exception). Rust via `brew install rustup` (4a.4), MSRV
-1.75, committed bindgen output; no Windows VM in 4a. The session-only watchdog (`CronCreate`) was refused by the
-permission check in an earlier conversation; if it is refused again, tell the user.
-
-Baseline after 4a.1 (unchanged since; only docs were committed): ctest 19/19 (normal) and 11/11 (`build-native`),
-`tests/test_unit_*.py` 1228 passed / 2 failed / 14 skipped (the 2 environment-dependent `test_unit_performance_report`
-failures), threaded parse regression 15/15, threaded render regression 22/22, pre-commit green. Last full
-`uv run pytest tests`: 1350/2/15 of 1367 (end of 3c; 4a.1 removed one test that ran twice). VM: ~9.6 GB free on C:.
+Baseline after 4a (fix-up L67): ctest 20/20 (normal) and 12/12 (`build-native`); last whole `uv run pytest tests`
+1387 passed / 2 failed / 15 skipped of 1404 (end of 4a.4; the 2 environment-dependent `test_unit_performance_report`
+failures); `cargo test` on 1.100.1 and 1.75.0; 80 TSV rows in C, C++, Python and Rust; pre-commit green.
