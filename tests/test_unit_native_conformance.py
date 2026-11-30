@@ -299,6 +299,11 @@ def _contract_row(row: Row) -> None:
         pytest.fail(f"unknown verb {v}")
 
 
+# 4b.1's rows (content.pdf and the geometry verb) are bound in Python by 4b.3, which removes this.
+def _pending_4b3(row: Row) -> bool:
+    return row.file == "content.pdf" or row.verb == "geometry"
+
+
 CONTRACT_VERBS = {
     "select",
     "select_error",
@@ -319,6 +324,8 @@ CONTRACT_VERBS = {
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
+    if _pending_4b3(row):
+        pytest.skip("4b.1 content rows: Python binds them in 4b.3")
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return

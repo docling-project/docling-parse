@@ -298,6 +298,10 @@ namespace
   dp::Table table_of(const dp::Page& page, const std::string& name)
   {
     if(name == "shapes") { return page.shapes(); }
+    if(name == "images") { return page.images(); }
+    if(name == "widgets") { return page.widgets(); }
+    if(name == "hyperlinks") { return page.hyperlinks(); }
+    if(name == "timings") { return page.timings(); }
     return page.cells(cell_kind(name));
   }
 
@@ -558,8 +562,27 @@ namespace
     else if(v == "rows") { expect_near(r, double(table_of(d.page(r, 0), r.args[1]).size()), r.expn[0], 0); }
     else if(v == "text")
       {
-        auto text = d.page(r, 0).cells(cell_kind(r.args[1])).text();
-        expect(r, text.at(std::int64_t(r.argn[2])) == r.exp_raw, "text");
+        // field `text` unless args[3] names one; row `*` is any row; `-` expects ""
+        auto table = table_of(d.page(r, 0), r.args[1]);
+        auto text = table.column<std::string_view>(r.args.size() > 3 ? r.args[3] : "text");
+        const std::string want = r.exp_raw == "-" ? "" : r.exp_raw;
+        expect(r, r.args[2] == "*" ? std::find(text.begin(), text.end(), want) != text.end()
+                                   : text.at(std::int64_t(r.argn[2])) == want,
+               "text");
+      }
+    else if(v == "geometry")
+      {
+        const auto g = d.page(r, 0).geometry();
+        const std::map<std::string, const dp::Rect*> boxes = {
+          {"media", &g.media}, {"crop", &g.crop}, {"bleed", &g.bleed}, {"trim", &g.trim}, {"art", &g.art}};
+        const auto& what = r.args[1];
+        std::vector<double> got;
+        if(auto it = boxes.find(what); it != boxes.end()) { got = {it->second->x0, it->second->y0, it->second->x1, it->second->y1}; }
+        else if(what == "size") { got = {g.width, g.height}; }
+        else if(what == "rotation") { got = {double(g.rotation)}; }
+        else if(what == "user_unit") { got = {g.user_unit}; }
+        expect(r, got.size() == r.expn.size(), "geometry");
+        for(std::size_t i = 0; i < got.size() and i < r.expn.size(); ++i) { expect_near(r, got[i], r.expn[i], r.tol); }
       }
     else if(v == "f64" or v == "i32" or v == "u8")
       {
@@ -592,7 +615,7 @@ namespace
     else if(v == "points")
       {
         auto shapes = d.page(r, 0).shapes();
-        auto col = r.args[3] == "x" ? shapes.x() : shapes.y();
+        auto col = r.args[3] == "x" ? shapes.x() : shapes.column<std::span<const double>>(r.args[3]);
         auto points = col.at(std::int64_t(r.argn[2]));
         expect(r, points.size() == r.expn.size(), "point count");
         for(std::size_t k = 0; k < points.size() and k < r.expn.size(); ++k) { expect_near(r, points[k], r.expn[k], r.tol); }
@@ -703,6 +726,46 @@ namespace
     expect_status(r, "closed", [&] { (void)run.next(); });
   }
 
+  // Every typed accessor names a field of its table with the accessor's dtype (a wrong one throws).
+  void accessor_case()
+  {
+    row_t r;
+    r.file = "content.pdf";
+    r.verb = "typed accessors";
+    doc_t d(r, 1, false);
+    r.argn = {1};
+    const auto& page = d.page(r, 0);
+    const auto c = page.cells(dp::CellKind::word_cells);
+    const auto sizes = {c.r_x0().size(), c.r_y0().size(), c.r_x1().size(), c.r_y1().size(), c.r_x2().size(),
+                        c.r_y2().size(), c.r_x3().size(), c.r_y3().size(), c.x0().size(), c.y0().size(),
+                        c.x1().size(), c.y1().size(), c.rendering_mode().size(), c.left_to_right().size(),
+                        c.text().size(), c.space_width().size(), c.font_name().size(), c.font_key().size(),
+                        c.widget().size(), c.has_clip_bbox().size(), c.clip_x0().size(), c.clip_y0().size(),
+                        c.clip_x1().size(), c.clip_y1().size(), c.mcid().size(), c.artifact_type().size(),
+                        c.artifact_subtype().size()};
+    expect(r, std::all_of(sizes.begin(), sizes.end(), [&](std::size_t n) { return n == c.size(); }), "cell columns");
+    const auto s = page.shapes();
+    (void)s.x(), (void)s.y(), (void)s.has_graphics_state(), (void)s.line_width(), (void)s.miter_limit();
+    (void)s.line_cap(), (void)s.line_join(), (void)s.dash_phase(), (void)s.dash_array(), (void)s.flatness();
+    (void)s.rgb_stroking_r(), (void)s.rgb_stroking_g(), (void)s.rgb_stroking_b();
+    (void)s.rgb_filling_r(), (void)s.rgb_filling_g(), (void)s.rgb_filling_b();
+    const auto x0 = s.x0(), y0 = s.y0(), x1 = s.x1(), y1 = s.y1();
+    expect(r, x0.is_contiguous() and y0.is_contiguous() and x1.is_contiguous() and y1.is_contiguous()
+                and x0.as_span().size() == s.size(),
+           "the shape bounds are contiguous");
+    const auto im = page.images();
+    (void)im.x0(), (void)im.y0(), (void)im.x1(), (void)im.y1(), (void)im.is_visible(), (void)im.has_visible_bbox();
+    (void)im.visible_x0(), (void)im.visible_y0(), (void)im.visible_x1(), (void)im.visible_y1();
+    (void)im.image_width(), (void)im.image_height();
+    const auto w = page.widgets();
+    (void)w.x0(), (void)w.y0(), (void)w.x1(), (void)w.y1(), (void)w.text(), (void)w.description();
+    (void)w.field_name(), (void)w.field_type(), (void)w.field_flags(), (void)w.appearance_state();
+    const auto l = page.hyperlinks();
+    (void)l.x0(), (void)l.y0(), (void)l.x1(), (void)l.y1(), (void)l.uri();
+    const auto t = page.timings();
+    (void)t.key(), (void)t.seconds();
+  }
+
   // The native message survives the SDK (a by-value `err` read before the call loses it).
   void message_case()
   {
@@ -759,6 +822,7 @@ int main(int argc, char** argv)
     {
       closed_case();
       message_case();
+      accessor_case();
     }
   catch(const dp::Error& e)
     {

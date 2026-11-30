@@ -723,6 +723,10 @@ fn conformance_rows() {
     let rows = rows();
     let mut failures = Vec::new();
     for row in &rows {
+        // 4b.1's rows (content.pdf and the geometry verb) are bound in Rust by 4b.4, which removes this
+        if row.file == "content.pdf" || row.verb == "geometry" {
+            continue;
+        }
         if let Err(Fail(why)) = run_row(row) {
             failures.push(format!(
                 "line {} ({} {}): {why}",

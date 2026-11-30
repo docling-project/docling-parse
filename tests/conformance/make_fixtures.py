@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, not_a_pdf.bin).
+encrypted.pdf, content.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
-from tests.pdf_builder import build_pdf, content_stream  # noqa: E402
+from tests.pdf_builder import build_pdf, content_stream, stream_object  # noqa: E402
 
 FONT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 
@@ -78,9 +78,57 @@ def encrypted_pdf() -> bytes:
     return out.getvalue()
 
 
+# content.pdf page 1 (4b.1): an en dash (WinAnsi 0x96), text under a clip, a tagged span and an
+# artifact, one image placed twice (partly clipped, clipped away), a stroked and filled
+# rectangle with a full graphics state, a link and a text widget with an appearance.
+CONTENT_1 = (
+    "BT /F1 12 Tf 72 720 Td (Range 1\\2262) Tj ET\n"
+    "q 72 680 30 20 re W n BT /F1 12 Tf 72 685 Td (Clipped) Tj ET Q\n"
+    "/P << /MCID 0 >> BDC BT /F1 12 Tf 72 650 Td (Tagged) Tj ET EMC\n"
+    "/Artifact << /Type /Pagination /Subtype /Footer >> BDC BT /F1 10 Tf 72 40 Td (Footer) Tj ET EMC\n"
+    "q 300 600 50 50 re W n 40 0 0 40 320 620 cm /Im1 Do Q\n"
+    "q 0 0 10 10 re W n 40 0 0 40 320 300 cm /Im1 Do Q\n"
+    "q 1 0.2 0 RG 0 0.6 1 rg 3 w 1 J 2 j 5 M [4 2] 1 d 2 i 300 100 100 50 re B Q\n"
+)
+
+
+def content_pdf() -> bytes:
+    """Page 1: CONTENT_1. Page 2: one word, five distinct page boxes and /UserUnit 2."""
+    font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [4 0 R 11 0 R] /Count 2 >>",
+            font,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
+            " /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 6 0 R >> >>"
+            " /Contents 5 0 R /Annots [7 0 R 8 0 R] >>",
+            content_stream(CONTENT_1),
+            stream_object(
+                "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray"
+                " /BitsPerComponent 8",
+                b"\x00\xff\x00\xff\x00\xff",
+            ),
+            "<< /Type /Annot /Subtype /Link /Rect [72 500 200 520]"
+            " /A << /S /URI /URI (https://example.com/a) >> >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /TU (Your name) /V (Value)"
+            " /Ff 4096 /Rect [72 400 272 420] /AP << /N 9 0 R >> >>",
+            stream_object(
+                "/Type /XObject /Subtype /Form /BBox [0 0 200 20] /Resources << /Font << /F1 3 0 R >> >>",
+                b"BT /F1 10 Tf 2 5 Td (Value) Tj ET",
+            ),
+            content_stream("BT /F1 12 Tf 72 700 Td (Boxes) Tj ET"),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [10 20 600 780]"
+            " /BleedBox [5 10 605 785] /TrimBox [15 25 595 775] /ArtBox [20 30 590 770]"
+            " /UserUnit 2 /Resources << /Font << /F1 3 0 R >> >> /Contents 10 0 R >>",
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
     (HERE / "damaged_page.pdf").write_bytes(damaged_page_pdf())
     (HERE / "encrypted.pdf").write_bytes(encrypted_pdf())
+    (HERE / "content.pdf").write_bytes(content_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

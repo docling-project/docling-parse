@@ -1,4 +1,4 @@
-# Conformance rows of the 3b and 4a slices (docs/api/spec.md §10). Tab-separated:
+# Conformance rows of the 3b, 4a and 4b slices (docs/api/spec.md §10). Tab-separated:
 # file	verb	args	expected	tolerance
 # Expected values were taken from the C ABI and cross-checked once against the
 # Python path (review/step3b1-implementation-report.md §5).
@@ -91,3 +91,101 @@ encrypted.pdf	page_count_source	secret	1	-
 encrypted.pdf	load_error	-	password	-
 encrypted.pdf	load_error	wrong	password	-
 not_a_pdf.bin	log_callback	-	error	-
+# 4b.1: page content tables and geometry. content.pdf page 1 (make_fixtures.py CONTENT_1):
+# words Range, 1-2 (the en dash, normalized), Clipped (under a clip), Tagged (/MCID 0),
+# Footer (an /Artifact), Value (the widget's appearance); one shape; two image placements;
+# one widget; one link. Page 2: five distinct page boxes and /UserUnit 2.
+content.pdf	rows	1 word	6	-
+content.pdf	text	1 word 1	1-2	-
+content.pdf	text	1 line 0	Range 1-2	-
+content.pdf	f64	1 word 0 x0	72.0	0.01
+content.pdf	f64	1 word 0 y0	717.516	0.01
+content.pdf	f64	1 word 0 x1	107.352	0.01
+content.pdf	f64	1 word 0 y1	728.616	0.01
+content.pdf	column	1 word x0	72,110.688,72,72,72,74	0.01
+content.pdf	f64	1 word 0 space_width	3.336	0.001
+content.pdf	text	1 word 0 font_name	/Helvetica	-
+content.pdf	text	1 word 0 font_key	/F1	-
+content.pdf	u8	1 word 5 widget	1	-
+content.pdf	u8	1 word 0 widget	0	-
+content.pdf	u8	1 word 2 has_clip_bbox	1	-
+content.pdf	u8	1 word 0 has_clip_bbox	0	-
+content.pdf	f64	1 word 2 clip_x0	72	0.01
+content.pdf	f64	1 word 2 clip_y0	680	0.01
+content.pdf	f64	1 word 2 clip_x1	102	0.01
+content.pdf	f64	1 word 2 clip_y1	700	0.01
+content.pdf	i32	1 char 16 mcid	0	-
+content.pdf	i32	1 word 3 mcid	0	-
+content.pdf	i32	1 word 0 mcid	-1	-
+content.pdf	text	1 word 4 artifact_type	/Pagination	-
+content.pdf	text	1 word 4 artifact_subtype	/Footer	-
+content.pdf	text	1 word 0 artifact_type	-	-
+# the shape: 1 0.2 0 RG 0 0.6 1 rg 3 w 1 J 2 j 5 M [4 2] 1 d 2 i 300 100 100 50 re B
+content.pdf	rows	1 shapes	1	-
+content.pdf	f64	1 shapes 0 x0	300	0.01
+content.pdf	f64	1 shapes 0 y0	100	0.01
+content.pdf	f64	1 shapes 0 x1	400	0.01
+content.pdf	f64	1 shapes 0 y1	150	0.01
+content.pdf	u8	1 shapes 0 has_graphics_state	1	-
+content.pdf	f64	1 shapes 0 line_width	3	0
+content.pdf	f64	1 shapes 0 miter_limit	5	0
+content.pdf	i32	1 shapes 0 line_cap	1	-
+content.pdf	i32	1 shapes 0 line_join	2	-
+content.pdf	f64	1 shapes 0 dash_phase	1	0
+content.pdf	points	1 shapes 0 dash_array	4,2	0
+content.pdf	f64	1 shapes 0 flatness	2	0
+content.pdf	i32	1 shapes 0 rgb_stroking_r	255	-
+content.pdf	i32	1 shapes 0 rgb_stroking_g	51	-
+content.pdf	i32	1 shapes 0 rgb_stroking_b	0	-
+content.pdf	i32	1 shapes 0 rgb_filling_r	0	-
+content.pdf	i32	1 shapes 0 rgb_filling_g	153	-
+content.pdf	i32	1 shapes 0 rgb_filling_b	255	-
+content.pdf	bad_field	1 shapes text	invalid_argument	-
+# a 3x2 image drawn at 320 620 (40x40) under a 300 600 50 50 clip, and again clipped away
+content.pdf	rows	1 images	2	-
+content.pdf	f64	1 images 0 x0	320	0.01
+content.pdf	f64	1 images 0 y0	620	0.01
+content.pdf	f64	1 images 0 x1	360	0.01
+content.pdf	f64	1 images 0 y1	660	0.01
+content.pdf	u8	1 images 0 is_visible	1	-
+content.pdf	u8	1 images 0 has_visible_bbox	1	-
+content.pdf	f64	1 images 0 visible_x0	320	0.01
+content.pdf	f64	1 images 0 visible_y0	620	0.01
+content.pdf	f64	1 images 0 visible_x1	350	0.01
+content.pdf	f64	1 images 0 visible_y1	650	0.01
+content.pdf	i32	1 images 0 image_width	3	-
+content.pdf	i32	1 images 0 image_height	2	-
+content.pdf	u8	1 images 1 is_visible	0	-
+content.pdf	bad_field	1 images text	invalid_argument	-
+content.pdf	rows	1 widgets	1	-
+content.pdf	f64	1 widgets 0 x0	72	0.01
+content.pdf	f64	1 widgets 0 y1	420	0.01
+content.pdf	text	1 widgets 0 text	Value	-
+content.pdf	text	1 widgets 0 description	Your name	-
+content.pdf	text	1 widgets 0 field_name	name	-
+content.pdf	text	1 widgets 0 field_type	/Tx	-
+content.pdf	i32	1 widgets 0 field_flags	4096	-
+content.pdf	text	1 widgets 0 appearance_state	-	-
+content.pdf	rows	1 hyperlinks	1	-
+content.pdf	f64	1 hyperlinks 0 x0	72	0.01
+content.pdf	f64	1 hyperlinks 0 y1	520	0.01
+content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
+content.pdf	rows	2 hyperlinks	0	-
+# timings: keys sorted, values not compared (machine-dependent)
+content.pdf	text	1 timings * key	decode_page	-
+# geometry: boxes in the stored frame, the cell frame's size, the applied /Rotate, /UserUnit
+content.pdf	geometry	1 media	0 0 612 792	0
+content.pdf	geometry	1 user_unit	1	0
+content.pdf	geometry	2 media	0 0 612 792	0
+content.pdf	geometry	2 crop	10 20 600 780	0
+content.pdf	geometry	2 bleed	5 10 605 785	0
+content.pdf	geometry	2 trim	15 25 595 775	0
+content.pdf	geometry	2 art	20 30 590 770	0
+content.pdf	geometry	2 size	590 760	0
+content.pdf	geometry	2 rotation	0	-
+content.pdf	geometry	2 user_unit	2	0
+content.pdf	f64	2 word 0 x0	62	0.01
+slice.pdf	geometry	2 rotation	90	-
+slice.pdf	geometry	2 size	792 612	0
+slice.pdf	geometry	2 crop	0 0 792 612	0
+slice.pdf	geometry	1 rotation	0	-

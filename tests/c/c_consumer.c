@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 128
+#define MAX_ROWS 256
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define MAX_PAGES 8
@@ -192,6 +192,10 @@ static int32_t table_kind(const char* name)
     if (strcmp(name, "word") == 0) return DPDF_TABLE_WORD_CELLS;
     if (strcmp(name, "line") == 0) return DPDF_TABLE_LINE_CELLS;
     if (strcmp(name, "shapes") == 0) return DPDF_TABLE_SHAPES;
+    if (strcmp(name, "images") == 0) return DPDF_TABLE_IMAGES;
+    if (strcmp(name, "widgets") == 0) return DPDF_TABLE_WIDGETS;
+    if (strcmp(name, "hyperlinks") == 0) return DPDF_TABLE_HYPERLINKS;
+    if (strcmp(name, "timings") == 0) return DPDF_TABLE_TIMINGS;
     return -1;
 }
 
@@ -904,18 +908,57 @@ static void run_row(const row_t* r)
         }
         dpdf_table_release(table);
     } else if (strcmp(v, "text") == 0) {
+        /* field `text` unless args[3] names one; row `*` is any row; `-` expects "" */
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;
-        int64_t i = (int64_t)r->argn[2];
-        if (table && column_of(r, table, "text", &col)) {
-            const dpdf_span_t* span = (const dpdf_span_t*)row_at(&col, i);
-            if (col.dtype != DPDF_DTYPE_SPAN_UTF8 || i >= col.length ||
-                span->length != (int64_t)strlen(r->exp_raw) ||
-                memcmp(span->data, r->exp_raw, (size_t)span->length) != 0) {
+        int any = strcmp(r->args[2], "*") == 0;
+        int64_t i = any ? 0 : (int64_t)r->argn[2];
+        const char* want = strcmp(r->exp_raw, "-") == 0 ? "" : r->exp_raw;
+        if (table && column_of(r, table, r->nargs > 3 ? r->args[3] : "text", &col)) {
+            int found = 0;
+            int64_t k;
+            for (k = any ? 0 : i; col.dtype == DPDF_DTYPE_SPAN_UTF8 && k < col.length && !found; ++k) {
+                const dpdf_span_t* span = (const dpdf_span_t*)row_at(&col, k);
+                found = span->length == (int64_t)strlen(want) && memcmp(span->data, want, (size_t)span->length) == 0;
+                if (!any) {
+                    break;
+                }
+            }
+            if (!found) {
                 row_fail(r, "text");
             }
         }
         dpdf_table_release(table);
+    } else if (strcmp(v, "geometry") == 0) {
+        dpdf_page_t* page = page_of(r, &d, 0);
+        const char* what = r->args[1];
+        static const char* const boxes[] = {"media", "crop", "bleed", "trim", "art"};
+        double got[4] = {0, 0, 0, 0};
+        int n = 0, b;
+        for (b = 0; b < 5 && page; ++b) {
+            if (strcmp(what, boxes[b]) == 0) {
+                n = ok(r, dpdf_page_box(page, b + DPDF_BOX_MEDIA, &got[0], &got[1], &got[2], &got[3], &err), &err,
+                       "page_box") ? 4 : -1;
+            }
+        }
+        if (page && n == 0) {
+            int32_t rotation = 0;
+            if (strcmp(what, "size") == 0) {
+                n = dpdf_page_size(page, &got[0], &got[1]) == DPDF_OK ? 2 : -1;
+            } else if (strcmp(what, "rotation") == 0) {
+                n = dpdf_page_rotation(page, &rotation) == DPDF_OK ? 1 : -1;
+                got[0] = rotation;
+            } else if (strcmp(what, "user_unit") == 0) {
+                n = dpdf_page_user_unit(page, &got[0]) == DPDF_OK ? 1 : -1;
+            }
+        }
+        if (page && n != r->nexp) {
+            row_fail(r, "geometry");
+        } else {
+            for (b = 0; b < n; ++b) {
+                expect_near(r, got[b], r->expn[b], r->tol);
+            }
+        }
     } else if (strcmp(v, "f64") == 0 || strcmp(v, "i32") == 0 || strcmp(v, "u8") == 0) {
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;
