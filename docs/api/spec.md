@@ -5,7 +5,7 @@ The C header (`include/docling_pdf.h`), the C++ SDK (`include/docling_pdf.hpp`),
 (`docling_pdf/_native.pyi`) and the Rust crate (`rust/docling-pdf`)
 are checked against it in review. Steps 3b and 4a cover the vertical slice and the parser slice of plan §14,
 4b.1 the page content tables and geometry in C and C++, 4b.2 the page text, the shape queries and the decode
-options in C and C++ (Python 4b.3, Rust 4b.4); §11 lists what is not specified yet.
+options in C and C++, 4b.3 all of it in Python (Rust 4b.4); §11 lists what is not specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
 (5c) a wrapper ships with, and is tested against, the library it was built with (the wheel bundles both).
@@ -208,16 +208,24 @@ with `py.typed`.
   read-only property (`page.number`, `run.total`, `image.pixels`, `cells.r_x0`, `is_closed`); everything
   else is a method with the C++ name (`text()`, `x()`, `shapes()`, `next()`, `close()`). `DocumentId` is a
   plain `int`. `ParserOptions` become keyword arguments of `Parser(...)`, `DecodeOptions` keyword arguments
-  of the `PageRequest` factories (`renderable=False`).
+  of the `PageRequest` factories: `renderable=False` (also positional), then keyword-only `keep_shapes=True`,
+  …, `page_boundary=PageBoundary.crop`, `min_visible_clip_extent=0.001` (§6.1). `Geometry` is a value
+  (`page.geometry`); `TextMode` and `PageBoundary` are enums.
 - **Views.** Columns and pixels are read-only, zero-copy `memoryview`s (strided where the column is; never a
   hidden copy). Zero-copy is about the columns: the first read of a text column builds its index (§1.4), `text()` and
   `Cell.text` create Python strings, and `render` converts the canvas into the image's pixels. Each view's owner holds an SDK column, which retains the table or image, so a view stays valid
   after every wrapper is closed or gone. `np.asarray(view)` is zero-copy. A `memoryview` cannot be copied
   (`copy.copy` raises `TypeError`).
-- **Row views.** `CellTable[i]` (negative `i` counts from the end; `IndexError` out of range) and iteration
-  give `Cell` row views. A table takes its columns once, on the first row access, and its row views share
-  them; a row view stays valid after the table is closed. `ShapeTable` has columns only (row views come with
-  4b's shape fields).
+- **Fields** (§8). A scalar field is a `memoryview` property of the table and a `float`, `int` or `bool` (U8)
+  of the row view; a SPAN_UTF8 field is a method of the table that copies every row into `str`
+  (`cells.font_name() -> list[str]`) and a `str` of the row view; a SPAN_F64 field is a method giving one
+  `memoryview` per row (`shapes.x()`) and a `memoryview` of the row view. `column(field)` reads any scalar field.
+- **Row views.** `t[i]` (negative `i` counts from the end; `IndexError` out of range) and iteration give row
+  views: `Cell` (`CellTable`), `Shape` (`ShapeTable`), `ImagePlacement` (`ImageTable`; `Image` is a rendered
+  image, §9), `Widget` (`WidgetTable`), `Link` (`LinkTable`), `Timing` (`TimingTable`). A table's row views
+  share its columns, each taken on its first read through a row view, so a row view builds the index of only
+  the string fields it reads (§1.4); a row view stays valid after the table is closed. `BoxTable` (the shape
+  queries) has columns only.
 - **Wrappers.** `close()`, `is_closed` and `with` on `Source`, `Parser`, `Run`, `Page`, tables and `Image`;
   `close()` drops that wrapper's reference, later calls raise `Error(closed)`. `copy.copy`/`copy.deepcopy`
   of `Source`, `Page`, a table, `Image` or a `Cell` return a new wrapper over the same handle with its own
@@ -240,7 +248,8 @@ with `py.typed`.
   queue lock, then the logger's lock, then the leaf; the GIL is never taken under any of them.
 - **Paths.** `Source.from_file` takes a `str` or an `os.PathLike`, encoded to UTF-8.
 - **GIL.** Released around native work: `Parser(...)`, `load`, `unload`, `page_count`, `run`, `next`,
-  `cancel`, `cancel_document`, `render`, `Source.from_file`/`from_bytes`, the module's `page_count(source)`,
+  `cancel`, `cancel_document`, `render`, `text`, `shape_lines`, `connected_shape_bounds`,
+  `Source.from_file`/`from_bytes`, the module's `page_count(source)`,
   and `close()` or destruction of `Parser` and `Run` (which may join the workers); kept while Python is
   finalizing, for O(1) getters, tables and `intersects`. A `Parser` and all its runs share one call mutex
   (`Run`: except `cancel*`; L67 (2)): a `close()` from one thread waits for a call another thread is running, and
@@ -344,7 +353,7 @@ the caller (no retain, like `dpdf_error_t`); `dpdf_run_create` copies it. In C++
 | `dpdf_request_set_range(dpdf_request_t*, int32_t first, int32_t last, err)` | `static PageRequest range(DocumentId, int first, int last, DecodeOptions = {})` | `PageRequest.range(doc, first, last, renderable=False)` | `PageRequest::range(doc, first, last)` | pages `first..last` inclusive (1-based); a `last` beyond the document is clipped | `INVALID_ARGUMENT` (`first < 1`, `last < first`) |
 | `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | `PageRequest.pages(doc, pages: Sequence[int], renderable=False)` | `PageRequest::pages(doc, &[i32])` | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
 | `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false; …}` | `renderable=` of the factories; `request.document` | `.renderable(bool)` (a builder; C++ `DecodeOptions`); `request.document()` | keep what `dpdf_page_render` needs (embedded font programs, image samples) for this request's pages; a parse-only page decodes no image samples (b8) | `INVALID_ARGUMENT` (NULL; at `dpdf_run_create`: `renderable` with `keep_shapes` or `keep_bitmaps` off, a render draws both) |
-| `dpdf_request_set_<option>(dpdf_request_t*, value, err)`, one per decode option below | the `DecodeOptions` field of the same name | 4b.3 | 4b.4 | the decode options of this request's pages; a request that sets none decodes as before 4b.2 | `INVALID_ARGUMENT` (NULL; a value outside its range) |
+| `dpdf_request_set_<option>(dpdf_request_t*, value, err)`, one per decode option below | the `DecodeOptions` field of the same name | the keyword argument of the same name of the factories, keyword-only (`keep_shapes=True`, …; `page_boundary: PageBoundary`) | 4b.4 | the decode options of this request's pages; a request that sets none decodes as before 4b.2 | `INVALID_ARGUMENT` (NULL; a value outside its range) |
 | `dpdf_request_release(dpdf_request_t*)` | (the SDK builds and releases the C requests inside `Parser::run`) | (as C++) | (as C++) | | |
 
 **Decode options** (L69–L71; the defaults are the engine's `decode_config` defaults). Content switched off reads
@@ -414,13 +423,13 @@ There is no random access to one page of a parser: a page is read by running a r
 |---|---|---|---|---|---|
 | `dpdf_page_number(const dpdf_page_t*, int32_t*)` | `int number()` | `number: int` | `number(&self) -> i32` | 1-based | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_page_is_renderable(const dpdf_page_t*, bool*)` | `bool is_renderable()` | `is_renderable: bool` | `is_renderable(&self) -> bool` | the `renderable` of the request that selected the page | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_page_box(const dpdf_page_t*, int32_t box, double* x0, double* y0, double* x1, double* y1, err)`; `dpdf_page_size(const dpdf_page_t*, double* width, double* height)`; `dpdf_page_rotation(const dpdf_page_t*, int32_t* degrees)`; `dpdf_page_user_unit(const dpdf_page_t*, double*)` | `Geometry geometry()`: `Rect media, crop, bleed, trim, art`; `double width, height`; `int rotation`; `double user_unit` | 4b.3 | 4b.4 | `DPDF_BOX_MEDIA 1`, `_CROP 2`, `_BLEED 3`, `_TRIM 4`, `_ART 5`. The boxes are in the frame they are stored in, after `/Rotate` (`slice.pdf` page 2, `/Rotate 90` on a 612 × 792 media box: crop box `0 0 792 612`); a missing box is the crop box (bleed, trim, art) or the media box (crop). `size` is the cell frame's (the crop box after `/Rotate`). `rotation` is the `/Rotate` the decoder applied, normalised to 0, 90, 180 or 270; it is not the legacy `PdfPageGeometry.angle`, which is the residual after normalisation (0 for that page; b11). `user_unit` is `/UserUnit`, 1 when absent; nothing else is scaled by it | `INVALID_ARGUMENT` (NULL; unknown `box`) |
-| `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `CellTable cells(CellKind)` (`char_cells`, `word_cells`, `line_cells`); `ShapeTable shapes()`; `ImageTable images()`; `WidgetTable widgets()`; `LinkTable hyperlinks()`; `TimingTable timings()` | `cells(kind: CellKind) -> CellTable`; `shapes() -> ShapeTable`; the others 4b.3 | `cells(&self, CellKind) -> Result<CellTable>` (`CharCells`, `WordCells`, `LineCells`); `shapes(&self) -> Result<ShapeTable>`; the others 4b.4 | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4`, `_IMAGES 5`, `_WIDGETS 6`, `_HYPERLINKS 7`, `_TIMINGS 8` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the table's content was switched off, §6.1) |
+| `dpdf_page_box(const dpdf_page_t*, int32_t box, double* x0, double* y0, double* x1, double* y1, err)`; `dpdf_page_size(const dpdf_page_t*, double* width, double* height)`; `dpdf_page_rotation(const dpdf_page_t*, int32_t* degrees)`; `dpdf_page_user_unit(const dpdf_page_t*, double*)` | `Geometry geometry()`: `Rect media, crop, bleed, trim, art`; `double width, height`; `int rotation`; `double user_unit` | `geometry: Geometry`, with the same read-only attributes | 4b.4 | `DPDF_BOX_MEDIA 1`, `_CROP 2`, `_BLEED 3`, `_TRIM 4`, `_ART 5`. The boxes are in the frame they are stored in, after `/Rotate` (`slice.pdf` page 2, `/Rotate 90` on a 612 × 792 media box: crop box `0 0 792 612`); a missing box is the crop box (bleed, trim, art) or the media box (crop). `size` is the cell frame's (the crop box after `/Rotate`). `rotation` is the `/Rotate` the decoder applied, normalised to 0, 90, 180 or 270; it is not the legacy `PdfPageGeometry.angle`, which is the residual after normalisation (0 for that page; b11). `user_unit` is `/UserUnit`, 1 when absent; nothing else is scaled by it | `INVALID_ARGUMENT` (NULL; unknown `box`) |
+| `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `CellTable cells(CellKind)` (`char_cells`, `word_cells`, `line_cells`); `ShapeTable shapes()`; `ImageTable images()`; `WidgetTable widgets()`; `LinkTable hyperlinks()`; `TimingTable timings()` | `cells(kind: CellKind) -> CellTable`; `shapes() -> ShapeTable`; `images() -> ImageTable`; `widgets() -> WidgetTable`; `hyperlinks() -> LinkTable`; `timings() -> TimingTable` | `cells(&self, CellKind) -> Result<CellTable>` (`CharCells`, `WordCells`, `LineCells`); `shapes(&self) -> Result<ShapeTable>`; the others 4b.4 | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4`, `_IMAGES 5`, `_WIDGETS 6`, `_HYPERLINKS 7`, `_TIMINGS 8` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the table's content was switched off, §6.1) |
 | `dpdf_page_render(const dpdf_page_t*, double scale, dpdf_image_t** out, err)` | `Image render(double scale)` | `render(scale: float) -> Image` | `render(&self, scale: f64) -> Result<Image>` | `scale` in multiples of 72 ppi | `INVALID_ARGUMENT` (`scale` not finite or ≤ 0), `MISSING_CONTENT` (not renderable) |
 | `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | `bool intersects(const Rect&, ContentMask)`; `Rect{x0, y0, x1, y1}`; `ContentMask::chars`, `shapes`, `bitmaps`, combined with `\|` | `intersects(box: Rect, mask: ContentMask) -> bool`; `Rect(x0, y0, x1, y1)`; `ContentMask` is a flag enum (`\|`) | `intersects(&self, Rect, ContentMask) -> Result<bool>`; `Rect { x0, y0, x1, y1 }`; `ContentMask::CHARS`, `SHAPES`, `BITMAPS`, combined with `\|` | a box in the cell frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits), `MISSING_CONTENT` (a masked content switched off, §6.1) |
-| `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | 4b.3 | 4b.4 | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (the algorithm of the editor's `extract_text`, one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
-| `dpdf_page_shape_lines(const dpdf_page_t*, bool horizontal, bool vertical, double tolerance, dpdf_table_t** out, err)` | `BoxTable shape_lines(const ShapeLineOptions& = {})`; `ShapeLineOptions{bool horizontal = true; bool vertical = true; double tolerance = 1e-3;}` | 4b.3 | 4b.4 | the visible stroked segments within `tolerance` of horizontal or vertical (in the cell frame, after `/Rotate`), clipped, as a **box table**: one row per segment, fields `x0`, `y0`, `x1`, `y1` (F64, contiguous, owned by the table; b9) | `INVALID_ARGUMENT` (NULL; `tolerance` not finite or `< 0`; neither direction), `MISSING_CONTENT` (`keep_shapes` off) |
-| `dpdf_page_connected_shape_bounds(const dpdf_page_t*, double tolerance, dpdf_table_t** out, err)` | `BoxTable connected_shape_bounds(double tolerance = 0)` | 4b.3 | 4b.4 | the bounds of each group of visible shapes whose boxes touch within `tolerance`, as a box table | as `shape_lines`, without the direction case |
+| `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | `text(mode: TextMode = TextMode.plain) -> str` (GIL released) | 4b.4 | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (the algorithm of the editor's `extract_text`, one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
+| `dpdf_page_shape_lines(const dpdf_page_t*, bool horizontal, bool vertical, double tolerance, dpdf_table_t** out, err)` | `BoxTable shape_lines(const ShapeLineOptions& = {})`; `ShapeLineOptions{bool horizontal = true; bool vertical = true; double tolerance = 1e-3;}` | `shape_lines(horizontal=True, vertical=True, tolerance=0.001) -> BoxTable` (GIL released) | 4b.4 | the visible stroked segments within `tolerance` of horizontal or vertical (in the cell frame, after `/Rotate`), clipped, as a **box table**: one row per segment, fields `x0`, `y0`, `x1`, `y1` (F64, contiguous, owned by the table; b9) | `INVALID_ARGUMENT` (NULL; `tolerance` not finite or `< 0`; neither direction), `MISSING_CONTENT` (`keep_shapes` off) |
+| `dpdf_page_connected_shape_bounds(const dpdf_page_t*, double tolerance, dpdf_table_t** out, err)` | `BoxTable connected_shape_bounds(double tolerance = 0)` | `connected_shape_bounds(tolerance=0.0) -> BoxTable` (GIL released) | 4b.4 | the bounds of each group of visible shapes whose boxes touch within `tolerance`, as a box table | as `shape_lines`, without the direction case |
 | `dpdf_page_retain` / `dpdf_page_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Drop` (no `Clone` until 4c, L62 (b)) | | |
 
 ## 8. Tables and columns
@@ -448,7 +457,7 @@ copied.
 | `DPDF_DTYPE_SPAN_UTF8` | 4 | `dpdf_span_t` over UTF-8 bytes |
 | `DPDF_DTYPE_SPAN_F64` | 5 | `dpdf_span_t` over `double`s |
 
-| C | C++ (`Table` and its kinds) | Python (`Table`, `CellTable`, `ShapeTable`) | Rust (`CellTable`, `ShapeTable`) | Errors |
+| C | C++ (`Table` and its kinds) | Python (`Table` and its kinds, as C++) | Rust (`CellTable`, `ShapeTable`) | Errors |
 |---|---|---|---|---|
 | `dpdf_table_row_count(const dpdf_table_t*, int64_t* rows)` | `std::size_t size()` | `len(t)` | `len(&self) -> usize` | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_table_column(const dpdf_table_t*, const char* field, dpdf_column_t* out, err)` | `template<T> Column<T> column(const std::string& field)`; the typed accessors below, one per field, named as the field | `column(field: str) -> memoryview` (scalar fields); the typed properties below | `column::<T>(&self, field: &str) -> Result<Column<T>>` (`T` = `f64`, `i32`, `u8`; also `InvalidArgument` when `T` does not match); the typed accessors below | `INVALID_ARGUMENT` (unknown field for the kind; C++ also: `T` does not match the dtype) |
@@ -462,13 +471,13 @@ copied.
 | `rendering_mode` | I32 | `Column<std::int32_t> rendering_mode()` | `rendering_mode`: `memoryview` (`i`); `Cell.rendering_mode`: `int` | `rendering_mode() -> Result<Column<i32>>` | the PDF text rendering mode (0–7); −1 when the content stream never set one (`Tr`) | 3b |
 | `left_to_right` | U8 | `Column<std::uint8_t> left_to_right()` | `left_to_right`: `memoryview` (`B`); `Cell.left_to_right`: `bool` | `left_to_right() -> Result<Column<u8>>` | 1 for left-to-right text | 3b |
 | `text` | SPAN_UTF8 | `TextColumn text()` | `text() -> list[str]`; `Cell.text`: `str` | `text() -> Result<TextColumn>`; `get(i) -> Result<&str>` | the cell text | 3b |
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | 4b.3 | 4b.4 | the axis-aligned box of the cell, in the page frame | 4b.1 |
-| `space_width` | F64 | `Column<double> space_width()` | 4b.3 | 4b.4 | the width of a space in the cell's font and size (the input of `text(LAYOUT)`) | 4b.1 |
-| `font_name`, `font_key` | SPAN_UTF8 | `TextColumn font_name()`, `font_key()` | 4b.3 | 4b.4 | the font's base name (`/Helvetica`) and its resource key (`/F1`) | 4b.1 |
-| `widget` | U8 | `Column<std::uint8_t> widget()` | 4b.3 | 4b.4 | 1 for text from a widget annotation's appearance | 4b.1 |
-| `has_clip_bbox`, `clip_x0` … `clip_y1` | U8, F64 | `Column<std::uint8_t> has_clip_bbox()`; `Column<double> clip_x0()` … `clip_y1()` | 4b.3 | 4b.4 | 1 when a clip was in force when the glyph was painted; then its axis box in the page frame (0 otherwise). A word or line cell has one when all its glyphs share it | 4b.1 |
-| `mcid` | I32 | `Column<std::int32_t> mcid()` | 4b.3 | 4b.4 | the `/MCID` of the innermost marked-content sequence, −1 when untagged | 4b.1 |
-| `artifact_type`, `artifact_subtype` | SPAN_UTF8 | `TextColumn artifact_type()`, `artifact_subtype()` | 4b.3 | 4b.4 | the `/Type` and `/Subtype` of the enclosing `/Artifact` sequence (`/Pagination`, `/Footer`); empty when none. Marked content (legacy `get_marked_content()`) is the char rows with `mcid >= 0` or a non-empty `artifact_type` | 4b.1 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | 4b.4 | the axis-aligned box of the cell, in the page frame | 4b.1 |
+| `space_width` | F64 | `Column<double> space_width()` | `memoryview` (`d`); row `float` | 4b.4 | the width of a space in the cell's font and size (the input of `text(LAYOUT)`) | 4b.1 |
+| `font_name`, `font_key` | SPAN_UTF8 | `TextColumn font_name()`, `font_key()` | `font_name()`, `font_key() -> list[str]`; row `str` | 4b.4 | the font's base name (`/Helvetica`) and its resource key (`/F1`) | 4b.1 |
+| `widget` | U8 | `Column<std::uint8_t> widget()` | `memoryview` (`B`); row `bool` | 4b.4 | 1 for text from a widget annotation's appearance | 4b.1 |
+| `has_clip_bbox`, `clip_x0` … `clip_y1` | U8, F64 | `Column<std::uint8_t> has_clip_bbox()`; `Column<double> clip_x0()` … `clip_y1()` | `memoryview`s (`B`, `d`); row `bool`, `float` | 4b.4 | 1 when a clip was in force when the glyph was painted; then its axis box in the page frame (0 otherwise). A word or line cell has one when all its glyphs share it | 4b.1 |
+| `mcid` | I32 | `Column<std::int32_t> mcid()` | `memoryview` (`i`); row `int` | 4b.4 | the `/MCID` of the innermost marked-content sequence, −1 when untagged | 4b.1 |
+| `artifact_type`, `artifact_subtype` | SPAN_UTF8 | `TextColumn artifact_type()`, `artifact_subtype()` | `artifact_type()`, `artifact_subtype() -> list[str]`; row `str` | 4b.4 | the `/Type` and `/Subtype` of the enclosing `/Artifact` sequence (`/Pagination`, `/Footer`); empty when none. Marked content (legacy `get_marked_content()`) is the char rows with `mcid >= 0` or a non-empty `artifact_type` | 4b.1 |
 
 ### 8.2 Shapes (`SHAPES`)
 
@@ -476,55 +485,55 @@ One row per flattened subpath. The points stay per-row spans over the stored sha
 (L70). The bounds are computed once per table, on their first read, as four contiguous columns (C++ `as_span()`
 works on them); every other field is strided.
 
-| Field | dtype | C++ (`ShapeTable`) | Python (`ShapeTable`) | Rust (`ShapeTable`) | Meaning | Since |
+| Field | dtype | C++ (`ShapeTable`) | Python (`ShapeTable`; row view `Shape`) | Rust (`ShapeTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `x`, `y` | SPAN_F64 | `SpanColumn<double> x()`, `y()` | `x()`, `y()` `-> list[memoryview]`, one per row, sharing one owner | `x()`, `y() -> Result<SpanColumn>`; `get(i) -> Option<&[f64]>` | the subpath's point coordinates, in the page frame | 3b |
-| `x0`, `y0`, `x1`, `y1` | F64 (contiguous) | `Column<double> x0()` … `y1()` | 4b.3 | 4b.4 | the minimum and maximum of `x` and `y`; NaN for a row without points | 4b.1 |
-| `has_graphics_state` | U8 | `Column<std::uint8_t> has_graphics_state()` | 4b.3 | 4b.4 | 1 when the fields below were recorded | 4b.1 |
-| `line_width`, `miter_limit`, `dash_phase`, `flatness` | F64 | `Column<double> line_width()`, … | 4b.3 | 4b.4 | the graphics state when the path was painted (`w`, `M`, `d`, `i`); −1 (`dash_phase` 0) when `has_graphics_state` is 0 | 4b.1 |
-| `line_cap`, `line_join` | I32 | `Column<std::int32_t> line_cap()`, `line_join()` | 4b.3 | 4b.4 | `J` and `j`; −1 when `has_graphics_state` is 0 | 4b.1 |
-| `dash_array` | SPAN_F64 | `SpanColumn<double> dash_array()` | 4b.3 | 4b.4 | the dash pattern (`d`); empty for a solid line | 4b.1 |
-| `rgb_stroking_r`, `_g`, `_b`, `rgb_filling_r`, `_g`, `_b` | I32 | `Column<std::int32_t> rgb_stroking_r()`, … | 4b.3 | 4b.4 | the stroking and filling colour, 0–255 per channel | 4b.1 |
+| `x`, `y` | SPAN_F64 | `SpanColumn<double> x()`, `y()` | `x()`, `y()` `-> list[memoryview]`, one per row, sharing one owner; row `memoryview` | `x()`, `y() -> Result<SpanColumn>`; `get(i) -> Option<&[f64]>` | the subpath's point coordinates, in the page frame | 3b |
+| `x0`, `y0`, `x1`, `y1` | F64 (contiguous) | `Column<double> x0()` … `y1()` | `memoryview` (`d`, contiguous); row `float` | 4b.4 | the minimum and maximum of `x` and `y`; NaN for a row without points | 4b.1 |
+| `has_graphics_state` | U8 | `Column<std::uint8_t> has_graphics_state()` | `memoryview` (`B`); row `bool` | 4b.4 | 1 when the fields below were recorded | 4b.1 |
+| `line_width`, `miter_limit`, `dash_phase`, `flatness` | F64 | `Column<double> line_width()`, … | `memoryview` (`d`); row `float` | 4b.4 | the graphics state when the path was painted (`w`, `M`, `d`, `i`); −1 (`dash_phase` 0) when `has_graphics_state` is 0 | 4b.1 |
+| `line_cap`, `line_join` | I32 | `Column<std::int32_t> line_cap()`, `line_join()` | `memoryview` (`i`); row `int` | 4b.4 | `J` and `j`; −1 when `has_graphics_state` is 0 | 4b.1 |
+| `dash_array` | SPAN_F64 | `SpanColumn<double> dash_array()` | `dash_array() -> list[memoryview]`; row `memoryview` | 4b.4 | the dash pattern (`d`); empty for a solid line | 4b.1 |
+| `rgb_stroking_r`, `_g`, `_b`, `rgb_filling_r`, `_g`, `_b` | I32 | `Column<std::int32_t> rgb_stroking_r()`, … | `memoryview` (`i`); row `int` | 4b.4 | the stroking and filling colour, 0–255 per channel | 4b.1 |
 
 ### 8.3 Images (`IMAGES`)
 
 One row per image placement, visible or not (the legacy Python path drops the invisible ones). Pixels, colour
 model and encoded bytes come with `EncodedImage` (4c).
 
-| Field | dtype | C++ (`ImageTable`) | Python | Rust | Meaning | Since |
+| Field | dtype | C++ (`ImageTable`) | Python (`ImageTable`; row view `ImagePlacement`) | Rust | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | 4b.3 | 4b.4 | the axis box of the placement, in the page frame | 4b.1 |
-| `is_visible` | U8 | `Column<std::uint8_t> is_visible()` | 4b.3 | 4b.4 | 0 when a clip or the page boundary hides it entirely | 4b.1 |
-| `has_visible_bbox`, `visible_x0` … `visible_y1` | U8, F64 | `Column<std::uint8_t> has_visible_bbox()`; `Column<double> visible_x0()` … | 4b.3 | 4b.4 | 1 when a clip cuts it; then the visible part's box (0 otherwise) | 4b.1 |
-| `image_width`, `image_height` | I32 | `Column<std::int32_t> image_width()`, `image_height()` | 4b.3 | 4b.4 | the image's size in samples (`/Width`, `/Height`) | 4b.1 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | 4b.4 | the axis box of the placement, in the page frame | 4b.1 |
+| `is_visible` | U8 | `Column<std::uint8_t> is_visible()` | `memoryview` (`B`); row `bool` | 4b.4 | 0 when a clip or the page boundary hides it entirely | 4b.1 |
+| `has_visible_bbox`, `visible_x0` … `visible_y1` | U8, F64 | `Column<std::uint8_t> has_visible_bbox()`; `Column<double> visible_x0()` … | `memoryview`s (`B`, `d`); row `bool`, `float` | 4b.4 | 1 when a clip cuts it; then the visible part's box (0 otherwise) | 4b.1 |
+| `image_width`, `image_height` | I32 | `Column<std::int32_t> image_width()`, `image_height()` | `memoryview` (`i`); row `int` | 4b.4 | the image's size in samples (`/Width`, `/Height`) | 4b.1 |
 
 ### 8.4 Widgets (`WIDGETS`)
 
-| Field | dtype | C++ (`WidgetTable`) | Python | Rust | Meaning | Since |
+| Field | dtype | C++ (`WidgetTable`) | Python (`WidgetTable`; row view `Widget`) | Rust | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | 4b.3 | 4b.4 | the widget's `/Rect`, in the page frame | 4b.1 |
-| `text` | SPAN_UTF8 | `TextColumn text()` | 4b.3 | 4b.4 | the field value (`/V`) | 4b.1 |
-| `description` | SPAN_UTF8 | `TextColumn description()` | 4b.3 | 4b.4 | `/TU` | 4b.1 |
-| `field_name` | SPAN_UTF8 | `TextColumn field_name()` | 4b.3 | 4b.4 | the fully qualified field name | 4b.1 |
-| `field_type` | SPAN_UTF8 | `TextColumn field_type()` | 4b.3 | 4b.4 | `/FT`: `/Tx`, `/Btn`, `/Ch`, `/Sig` | 4b.1 |
-| `field_flags` | I32 | `Column<std::int32_t> field_flags()` | 4b.3 | 4b.4 | `/Ff` (bits 1–28 are assigned, so the value fits; b5) | 4b.1 |
-| `appearance_state` | SPAN_UTF8 | `TextColumn appearance_state()` | 4b.3 | 4b.4 | `/AS`, empty when none | 4b.1 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | 4b.4 | the widget's `/Rect`, in the page frame | 4b.1 |
+| `text` | SPAN_UTF8 | `TextColumn text()` | `text() -> list[str]`; row `str` | 4b.4 | the field value (`/V`) | 4b.1 |
+| `description` | SPAN_UTF8 | `TextColumn description()` | `description() -> list[str]`; row `str` | 4b.4 | `/TU` | 4b.1 |
+| `field_name` | SPAN_UTF8 | `TextColumn field_name()` | `field_name() -> list[str]`; row `str` | 4b.4 | the fully qualified field name | 4b.1 |
+| `field_type` | SPAN_UTF8 | `TextColumn field_type()` | `field_type() -> list[str]`; row `str` | 4b.4 | `/FT`: `/Tx`, `/Btn`, `/Ch`, `/Sig` | 4b.1 |
+| `field_flags` | I32 | `Column<std::int32_t> field_flags()` | `memoryview` (`i`); row `int` | 4b.4 | `/Ff` (bits 1–28 are assigned, so the value fits; b5) | 4b.1 |
+| `appearance_state` | SPAN_UTF8 | `TextColumn appearance_state()` | `appearance_state() -> list[str]`; row `str` | 4b.4 | `/AS`, empty when none | 4b.1 |
 
 ### 8.5 Hyperlinks (`HYPERLINKS`)
 
-| Field | dtype | C++ (`LinkTable`) | Python | Rust | Meaning | Since |
+| Field | dtype | C++ (`LinkTable`) | Python (`LinkTable`; row view `Link`) | Rust | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | 4b.3 | 4b.4 | the link's `/Rect`, in the page frame | 4b.1 |
-| `uri` | SPAN_UTF8 | `TextColumn uri()` | 4b.3 | 4b.4 | the `/URI` of its URI action | 4b.1 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | 4b.4 | the link's `/Rect`, in the page frame | 4b.1 |
+| `uri` | SPAN_UTF8 | `TextColumn uri()` | `uri() -> list[str]`; row `str` | 4b.4 | the `/URI` of its URI action | 4b.1 |
 
 ### 8.6 Timings (`TIMINGS`)
 
 The page's decode timings, summed per key, sorted by key. Copied when the table opens. Render timings come with 4c.
 
-| Field | dtype | C++ (`TimingTable`) | Python | Rust | Meaning | Since |
+| Field | dtype | C++ (`TimingTable`) | Python (`TimingTable`; row view `Timing`) | Rust | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `key` | SPAN_UTF8 | `TextColumn key()` | 4b.3 | 4b.4 | the step (`decode_page`, …) | 4b.1 |
-| `seconds` | F64 | `Column<double> seconds()` | 4b.3 | 4b.4 | the summed time in seconds | 4b.1 |
+| `key` | SPAN_UTF8 | `TextColumn key()` | `key() -> list[str]`; row `str` | 4b.4 | the step (`decode_page`, …) | 4b.1 |
+| `seconds` | F64 | `Column<double> seconds()` | `memoryview` (`d`); row `float` | 4b.4 | the summed time in seconds | 4b.1 |
 
 ## 9. Image
 
@@ -610,13 +619,18 @@ four threads make the first reads of one page's text and one table's span column
 the TSan proof of §1.4.
 
 Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, `timings`. Tolerances are
-absolute. Until 4b.3 and 4b.4 bind them, Python and Rust skip the `content.pdf` and `geometry` rows (every 4b.2
-row is on `content.pdf`).
+absolute. Until 4b.4 binds them, Rust skips the `content.pdf` and `geometry` rows (every 4b.2 row is on
+`content.pdf`). Python runs every row; as for `log_level 9`, a value outside a Python enum cannot reach the
+library, so for `page_boundary=trim` and `page_text … bad` Python checks that the binding refuses it
+(`TypeError`). Python also reads each field through its typed property and its row view, and checks beside the
+rows that the new views keep their page alive (`test_content_views_keep_their_owner_alive`).
+`tests/test_regression_native_parity.py` (opt-in, `DOCLING_PDF_TEST_NATIVE_PARITY=1`) compares every 4b field
+through `_native` with the legacy decoder on the regression corpus (4b.3).
 
 ## 11. Not yet specified
 
 Plan §14: the 4b.1 tables and geometry, `text(mode)`, `shape_lines`, `connected_shape_bounds` and the
-per-request decode options in Python (4b.3) and Rust (4b.4); `annotations()` and `diagnostics()` are out of
+per-request decode options in Rust (4b.4); `annotations()` and `diagnostics()` are out of
 4b (L69);
 `RenderConfig`, `RenderContext`, eager render, other pixel formats, `EncodedImage` (4c); `DocumentInfo` and
 `document_info` (4d); the editor (4e, 4f).
