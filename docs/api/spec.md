@@ -80,10 +80,15 @@ The three edit categories throw `Error` until the editor (4e). The SDK throws th
 rethrows a stored page error (`PageResult::page()`), so `catch (const DamagedError&)` works; it converts on its
 own side: no exception crosses the library boundary.
 
-**Python.** One exception type, `docling_pdf._native.Error(RuntimeError)`, with `category` (`ErrorCategory`),
-`page_number` (`int | None`) and `str(e)` = the message. Argument conversion errors stay `TypeError` (for
-example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_log_level`). Per-category
-subclasses and their mapping onto `PdfLoadError`/`PdfPasswordError` are 4a.3.
+**Python.** The base `docling_pdf._native.Error(RuntimeError)` has `category` (`ErrorCategory`),
+`page_number` (`int | None`) and `str(e)` = the message. Each category raises its own subclass, with the C++
+names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `UnsupportedError`, `IoError` (not the
+builtin `IOError`, an alias of `OSError`), `UnknownError`, `InvalidArgumentError`, `MissingContentError`,
+`ClosedError`, `CancelledError`, `FatalError`, `InternalError`; the three edit categories raise `Error` until
+4e. A stored page error (`PageResult.error`, raised by `PageResult.page`) is an `UnknownError`. They are not
+subclasses of the legacy `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
+the legacy classes go with the legacy parser in 5b). Argument conversion errors stay `TypeError` (for
+example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_log_level`).
 
 **Page errors.** A page error has category `UNKNOWN` (the engine does not keep the cause's type) and the 1-based page number. Its message is the engine's
 and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; plan §10).
@@ -181,15 +186,17 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
 
 ### 1.9 Python
 
-`docling_pdf._native` (nanobind, step 3c) binds the C++ SDK classes 1:1 under the names of this file; it is
-not re-exported from `docling_pdf` until 4a.3. Stubs: `docling_pdf/_native.pyi` (from `nanobind.stubgen`), with
-`py.typed`.
+`docling_pdf._native` (nanobind, steps 3c and 4a.3) binds the C++ SDK classes 1:1 under the names of this file.
+`docling_pdf` re-exports every public name of `_native` lazily (`import docling_pdf as dp; dp.Parser`), beside
+the legacy modules, whose names do not collide. Stubs: `docling_pdf/_native.pyi` (from `nanobind.stubgen`),
+with `py.typed`.
 
 - **Names.** Classes, members, enums and enum values are the C++ names (`CellKind.word_cells`,
   `ErrorCategory.invalid_argument`). A zero-argument C++ accessor that is O(1) and has no side effect is a
   read-only property (`page.number`, `run.total`, `image.pixels`, `cells.r_x0`, `is_closed`); everything
   else is a method with the C++ name (`text()`, `x()`, `shapes()`, `next()`, `close()`). `DocumentId` is a
-  plain `int`. `ParserOptions` become keyword arguments of `Parser(...)`.
+  plain `int`. `ParserOptions` become keyword arguments of `Parser(...)`, `DecodeOptions` keyword arguments
+  of the `PageRequest` factories (`renderable=False`).
 - **Views.** Columns and pixels are read-only, zero-copy `memoryview`s (strided where the column is; never a
   hidden copy). Zero-copy is about the columns: opening a cell table builds its text index (§1.4), `text()` and
   `Cell.text` create Python strings, and `render` converts the canvas into the image's pixels. Each view's owner holds an SDK column, which retains the table or image, so a view stays valid
@@ -203,14 +210,29 @@ not re-exported from `docling_pdf` until 4a.3. Stubs: `docling_pdf/_native.pyi` 
   `close()` drops that wrapper's reference, later calls raise `Error(closed)`. `copy.copy`/`copy.deepcopy`
   of `Source`, `Page`, a table, `Image` or a `Cell` return a new wrapper over the same handle with its own
   close state; on `Parser` and `Run` they raise `TypeError` (move-only). Nothing pickles.
-- **Run.** `for r in run` yields every `PageResult` once; `next()` returns `None` at `DONE`; a fatal run
-  raises `Error(fatal)`. `PageResult`: `bool(r)`, `page` (raises the page's `Error`), `error`
-  (`Error | None`), `document`, `page_number`.
-- **GIL.** Released around native work: `Parser(...)`, `load`, `run`, `next`, `render`,
-  `Source.from_file`/`from_bytes`, and `close()` or destruction of `Parser` and `Run` (which may join the
-  workers); kept while Python is finalizing and for O(1) getters. `Parser` and `Run` serialise their calls:
-  a `close()` from one thread waits for a call another thread is running. One page is still used by one
-  thread at a time (§1.4).
+- **Run.** `for r in run` yields every `PageResult` once; `next()` returns `None` at `DONE` and after `cancel()`
+  (`CANCELLED`, A4: iteration simply stops); a fatal run raises `FatalError`. `PageResult`: `bool(r)`, `page`
+  (raises the page's `UnknownError`), `error` (`Error | None`), `document`, `page_number`. `cancel()` and
+  `cancel_document(doc)` may be called from any thread, also while another thread is blocked in `next()`: they
+  do not take the run's call mutex. `close()` (and `with`, and destruction) cancels first, so a `next()` on
+  another thread returns, then takes the call mutex and releases the run.
+- **Log callback.** `set_log_callback(fn)` with `fn(level: LogLevel, message: str)`; `None` restores stderr.
+  Delivery is deferred (L60 A3): the library's callback only appends the record to a bounded queue (1024
+  records) behind a leaf mutex and never takes the GIL, so a worker never waits for Python. The queue is
+  drained on the calling thread, with the GIL held, when a call that released the GIL returns (the list
+  below) and in `set_log_callback` itself (records queued before a change go to the previous callable). On
+  overflow the newest records are dropped and one record "N log records dropped" (at the highest dropped
+  level) follows the kept ones. An exception from `fn` goes to `sys.unraisablehook`; a call into docling-pdf
+  from `fn` does not drain again on that thread (its records come with a later drain). Records therefore
+  arrive later than in C and C++, and only while some thread calls docling-pdf. Lock order: the engine's
+  queue lock, then the logger's lock, then the leaf; the GIL is never taken under any of them.
+- **Paths.** `Source.from_file` takes a `str` or an `os.PathLike`, encoded to UTF-8.
+- **GIL.** Released around native work: `Parser(...)`, `load`, `unload`, `page_count`, `run`, `next`,
+  `cancel`, `cancel_document`, `render`, `Source.from_file`/`from_bytes`, the module's `page_count(source)`,
+  and `close()` or destruction of `Parser` and `Run` (which may join the workers); kept while Python is
+  finalizing, for O(1) getters, tables and `intersects`. `Parser` and `Run` serialise their calls (`Run`:
+  except `cancel*`): a `close()` from one thread waits for a call another thread is running. One page is
+  still used by one thread at a time (§1.4).
 
 ## 2. Library
 
@@ -219,8 +241,8 @@ not re-exported from `docling_pdf` until 4a.3. Stubs: `docling_pdf/_native.pyi` 
 | `uint32_t dpdf_abi_version(void)` | `std::uint32_t abi_version()` | `abi_version() -> int` | | — | — |
 | `dpdf_set_log_level(int32_t level, err)` | `void set_log_level(LogLevel)` (`info`, `warning`, `error`, `fatal`) | `set_log_level(level: LogLevel)` | | `DPDF_LOG_INFO 0`, `_WARNING 1`, `_ERROR 2`, `_FATAL 3` | `INVALID_ARGUMENT` (unknown level) |
 | `dpdf_set_resources_dir(const char* utf8_path, err)` | `void set_resources_dir(const std::string& utf8_path)` | `set_resources_dir(utf8_path: str)` | | an existing directory | `INVALID_ARGUMENT` (NULL; or a parser was already created: the assets are loaded once per process), `IO` (not a directory) |
-| `dpdf_set_log_callback(dpdf_log_fn fn_or_null, void* user_data, err)`; `typedef void (*dpdf_log_fn)(void* user_data, int32_t level, const char* message)` | `void set_log_callback(LogCallback)` | (4a.3) | | `level` is `DPDF_LOG_*`; `message` is UTF-8, valid during the call; NULL (C++: an empty function) restores stderr | — |
-| `dpdf_page_count(const dpdf_source_t*, int32_t* count, err)` | `int page_count(const Source&)` | (4a.3) | | the page count without loading the source into a parser | as `dpdf_parser_load`: `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (NULL) |
+| `dpdf_set_log_callback(dpdf_log_fn fn_or_null, void* user_data, err)`; `typedef void (*dpdf_log_fn)(void* user_data, int32_t level, const char* message)` | `void set_log_callback(LogCallback)` | `set_log_callback(callback: Callable[[LogLevel, str], None] \| None)` (deferred delivery, §1.9) | | `level` is `DPDF_LOG_*`; `message` is UTF-8, valid during the call; NULL (C++: an empty function) restores stderr | — |
+| `dpdf_page_count(const dpdf_source_t*, int32_t* count, err)` | `int page_count(const Source&)` | `page_count(source: Source) -> int` | | the page count without loading the source into a parser | as `dpdf_parser_load`: `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (NULL) |
 
 The log level is a plain process-global value that worker threads read; setting it while parsers run is a
 benign race (backlog B8), so set it at startup.
@@ -242,9 +264,9 @@ Immutable input bytes and an optional password.
 
 | C | C++ (`Source`) | Python (`Source`) | Parameters | Errors | Lifetime |
 |---|---|---|---|---|---|
-| `dpdf_source_from_file(const char* utf8_path, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_file(const std::string& utf8_path, const std::optional<std::string>& password = {})` | `Source.from_file(utf8_path: str, password: str \| None = None)` | the file is read once, now | `IO` (missing or unreadable), `INVALID_ARGUMENT` (NULL) | — |
+| `dpdf_source_from_file(const char* utf8_path, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_file(const std::string& utf8_path, const std::optional<std::string>& password = {})` | `Source.from_file(utf8_path: str \| os.PathLike, password: str \| None = None)` | the file is read once, now | `IO` (missing or unreadable), `INVALID_ARGUMENT` (NULL) | — |
 | `dpdf_source_from_bytes(const void* data, size_t size, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_bytes(std::span<const std::byte>, const std::optional<std::string>& password = {})` | `Source.from_bytes(data: bytes, password: str \| None = None)` (`bytes` only in 3c; GIL released for the copy) | the bytes are copied once, now; the caller's buffer may go afterwards | `INVALID_ARGUMENT` (NULL, `size == 0`) | — |
-| `dpdf_source_has_password(const dpdf_source_t*, bool* has_password)` | (fills `PasswordError::password_supplied()`) | (4a.3) | | whether a password was given | `INVALID_ARGUMENT` (NULL) | — |
+| `dpdf_source_has_password(const dpdf_source_t*, bool* has_password)` | (fills `PasswordError::password_supplied()`) | (fills `PasswordError.password_supplied`) | | whether a password was given | `INVALID_ARGUMENT` (NULL) | — |
 | `dpdf_source_retain` / `dpdf_source_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | | | Every parser that loads the source shares its bytes; the source may be released after the load. |
 
 The password is passed to the PDF reader unchanged.
@@ -253,10 +275,10 @@ The password is passed to the PDF reader unchanged.
 
 | C | C++ (`Parser`, move-only) | Python (`Parser`) | Parameters | Errors |
 |---|---|---|---|---|
-| `dpdf_parser_create(int32_t threads, int32_t max_pending_results, dpdf_parser_t** out, err)` | `explicit Parser(const ParserOptions& = {})`; `ParserOptions{int threads = 4; int max_pending_results = 32;}` (today's Python defaults) | `Parser(threads=4, max_pending_results=32, renderable=False)` (3c's surface until 4a.3: `renderable` applies to every page of `run()`) | `threads ≥ 1` workers; `max_pending_results ≥ 1` (§6) | `INVALID_ARGUMENT` (`threads < 1`, `max_pending_results < 1`), `IO` (asset folder missing) |
+| `dpdf_parser_create(int32_t threads, int32_t max_pending_results, dpdf_parser_t** out, err)` | `explicit Parser(const ParserOptions& = {})`; `ParserOptions{int threads = 4; int max_pending_results = 32;}` (today's Python defaults) | `Parser(threads=4, max_pending_results=32)` | `threads ≥ 1` workers; `max_pending_results ≥ 1` (§6) | `INVALID_ARGUMENT` (`threads < 1`, `max_pending_results < 1`), `IO` (asset folder missing) |
 | `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | `DocumentId load(const Source&)` (a password error is a `PasswordError` with `password_supplied()`) | `load(source: Source) -> int` | returns the document id; allowed before and between runs | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (while a run is running) |
 | `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | `int page_count(DocumentId)` | `page_count(doc: int) -> int` | | `INVALID_ARGUMENT` (unknown doc) |
-| `dpdf_parser_unload(dpdf_parser_t*, uint64_t doc, err)` | `void unload(DocumentId)` | (4a.3) | frees the document's parsed structure; pages already returned stay valid | `INVALID_ARGUMENT` (unknown doc; while pages of a run are outstanding: cancel first, or read the run to its end) |
+| `dpdf_parser_unload(dpdf_parser_t*, uint64_t doc, err)` | `void unload(DocumentId)` | `unload(doc: int)` | frees the document's parsed structure; pages already returned stay valid | `INVALID_ARGUMENT` (unknown doc; while pages of a run are outstanding: cancel first, or read the run to its end) |
 | `dpdf_parser_retain` / `dpdf_parser_release` | destructor, `close()` | `close()`, `with`; `copy` raises `TypeError` | | The last release stops and joins the workers. A run retains its parser, so a parser released while its run lives goes with the run's last release. |
 
 ## 6. Run
@@ -268,11 +290,11 @@ the caller (no retain, like `dpdf_error_t`); `dpdf_run_create` copies it. In C++
 
 | C | C++ (`PageRequest`) | Python | Parameters | Errors |
 |---|---|---|---|---|
-| `dpdf_request_create(uint64_t doc, dpdf_request_t** out, err)` | `static PageRequest all(DocumentId, DecodeOptions = {})` | (4a.3) | every page, parse-only | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_request_set_range(dpdf_request_t*, int32_t first, int32_t last, err)` | `static PageRequest range(DocumentId, int first, int last, DecodeOptions = {})` | (4a.3) | pages `first..last` inclusive (1-based); a `last` beyond the document is clipped | `INVALID_ARGUMENT` (`first < 1`, `last < first`) |
-| `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | (4a.3) | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
-| `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false;}` | (4a.3) | keep what `dpdf_page_render` needs (embedded font programs) for this request's pages | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_request_release(dpdf_request_t*)` | (the SDK builds and releases the C requests inside `Parser::run`) | | | |
+| `dpdf_request_create(uint64_t doc, dpdf_request_t** out, err)` | `static PageRequest all(DocumentId, DecodeOptions = {})` | `PageRequest.all(doc, renderable=False)` | every page, parse-only | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_request_set_range(dpdf_request_t*, int32_t first, int32_t last, err)` | `static PageRequest range(DocumentId, int first, int last, DecodeOptions = {})` | `PageRequest.range(doc, first, last, renderable=False)` | pages `first..last` inclusive (1-based); a `last` beyond the document is clipped | `INVALID_ARGUMENT` (`first < 1`, `last < first`) |
+| `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | `PageRequest.pages(doc, pages: Sequence[int], renderable=False)` | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
+| `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false;}` | `renderable=` of the factories; `request.document` | keep what `dpdf_page_render` needs (embedded font programs) for this request's pages | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_request_release(dpdf_request_t*)` | (the SDK builds and releases the C requests inside `Parser::run`) | (as C++) | | |
 
 Several requests may name one document (for example pages 1–3 parse-only and page 5 renderable), but no two
 requests of one run may select the same (document, page): that run is refused with `INVALID_ARGUMENT` (L62).
@@ -282,11 +304,11 @@ There is no random access to one page of a parser: a page is read by running a r
 
 | C | C++ (`Run`, move-only) | Python (`Run`) | Parameters | Errors |
 |---|---|---|---|---|
-| `dpdf_run_create(dpdf_parser_t*, const dpdf_request_t* const* requests, size_t n, dpdf_run_t** out, err)` | `Run Parser::run(std::span<const PageRequest>)`, `Run Parser::run(std::initializer_list<PageRequest>)` | `Parser.run() -> Run` (3c's surface until 4a.3: every page of every loaded document) | `n ≥ 1` requests; starts the workers; retains the parser | `INVALID_ARGUMENT` (no request, NULL, an unknown document, a page beyond the document, overlapping requests, a run of this parser still running), `FATAL` (no worker thread could start; nothing started) |
+| `dpdf_run_create(dpdf_parser_t*, const dpdf_request_t* const* requests, size_t n, dpdf_run_t** out, err)` | `Run Parser::run(std::span<const PageRequest>)`, `Run Parser::run(std::initializer_list<PageRequest>)` | `Parser.run(requests: Sequence[PageRequest]) -> Run` | `n ≥ 1` requests; starts the workers; retains the parser | `INVALID_ARGUMENT` (no request, NULL, an unknown document, a page beyond the document, overlapping requests, a run of this parser still running), `FATAL` (no worker thread could start; nothing started) |
 | `dpdf_run_total(const dpdf_run_t*, int64_t* total)` | `std::int64_t total()` | `total: int` (property) | the sum of the selection sizes, unchanged by cancel | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_run_next(dpdf_run_t*, int32_t* state, uint64_t* doc, int32_t* page_number, dpdf_page_t** page, err)` | `std::optional<PageResult> next()`; `begin()`/`end()` | `next() -> PageResult \| None`; `for r in run` | blocks for the next result; single consumer | see below |
-| `dpdf_run_cancel(dpdf_run_t*, err)` | `void cancel()` | (4a.3) | from any thread; drops every undelivered page; `next` then returns `CANCELLED` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_run_cancel_document(dpdf_run_t*, uint64_t doc, err)` | `void cancel_document(DocumentId)` | (4a.3) | from any thread; drops that document's undelivered pages; the run goes on with the others | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_run_cancel(dpdf_run_t*, err)` | `void cancel()` | `cancel()` (without the call mutex, §1.9) | from any thread; drops every undelivered page; `next` then returns `CANCELLED` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_run_cancel_document(dpdf_run_t*, uint64_t doc, err)` | `void cancel_document(DocumentId)` | `cancel_document(doc: int)` | from any thread; drops that document's undelivered pages; the run goes on with the others | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_run_retain` / `dpdf_run_release` | destructor, `close()` | `close()`, `with`; `copy` raises `TypeError` | the last release of a running run cancels it, wakes blocked workers and joins them | |
 
 `state` after `dpdf_run_next`:
@@ -384,7 +406,7 @@ An image is independent of its page.
 ## 10. Conformance
 
 `tests/conformance/slice.tsv` runs through every language (C: `tests/c/c_consumer.c`; C++: `tests/cpp/test_sdk_conformance.cpp`;
-Python: `tests/test_unit_native_conformance.py`, which skips the 4a.2 verbs until 4a.3; Rust 4a.4). Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
+Python: `tests/test_unit_native_conformance.py`; Rust 4a.4). Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
 black rectangle and a stroked line; page 2 `/Rotate 90` with one word), `pages.pdf` (five pages, one word each),
 `damaged_page.pdf` (two pages; the file ends inside page 2's content stream), `encrypted.pdf` (one page, user
 password `secret`, written with the dev-only pypdf) and `not_a_pdf.bin`, written by `make_fixtures.py`. A verb
@@ -430,7 +452,9 @@ within a field, values are separated by spaces or commas. Numbers use `.` and ar
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
 
-C++ also runs `closed` (no row): calls on a closed or moved-from wrapper throw `closed`, while copies and
+Python checks the class of every expected error and `password_supplied` (no row), and runs the deferred log
+delivery, its bounded queue and a deadlock test, and cancel and close from a second thread while `next()`
+waits, as tests beside the rows. C++ also runs `closed` (no row): calls on a closed or moved-from wrapper throw `closed`, while copies and
 views stay valid; every expected error is checked to be thrown as its category's type. C also checks the default
 log level before any `dpdf_set_log_level` (an INFO record is not delivered, an ERROR record is).
 `tests/cpp/test_run_lifecycle.cpp` (not a row) cancels and destroys runs from other threads through the SDK; it is
@@ -440,7 +464,7 @@ Tables are `char`, `word`, `line`, `shapes`. Tolerances are absolute.
 
 ## 11. Not yet specified
 
-Plan §14: the Python column of the 4a surface (4a.3) and the Rust crate (4a.4); geometry, every other table and
+Plan §14: the Rust crate (4a.4); geometry, every other table and
 field, `text(mode)`, `shape_lines`, `connected_shape_bounds`, timings, diagnostics, the other decode options (4b);
 `RenderConfig`, `RenderContext`, eager render, other pixel formats, `EncodedImage` (4c); `DocumentInfo` and
 `document_info` (4d); the editor (4e, 4f).

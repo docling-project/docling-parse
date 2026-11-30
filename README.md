@@ -17,6 +17,64 @@ Install the package from PyPI:
 pip install docling-pdf
 ```
 
+### The native API (preview)
+
+`docling_pdf.Parser` is the new parser API, the same in C, C++ and Python
+([spec](./docs/api/spec.md); unfrozen until docling-pdf v1). It runs requests
+for pages on worker threads and yields each page as it completes: **no order is
+promised**, and every result names its document and page. The parser has no
+random-access page reader by design: a page is read by running a request for
+it, which keeps every worker busy.
+
+A whole document:
+
+```python
+import docling_pdf as dp
+
+with dp.Parser(threads=4) as parser:
+    doc = parser.load(dp.Source.from_file("doc_a.pdf"))  # load errors: dp.DamagedError, dp.PasswordError, ...
+    for result in parser.run([dp.PageRequest.all(doc)]):
+        if result:
+            words = result.page.cells(dp.CellKind.word_cells)
+            print(result.page_number, words.text())
+```
+
+Selected pages through requests (1-based; one run may hold several requests,
+but no two may select the same page), and a page error, which does not stop
+the run:
+
+```python
+run = parser.run([
+    dp.PageRequest.pages(doc, [1, 3, 5]),
+    dp.PageRequest.range(doc, 7, 9, renderable=True),  # these pages can be rendered
+])
+for result in run:
+    if not result:
+        print(result.page_number, result.error)  # a dp.UnknownError; result.page raises it
+        continue
+    if result.page.is_renderable:
+        pixels = result.page.render(2.0).pixels  # (height, width, 4) RGBA memoryview
+```
+
+Columns are zero-copy, read-only `memoryview`s that keep their page alive, so a
+column survives an early `break`; leaving the `with` block cancels the run and
+releases it:
+
+```python
+with parser.run([dp.PageRequest.all(doc)]) as run:
+    for result in run:
+        if result:
+            x0 = result.page.cells(dp.CellKind.word_cells).r_x0
+            break
+parser.unload(doc)
+print(list(x0))  # np.asarray(x0) is zero-copy too
+```
+
+`run.cancel()` may be called from another thread while one iterates; the
+iteration then simply stops. Log records go to stderr at level ERROR by
+default; `dp.set_log_callback(fn)` delivers them to `fn(level, message)` on the
+calling thread when a docling-pdf call returns.
+
 ### Decode and content configs
 
 Page parsing takes two public configs:
@@ -54,8 +112,8 @@ skipped; `DecodeConfig(keep_clips=False)` turns that off.
 
 ### v7 -> v8 migration
 
-v8 renames the package: docling-parse is now docling-pdf. The API is unchanged
-apart from the pypdf compat classes.
+v8 renames the package (docling-parse is now docling-pdf), moves the pypdf
+compat classes, and drops some legacy API and platforms:
 
 - install `docling-pdf` instead of `docling-parse`
 - `import docling_parse` -> `import docling_pdf`; every module moves with it,
@@ -73,6 +131,14 @@ apart from the pypdf compat classes.
 - `DoclingThreadedPdfParser.has_tasks()` and `get_task()` are gone; iterate
   over `iterate_results()` instead. Page-error messages name the 1-based page
   (`"Error decoding page 1 of …"`), as `page_number` already did
+- the non-threaded `DoclingPdfParser` and its `PdfDocument` (random page
+  access) are gone: parse with `DoclingThreadedPdfParser` (or the new
+  `docling_pdf.Parser` below), inspect single pages with `PdfEditor`
+- `visualize.py` is gone; from a checkout, `scripts/inspect_rendering.py`
+  renders a page with its boxes
+- Python 3.11 or newer is required (v7 supported 3.10)
+- building against qpdf 10 (RHEL 9) is no longer supported; the system-library
+  build targets RHEL 10 (qpdf 11.8 or newer)
 
 There is no `docling_parse` alias: old imports fail with `ModuleNotFoundError`.
 
