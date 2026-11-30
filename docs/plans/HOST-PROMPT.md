@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L61**, next question **Q18**.
+   its date, reasoning, and source. Continue the numbering: next decision **L62**, next question **Q18**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -158,13 +158,21 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to 3c are **approved** (see the step log; CI exit parts pending Q16). `main` is at the 3c approval commit or later,
-tree clean. Each of 3a, 3b and 3c started with a read-only scoping pass (`review/step3x-scoping.md`) that proposed the split
-and the user decisions; keep that pattern. Next is **step 4a, parser slice and Rust start** (plan §14 "4a"), **only after
-the user's go**. Items already assigned to 4a: the log callback and the library's default log level (L52 A2, L53), the
-thread-start failure (L31), per-category error types and 1-based page-error messages (L52 b13), the load under
-`queue_mutex` (3b scoping §5.4), `has_tasks`/`get_task` removal, Python `Parser` replacing `DoclingThreadedPdfParser` and the
-re-export from `docling_pdf/__init__.py` (L56 b4). The Python-vs-C++ throughput comparison waits for 5c (L46).
+Steps 0 to 3c are **approved** (see the step log; CI exit parts pending Q16). Step **4a** is in progress: scoping
+`review/step4a-scoping.md`, decisions **L60** (split 4a.1 engine run contract + legacy port / 4a.2 C ABI + C++ SDK +
+TSan exit / 4a.3 Python / 4a.4 Rust + final checks, reviewed together), **4a.1 done** `91f5cc4..1c9d7fe`
+(`review/step4a1-implementation-report.md`, host-checked in the step log). **On hold (L61):** a holistic external
+review of the whole effort runs in a separate conversation (`review/holistic-review-prompt.md` →
+`review/holistic-review-codex.md`). Before 4a.2: validate that review, bring the user its decisions, record them, and
+amend the plan and the 4a split as decided. Only then, on the user's go, 4a.2.
 
-Baseline: pytest 1350 passed / 2 failed / 15 skipped of 1367 (the 2 environment-dependent `test_unit_performance_report`
-failures), ctest 19/19 (normal) and 11/11 (`build-native`, Python off, C API on), pre-commit green. VM: ~9.6 GB free on C:.
+Standing 4a constraints (L60, memory "no unrelated deletions"): do not touch `release_native_memory_every_n_pages`,
+`native_memory.h`, `do_thread_safe` or the parser/renderer split in 4a; delete only what the new API replaces; explain
+the reason for any proposed deletion and ask user decisions one by one. Rust via `brew install rustup` (4a.4), MSRV
+1.75, committed bindgen output; no Windows VM in 4a. The session-only watchdog (`CronCreate`) was refused by the
+permission check in this conversation; if it is refused again, tell the user.
+
+Baseline after 4a.1: ctest 19/19 (normal) and 11/11 (`build-native`), `tests/test_unit_*.py` 1228 passed / 2 failed /
+14 skipped (the 2 environment-dependent `test_unit_performance_report` failures), threaded parse regression 15/15,
+threaded render regression 22/22, pre-commit green. Last full `uv run pytest tests`: 1350/2/15 of 1367 (end of 3c;
+4a.1 removed one test that ran twice). VM: ~9.6 GB free on C:.
