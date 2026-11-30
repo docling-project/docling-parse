@@ -2,14 +2,16 @@
 //! tests/c/c_consumer.c runs them through C. One test: the rows share process state (log level,
 //! log callback, asset folder) and run in file order.
 //!
-//! Rows that do not apply to Rust: `log_level 9` (a `LogLevel` cannot hold 9: the C error cannot
-//! be reached). C++'s `closed` check (no row) does not apply either: ownership makes a closed
-//! handle unrepresentable.
+//! Rows that do not apply to Rust: `log_level 9`, `page_text … bad` and `page_boundary=trim` (a
+//! `LogLevel`, `TextMode` or `PageBoundary` cannot hold the value: the C error cannot be reached).
+//! C++'s `closed` check (no row) does not apply either: ownership makes a closed handle
+//! unrepresentable.
 
 use docling_pdf::{
-    page_count, set_log_callback, set_log_level, set_resources_dir, CellKind, CellTable,
-    ContentMask, DocumentId, Error, ErrorKind, LogLevel, Page, PageRequest, Parser, ParserOptions,
-    Rect, Run, ShapeTable, Source,
+    page_count, set_log_callback, set_log_level, set_resources_dir, CellKind, CellTable, Column,
+    ContentMask, DecodeOptions, DocumentId, Element, Error, ErrorKind, ImageTable, LinkTable,
+    LogLevel, Page, PageBoundary, PageRequest, Parser, ParserOptions, Rect, Run, ShapeLineOptions,
+    ShapeTable, Source, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,7 @@ struct Row {
     file: String,
     verb: String,
     args: Vec<String>,
+    opts: Vec<(String, String)>, // decode options: the name=value args
     exp: Vec<String>,
     exp_raw: String,
     tol: f64,
@@ -97,11 +100,20 @@ fn rows() -> Vec<Row> {
             "slice.tsv:{}: expected 5 tab-separated fields",
             i + 1
         );
+        let (opts, args): (Vec<String>, Vec<String>) =
+            split(f[2]).into_iter().partition(|a| a.contains('='));
         rows.push(Row {
             line: i + 1,
             file: f[0].into(),
             verb: f[1].into(),
-            args: split(f[2]),
+            args,
+            opts: opts
+                .iter()
+                .map(|o| {
+                    let (name, value) = o.split_once('=').unwrap();
+                    (name.into(), value.into())
+                })
+                .collect(),
             exp: split(f[3]),
             exp_raw: f[3].into(),
             tol: split(f[4]).first().map_or(0.0, |t| t.parse().unwrap()),
@@ -152,6 +164,11 @@ fn expect_status<T>(row: &Row, r: &Result<T, Error>) -> Check {
     Ok(())
 }
 
+/// An expected status name rather than a value.
+fn is_status_name(s: &str) -> bool {
+    matches!(s, "ok" | "invalid_argument" | "missing_content")
+}
+
 fn near(got: f64, want: f64, tol: f64) -> Check {
     if (got - want).abs() <= tol {
         Ok(()) // false for NaN
@@ -171,6 +188,40 @@ fn table_kind(name: &str) -> CellKind {
         "line" => CellKind::LineCells,
         other => panic!("not a cell table: {other}"),
     }
+}
+
+/// The row's decode options over `renderable`; `None` for a value the Rust types cannot hold.
+fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
+    let mut o = DecodeOptions {
+        renderable,
+        ..DecodeOptions::default()
+    };
+    for (name, value) in &row.opts {
+        let on = value != "0";
+        match name.as_str() {
+            "renderable" => o.renderable = on,
+            "keep_shapes" => o.keep_shapes = on,
+            "keep_bitmaps" => o.keep_bitmaps = on,
+            "keep_clips" => o.keep_clips = on,
+            "keep_char_cells" => o.keep_char_cells = on,
+            "create_word_cells" => o.create_word_cells = on,
+            "create_line_cells" => o.create_line_cells = on,
+            "keep_glyphs" => o.keep_glyphs = on,
+            "char_normalization" => o.char_normalization = on,
+            "apply_actual_text" => o.apply_actual_text = on,
+            "remove_duplicate_cells" => o.remove_duplicate_cells = on,
+            "page_boundary" => {
+                o.page_boundary = match value.as_str() {
+                    "crop" => PageBoundary::Crop,
+                    "media" => PageBoundary::Media,
+                    _ => return None,
+                }
+            }
+            "min_visible_clip_extent" => o.min_visible_clip_extent = value.parse().unwrap(),
+            other => panic!("line {}: unknown option {other}", row.line),
+        }
+    }
+    Some(o)
 }
 
 fn one_thread() -> ParserOptions {
@@ -209,6 +260,7 @@ fn expect_pages(row: &Row, pages: &[i32], from: usize) -> Check {
 
 /// Requests from the args, split at "/": all | range a b | pages a b ...
 fn requests(row: &Row, doc: DocumentId) -> Vec<PageRequest> {
+    let options = options(row, false).unwrap();
     row.args
         .split(|a| a == "/")
         .map(|sel| match sel.first().map(String::as_str) {
@@ -224,6 +276,7 @@ fn requests(row: &Row, doc: DocumentId) -> Vec<PageRequest> {
             ),
             _ => PageRequest::all(doc),
         })
+        .map(|request| request.options(options))
         .collect()
 }
 
@@ -240,7 +293,8 @@ fn open_doc(row: &Row, threads: i32, renderable: bool) -> Result<Doc, Fail> {
         max_pending_results: 4,
     })?;
     let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
-    let mut run = parser.run(&[PageRequest::all(doc).renderable(renderable)])?;
+    let options = options(row, renderable).unwrap();
+    let mut run = parser.run(&[PageRequest::all(doc).options(options)])?;
     let total = run.total();
     let mut d = Doc {
         total,
@@ -267,16 +321,80 @@ fn cells(row: &Row, d: &Doc) -> Result<CellTable, Fail> {
     Ok(page(row, d)?.cells(table_kind(&row.args[1]))?)
 }
 
-fn shapes(row: &Row, d: &Doc) -> Result<ShapeTable, Fail> {
-    Ok(page(row, d)?.shapes()?)
+/// Any table of a page, by its TSV name.
+enum Table {
+    Cells(CellTable),
+    Shapes(ShapeTable),
+    Images(ImageTable),
+    Widgets(WidgetTable),
+    Links(LinkTable),
+    Timings(TimingTable),
 }
 
-fn rows_of(row: &Row, d: &Doc) -> Result<usize, Fail> {
-    Ok(if row.args[1] == "shapes" {
-        shapes(row, d)?.len()
-    } else {
-        cells(row, d)?.len()
+macro_rules! each {
+    ($table:expr, $t:ident => $e:expr) => {
+        match $table {
+            Table::Cells($t) => $e,
+            Table::Shapes($t) => $e,
+            Table::Images($t) => $e,
+            Table::Widgets($t) => $e,
+            Table::Links($t) => $e,
+            Table::Timings($t) => $e,
+        }
+    };
+}
+
+impl Table {
+    fn len(&self) -> usize {
+        each!(self, t => t.len())
+    }
+    fn column<T: Element>(&self, field: &str) -> Result<Column<T>, Error> {
+        each!(self, t => t.column(field))
+    }
+    fn text_column(&self, field: &str) -> Result<TextColumn, Error> {
+        each!(self, t => t.text_column(field))
+    }
+    fn span_column(&self, field: &str) -> Result<SpanColumn, Error> {
+        each!(self, t => t.span_column(field))
+    }
+}
+
+/// The table `args[1]` of page `args[0]`; the error is the table's own (a status row).
+fn table_of(row: &Row, d: &Doc) -> Result<Result<Table, Error>, Fail> {
+    let page = page(row, d)?;
+    Ok(match row.args[1].as_str() {
+        "shapes" => page.shapes().map(Table::Shapes),
+        "images" => page.images().map(Table::Images),
+        "widgets" => page.widgets().map(Table::Widgets),
+        "hyperlinks" => page.hyperlinks().map(Table::Links),
+        "timings" => page.timings().map(Table::Timings),
+        kind => page.cells(table_kind(kind)).map(Table::Cells),
     })
+}
+
+fn table(row: &Row, d: &Doc) -> Result<Table, Fail> {
+    Ok(table_of(row, d)??)
+}
+
+/// A scalar field of one row of any table, as f64.
+fn scalar<T: Element + Into<f64>>(row: &Row, d: &Doc) -> Result<f64, Fail> {
+    let col = table(row, d)?.column::<T>(&row.args[3])?;
+    Ok(col
+        .get(row.argi(2) as usize)
+        .ok_or(Fail("row".into()))?
+        .into())
+}
+
+/// The boxes of a box table, flattened; its columns must be contiguous.
+fn boxes(table: &docling_pdf::BoxTable) -> Result<Vec<f64>, Fail> {
+    let cols = [table.x0()?, table.y0()?, table.x1()?, table.y1()?];
+    ensure!(
+        cols.iter().all(Column::is_contiguous),
+        "box columns not contiguous"
+    );
+    Ok((0..table.len())
+        .flat_map(|i| cols.iter().map(move |c| c.get(i).unwrap()))
+        .collect())
 }
 
 /// The verbs of the request/run contract (4a.2), on one parser with the row file loaded.
@@ -473,6 +591,13 @@ const CONTRACT_VERBS: &[&str] = &[
 
 fn run_row(row: &Row) -> Check {
     let v = row.verb.as_str();
+    let unrepresentable = options(row, false).is_none()
+        || (v == "page_text" && !matches!(row.args[1].as_str(), "plain" | "layout"));
+    if unrepresentable {
+        // does not apply: the Rust type cannot hold the value, so the C error cannot be reached
+        ensure!(row.want() == "invalid_argument", "expected {}", row.want());
+        return Ok(());
+    }
     if CONTRACT_VERBS.contains(&v) {
         return contract_row(row);
     }
@@ -599,35 +724,41 @@ fn run_row(row: &Row) -> Check {
             order.sort_unstable(); // no order is promised (L62)
             expect_pages(row, &order, 0)?;
         }
-        "rows" => near(rows_of(row, &d)? as f64, row.expn(0), 0.0)?,
+        "rows" if is_status_name(row.want()) => expect_status(row, &table_of(row, &d)?)?,
+        "rows" => near(table(row, &d)?.len() as f64, row.expn(0), 0.0)?,
         "text" => {
-            let text = cells(row, &d)?.text()?;
-            ensure!(text.get(row.argi(2) as usize)? == row.exp_raw, "text");
+            // field `text` unless args[3] names one; row `*` is any row; `-` expects ""
+            let field = row.args.get(3).map_or("text", String::as_str);
+            let text = table(row, &d)?.text_column(field)?;
+            let want = if row.exp_raw == "-" { "" } else { &row.exp_raw };
+            let found = if row.args[2] == "*" {
+                text.iter().any(|t| t.as_deref() == Ok(want))
+            } else {
+                text.get(row.argi(2) as usize)? == want
+            };
+            ensure!(found, "text");
         }
-        "f64" => {
-            let col = cells(row, &d)?.column::<f64>(&row.args[3])?;
-            near(
-                col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?,
-                row.expn(0),
-                row.tol,
-            )?;
+        "geometry" => {
+            let g = page(row, &d)?.geometry();
+            let rect = |r: Rect| vec![r.x0, r.y0, r.x1, r.y1];
+            let got = match row.args[1].as_str() {
+                "media" => rect(g.media),
+                "crop" => rect(g.crop),
+                "bleed" => rect(g.bleed),
+                "trim" => rect(g.trim),
+                "art" => rect(g.art),
+                "size" => vec![g.width, g.height],
+                "rotation" => vec![f64::from(g.rotation)],
+                _ => vec![g.user_unit],
+            };
+            ensure!(got.len() == row.exp.len(), "geometry {got:?}");
+            for (i, x) in got.iter().enumerate() {
+                near(*x, row.expn(i), row.tol)?;
+            }
         }
-        "i32" => {
-            let col = cells(row, &d)?.column::<i32>(&row.args[3])?;
-            near(
-                f64::from(col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?),
-                row.expn(0),
-                0.0,
-            )?;
-        }
-        "u8" => {
-            let col = cells(row, &d)?.column::<u8>(&row.args[3])?;
-            near(
-                f64::from(col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?),
-                row.expn(0),
-                0.0,
-            )?;
-        }
+        "f64" => near(scalar::<f64>(row, &d)?, row.expn(0), row.tol)?,
+        "i32" => near(scalar::<i32>(row, &d)?, row.expn(0), 0.0)?,
+        "u8" => near(scalar::<u8>(row, &d)?, row.expn(0), 0.0)?,
         "column" => {
             // every row of a multi-row, non-unit-stride column through its stride
             let col = cells(row, &d)?.column::<f64>(&row.args[2])?;
@@ -645,25 +776,14 @@ fn run_row(row: &Row) -> Check {
             }
         }
         "points" => {
-            let table = shapes(row, &d)?;
-            let col = if row.args[3] == "x" {
-                table.x()?
-            } else {
-                table.y()?
-            };
+            let col = table(row, &d)?.span_column(&row.args[3])?;
             let points = col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?;
             ensure!(points.len() == row.exp.len(), "{} points", points.len());
             for (i, p) in points.iter().enumerate() {
                 near(*p, row.expn(i), row.tol)?;
             }
         }
-        "bad_field" => {
-            if row.args[1] == "shapes" {
-                expect_status(row, &shapes(row, &d)?.column::<f64>(&row.args[2]))?;
-            } else {
-                expect_status(row, &cells(row, &d)?.column::<f64>(&row.args[2]))?;
-            }
-        }
+        "bad_field" => expect_status(row, &table(row, &d)?.column::<f64>(&row.args[2]))?,
         "intersects" => {
             let mask = match row.args[1].as_str() {
                 "chars" => ContentMask::CHARS,
@@ -676,8 +796,48 @@ fn run_row(row: &Row) -> Check {
                 x1: row.argn(4),
                 y1: row.argn(5),
             };
-            let hit = page(row, &d)?.intersects(rect, mask)?;
-            near(f64::from(u8::from(hit)), row.expn(0), 0.0)?;
+            let hit = page(row, &d)?.intersects(rect, mask);
+            if is_status_name(row.want()) {
+                expect_status(row, &hit)?;
+            } else {
+                near(f64::from(u8::from(hit?)), row.expn(0), 0.0)?;
+            }
+        }
+        "page_text" => {
+            // open_doc released the run, parser and source: the text is the page's (closure item 3)
+            let mode = if row.args[1] == "plain" {
+                TextMode::Plain
+            } else {
+                TextMode::Layout
+            };
+            let text = page(row, &d)?.text(mode);
+            if is_status_name(row.want()) {
+                expect_status(row, &text)?;
+            } else {
+                let want = row.exp_raw.replace("\\n", "\n");
+                ensure!(text? == want, "page text");
+            }
+        }
+        "shape_lines" | "connected_bounds" => {
+            let page = page(row, &d)?;
+            let result = if v == "shape_lines" {
+                page.shape_lines(ShapeLineOptions {
+                    horizontal: row.argn(1) != 0.0,
+                    vertical: row.argn(2) != 0.0,
+                    tolerance: row.argn(3),
+                })
+            } else {
+                page.connected_shape_bounds(row.argn(1))
+            };
+            if is_status_name(row.want()) {
+                expect_status(row, &result)?;
+            } else {
+                let got = boxes(&result?)?;
+                ensure!(got.len() == row.exp.len(), "{} box values", got.len());
+                for (i, x) in got.iter().enumerate() {
+                    near(*x, row.expn(i), row.tol)?;
+                }
+            }
         }
         "render" | "pixel" => {
             let image = page(row, &d)?.render(row.argn(1))?;
@@ -722,13 +882,7 @@ fn conformance_rows() {
     set_resources_dir(asset_dir()).unwrap();
     let rows = rows();
     let mut failures = Vec::new();
-    let mut skipped = 0;
     for row in &rows {
-        // 4b.1's rows (content.pdf and the geometry verb) are bound in Rust by 4b.4, which removes this
-        if row.file == "content.pdf" || row.verb == "geometry" {
-            skipped += 1;
-            continue;
-        }
         if let Err(Fail(why)) = run_row(row) {
             failures.push(format!(
                 "line {} ({} {}): {why}",
@@ -736,10 +890,6 @@ fn conformance_rows() {
             ));
         }
     }
-    println!(
-        "{} rows, {skipped} skipped, {} failures",
-        rows.len(),
-        failures.len()
-    );
+    println!("{} rows, {} failures", rows.len(), failures.len());
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

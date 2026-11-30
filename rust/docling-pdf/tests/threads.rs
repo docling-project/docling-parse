@@ -46,6 +46,11 @@ fn markers() {
     clone_send_sync::<Source>();
     clone_send_sync::<CellTable>();
     clone_send_sync::<ShapeTable>();
+    clone_send_sync::<docling_pdf::ImageTable>();
+    clone_send_sync::<docling_pdf::WidgetTable>();
+    clone_send_sync::<docling_pdf::LinkTable>();
+    clone_send_sync::<docling_pdf::TimingTable>();
+    clone_send_sync::<docling_pdf::BoxTable>();
     clone_send_sync::<Column<f64>>();
     clone_send_sync::<TextColumn>();
     clone_send_sync::<SpanColumn>();
