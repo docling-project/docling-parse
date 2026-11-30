@@ -401,6 +401,8 @@ def test_threaded_unload_during_active_iteration_raises():
     )
 
     key = parser.load(SAMPLE_PDF)
+    # A second document keeps one page outstanding after the first result.
+    parser.load(LARGE_SAMPLE_PDF, page_numbers=[1])
     next(parser.iterate_results())
 
     with pytest.raises(RuntimeError, match="threaded iteration is active"):
