@@ -418,14 +418,20 @@ fn contract_row(row: &Row) -> Check {
             ensure!(table.text()?.get(0)? == row.exp[1], "text after unload");
         }
         "page_error" => {
-            let mut errors = 0;
-            for result in parser.run(&all)? {
+            // the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
+            let n = row.argi(0);
+            let (mut errors, mut healthy) = (0, Vec::new());
+            let requests = [
+                PageRequest::pages(doc, &[n]),
+                PageRequest::range(doc, 1, n - 1),
+            ];
+            for result in parser.run(&requests)? {
                 let result = result?;
                 let Some(error) = result.error() else {
+                    healthy.push(result.page_number());
                     continue;
                 };
                 errors += 1;
-                let n = row.argi(0);
                 ensure!(
                     result.page_number() == n && error.page_number == Some(n),
                     "page error page"
@@ -439,6 +445,11 @@ fn contract_row(row: &Row) -> Check {
                 ensure!(result.page().is_err(), "page() of a failed page");
             }
             ensure!(errors == 1, "{errors} page errors");
+            healthy.sort_unstable();
+            ensure!(
+                healthy == (1..n).collect::<Vec<_>>(),
+                "healthy pages {healthy:?}"
+            );
         }
         other => return Err(Fail(format!("unknown verb {other}"))),
     }

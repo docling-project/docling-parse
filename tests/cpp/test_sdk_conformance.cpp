@@ -419,11 +419,19 @@ namespace
       }
     else if(v == "page_error")
       {
-        auto run = parser.run({dp::PageRequest::all(doc)});
+        // the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
+        const int failing = int(r.argn[0]);
+        auto run = parser.run({dp::PageRequest::pages(doc, {failing}), dp::PageRequest::range(doc, 1, failing - 1)});
         int errors = 0;
+        std::vector<int> healthy, expected(std::size_t(failing - 1));
+        std::iota(expected.begin(), expected.end(), 1);
         for(const dp::PageResult& result : run)
           {
-            if(result) { continue; }
+            if(result)
+              {
+                healthy.push_back(result.page_number());
+                continue;
+              }
             ++errors;
             expect(r, result.page_number() == int(r.argn[0]) and result.error()->page_number() == result.page_number()
                         and std::string(result.error()->what()).find("page " + r.args[0]) != std::string::npos,
@@ -431,6 +439,8 @@ namespace
             expect_status(r, want, [&] { (void)result.page(); }); // rethrown as UnknownError
           }
         expect(r, errors == 1, "expected one page error");
+        std::sort(healthy.begin(), healthy.end());
+        expect(r, healthy == expected, "a healthy page is missing");
       }
   }
 

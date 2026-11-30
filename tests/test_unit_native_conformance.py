@@ -278,9 +278,12 @@ def _contract_row(row: Row) -> None:
         assert table.column(row.args[2])[0] == pytest.approx(row.expn[0], abs=row.tol)
         assert table.text()[0] == row.exp[1]
     elif v == "page_error":
-        errors = 0
-        for result in parser.run([dp.PageRequest.all(doc)]):
+        # the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
+        n = int(row.args[0])
+        errors, healthy = 0, []
+        for result in parser.run([dp.PageRequest.pages(doc, [n]), dp.PageRequest.range(doc, 1, n - 1)]):
             if result:
+                healthy.append(result.page_number)
                 continue
             errors += 1
             assert result.page_number == int(row.args[0])
@@ -289,6 +292,7 @@ def _contract_row(row: Row) -> None:
             assert f"page {row.args[0]}" in str(result.error)
             assert _status(lambda: result.page) == want  # raised as UnknownError
         assert errors == 1
+        assert sorted(healthy) == list(range(1, n))
     else:
         pytest.fail(f"unknown verb {v}")
 

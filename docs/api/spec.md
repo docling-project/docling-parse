@@ -487,7 +487,7 @@ within a field, values are separated by spaces or commas. Numbers use `.` and ar
 | `cancel_run` | — | state | `cancel` before the first `next`: `CANCELLED`, again on the next call, no page (C++: `nullopt`, no exception) |
 | `unload` | `done` \| `running` | status | unload after `DONE` (then the document is unknown); refused with pages outstanding, allowed after `cancel` |
 | `view_after_unload` | page, table, field | the field and text of row 0 | a page taken before its document is unloaded still gives its tables |
-| `page_error` | page | category | the run goes on past a failed page; its error names the 1-based page, in the message too (C++: `page()` throws `UnknownError`) |
+| `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws `UnknownError`) |
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
 

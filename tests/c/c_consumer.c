@@ -710,9 +710,18 @@ static int run_contract_row(const row_t* r)
         dpdf_page_release(page);
         dpdf_request_release(q);
     } else if (strcmp(v, "page_error") == 0) {
-        /* the run goes on past a failed page; its error names the 1-based page */
+        /* the run goes on past a failed page; its error names the 1-based page. The failing
+           (last) page's request comes first, then pages 1..n-1, which must all arrive (L67 (3)). */
         int errors = 0;
-        if (start_all(r, parser, doc, false, &run)) {
+        unsigned healthy = 0;
+        const int32_t failing = (int32_t)r->argn[0];
+        dpdf_request_t* requests[2] = {NULL, NULL};
+        if (ok(r, dpdf_request_create(doc, &requests[0], &err), &err, "request_create") &&
+            ok(r, dpdf_request_set_pages(requests[0], &failing, 1, &err), &err, "set_pages") &&
+            ok(r, dpdf_request_create(doc, &requests[1], &err), &err, "request_create") &&
+            ok(r, dpdf_request_set_range(requests[1], 1, failing - 1, &err), &err, "set_range") &&
+            ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)requests, 2, &run, &err), &err,
+               "run_create")) {
             for (;;) {
                 int32_t state = 0, page_number = 0;
                 uint64_t got = 0;
@@ -721,11 +730,12 @@ static int run_contract_row(const row_t* r)
                 bool has_page = false;
                 int32_t error_page = 0;
                 if (!ok(r, dpdf_run_next(run, &state, &got, &page_number, &page, &err), &err, "run_next") ||
-                    state == DPDF_RUN_DONE) {
+                    (state != DPDF_RUN_PAGE && state != DPDF_RUN_PAGE_ERROR)) {
                     break;
                 }
                 dpdf_page_release(page);
-                if (state != DPDF_RUN_PAGE_ERROR) {
+                if (state == DPDF_RUN_PAGE) {
+                    healthy |= page_number > 0 && page_number < 32 ? 1u << page_number : 1u; /* bit 0: bad */
                     continue;
                 }
                 ++errors;
@@ -742,7 +752,12 @@ static int run_contract_row(const row_t* r)
             if (errors != 1) {
                 row_fail(r, "expected one page error");
             }
+            if (healthy != (1u << failing) - 2u) { /* pages 1..n-1 */
+                row_fail(r, "a healthy page is missing");
+            }
         }
+        dpdf_request_release(requests[0]);
+        dpdf_request_release(requests[1]);
     }
     dpdf_run_release(second);
     dpdf_run_release(run);
