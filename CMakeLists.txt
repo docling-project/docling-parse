@@ -380,6 +380,14 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         COMMAND sdk_conformance "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
     set_tests_properties(sdk_conformance PROPERTIES TIMEOUT 120 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
 
+    # Run cancel and destroy from other threads through the SDK (step 4a.2; the TSan proof builds this file).
+    add_executable(run_lifecycle tests/cpp/test_run_lifecycle.cpp)
+    set_target_properties(run_lifecycle PROPERTIES INCLUDE_DIRECTORIES "")
+    target_link_libraries(run_lifecycle PRIVATE docling_pdf_sdk)
+    add_test(NAME run_lifecycle
+        COMMAND run_lifecycle "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
+    set_tests_properties(run_lifecycle PROPERTIES TIMEOUT 300 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+
     # L29: concurrent first parsers through dpdf_parser_create (the TSan proof builds this file).
     add_executable(font_init_concurrency tests/cpp/test_font_init_concurrency.cpp)
     set_target_properties(font_init_concurrency PROPERTIES INCLUDE_DIRECTORIES "")

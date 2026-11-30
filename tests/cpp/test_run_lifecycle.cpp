@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MIT
+
+// Run cancel and destroy through the C++ SDK and the C ABI (scoping §3.4, step 4a.2's exit):
+// cancel from another thread with an empty and a full queue, cancel of one of two documents,
+// destruction with blocked producers, the parser released before its run, and a run released
+// on another thread while the owner loads (the parser's bookkeeping mutex). Each case loops at
+// random cancel points; the TSan proof runs it with about 200 iterations (L40).
+//
+//   run_lifecycle <conformance dir> <asset dir> [iterations]
+
+#include <docling_pdf.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace dp = docling_pdf;
+
+namespace
+{
+  std::string pages_pdf;
+  int failures = 0;
+  std::mt19937 rng(4242);
+
+  void expect(bool cond, const char* what, int iteration)
+  {
+    if(not cond)
+      {
+        std::fprintf(stderr, "FAIL %s (iteration %d)\n", what, iteration);
+        ++failures;
+      }
+  }
+
+  std::chrono::microseconds random_delay(int max_us)
+  {
+    return std::chrono::microseconds(std::uniform_int_distribution<int>(0, max_us)(rng));
+  }
+
+  // Pages delivered until next() ends; every result must be a page.
+  int drain(dp::Run& run, int iteration)
+  {
+    int n = 0;
+    while(auto result = run.next())
+      {
+        expect(bool(*result), "a page error", iteration);
+        ++n;
+      }
+    return n;
+  }
+
+  // Empty queue: the owner waits in next() while another thread cancels at a random point.
+  void cancel_while_waiting(int iteration)
+  {
+    dp::Parser parser({.threads = 1, .max_pending_results = 1});
+    auto doc = parser.load(dp::Source::from_file(pages_pdf));
+    auto run = parser.run({dp::PageRequest::all(doc)});
+    const auto delay = random_delay(2000);
+    std::thread canceller([&run, delay] {
+      std::this_thread::sleep_for(delay);
+      run.cancel();
+    });
+    const int n = drain(run, iteration);
+    canceller.join();
+    expect(n <= 5, "more pages than requested", iteration);
+    expect(not run.next(), "next() after cancel", iteration);
+  }
+
+  // Full queue: producers blocked on max_pending_results while another thread cancels.
+  void cancel_with_full_queue(int iteration)
+  {
+    dp::Parser parser({.threads = 4, .max_pending_results = 1});
+    auto source = dp::Source::from_file(pages_pdf);
+    auto a = parser.load(source);
+    auto b = parser.load(source);
+    auto run = parser.run({dp::PageRequest::all(a), dp::PageRequest::all(b)});
+    std::this_thread::sleep_for(random_delay(3000)); // let the producers fill the queue
+    std::thread canceller([&run] { run.cancel(); });
+    canceller.join();
+    expect(not run.next(), "a page after cancel", iteration);
+  }
+
+  // One of two documents cancelled from another thread while the owner consumes: the other
+  // document's pages all arrive.
+  void cancel_one_document(int iteration)
+  {
+    dp::Parser parser({.threads = 2, .max_pending_results = 1});
+    auto source = dp::Source::from_file(pages_pdf);
+    auto a = parser.load(source);
+    auto b = parser.load(source);
+    auto run = parser.run({dp::PageRequest::all(a), dp::PageRequest::all(b)});
+    const auto delay = random_delay(2000);
+    std::thread canceller([&run, a, delay] {
+      std::this_thread::sleep_for(delay);
+      run.cancel_document(a);
+    });
+    int of_b = 0;
+    while(auto result = run.next())
+      {
+        if(result->document() == b) { ++of_b; }
+      }
+    canceller.join();
+    expect(of_b == 5, "the other document lost pages", iteration);
+  }
+
+  // Destroy with nothing consumed: the run's release wakes blocked producers and joins them,
+  // then the parser's release; and the parser released before its run.
+  void destroy(int iteration)
+  {
+    {
+      dp::Parser parser({.threads = 4, .max_pending_results = 1});
+      auto doc = parser.load(dp::Source::from_file(pages_pdf));
+      auto run = parser.run({dp::PageRequest::all(doc)});
+      std::this_thread::sleep_for(random_delay(2000));
+      run.close();
+    }
+    dp::Run run;
+    {
+      dp::Parser parser({.threads = 2, .max_pending_results = 2});
+      auto doc = parser.load(dp::Source::from_file(pages_pdf));
+      run = parser.run({dp::PageRequest::all(doc)});
+    } // the run retains the parser
+    expect(drain(run, iteration) == 5, "the run lost pages after its parser was released", iteration);
+  }
+
+  // A finished run released on another thread while the owner loads, unloads and starts the
+  // next run: both touch the parser's bookkeeping (bite (b) removes its mutex).
+  void release_races_load(int iteration)
+  {
+    dp::Parser parser({.threads = 2, .max_pending_results = 2});
+    auto source = dp::Source::from_file(pages_pdf);
+    auto doc = parser.load(source);
+    auto run = parser.run({dp::PageRequest::all(doc)});
+    if(iteration % 2 == 0) { drain(run, iteration); }
+    else { run.cancel(); }
+    const auto delay = random_delay(500);
+    std::thread releaser([old = std::move(run), delay]() mutable {
+      std::this_thread::sleep_for(delay);
+      old.close();
+    });
+    auto extra = parser.load(source); // detaches the finished run
+    parser.unload(extra);
+    auto next = parser.run({dp::PageRequest::all(doc)});
+    releaser.join();
+    expect(drain(next, iteration) == 5, "the new run lost pages", iteration);
+  }
+}
+
+int main(int argc, char** argv)
+{
+  if(argc < 3)
+    {
+      std::fprintf(stderr, "usage: run_lifecycle <conformance dir> <asset dir> [iterations]\n");
+      return 2;
+    }
+  pages_pdf = std::string(argv[1]) + "/pages.pdf";
+  const int iterations = argc > 3 ? std::atoi(argv[3]) : 20;
+  try
+    {
+      dp::set_log_level(dp::LogLevel::fatal);
+      dp::set_resources_dir(argv[2]);
+      for(int i = 0; i < iterations; ++i)
+        {
+          cancel_while_waiting(i);
+          cancel_with_full_queue(i);
+          cancel_one_document(i);
+          destroy(i);
+          release_races_load(i);
+        }
+    }
+  catch(const dp::Error& e)
+    {
+      std::fprintf(stderr, "FAIL: %s\n", e.what());
+      return 1;
+    }
+  std::printf("%d iterations, %d failures\n", iterations, failures);
+  return failures == 0 ? 0 : 1;
+}
