@@ -60,6 +60,17 @@ namespace docling
       }
   }
 
+  // What next() returns besides the result.
+  enum class run_state { page, page_error, done, cancelled, fatal };
+
+  // One request of a run: a loaded document, its 0-based pages, how to decode them.
+  struct run_request
+  {
+    std::string key;
+    std::vector<int> pages;
+    std::shared_ptr<const pdflib::decode_config> config;
+  };
+
   // ---------------------------------------------------------------------------
   // docling_threaded_base<Derived, ResultType>
   //
@@ -72,8 +83,8 @@ namespace docling
   // Derived must provide:
   //   void worker_loop();
   // worker_loop turns page errors into results. Any exception that escapes it
-  // puts the run in a terminal fatal state: has_tasks and get_task throw
-  // std::runtime_error naming the cause until every document is unloaded.
+  // puts the run in a terminal fatal state: next() returns run_state::fatal and
+  // the cause until the run ends (end_run, or the last document is unloaded).
   // Its destructor must call shutdown_workers() before destroying worker state.
   // ---------------------------------------------------------------------------
 
@@ -137,9 +148,18 @@ namespace docling
 
     bool all_scheduled_work_completed() const;
 
-    bool has_tasks();
-
-    ResultType get_task();
+    // A run: one at a time; loads are refused until it ends. Throws when a run
+    // exists or no thread could be started (then nothing was started).
+    void start_run(std::vector<run_request> requests);
+    bool has_run() const;
+    // One request per loaded document with its load-time page selection.
+    std::vector<run_request> scheduled_run() const;
+    // Blocks for the next result or the end; a fatal run carries its cause in error_message.
+    std::pair<run_state, ResultType> next();
+    // From any thread: drops the run's undelivered pages; next() then returns cancelled.
+    void cancel_run();
+    // Cancels, joins the workers and resets: the engine takes a new run.
+    void end_run();
 
     // The config the workers decode with, after any pipeline overrides.
     const pdflib::decode_config& get_decode_config() const;
@@ -164,19 +184,19 @@ namespace docling
     void finish_worker();
     void fail_run(const char* cause) noexcept;
 
-    void build_task_queue();
-
-    void start_workers();
-
   protected:
 
     // Test seam: runs on the unloading thread after the lock is released, before the join.
     void on_unload_joining() {}
     // Test seam: queue_mutex is held; the producer waits for capacity next.
     void on_publish_waiting() {}
+    // Test seam: queue_mutex is held; worker `index` starts next (a throw stands for a thread start failure).
+    void on_worker_starting(int) {}
+    // Test seam: queue_mutex is held; next() waits next.
+    void on_consumer_waiting() {}
 
     void maybe_release_native_memory();
-    std::optional<std::pair<std::string, int>> take_task();
+    std::optional<std::pair<const run_request*, int>> take_task();
     void publish_result(ResultType result);
     void shutdown_workers();
 
@@ -199,10 +219,14 @@ namespace docling
     bool started = false;
     bool unloading = false;
     bool shutdown_requested = false;
-    // First failure outside a page: ends the run until the last document is unloaded.
+    // First failure outside a page: ends the run until end_run or the last unload.
     std::optional<std::string> fatal_error;
     std::uint64_t batch_generation = 0;
-    std::deque<std::pair<std::string, int>> task_queue;
+    bool run_cancelled = false;
+    // Immutable while workers run; they read it without locking.
+    std::vector<run_request> run_requests;
+    // {index into run_requests, 0-based page}
+    std::deque<std::pair<std::uint32_t, std::int32_t>> task_queue;
     std::deque<ResultType> results_queue;
     std::unordered_set<std::string> cancelled_keys;
     std::condition_variable cv_results_available;
@@ -563,8 +587,8 @@ namespace docling
 
     evicted.reserve(results_queue.size());
     cancelled_keys.insert(key);
-    const auto removed_tasks = std::erase_if(task_queue, [&key](const auto& task) {
-      return task.first == key;
+    const auto removed_tasks = std::erase_if(task_queue, [this, &key](const auto& task) {
+      return run_requests[task.first].key == key;
     });
 
     auto kept = results_queue.begin();
@@ -732,55 +756,117 @@ namespace docling
     fatal_error.reset();
     total_processed_pages.store(0);
     started = false;
+    run_cancelled = false;
+    run_requests.clear();
     ++batch_generation;
     cv_results_available.notify_all();
   }
 
   template<typename Derived, typename ResultType>
-  void docling_threaded_base<Derived, ResultType>::build_task_queue()
+  void docling_threaded_base<Derived, ResultType>::start_run(std::vector<run_request> requests)
   {
-    for(const auto& pair : key2scheduled_pages)
+    std::unique_lock<std::mutex> lock(queue_mutex);
+    if(started or unloading or shutdown_requested)
       {
-        if(cancelled_keys.contains(pair.first))
+        throw std::runtime_error("Cannot start a run while another run is active or the engine is closing");
+      }
+    for(const auto& request : requests)
+      {
+        if(not key2doc.contains(request.key))
           {
-            continue;
+            throw std::invalid_argument("Document key not found: " + request.key);
           }
-        claimed_pages.try_emplace(pair.first, 0);
-        for(int page : pair.second)
+        if(not request.config)
           {
-            task_queue.emplace_back(pair.first, page);
+            throw std::invalid_argument("No decode config for document key " + request.key);
           }
       }
 
-    tasks_remaining = static_cast<int>(task_queue.size());
+    started = true;
+    try
+      {
+        run_requests = std::move(requests);
+        for(std::uint32_t index = 0; index < run_requests.size(); ++index)
+          {
+            const auto& request = run_requests[index];
+            // cancel_document before the run drops the document (legacy selection)
+            if(cancelled_keys.contains(request.key))
+              {
+                continue;
+              }
+            claimed_pages.try_emplace(request.key, 0);
+            for(int page : request.pages)
+              {
+                task_queue.emplace_back(index, page);
+              }
+          }
+        tasks_remaining = static_cast<int>(task_queue.size());
+
+        const int num_workers = std::min(num_threads, static_cast<int>(task_queue.size()));
+        for(int i = 0; i < num_workers; i++)
+          {
+            static_cast<Derived*>(this)->on_worker_starting(i);
+            // Page errors are results inside worker_loop; anything reaching here is fatal.
+            workers.emplace_back([this]() {
+              try
+                {
+                  // QPDF's annotation helpers read reals via atof, which follows LC_NUMERIC (page extraction)
+                  utils::numeric::c_numeric_locale_scope c_numeric_locale;
+                  static_cast<Derived*>(this)->worker_loop();
+                }
+              catch(const std::exception& exc)
+                {
+                  fail_run(exc.what());
+                }
+              catch(...)
+                {
+                  fail_run("unknown exception");
+                }
+              finish_worker();
+            });
+            ++active_workers;
+          }
+      }
+    catch(const std::exception& exc)
+      {
+        // L31: undo the start on this thread. Started workers find an empty
+        // queue; `unloading` keeps loads and unloads out until they joined.
+        task_queue.clear();
+        tasks_remaining = 0;
+        unloading = true;
+        lock.unlock();
+        cv_results_available.notify_all();
+        join_workers();
+        lock.lock();
+        unloading = false;
+        started = false;
+        fatal_error.reset(); // a started worker may have failed meanwhile
+        claimed_pages.clear();
+        run_requests.clear();
+        ++batch_generation;
+        throw std::runtime_error(std::string("could not start the run: ") + exc.what());
+      }
   }
 
   template<typename Derived, typename ResultType>
-  void docling_threaded_base<Derived, ResultType>::start_workers()
+  bool docling_threaded_base<Derived, ResultType>::has_run() const
   {
-    int num_workers = std::min(num_threads, static_cast<int>(task_queue.size()));
-    for(int i = 0; i < num_workers; i++)
+    std::lock_guard<std::mutex> lock(queue_mutex);
+    return started;
+  }
+
+  template<typename Derived, typename ResultType>
+  std::vector<run_request> docling_threaded_base<Derived, ResultType>::scheduled_run() const
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex);
+    const auto shared_config = std::make_shared<const pdflib::decode_config>(config);
+    std::vector<run_request> requests;
+    requests.reserve(key2scheduled_pages.size());
+    for(const auto& [key, pages] : key2scheduled_pages)
       {
-        // Page errors are results inside worker_loop; anything reaching here is fatal.
-        workers.emplace_back([this]() {
-          try
-            {
-              // QPDF's annotation helpers read reals via atof, which follows LC_NUMERIC (page extraction)
-              utils::numeric::c_numeric_locale_scope c_numeric_locale;
-              static_cast<Derived*>(this)->worker_loop();
-            }
-          catch(const std::exception& exc)
-            {
-              fail_run(exc.what());
-            }
-          catch(...)
-            {
-              fail_run("unknown exception");
-            }
-          finish_worker();
-        });
-        ++active_workers;
+        requests.push_back({key, pages, shared_config});
       }
+    return requests;
   }
 
   template<typename Derived, typename ResultType>
@@ -807,29 +893,7 @@ namespace docling
   }
 
   template<typename Derived, typename ResultType>
-  bool docling_threaded_base<Derived, ResultType>::has_tasks()
-  {
-    std::lock_guard<std::mutex> lock(queue_mutex);
-    if(unloading or shutdown_requested)
-      {
-        return false;
-      }
-    if(fatal_error)
-      {
-        throw std::runtime_error(*fatal_error);
-      }
-    if(not started)
-      {
-        build_task_queue();
-        started = true;
-        start_workers();
-      }
-
-    return tasks_remaining > 0;
-  }
-
-  template<typename Derived, typename ResultType>
-  std::optional<std::pair<std::string, int>>
+  std::optional<std::pair<const run_request*, int>>
   docling_threaded_base<Derived, ResultType>::take_task()
   {
     std::lock_guard<std::mutex> lock(queue_mutex);
@@ -838,10 +902,11 @@ namespace docling
         return std::nullopt;
       }
 
-    ++claimed_pages.at(task_queue.front().first);
-    auto task = std::move(task_queue.front());
+    const auto [index, page] = task_queue.front();
     task_queue.pop_front();
-    return task;
+    const run_request* request = &run_requests[index];
+    ++claimed_pages.at(request->key);
+    return std::make_pair(request, static_cast<int>(page));
   }
 
   template<typename Derived, typename ResultType>
@@ -911,29 +976,33 @@ namespace docling
   }
 
   template<typename Derived, typename ResultType>
-  ResultType docling_threaded_base<Derived, ResultType>::get_task()
+  std::pair<run_state, ResultType> docling_threaded_base<Derived, ResultType>::next()
   {
     std::unique_lock<std::mutex> lock(queue_mutex);
 
     const auto generation = batch_generation;
-    cv_results_available.wait(lock, [this, generation]() {
+    const auto ready = [this, generation]() {
       return generation != batch_generation or shutdown_requested or fatal_error
         or not results_queue.empty() or tasks_remaining == 0 or active_workers == 0;
-    });
+    };
+    if(not ready())
+      {
+        static_cast<Derived*>(this)->on_consumer_waiting();
+      }
+    cv_results_available.wait(lock, ready);
 
     if(fatal_error)
       {
-        throw std::runtime_error(*fatal_error);
+        ResultType failed;
+        failed.error_message = *fatal_error;
+        return {run_state::fatal, std::move(failed)};
       }
 
     if(generation != batch_generation or results_queue.empty())
       {
-        ResultType empty_result;
-        empty_result.doc_key = "";
-        empty_result.page_number = -1;
-        empty_result.success = false;
-        empty_result.error_message = "No more tasks available";
-        return empty_result;
+        // Destruction cancels too.
+        const bool cancelled = generation == batch_generation and (run_cancelled or shutdown_requested);
+        return {cancelled ? run_state::cancelled : run_state::done, ResultType{}};
       }
 
     ResultType result = std::move(results_queue.front());
@@ -948,7 +1017,58 @@ namespace docling
         cv_results_available.notify_all();
       }
 
-    return result;
+    const auto state = result.success ? run_state::page : run_state::page_error;
+    return {state, std::move(result)};
+  }
+
+  template<typename Derived, typename ResultType>
+  void docling_threaded_base<Derived, ResultType>::cancel_run()
+  {
+    // Keep evicted payloads alive until after the queue lock is released.
+    std::deque<ResultType> evicted;
+    {
+      std::lock_guard<std::mutex> lock(queue_mutex);
+      // Terminal runs (done, cancelled, fatal) and no run: nothing to cancel.
+      if(not started or fatal_error or tasks_remaining == 0)
+        {
+          return;
+        }
+      run_cancelled = true;
+      for(const auto& request : run_requests)
+        {
+          cancelled_keys.insert(request.key);
+        }
+      // Claimed pages are discarded at publication (their keys are cancelled).
+      task_queue.clear();
+      results_queue.swap(evicted);
+      tasks_remaining = 0;
+    }
+    cv_results_consumed.notify_all();
+    cv_results_available.notify_all();
+  }
+
+  template<typename Derived, typename ResultType>
+  void docling_threaded_base<Derived, ResultType>::end_run()
+  {
+    cancel_run();
+    std::unique_lock<std::mutex> lock(queue_mutex);
+    if(not started)
+      {
+        return;
+      }
+    if(unloading)
+      {
+        throw std::runtime_error("Cannot end a run while an unload is in progress");
+      }
+    if(not workers.empty())
+      {
+        unloading = true;
+        lock.unlock();
+        join_workers();
+        lock.lock();
+        unloading = false;
+      }
+    reset_after_completion();
   }
 
   template<typename Derived, typename ResultType>

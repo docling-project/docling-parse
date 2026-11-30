@@ -401,7 +401,7 @@ def test_threaded_unload_during_active_iteration_raises():
     )
 
     key = parser.load(SAMPLE_PDF)
-    assert parser.has_tasks()
+    next(parser.iterate_results())
 
     with pytest.raises(RuntimeError, match="threaded iteration is active"):
         parser.unload(key)

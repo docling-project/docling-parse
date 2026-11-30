@@ -1327,8 +1327,8 @@ def measure(path, pages, backend, parser_config, decode, output, progress=None):
     finally:
         processed = time.perf_counter()
         if parser is not None:
-            while parser.has_tasks():
-                parser.get_task()
+            for _ in parser.iterate_results():
+                pass
             parser.unload(key)
         if document is not None:
             with pypdfium2_lock:

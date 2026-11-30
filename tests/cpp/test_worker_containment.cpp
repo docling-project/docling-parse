@@ -2,8 +2,10 @@
 //
 // Worker containment (step 2c, D-R7): a throw outside a page puts the run in a
 // terminal fatal state; the consumer sees it, blocked threads wake, workers
-// join, and std::terminate is never reached.
+// join, and std::terminate is never reached. A thread that cannot start (L31)
+// fails the start on the caller's thread and leaves the engine reusable.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -16,6 +18,9 @@
 #include <semaphore>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
 
 #include <engine/docling_threaded_base.h>
 #include <engine/docling_threaded_renderer.h>
@@ -23,6 +28,7 @@
 namespace
 {
   using namespace std::chrono_literals;
+  using docling::run_state;
 
   constexpr const char* fatal_prefix = "threaded worker failed outside a page: ";
 
@@ -35,20 +41,12 @@ namespace
       }
   }
 
-  // The message of the exception `call` throws; fails the test if it does not throw.
-  template<typename Call>
-  std::string runtime_error_of(Call&& call, const std::string& what)
+  // The cause a fatal next() carries; fails the test for any other state.
+  template<typename Result>
+  std::string fatal_of(const std::pair<run_state, Result>& next)
   {
-    try
-      {
-        call();
-      }
-    catch(const std::runtime_error& exc)
-      {
-        return exc.what();
-      }
-    require(false, what + " did not throw after a fatal failure");
-    return {};
+    require(next.first == run_state::fatal, "the run is not fatal");
+    return next.second.error_message;
   }
 
   void require_fatal(const std::string& message, const std::string& cause)
@@ -74,14 +72,19 @@ namespace
       key2scheduled_pages.emplace(key, std::move(pages));
     }
 
+    void start()
+    {
+      start_run(scheduled_run());
+    }
+
     void worker_loop()
     {
       construct_worker_cache();
       while(auto task = take_task())
         {
-          const auto& [key, page] = *task;
+          const auto& [request, page] = *task;
           docling::page_decode_result result;
-          result.doc_key = key;
+          result.doc_key = request->key;
           result.page_number = page;
           result.success = true;
           // A buffered result must die outside queue_mutex (its destructor may log or take locks).
@@ -99,6 +102,8 @@ namespace
     std::function<void(int)> before_publish = [](int) {};
     std::function<void()> publish_waiting = [] {};
     void on_publish_waiting() { publish_waiting(); }
+    std::function<void(int)> worker_starting = [](int) {};
+    void on_worker_starting(int index) { worker_starting(index); }
   };
 
   void throw_while_constructing_worker_cache()
@@ -112,17 +117,16 @@ namespace
       throw std::runtime_error("cache construction failed");
     };
 
-    require(engine.has_tasks(), "the document should have scheduled work");
-    auto consumer = std::async(std::launch::async, [&] {
-      return runtime_error_of([&] { engine.get_task(); }, "get_task");
-    });
+    engine.start();
+    auto consumer = std::async(std::launch::async, [&] { return fatal_of(engine.next()); });
     go.release();
     require(consumer.wait_for(5s) == std::future_status::ready, "the fatal state did not wake the consumer");
     require_fatal(consumer.get(), "cache construction failed");
     // Terminal: the next look at the run reports the same cause.
-    require_fatal(runtime_error_of([&] { engine.has_tasks(); }, "has_tasks"), "cache construction failed");
-    require_fatal(runtime_error_of([&] { engine.get_task(); }, "get_task"), "cache construction failed");
+    require_fatal(fatal_of(engine.next()), "cache construction failed");
+    require_fatal(fatal_of(engine.next()), "cache construction failed");
     engine.cancel_document("document");
+    engine.cancel_run();
 
     engine.unload_all_documents();
     require(engine.all_scheduled_work_completed(), "workers did not join after the fatal state");
@@ -130,9 +134,10 @@ namespace
     // Unloading every document ends the fatal run; the engine runs again.
     engine.construct_worker_cache = [] {};
     engine.add_schedule("document", {0});
-    require(engine.has_tasks(), "the engine did not restart after unload");
-    require(engine.get_task().page_number == 0, "the restarted run lost its page");
-    require(not engine.has_tasks(), "the restarted run did not end");
+    engine.start();
+    const auto [state, result] = engine.next();
+    require(state == run_state::page and result.page_number == 0, "the restarted run lost its page");
+    require(engine.next().first == run_state::done, "the restarted run did not end");
   }
 
   void throw_non_std_exception_around_publish_with_full_queue()
@@ -153,9 +158,10 @@ namespace
     };
 
     // Nothing is consumed, so only the fatal state can release a producer blocked
-    // on the full queue; spin until has_tasks reports it (the ctest timeout bounds this).
-    require_fatal(runtime_error_of([&] { while(engine.has_tasks()) {} }, "has_tasks"), "unknown exception");
-    require_fatal(runtime_error_of([&] { engine.get_task(); }, "get_task"), "unknown exception");
+    // on the full queue; spin until every worker exited (the ctest timeout bounds this).
+    engine.start();
+    while(not engine.all_scheduled_work_completed()) {}
+    require_fatal(fatal_of(engine.next()), "unknown exception");
     // A producer still blocked on the full queue would make this join hang.
     engine.unload_all_documents();
     require(engine.all_scheduled_work_completed(), "workers did not join after the fatal state");
@@ -193,10 +199,50 @@ namespace
     require(renderer.load_document_from_bytesio(
               "document", std::as_bytes(std::span(pdf.data(), pdf.size())), std::nullopt),
             "the minimal PDF did not load");
-    require(renderer.has_tasks(), "the document should have scheduled work");
-    const auto message = runtime_error_of([&] { renderer.get_task(); }, "get_task");
+    renderer.start_run(renderer.scheduled_run());
+    const auto message = fatal_of(renderer.next());
     require(message.starts_with(fatal_prefix), "unexpected fatal message: " + message);
     // Destruction joins the failed workers without an unload.
+  }
+
+  // L31: worker `failing` cannot start; the start fails loudly, joins what it
+  // started, and the engine runs again with every page.
+  void thread_start_failure_rolls_back(int failing)
+  {
+    failing_engine engine(2, 4);
+    engine.add_schedule("document", {0, 1, 2});
+    engine.worker_starting = [failing](int index) {
+      if(index == failing)
+        {
+          throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again),
+                                  "thread start");
+        }
+    };
+
+    std::string message;
+    try
+      {
+        engine.start();
+      }
+    catch(const std::runtime_error& exc)
+      {
+        message = exc.what();
+      }
+    require(message.starts_with("could not start the run: thread start"),
+            "a thread start failure was not reported: " + message);
+    require(not engine.has_run(), "a failed start left a run behind");
+    require(engine.all_scheduled_work_completed(), "workers started before the failure did not join");
+
+    engine.worker_starting = [](int) {};
+    engine.start();
+    std::vector<int> pages;
+    for(auto next = engine.next(); next.first == run_state::page; next = engine.next())
+      {
+        pages.push_back(next.second.page_number);
+      }
+    std::sort(pages.begin(), pages.end());
+    require(pages == std::vector<int>{0, 1, 2}, "the run after a failed start lost pages");
+    engine.unload_all_documents();
   }
 }
 
@@ -210,4 +256,6 @@ int main()
   throw_while_constructing_worker_cache();
   throw_non_std_exception_around_publish_with_full_queue();
   real_renderer_fails_constructing_worker_cache();
+  thread_start_failure_rolls_back(0);
+  thread_start_failure_rolls_back(1);
 }

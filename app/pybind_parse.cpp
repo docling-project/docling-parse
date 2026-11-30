@@ -392,6 +392,32 @@ namespace
     }
   };
 
+  // The legacy iteration: the first call starts a run over the load-time
+  // selection; None at the end; RuntimeError naming the cause on a fatal run.
+  template<typename Engine>
+  auto next_legacy_result(Engine& self)
+  {
+    // Checked and started with the GIL held, so two Python threads cannot both start.
+    if(not self.has_run())
+      {
+        self.start_run(self.scheduled_run());
+      }
+    auto next = [&self] {
+      pybind11::gil_scoped_release release;
+      return self.next();
+    }();
+    using result_type = decltype(next.second);
+    if(next.first == docling::run_state::fatal)
+      {
+        throw std::runtime_error(next.second.error_message);
+      }
+    if(next.first == docling::run_state::done or next.first == docling::run_state::cancelled)
+      {
+        return std::optional<result_type>();
+      }
+    return std::optional<result_type>(std::move(next.second));
+  }
+
   // The whole content of a BytesIO-like object, for the threaded loaders.
   pybind11::bytes read_bytes_io(pybind11::object bytes_io)
   {
@@ -1129,35 +1155,21 @@ PYBIND11_MODULE(pdf_parsers, m) {
 
     .def("all_scheduled_work_completed",
          &docling::docling_threaded_parser::all_scheduled_work_completed)
-    .def("has_tasks",
-         [](docling::docling_threaded_parser& self) -> bool {
-           return self.has_tasks();
-         },
+    .def("next_result",
+         &next_legacy_result<docling::docling_threaded_parser>,
          R"(
-    Check if there are remaining tasks to consume.
+    Get the next completed page decode result, or None at the end.
 
-    On first call, builds the task queue from all loaded documents and starts worker threads.
+    The first call starts the run over every loaded document's selection.
+    Releases the GIL while waiting. Concurrent cancellation can end the run.
 
     Returns:
-        bool: True if there are remaining results to consume.)")
-
-    .def("get_task",
-         [](docling::docling_threaded_parser& self) -> docling::page_decode_result {
-           pybind11::gil_scoped_release release;
-           return self.get_task();
-         },
-         R"(
-    Get the next completed page decode result.
-
-    Releases the GIL while waiting. If no results remain, including after
-    concurrent cancellation, returns a sentinel with page_number=-1 and success=False.
-
-    Returns:
-        _PageDecodeResult: A page result or the end-of-stream sentinel.
+        Optional[_PageDecodeResult]: A page result, or None when no results remain.
 
     Raises:
-        RuntimeError: A worker failed outside a page; it names the cause. The run
-            stays failed until every document is unloaded.)");
+        RuntimeError: A worker failed outside a page, or no worker thread could
+            start; it names the cause. A failed run stays failed until every
+            document is unloaded.)");
 
   // ============= Threaded PDF Renderer =============
 
@@ -1262,7 +1274,7 @@ PYBIND11_MODULE(pdf_parsers, m) {
     Return the raw RGBA pixel data as Python bytes.
 
     Use together with image_shape to reconstruct a PIL image:
-        result = renderer.get_task()
+        result = renderer.next_result()
         h, w, _ = result.image_shape
         img = Image.frombuffer("RGBA", (w, h), result.get_image(), "raw", "RGBA", 0, 1)
 
@@ -1398,28 +1410,15 @@ PYBIND11_MODULE(pdf_parsers, m) {
 
     .def("all_scheduled_work_completed",
          &docling::docling_threaded_renderer::all_scheduled_work_completed)
-    .def("has_tasks",
-         [](docling::docling_threaded_renderer& self) -> bool {
-           return self.has_tasks();
-         })
-
-    .def("get_task",
-         [](docling::docling_threaded_renderer& self) -> docling::page_render_result {
-           pybind11::gil_scoped_release release;
-           return self.get_task();
-         },
+    .def("next_result",
+         &next_legacy_result<docling::docling_threaded_renderer>,
          R"(
-    Get the next completed page render result.
+    Get the next completed page render result, or None at the end.
 
-    Releases the GIL while waiting. If no results remain, including after
-    concurrent cancellation, returns a sentinel with page_number=-1 and success=False.
+    See the parser binding of the same name.
 
     Returns:
-        _PageRenderResult: A page result or the end-of-stream sentinel.
-
-    Raises:
-        RuntimeError: A worker failed outside a page; it names the cause. The run
-            stays failed until every document is unloaded.)");
+        Optional[_PageRenderResult]: A page result, or None when no results remain.)");
 
   // ============= PDF Reader / Writer / Editor =============
 

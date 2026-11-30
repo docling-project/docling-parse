@@ -96,7 +96,9 @@ namespace docling
 
     while(auto task = take_task())
       {
-        const auto& [doc_key, page_number] = *task;
+        const auto& [request, page_number] = *task;
+        const auto& doc_key = request->key;
+        const pdflib::decode_config& page_config = *request->config;
 
         page_render_result result;
         result.doc_key = doc_key;
@@ -119,27 +121,27 @@ namespace docling
                 auto stage_start = clock_type::now();
                 auto page_decoder = doc_decoder->make_thread_safe_page_decoder(
                   page_number,
-                  config.keep_qpdf_warnings);
+                  page_config.keep_qpdf_warnings);
                 result.timings.make_page_decoder_s
                   = std::chrono::duration<double>(clock_type::now() - stage_start).count();
 
                 stage_start = clock_type::now();
-                page_decoder->decode_page(config);
+                page_decoder->decode_page(page_config);
                 result.timings.decode_page_s
                   = std::chrono::duration<double>(clock_type::now() - stage_start).count();
 
-                if(config.create_word_cells)
+                if(page_config.create_word_cells)
                   {
                     stage_start = clock_type::now();
-                    page_decoder->create_word_cells(config);
+                    page_decoder->create_word_cells(page_config);
                     result.timings.create_word_cells_s
                       = std::chrono::duration<double>(clock_type::now() - stage_start).count();
                   }
 
-                if(config.create_line_cells)
+                if(page_config.create_line_cells)
                   {
                     stage_start = clock_type::now();
-                    page_decoder->create_line_cells(config);
+                    page_decoder->create_line_cells(page_config);
                     result.timings.create_line_cells_s
                       = std::chrono::duration<double>(clock_type::now() - stage_start).count();
                   }
@@ -187,7 +189,7 @@ namespace docling
         catch(const std::exception& exc)
           {
             result.success = false;
-            result.error_message = "Error rendering page " + std::to_string(page_number)
+            result.error_message = "Error rendering page " + std::to_string(page_number + 1)
               + " of " + doc_key + ": " + exc.what();
           }
 

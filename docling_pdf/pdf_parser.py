@@ -1586,22 +1586,9 @@ class DoclingThreadedPdfParser:
     def all_scheduled_work_completed(self) -> bool:
         """Check whether all results are consumed or discarded and workers have exited.
 
-        This check leaves batch startup to `has_tasks()`.
+        This check does not start the batch; `iterate_results()` does.
         """
         return self._parser.all_scheduled_work_completed()
-
-    def has_tasks(self) -> bool:
-        """Check if there are remaining tasks to consume.
-
-        On first call, builds the task queue and starts worker threads.
-
-        Returns:
-            bool: True if there are remaining results to consume.
-
-        Raises:
-            RuntimeError: A worker failed outside a page (see `iterate_results`).
-        """
-        return self._parser.has_tasks()
 
     def iterate_results(self) -> Iterator["PageParseResult"]:
         """Yield page results in completion order.
@@ -1611,20 +1598,8 @@ class DoclingThreadedPdfParser:
         naming the cause, and the parser keeps raising it until every document
         is unloaded.
         """
-        while self.has_tasks():
-            raw_result = self._parser.get_task()
-            if raw_result.page_number < 0:
-                return
+        while (raw_result := self._parser.next_result()) is not None:
             yield self._to_result(raw_result)
-
-    def get_task(self) -> "PageParseResult":
-        """Wait for the next page result or the end of the stream.
-
-        If no results remain, including after concurrent cancellation, returns
-        an end-of-stream result with `page_number == 0` and `success == False`.
-        Raises RuntimeError after a worker failure outside a page.
-        """
-        return self._to_result(self._parser.get_task())
 
     def _to_result(
         self, raw_result: _PageDecodeResult | _PageRenderResult

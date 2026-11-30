@@ -9,6 +9,7 @@ import pytest
 
 from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
+    PageParseResult,
     PdfLoadError,
     RenderConfig,
     ThreadedPdfParserConfig,
@@ -84,38 +85,19 @@ def test_cancel_partway_through_batch(
     parser.unload_all()
 
 
-def test_cancel_between_has_tasks_and_get_task(
-    parser: DoclingThreadedPdfParser,
-    pdf_bytes: bytes,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    key = parser.load(BytesIO(pdf_bytes))
-    has_tasks = parser.has_tasks
-
-    def cancel_after_check() -> bool:
-        pending = has_tasks()
-        parser.cancel(key)
-        return pending
-
-    monkeypatch.setattr(parser, "has_tasks", cancel_after_check)
-    assert list(parser.iterate_results()) == []
-    sentinel = parser.get_task()
-    assert sentinel.page_number == 0
-    assert not sentinel.success
-    assert parser.unload(key)
-
-
 def test_start_during_stream_read_rejects_load(
     parser: DoclingThreadedPdfParser, pdf_bytes: bytes
 ) -> None:
     key = parser.load(BytesIO(pdf_bytes), page_numbers=[1])
+    results = parser.iterate_results()
+    started: list[PageParseResult] = []
 
     class ReentrantStream(BytesIO):
         def read(self, size: int | None = -1) -> bytes:
             # The native loader uses read() without a size. The wrapper hashes
             # the stream with sized reads before calling the native loader.
-            if size == -1:
-                assert parser.has_tasks()
+            if size == -1 and not started:
+                started.append(next(results))
             return super().read(size)
 
     stream = ReentrantStream(pdf_bytes + b"\n% second document\n")
@@ -125,7 +107,7 @@ def test_start_during_stream_read_rejects_load(
         parser.load(stream)
 
     assert [
-        (result.doc_key, result.page_number) for result in parser.iterate_results()
+        (result.doc_key, result.page_number) for result in [*started, *results]
     ] == [(key, 1)]
     parser.unload_all()
 
@@ -136,11 +118,12 @@ def test_scheduled_work_status(
     key = parser.load(BytesIO(pdf_bytes))
     assert parser.all_scheduled_work_completed()
 
-    assert parser.has_tasks()
+    results = parser.iterate_results()
+    assert next(results).page_number == 1
     assert not parser.all_scheduled_work_completed()
 
     parser.cancel(key)
-    assert list(parser.iterate_results()) == []
+    assert list(results) == []
     parser.unload_all()
     assert parser.all_scheduled_work_completed()
 
@@ -163,8 +146,7 @@ parser = DoclingThreadedPdfParser(ThreadedPdfParserConfig(
 ))
 parser.load(BytesIO(payload))
 parser.load(BytesIO(payload + b"\\n% second document\\n"))
-assert parser.has_tasks()
-first = parser.get_task()
+first = next(parser.iterate_results())
 assert first.success
 parser.cancel(first.doc_key)
 assert not parser.all_scheduled_work_completed()
@@ -178,16 +160,18 @@ del parser
 @pytest.mark.parametrize("mode", ["parse", "render"])
 @pytest.mark.parametrize("join", ["unload", "destroy"])
 def test_worker_join_releases_the_gil(mode: str, join: str) -> None:
-    # One slow page keeps the worker busy while unload or destruction joins it.
+    # An empty first page starts the run; the slow second page keeps the
+    # worker busy while unload or destruction joins it.
     text = "1 0 0 1 10 10 Tm (abcdefghij) Tj " * 30000
     pdf_bytes = build_pdf(
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Pages /Kids [6 0 R 3 0 R] /Count 2 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
             " /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
             content_stream(f"BT /F1 1 Tf {text}ET"),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
         ]
     )
     # A child process, so the switch interval and a hang stay contained.
@@ -218,7 +202,7 @@ def heartbeat():
 
 helper = threading.Thread(target=heartbeat)
 helper.start()
-assert parser.has_tasks()
+assert next(parser.iterate_results()).page_number == 1
 time.sleep(0.1)  # the worker claims the slow page
 start = time.monotonic()
 if sys.argv[2] == "unload":

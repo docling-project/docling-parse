@@ -350,9 +350,12 @@ namespace
       require(engine.load_document_from_bytesio("doc", std::as_bytes(std::span(bytes->data(), bytes->size())),
                                                 std::nullopt, std::nullopt, std::pair<std::int64_t, std::int64_t>{1, 1}),
               "engine load " + path.string());
-      while(engine.has_tasks())
+      engine.start_run(engine.scheduled_run());
+      while(true)
         {
-          auto result = engine.get_task();
+          auto [state, result] = engine.next();
+          if(state == docling::run_state::done) { break; }
+          require(state != docling::run_state::fatal, result.error_message);
           require(result.success, path.string() + ": " + result.error_message);
           page = result.page;
           image = result.image_data;

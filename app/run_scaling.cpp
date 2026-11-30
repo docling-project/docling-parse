@@ -810,14 +810,19 @@ namespace
             throw std::runtime_error("failed to load PDF: " + key);
           }
 
-        while(engine->has_tasks())
+        engine->start_run(engine->scheduled_run());
+        while(true)
           {
             const auto wait_start = clock_type::now();
-            auto task = engine->get_task();
+            auto [state, task] = engine->next();
             const double wait_s = std::chrono::duration<double>(clock_type::now() - wait_start).count();
-            if(task.page_number < 0)
+            if(state == docling::run_state::done)
               {
                 break;
+              }
+            if(state == docling::run_state::fatal)
+              {
+                throw std::runtime_error(task.error_message);
               }
 
             page_result result;
@@ -861,10 +866,10 @@ namespace
             progress.update(++completed);
           }
         // Python drains the same way before it unloads.
-        while(engine->has_tasks())
-          {
-            engine->get_task();
-          }
+        for(auto state = engine->next().first;
+            state == docling::run_state::page or state == docling::run_state::page_error;
+            state = engine->next().first)
+          {}
         engine->unload_document(key);
         run.wall_time_s += std::chrono::duration<double>(clock_type::now() - start).count();
       }

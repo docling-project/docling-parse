@@ -122,10 +122,12 @@ int main(int argc, char* argv[])
 
       engine.load_document_from_bytesio(key, std::as_bytes(std::span(data.data(), data.size())),
                                         std::nullopt, sample);
-      while(engine.has_tasks())
+      engine.start_run(engine.scheduled_run());
+      while(true)
         {
-          auto result = engine.get_task();
-          if(result.page_number < 0) { break; }
+          auto [state, result] = engine.next();
+          if(state == docling::run_state::done) { break; }
+          if(state == docling::run_state::fatal) { throw std::runtime_error(result.error_message); }
           if(not result.success) { ++errors; continue; }
           image_bytes += static_cast<std::int64_t>(result.image_data->size());
           kept.push_back(std::move(result.page));

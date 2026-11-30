@@ -407,15 +407,15 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser, dpdf_run_t** out,
 
     auto run = std::make_unique<dpdf_run>();
     for(auto doc : p.docs) { run->total += p.engine.scheduled_number_of_pages(doc_key(doc)); }
-    p.run_created = true;
     try
       {
-        p.engine.has_tasks(); // starts the workers
+        p.engine.start_run(p.engine.scheduled_run());
       }
     catch(const std::exception& exc)
       {
-        fail(DPDF_ERR_FATAL, exc.what());
+        fail(DPDF_ERR_FATAL, exc.what()); // nothing started: the parser stays usable
       }
+    p.run_created = true;
     retain(parser);
     run->parser = parser;
     *out = run.release();
@@ -444,20 +444,15 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
     *doc = 0;
     *page_number = 0;
 
-    docling::page_decode_result result;
-    try
-      {
-        result = r.parser->engine.get_task();
-      }
-    catch(const std::exception& exc)
+    auto [outcome, result] = r.parser->engine.next();
+    if(outcome == docling::run_state::fatal)
       {
         *state = DPDF_RUN_FATAL;
-        fail(DPDF_ERR_FATAL, exc.what());
+        fail(DPDF_ERR_FATAL, result.error_message);
       }
-
-    if(result.page_number < 0) // the engine's end-of-stream result
+    if(outcome == docling::run_state::done or outcome == docling::run_state::cancelled)
       {
-        *state = DPDF_RUN_DONE;
+        *state = DPDF_RUN_DONE; // this ABI has no cancel; only destruction cancels
         return DPDF_OK;
       }
 

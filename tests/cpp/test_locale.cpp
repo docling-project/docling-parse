@@ -129,9 +129,12 @@ namespace
     const std::string pages = std::to_string(parser.number_of_pages("pdf"));
 
     std::map<int, std::string> results;
-    while(parser.has_tasks())
+    parser.start_run(parser.scheduled_run());
+    while(true)
       {
-        auto result = parser.get_task();
+        auto [state, result] = parser.next();
+        if(state == docling::run_state::done) { break; }
+        require(state != docling::run_state::fatal, result.error_message);
         require(result.success, "page " + std::to_string(result.page_number) + ": " + result.error_message);
         auto json = result.page->get(parser.get_decode_config());
         json.erase("timings");

@@ -46,6 +46,6 @@ def test_iteration_raises_when_a_worker_fails_outside_a_page() -> None:
         list(parser.iterate_results())
     # The fatal state is terminal until the documents are unloaded.
     with pytest.raises(RuntimeError, match=FATAL):
-        parser.get_task()
+        list(parser.iterate_results())
     assert parser.unload(key)
     assert parser.all_scheduled_work_completed()
