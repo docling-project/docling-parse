@@ -179,7 +179,7 @@ namespace
     dpdf_span_t (*span)(const void* item); // span dtypes: the row
   };
 
-  // A span column, built on its first read (b3): concurrent readers race only on the once_flag.
+  // A span column, built on its first read (b3); the once_flag serialises concurrent first reads.
   struct lazy_spans
   {
     std::once_flag once;

@@ -722,9 +722,11 @@ fn conformance_rows() {
     set_resources_dir(asset_dir()).unwrap();
     let rows = rows();
     let mut failures = Vec::new();
+    let mut skipped = 0;
     for row in &rows {
         // 4b.1's rows (content.pdf and the geometry verb) are bound in Rust by 4b.4, which removes this
         if row.file == "content.pdf" || row.verb == "geometry" {
+            skipped += 1;
             continue;
         }
         if let Err(Fail(why)) = run_row(row) {
@@ -734,6 +736,10 @@ fn conformance_rows() {
             ));
         }
     }
-    println!("{} rows, {} failures", rows.len(), failures.len());
+    println!(
+        "{} rows, {skipped} skipped, {} failures",
+        rows.len(),
+        failures.len()
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
