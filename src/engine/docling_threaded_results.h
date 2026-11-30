@@ -4,6 +4,7 @@
 #define ENGINE_DOCLING_THREADED_RESULTS_H
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@ namespace docling
   struct page_task_result
   {
     std::string doc_key;
+    std::uint32_t request = 0; // index into the run's requests
     int page_number = 0;
     bool success = false;
     std::string error_message;

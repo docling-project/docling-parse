@@ -152,6 +152,8 @@ namespace docling
     // exists or no thread could be started (then nothing was started).
     void start_run(std::vector<run_request> requests);
     bool has_run() const;
+    // True when the run can deliver nothing more (done, cancelled or fatal), or no run exists.
+    bool run_is_terminal() const;
     // One request per loaded document with its load-time page selection.
     std::vector<run_request> scheduled_run() const;
     // Blocks for the next result or the end; a fatal run carries its cause in error_message.
@@ -197,6 +199,11 @@ namespace docling
 
     void maybe_release_native_memory();
     std::optional<std::pair<const run_request*, int>> take_task();
+    // The index of a request take_task() returned (the result's `request`).
+    std::uint32_t request_index(const run_request* request) const
+    {
+      return static_cast<std::uint32_t>(request - run_requests.data());
+    }
     void publish_result(ResultType result);
     void shutdown_workers();
 
@@ -853,6 +860,13 @@ namespace docling
   {
     std::lock_guard<std::mutex> lock(queue_mutex);
     return started;
+  }
+
+  template<typename Derived, typename ResultType>
+  bool docling_threaded_base<Derived, ResultType>::run_is_terminal() const
+  {
+    std::lock_guard<std::mutex> lock(queue_mutex);
+    return tasks_remaining == 0;
   }
 
   template<typename Derived, typename ResultType>

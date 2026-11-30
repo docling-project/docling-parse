@@ -44,6 +44,7 @@ namespace docling
 
         page_decode_result result;
         result.doc_key = doc_key;
+        result.request = request_index(request);
         result.page_number = page_number;
 
         try
