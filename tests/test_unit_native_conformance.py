@@ -832,7 +832,8 @@ print(f"{woke:.3f}")
 
 @pytest.mark.parametrize("how", ["cancel", "close"])
 def test_cancel_and_close_wake_next(how: str) -> None:
-    # Bite: cancel or close behind the call mutex would wait for the slow page (> 1 s).
+    # Bite: cancel behind the call mutex (or close without cancelling first) waits for
+    # next(), which then returns the slow page instead of None.
     start = time.monotonic()
     out = subprocess.run(
         [sys.executable, "-c", _CANCEL_CHILD, how],
