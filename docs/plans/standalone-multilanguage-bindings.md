@@ -97,7 +97,7 @@ public:
     bool is_renderable() const;
 
     CellTable cells(CellKind) const;             // CHAR | WORD | LINE: columns + per-row views
-    ShapeTable shapes() const;                   // per painted path: points (flat + offsets), bounds, line width, colours
+    ShapeTable shapes() const;                   // per painted path: points (per-row spans, L70), bounds, graphics state
     ImageTable images() const;                   // bitmap placements and metadata (always)
     std::vector<EncodedImage> encoded_images() const;   // needs keep_image_bytes, else missing_content
     WidgetTable widgets() const;  LinkTable hyperlinks() const;  AnnotationTable annotations() const;
