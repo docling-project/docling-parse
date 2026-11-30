@@ -14,7 +14,7 @@ memory copies and serialization in the data objects** (user directives U1, U2, U
 
 ## Current state (2026-11-30)
 
-- `main` at `1b346a6` or later, tree clean, nothing pushed; CI has **never run** (Q16), so every "CI" exit was
+- `main` at `a68b8c3` or later, tree clean, nothing pushed; CI has **never run** (Q16), so every "CI" exit was
   approximated locally (macOS arm64, arm64 Linux containers, a Windows ARM64 VM over SSH; plan §13.5, L26).
 - Steps 0, 1a–1b, 2a–2e, 3a–3c are **approved**. Step **4a** (parser slice and Rust start) is in progress:
   scoping done (`review/step4a-scoping.md`, decisions L60), sub-step **4a.1 done** (`91f5cc4..1c9d7fe`: typed engine
