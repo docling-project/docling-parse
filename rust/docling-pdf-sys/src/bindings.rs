@@ -29,6 +29,17 @@ pub const DPDF_TABLE_CHAR_CELLS: i32 = 1;
 pub const DPDF_TABLE_WORD_CELLS: i32 = 2;
 pub const DPDF_TABLE_LINE_CELLS: i32 = 3;
 pub const DPDF_TABLE_SHAPES: i32 = 4;
+pub const DPDF_TABLE_IMAGES: i32 = 5;
+pub const DPDF_TABLE_WIDGETS: i32 = 6;
+pub const DPDF_TABLE_HYPERLINKS: i32 = 7;
+pub const DPDF_TABLE_TIMINGS: i32 = 8;
+pub const DPDF_BOX_MEDIA: i32 = 1;
+pub const DPDF_BOX_CROP: i32 = 2;
+pub const DPDF_BOX_BLEED: i32 = 3;
+pub const DPDF_BOX_TRIM: i32 = 4;
+pub const DPDF_BOX_ART: i32 = 5;
+pub const DPDF_TEXT_PLAIN: i32 = 1;
+pub const DPDF_TEXT_LAYOUT: i32 = 2;
 pub const DPDF_DTYPE_F64: i32 = 1;
 pub const DPDF_DTYPE_I32: i32 = 2;
 pub const DPDF_DTYPE_U8: i32 = 3;
@@ -348,6 +359,90 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_request_set_keep_shapes(
+        request: *mut dpdf_request_t,
+        keep: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_keep_bitmaps(
+        request: *mut dpdf_request_t,
+        keep: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_keep_clips(
+        request: *mut dpdf_request_t,
+        keep: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_keep_char_cells(
+        request: *mut dpdf_request_t,
+        keep: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_create_word_cells(
+        request: *mut dpdf_request_t,
+        create: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_create_line_cells(
+        request: *mut dpdf_request_t,
+        create: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_keep_glyphs(
+        request: *mut dpdf_request_t,
+        keep: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_char_normalization(
+        request: *mut dpdf_request_t,
+        normalize: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_apply_actual_text(
+        request: *mut dpdf_request_t,
+        apply: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_remove_duplicate_cells(
+        request: *mut dpdf_request_t,
+        remove: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_page_boundary(
+        request: *mut dpdf_request_t,
+        box_: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_min_visible_clip_extent(
+        request: *mut dpdf_request_t,
+        extent: f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_request_release(request: *mut dpdf_request_t);
 }
 extern "C" {
@@ -395,6 +490,30 @@ extern "C" {
     pub fn dpdf_page_is_renderable(page: *const dpdf_page_t, renderable: *mut bool) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_page_box(
+        page: *const dpdf_page_t,
+        box_: i32,
+        x0: *mut f64,
+        y0: *mut f64,
+        x1: *mut f64,
+        y1: *mut f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_size(
+        page: *const dpdf_page_t,
+        width: *mut f64,
+        height: *mut f64,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_rotation(page: *const dpdf_page_t, degrees: *mut i32) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_user_unit(page: *const dpdf_page_t, user_unit: *mut f64) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_page_table(
         page: *const dpdf_page_t,
         kind: i32,
@@ -419,6 +538,32 @@ extern "C" {
         y1: f64,
         content_mask: u32,
         out: *mut bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_text(
+        page: *const dpdf_page_t,
+        mode: i32,
+        out: *mut dpdf_span_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_shape_lines(
+        page: *const dpdf_page_t,
+        horizontal: bool,
+        vertical: bool,
+        tolerance: f64,
+        out: *mut *mut dpdf_table_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_connected_shape_bounds(
+        page: *const dpdf_page_t,
+        tolerance: f64,
+        out: *mut *mut dpdf_table_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
