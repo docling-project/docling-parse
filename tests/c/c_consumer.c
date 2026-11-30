@@ -21,6 +21,7 @@
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define MAX_PAGES 8
+#define MAX_RESULTS 32
 
 typedef struct {
     int line;
@@ -223,6 +224,19 @@ static void close_doc(doc_t* d)
     memset(d, 0, sizeof *d);
 }
 
+/* A run of one request for every page of `doc`. */
+static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool renderable, dpdf_run_t** run)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_request_t* request = NULL;
+    int started = ok(r, dpdf_request_create(doc, &request, &err), &err, "request_create") &&
+                  ok(r, dpdf_request_set_renderable(request, renderable, &err), &err, "set_renderable") &&
+                  ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)&request, 1, run, &err), &err,
+                     "run_create");
+    dpdf_request_release(request);
+    return started;
+}
+
 static int open_doc(const row_t* r, int32_t threads, bool renderable, doc_t* d)
 {
     char path[2048];
@@ -230,9 +244,9 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, doc_t* d)
     memset(d, 0, sizeof *d);
     fixture_path(r, path, sizeof path);
     if (!ok(r, dpdf_source_from_file(path, NULL, &d->source, &err), &err, "source_from_file") ||
-        !ok(r, dpdf_parser_create(threads, 4, renderable, &d->parser, &err), &err, "parser_create") ||
+        !ok(r, dpdf_parser_create(threads, 4, &d->parser, &err), &err, "parser_create") ||
         !ok(r, dpdf_parser_load(d->parser, d->source, &d->doc, &err), &err, "parser_load") ||
-        !ok(r, dpdf_run_create(d->parser, &d->run, &err), &err, "run_create") ||
+        !start_all(r, d->parser, d->doc, renderable, &d->run) ||
         !ok(r, dpdf_run_total(d->run, &d->total), NULL, "run_total")) {
         close_doc(d);
         return 0;
@@ -293,6 +307,450 @@ static const void* row_at(const dpdf_column_t* col, int64_t i)
     return (const char*)col->data + i * col->stride;
 }
 
+/* ---- requests and runs (4a.2) ------------------------------------------- */
+
+/* A request for `doc` from the selection tokens args[at..end): all | range a b | pages a b ...
+   Returns the first failing status (*out NULL then). */
+static dpdf_status make_request(const row_t* r, int at, int end, uint64_t doc, bool renderable,
+                                dpdf_request_t** out, dpdf_error_t** err)
+{
+    dpdf_status s = dpdf_request_create(doc, out, err);
+    if (s == DPDF_OK && at < end && strcmp(r->args[at], "range") == 0) {
+        s = dpdf_request_set_range(*out, (int32_t)r->argn[at + 1], (int32_t)r->argn[at + 2], err);
+    } else if (s == DPDF_OK && at < end && strcmp(r->args[at], "pages") == 0) {
+        int32_t pages[MAX_TOKENS];
+        int i;
+        for (i = at + 1; i < end; ++i) {
+            pages[i - at - 1] = (int32_t)r->argn[i];
+        }
+        s = dpdf_request_set_pages(*out, pages, (size_t)(end - at - 1), err);
+    }
+    if (s == DPDF_OK) {
+        s = dpdf_request_set_renderable(*out, renderable, err);
+    }
+    if (s != DPDF_OK) {
+        dpdf_request_release(*out);
+        *out = NULL;
+    }
+    return s;
+}
+
+/* A run over requests made from the args, split at "/"; the first failing status. */
+static dpdf_status start_run(const row_t* r, dpdf_parser_t* parser, uint64_t doc, dpdf_run_t** run,
+                             dpdf_error_t** err)
+{
+    dpdf_request_t* requests[4] = {NULL, NULL, NULL, NULL};
+    dpdf_status s = DPDF_OK;
+    int n = 0, at = 0, i;
+    while (s == DPDF_OK && at < r->nargs && n < 4) {
+        int end = at;
+        while (end < r->nargs && strcmp(r->args[end], "/") != 0) {
+            ++end;
+        }
+        s = make_request(r, at, end, doc, false, &requests[n++], err);
+        at = end + 1;
+    }
+    if (s == DPDF_OK) {
+        s = dpdf_run_create(parser, (const dpdf_request_t* const*)requests, (size_t)n, run, err);
+    }
+    for (i = 0; i < n; ++i) {
+        dpdf_request_release(requests[i]);
+    }
+    return s;
+}
+
+/* A parser with `path` loaded once; the row file when path is NULL. */
+static int open_parser(const row_t* r, int32_t threads, int32_t pending, dpdf_source_t** source,
+                       dpdf_parser_t** parser, uint64_t* doc)
+{
+    char path[2048];
+    dpdf_error_t* err = NULL;
+    fixture_path(r, path, sizeof path);
+    *source = NULL;
+    *parser = NULL;
+    if (ok(r, dpdf_source_from_file(path, NULL, source, &err), &err, "source_from_file") &&
+        ok(r, dpdf_parser_create(threads, pending, parser, &err), &err, "parser_create") &&
+        ok(r, dpdf_parser_load(*parser, *source, doc, &err), &err, "parser_load")) {
+        return 1;
+    }
+    dpdf_parser_release(*parser);
+    dpdf_source_release(*source);
+    return 0;
+}
+
+static int cmp_int(const void* a, const void* b)
+{
+    return *(const int32_t*)a - *(const int32_t*)b;
+}
+
+/* Reads `run` to its end: the pages' numbers (sorted, L62: no order is promised) and the last
+   state. Every result must name `doc` (0 = any) and match its page. */
+static int32_t drain(const row_t* r, dpdf_run_t* run, uint64_t doc, int32_t* pages, int* n)
+{
+    *n = 0;
+    for (;;) {
+        int32_t state = 0, page_number = 0, number = 0;
+        uint64_t got = 0;
+        dpdf_page_t* page = NULL;
+        dpdf_error_t* err = NULL;
+        dpdf_status s = dpdf_run_next(run, &state, &got, &page_number, &page, &err);
+        if (s != DPDF_OK || state != DPDF_RUN_PAGE) {
+            dpdf_error_release(err);
+            qsort(pages, (size_t)*n, sizeof *pages, cmp_int);
+            return s == DPDF_OK ? state : DPDF_RUN_FATAL;
+        }
+        if ((doc != 0 && got != doc) || dpdf_page_number(page, &number) != DPDF_OK || number != page_number ||
+            *n == MAX_RESULTS) {
+            row_fail(r, "unexpected run result");
+        } else {
+            pages[(*n)++] = page_number;
+        }
+        dpdf_page_release(page);
+    }
+}
+
+static const char* state_name(int32_t state)
+{
+    switch (state) {
+    case DPDF_RUN_PAGE: return "page";
+    case DPDF_RUN_PAGE_ERROR: return "page_error";
+    case DPDF_RUN_DONE: return "done";
+    case DPDF_RUN_FATAL: return "fatal";
+    case DPDF_RUN_CANCELLED: return "cancelled";
+    default: return "?";
+    }
+}
+
+static void expect_state(const row_t* r, int32_t got, const char* want)
+{
+    char msg[128];
+    if (strcmp(state_name(got), want) != 0) {
+        snprintf(msg, sizeof msg, "state %s, expected %s", state_name(got), want);
+        row_fail(r, msg);
+    }
+}
+
+/* The sorted pages against the expected numbers from exp[from]. */
+static void expect_pages(const row_t* r, const int32_t* pages, int n, int from)
+{
+    int i;
+    if (n != r->nexp - from) {
+        row_fail(r, "page count of the run");
+        return;
+    }
+    for (i = 0; i < n; ++i) {
+        expect_near(r, pages[i], r->expn[from + i], 0);
+    }
+}
+
+/* Records delivered to the log callback, by level. */
+static int log_counts[4];
+static void count_log(void* user_data, int32_t level, const char* message)
+{
+    (void)user_data;
+    (void)message;
+    if (level >= DPDF_LOG_INFO && level <= DPDF_LOG_FATAL) {
+        ++log_counts[level];
+    }
+}
+
+/* The page count of the row's file through dpdf_page_count (the log rows' trigger). */
+static dpdf_status count_pages(const row_t* r, const char* password, int32_t* count, dpdf_error_t** err)
+{
+    char path[2048];
+    dpdf_source_t* source = NULL;
+    dpdf_status s;
+    fixture_path(r, path, sizeof path);
+    s = dpdf_source_from_file(path, password, &source, err);
+    if (s == DPDF_OK) {
+        s = dpdf_page_count(source, count, err);
+    }
+    dpdf_source_release(source);
+    return s;
+}
+
+/* The verbs of the request/run contract; 0 when `v` is none of them. */
+static int run_contract_row(const row_t* r)
+{
+    const char* v = r->verb;
+    dpdf_source_t* source = NULL;
+    dpdf_parser_t* parser = NULL;
+    dpdf_run_t* run = NULL;
+    dpdf_run_t* second = NULL;
+    dpdf_error_t* err = NULL;
+    uint64_t doc = 0;
+    int32_t pages[MAX_RESULTS];
+    int n = 0;
+
+    if (strcmp(v, "page_count_source") == 0) {
+        int32_t count = 0;
+        dpdf_status s = count_pages(r, r->nargs ? r->args[0] : NULL, &count, &err);
+        if (r->exp[0][0] >= '0' && r->exp[0][0] <= '9') {
+            if (ok(r, s, &err, "page_count")) {
+                expect_near(r, count, r->expn[0], 0);
+            }
+        } else {
+            expect_status(r, s, &err);
+        }
+        return 1;
+    }
+    if (strcmp(v, "log_callback") == 0) {
+        int32_t count = 0;
+        memset(log_counts, 0, sizeof log_counts);
+        if (ok(r, dpdf_set_log_level(DPDF_LOG_ERROR, &err), &err, "set_log_level") &&
+            ok(r, dpdf_set_log_callback(count_log, NULL, &err), &err, "set_log_callback")) {
+            count_pages(r, NULL, &count, &err); /* fails: the error is logged */
+            dpdf_error_release(err);
+            err = NULL;
+            if (log_counts[DPDF_LOG_ERROR] < 1 || log_counts[DPDF_LOG_INFO] + log_counts[DPDF_LOG_WARNING] != 0) {
+                row_fail(r, "the callback did not get exactly the records at the level");
+            }
+            ok(r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
+            ok(r, dpdf_set_log_level(DPDF_LOG_FATAL, &err), &err, "set_log_level"); /* no stderr noise */
+            memset(log_counts, 0, sizeof log_counts);
+            count_pages(r, NULL, &count, &err);
+            dpdf_error_release(err);
+            err = NULL;
+            if (log_counts[DPDF_LOG_ERROR] != 0) {
+                row_fail(r, "a record after the callback was unset");
+            }
+        }
+        ok(r, dpdf_set_log_level(DPDF_LOG_FATAL, &err), &err, "set_log_level");
+        return 1;
+    }
+    if (strcmp(v, "select") != 0 && strcmp(v, "select_error") != 0 && strcmp(v, "overlap") != 0 &&
+        strcmp(v, "request_renderable") != 0 && strcmp(v, "second_run") != 0 &&
+        strcmp(v, "load_during_run") != 0 && strcmp(v, "detached") != 0 && strcmp(v, "cancel_document") != 0 &&
+        strcmp(v, "cancel_run") != 0 && strcmp(v, "unload") != 0 && strcmp(v, "view_after_unload") != 0 &&
+        strcmp(v, "page_error") != 0) {
+        return 0;
+    }
+    /* one worker and one pending result keep a run running until the rows consume it */
+    if (!open_parser(r, 1, 1, &source, &parser, &doc)) {
+        return 1;
+    }
+
+    if (strcmp(v, "select") == 0) {
+        int64_t total = -1;
+        if (ok(r, start_run(r, parser, doc, &run, &err), &err, "run_create") &&
+            ok(r, dpdf_run_total(run, &total), NULL, "run_total")) {
+            expect_state(r, drain(r, run, doc, pages, &n), "done");
+            expect_pages(r, pages, n, 0);
+            expect_near(r, (double)total, r->nexp, 0);
+        }
+    } else if (strcmp(v, "select_error") == 0 || strcmp(v, "overlap") == 0) {
+        expect_status(r, start_run(r, parser, doc, &run, &err), &err);
+    } else if (strcmp(v, "request_renderable") == 0) {
+        /* two requests on one document: only the renderable one's page renders */
+        dpdf_request_t* q[2] = {NULL, NULL};
+        int i;
+        for (i = 0; i < 2; ++i) {
+            if (ok(r, dpdf_request_create(doc, &q[i], &err), &err, "request_create")) {
+                int32_t page = (int32_t)r->argn[i];
+                ok(r, dpdf_request_set_pages(q[i], &page, 1, &err), &err, "set_pages");
+                ok(r, dpdf_request_set_renderable(q[i], i == 0, &err), &err, "set_renderable");
+            }
+        }
+        if (ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)q, 2, &run, &err), &err, "run_create")) {
+            for (i = 0; i < 2; ++i) {
+                int32_t state = 0, page_number = 0;
+                uint64_t got = 0;
+                dpdf_page_t* page = NULL;
+                dpdf_image_t* image = NULL;
+                bool renderable = false;
+                if (ok(r, dpdf_run_next(run, &state, &got, &page_number, &page, &err), &err, "run_next") &&
+                    state == DPDF_RUN_PAGE) {
+                    int which = page_number == (int32_t)r->argn[0] ? 0 : 1;
+                    dpdf_status s = dpdf_page_render(page, 1.0, &image, &err);
+                    dpdf_page_is_renderable(page, &renderable);
+                    if (renderable != (which == 0) || strcmp(status_name(s), r->exp[which]) != 0) {
+                        row_fail(r, "renderable is not the request's");
+                    }
+                    dpdf_error_release(err);
+                    err = NULL;
+                } else {
+                    row_fail(r, "expected a page");
+                }
+                dpdf_image_release(image);
+                dpdf_page_release(page);
+            }
+        }
+        dpdf_request_release(q[0]);
+        dpdf_request_release(q[1]);
+    } else if (strcmp(v, "second_run") == 0) {
+        if (start_all(r, parser, doc, false, &run)) {
+            if (strcmp(r->args[0], "running") == 0) {
+                /* a second run while the first can still deliver */
+                {
+                    dpdf_status s;
+                    dpdf_request_t* q = NULL;
+                    ok(r, dpdf_request_create(doc, &q, &err), &err, "request_create");
+                    s = dpdf_run_create(parser, (const dpdf_request_t* const*)&q, 1, &second, &err);
+                    dpdf_request_release(q);
+                    expect_status(r, s, &err);
+                }
+            } else {
+                /* after DONE: load between runs, then a retry run over both documents */
+                uint64_t doc2 = 0;
+                dpdf_request_t* q[2] = {NULL, NULL};
+                expect_state(r, drain(r, run, doc, pages, &n), "done");
+                if (ok(r, dpdf_parser_load(parser, source, &doc2, &err), &err, "load between runs") &&
+                    ok(r, dpdf_request_create(doc, &q[0], &err), &err, "request_create") &&
+                    ok(r, dpdf_request_create(doc2, &q[1], &err), &err, "request_create") &&
+                    ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)q, 2, &second, &err), &err,
+                       "second run")) {
+                    expect_state(r, drain(r, second, 0, pages, &n), "done");
+                    expect_pages(r, pages, n, 0);
+                }
+                dpdf_request_release(q[0]);
+                dpdf_request_release(q[1]);
+            }
+        }
+    } else if (strcmp(v, "load_during_run") == 0) {
+        uint64_t doc2 = 0;
+        if (start_all(r, parser, doc, false, &run)) {
+            expect_status(r, dpdf_parser_load(parser, source, &doc2, &err), &err);
+        }
+    } else if (strcmp(v, "detached") == 0) {
+        /* L62: a new run detaches the finished one; the old handle cannot touch the new run */
+        int cancelled = strcmp(r->args[0], "next") == 0;
+        if (start_all(r, parser, doc, false, &run)) {
+            if (cancelled) {
+                ok(r, dpdf_run_cancel(run, &err), &err, "cancel");
+            }
+            expect_state(r, drain(r, run, doc, pages, &n), cancelled ? "cancelled" : "done");
+            if (start_all(r, parser, doc, false, &second)) {
+                if (cancelled) {
+                    int32_t state = 0, page_number = 0;
+                    uint64_t got = 0;
+                    dpdf_page_t* page = NULL;
+                    ok(r, dpdf_run_next(run, &state, &got, &page_number, &page, &err), &err, "old next");
+                    expect_state(r, state, r->exp[0]);
+                } else if (strcmp(r->args[0], "cancel") == 0) {
+                    ok(r, dpdf_run_cancel(run, &err), &err, "old cancel");
+                    ok(r, dpdf_run_cancel_document(run, doc, &err), &err, "old cancel_document");
+                } else {
+                    dpdf_run_release(run);
+                    run = NULL;
+                }
+                expect_state(r, drain(r, second, doc, pages, &n), "done");
+                expect_pages(r, pages, n, cancelled);
+            }
+        }
+    } else if (strcmp(v, "cancel_document") == 0) {
+        /* two documents; one is cancelled before the first next: only the other's pages */
+        uint64_t doc2 = 0;
+        dpdf_request_t* q[2] = {NULL, NULL};
+        if (ok(r, dpdf_parser_load(parser, source, &doc2, &err), &err, "parser_load") &&
+            ok(r, dpdf_request_create(doc, &q[0], &err), &err, "request_create") &&
+            ok(r, dpdf_request_create(doc2, &q[1], &err), &err, "request_create") &&
+            ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)q, 2, &run, &err), &err, "run_create") &&
+            ok(r, dpdf_run_cancel_document(run, doc, &err), &err, "cancel_document") &&
+            ok(r, dpdf_run_cancel_document(run, doc, &err), &err, "repeated") &&
+            ok(r, dpdf_run_cancel_document(run, 999, &err), &err, "unknown document")) {
+            expect_state(r, drain(r, run, doc2, pages, &n), "done");
+            expect_pages(r, pages, n, 0);
+        }
+        dpdf_request_release(q[0]);
+        dpdf_request_release(q[1]);
+    } else if (strcmp(v, "cancel_run") == 0) {
+        if (start_all(r, parser, doc, false, &run) &&
+            ok(r, dpdf_run_cancel(run, &err), &err, "cancel") && ok(r, dpdf_run_cancel(run, &err), &err, "repeated")) {
+            expect_state(r, drain(r, run, doc, pages, &n), r->exp[0]);
+            expect_state(r, drain(r, run, doc, pages, &n), r->exp[0]);
+            ok(r, dpdf_run_cancel(run, &err), &err, "after the end");
+            if (n != 0) {
+                row_fail(r, "a page after cancel");
+            }
+        }
+    } else if (strcmp(v, "unload") == 0) {
+        int32_t count = 0;
+        if (start_all(r, parser, doc, false, &run)) {
+            if (strcmp(r->args[0], "done") == 0) {
+                expect_state(r, drain(r, run, doc, pages, &n), "done");
+                expect_status(r, dpdf_parser_unload(parser, doc, &err), &err);
+                if (dpdf_parser_page_count(parser, doc, &count, &err) != DPDF_ERR_INVALID_ARGUMENT ||
+                    dpdf_parser_unload(parser, doc, NULL) != DPDF_ERR_INVALID_ARGUMENT) {
+                    row_fail(r, "the document is still loaded");
+                }
+            } else {
+                /* pages outstanding; cancel, then unload (Docling's order) */
+                expect_status(r, dpdf_parser_unload(parser, doc, &err), &err);
+                ok(r, dpdf_run_cancel(run, &err), &err, "cancel");
+                ok(r, dpdf_parser_unload(parser, doc, &err), &err, "unload after cancel");
+            }
+            dpdf_error_release(err);
+        }
+    } else if (strcmp(v, "view_after_unload") == 0) {
+        /* a page taken before its document is unloaded still gives its tables */
+        int32_t state = 0, page_number = 0;
+        uint64_t got = 0;
+        dpdf_page_t* page = NULL;
+        dpdf_request_t* q = NULL;
+        int32_t want = (int32_t)r->argn[0];
+        if (ok(r, dpdf_request_create(doc, &q, &err), &err, "request_create") &&
+            ok(r, dpdf_request_set_pages(q, &want, 1, &err), &err, "set_pages") &&
+            ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)&q, 1, &run, &err), &err, "run_create") &&
+            ok(r, dpdf_run_next(run, &state, &got, &page_number, &page, &err), &err, "run_next") && page != NULL) {
+            dpdf_table_t* table = NULL;
+            dpdf_column_t col, text;
+            expect_state(r, drain(r, run, doc, pages, &n), "done");
+            if (ok(r, dpdf_parser_unload(parser, doc, &err), &err, "unload") &&
+                ok(r, dpdf_page_table(page, table_kind(r->args[1]), &table, &err), &err, "page_table") &&
+                column_of(r, table, r->args[2], &col) && column_of(r, table, "text", &text)) {
+                const dpdf_span_t* span = (const dpdf_span_t*)row_at(&text, 0);
+                expect_near(r, *(const double*)row_at(&col, 0), r->expn[0], r->tol);
+                if (span->length != (int64_t)strlen(r->exp[1]) ||
+                    memcmp(span->data, r->exp[1], (size_t)span->length) != 0) {
+                    row_fail(r, "text after unload");
+                }
+            }
+            dpdf_table_release(table);
+        }
+        dpdf_page_release(page);
+        dpdf_request_release(q);
+    } else if (strcmp(v, "page_error") == 0) {
+        /* the run goes on past a failed page; its error names the 1-based page */
+        int errors = 0;
+        if (start_all(r, parser, doc, false, &run)) {
+            for (;;) {
+                int32_t state = 0, page_number = 0;
+                uint64_t got = 0;
+                dpdf_page_t* page = NULL;
+                char needle[32];
+                bool has_page = false;
+                int32_t error_page = 0;
+                if (!ok(r, dpdf_run_next(run, &state, &got, &page_number, &page, &err), &err, "run_next") ||
+                    state == DPDF_RUN_DONE) {
+                    break;
+                }
+                dpdf_page_release(page);
+                if (state != DPDF_RUN_PAGE_ERROR) {
+                    continue;
+                }
+                ++errors;
+                snprintf(needle, sizeof needle, "page %d", (int)r->argn[0]);
+                dpdf_error_page_number(err, &has_page, &error_page);
+                if (page_number != (int32_t)r->argn[0] || !has_page || error_page != page_number ||
+                    strcmp(status_name(dpdf_error_category(err)), r->exp[0]) != 0 ||
+                    strstr(dpdf_error_message(err), needle) == NULL) {
+                    row_fail(r, "page error");
+                }
+                dpdf_error_release(err);
+                err = NULL;
+            }
+            if (errors != 1) {
+                row_fail(r, "expected one page error");
+            }
+        }
+    }
+    dpdf_run_release(second);
+    dpdf_run_release(run);
+    dpdf_parser_release(parser);
+    dpdf_source_release(source);
+    return 1;
+}
+
 /* ---- verbs -------------------------------------------------------------- */
 
 static void run_row(const row_t* r)
@@ -316,7 +774,7 @@ static void run_row(const row_t* r)
         dpdf_parser_t* parser = NULL;
         if (strcmp(r->args[0], "late") == 0) {
             /* after a parser exists, even the right folder is refused */
-            if (!ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create")) {
+            if (!ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create")) {
                 return;
             }
             dpdf_parser_release(parser);
@@ -329,12 +787,15 @@ static void run_row(const row_t* r)
     }
     if (strcmp(v, "parser_create") == 0) {
         dpdf_parser_t* parser = NULL;
-        dpdf_status s = dpdf_parser_create((int32_t)r->argn[0], (int32_t)r->argn[1], false, &parser, &err);
+        dpdf_status s = dpdf_parser_create((int32_t)r->argn[0], (int32_t)r->argn[1], &parser, &err);
         if ((s == DPDF_OK) != (parser != NULL)) {
             row_fail(r, "out handle does not match the status");
         }
         dpdf_parser_release(parser);
         expect_status(r, s, &err);
+        return;
+    }
+    if (run_contract_row(r)) {
         return;
     }
     if (strcmp(v, "load_error") == 0) {
@@ -343,8 +804,9 @@ static void run_row(const row_t* r)
         dpdf_parser_t* parser = NULL;
         uint64_t doc = 0;
         fixture_path(r, path, sizeof path);
-        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create")) {
+        if (ok(r, dpdf_source_from_file(path, r->nargs ? r->args[0] : NULL, &source, &err), &err,
+               "source_from_file") &&
+            ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create")) {
             expect_status(r, dpdf_parser_load(parser, source, &doc, &err), &err);
         }
         dpdf_parser_release(parser);
@@ -359,7 +821,7 @@ static void run_row(const row_t* r)
         int32_t count = 0;
         fixture_path(r, path, sizeof path);
         if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create") &&
+            ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create") &&
             ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
             ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
             expect_near(r, count, r->expn[0], 0);
@@ -388,7 +850,7 @@ static void run_row(const row_t* r)
         fclose(f);
         if (ok(r, dpdf_source_from_bytes(buffer, size, NULL, &source, &err), &err, "source_from_bytes")) {
             memset(buffer, 0, size);
-            if (ok(r, dpdf_parser_create(1, 1, false, &parser, &err), &err, "parser_create") &&
+            if (ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create") &&
                 ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
                 ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
                 expect_near(r, count, r->expn[0], 0);
@@ -412,6 +874,7 @@ static void run_row(const row_t* r)
         expect_near(r, (double)d.total, r->expn[0], 0);
     } else if (strcmp(v, "run_order") == 0) {
         int i;
+        qsort(d.order, (size_t)d.npages, sizeof d.order[0], cmp_int); /* no order is promised (L62) */
         if (d.npages != r->nexp) {
             row_fail(r, "page count of the run");
         }
@@ -566,6 +1029,33 @@ static void run_row(const row_t* r)
     close_doc(&d);
 }
 
+/* A2 (L60): before any dpdf_set_log_level the level is ERROR: an INFO record is not delivered,
+   an ERROR record is. */
+static void default_level_case(void)
+{
+    row_t r;
+    int32_t count = 0;
+    dpdf_error_t* err = NULL;
+    memset(&r, 0, sizeof r);
+    snprintf(r.verb, sizeof r.verb, "default log level");
+    if (!ok(&r, dpdf_set_log_callback(count_log, NULL, &err), &err, "set_log_callback")) {
+        return;
+    }
+    snprintf(r.file, sizeof r.file, "slice.pdf"); /* the load logs at INFO */
+    ok(&r, count_pages(&r, NULL, &count, &err), &err, "page_count");
+    if (log_counts[DPDF_LOG_INFO] != 0) {
+        row_fail(&r, "an INFO record at the default level");
+    }
+    snprintf(r.file, sizeof r.file, "not_a_pdf.bin");
+    count_pages(&r, NULL, &count, &err);
+    dpdf_error_release(err);
+    err = NULL;
+    if (log_counts[DPDF_LOG_ERROR] < 1) {
+        row_fail(&r, "no ERROR record at the default level");
+    }
+    ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
+}
+
 int main(int argc, char** argv)
 {
     char fixture[2048];
@@ -593,6 +1083,7 @@ int main(int argc, char** argv)
         snprintf(saved_locale, sizeof saved_locale, "%s", name);
     }
 
+    default_level_case();
     if (dpdf_set_log_level(DPDF_LOG_FATAL, &err) != DPDF_OK ||
         dpdf_set_resources_dir(asset_dir, &err) != DPDF_OK) {
         fprintf(stderr, "setup failed: %s\n", err ? dpdf_error_message(err) : "");

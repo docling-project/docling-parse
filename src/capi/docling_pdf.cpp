@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -97,24 +99,66 @@ struct dpdf_source : refcounted
   std::optional<std::string> password;
 };
 
+struct dpdf_run;
+
 struct dpdf_parser : refcounted
 {
-  dpdf_parser(int threads, int max_pending_results, pdflib::decode_config config, bool renderable):
-    engine(std::nullopt, threads, max_pending_results, config), renderable(renderable) {}
+  dpdf_parser(int threads, int max_pending_results):
+    engine(std::nullopt, threads, max_pending_results, pdflib::decode_config{})
+  {
+    pdflib::decode_config config;
+    parse_only = std::make_shared<const pdflib::decode_config>(config);
+    config.extract_font_programs = true;
+    renderable = std::make_shared<const pdflib::decode_config>(config);
+  }
 
   docling::docling_threaded_parser engine;
-  bool renderable;
+  std::shared_ptr<const pdflib::decode_config> parse_only, renderable;
+
+  // The bookkeeping below: a run's last release may come from any thread and ends the run.
+  mutable std::mutex mutex;
   std::uint64_t next_doc = 1;
   std::vector<std::uint64_t> docs;
-  bool run_created = false;
+  dpdf_run* active = nullptr; // the attached run (not retained); NULL once it is detached or gone
+};
+
+struct dpdf_request
+{
+  std::uint64_t doc = 0;
+  enum class selection { all, range, pages } kind = selection::all;
+  std::int32_t first = 0, last = 0;
+  std::vector<std::int32_t> pages;
+  bool renderable = false;
 };
 
 struct dpdf_run : refcounted
 {
-  dpdf_parser* parser = nullptr; // retained
+  dpdf_parser* parser = nullptr; // retained; NULL until the run started
   std::int64_t total = 0;
+  std::vector<std::uint64_t> docs; // the documents its requests name
+  std::vector<bool> renderable;    // by request index (the engine result's `request`)
+  // Set when a later run or a load detached this one: what next() keeps returning.
+  docling::run_state final_state = docling::run_state::done;
+  std::string fatal_message;
 
-  ~dpdf_run() { release(parser); }
+  ~dpdf_run()
+  {
+    if(parser == nullptr) { return; }
+    try
+      {
+        std::lock_guard<std::mutex> guard(parser->mutex);
+        if(parser->active == this)
+          {
+            parser->active = nullptr;
+            parser->engine.end_run(); // cancel, wake, join: the parser takes a new run
+          }
+      }
+    catch(...)
+      {
+        // end_run throws only while an unload joins, which an attached run rules out
+      }
+    release(parser);
+  }
 };
 
 struct dpdf_page : refcounted
@@ -208,6 +252,100 @@ namespace
       }
     return false;
   }
+
+  // The parser's mutex is held. Detaches a terminal attached run: it keeps its terminal state,
+  // and the engine is reset for a new run or a load. False while the attached run is running.
+  bool detach_terminal_run(dpdf_parser& p)
+  {
+    if(p.active == nullptr) { return true; }
+    if(not p.engine.run_is_terminal()) { return false; }
+    auto [state, result] = p.engine.next(); // terminal: returns at once
+    p.active->final_state = state;
+    p.active->fatal_message = std::move(result.error_message);
+    p.active = nullptr;
+    p.engine.end_run(); // already claimed pages finish first
+    return true;
+  }
+
+  bool has_doc(const dpdf_parser& p, std::uint64_t doc)
+  {
+    return std::find(p.docs.begin(), p.docs.end(), doc) != p.docs.end();
+  }
+
+  // The request's 0-based pages in a document of `count` pages.
+  std::vector<int> resolve(const dpdf_request& q, int count)
+  {
+    std::vector<int> pages;
+    switch(q.kind)
+      {
+      case dpdf_request::selection::all:
+        for(int i = 0; i < count; ++i) { pages.push_back(i); }
+        break;
+      case dpdf_request::selection::range:
+        for(int i = q.first; i <= std::min(q.last, count); ++i) { pages.push_back(i - 1); }
+        break;
+      case dpdf_request::selection::pages:
+        for(auto page : q.pages)
+          {
+            if(page > count)
+              {
+                fail(DPDF_ERR_INVALID_ARGUMENT, "page " + std::to_string(page) + " of document "
+                     + std::to_string(q.doc) + " is out of range (" + std::to_string(count) + " pages)");
+              }
+            pages.push_back(page - 1);
+          }
+        break;
+      }
+    return pages;
+  }
+
+  // ---- logging ------------------------------------------------------------------
+
+  // The level and the callback, behind a mutex that the trampoline never takes.
+  struct log_target
+  {
+    dpdf_log_fn fn;
+    void* user_data;
+  };
+  std::mutex log_mutex;
+  std::int32_t log_level = DPDF_LOG_ERROR;
+  log_target* log_box = nullptr;
+  constexpr const char* log_callback_id = "dpdf_log_callback";
+
+  loguru::Verbosity verbosity_of(std::int32_t level)
+  {
+    static const loguru::Verbosity table[] = {loguru::Verbosity_INFO, loguru::Verbosity_WARNING,
+                                              loguru::Verbosity_ERROR, loguru::Verbosity_FATAL};
+    return table[level];
+  }
+
+  void log_trampoline(void* user_data, const loguru::Message& message)
+  {
+    const auto* target = static_cast<const log_target*>(user_data);
+    const std::int32_t level = message.verbosity >= loguru::Verbosity_INFO ? DPDF_LOG_INFO
+      : message.verbosity == loguru::Verbosity_WARNING                     ? DPDF_LOG_WARNING
+      : message.verbosity == loguru::Verbosity_ERROR                       ? DPDF_LOG_ERROR
+                                                                           : DPDF_LOG_FATAL;
+    target->fn(target->user_data, level, message.message);
+  }
+
+  // log_mutex is held. The new box is registered before the old one goes (no gap); loguru
+  // removes the first entry with the id, the old one, and no call of it is in flight after.
+  void apply_log_state(log_target* box)
+  {
+    if(box != nullptr)
+      {
+        loguru::add_callback(log_callback_id, &log_trampoline, box, verbosity_of(log_level));
+      }
+    if(log_box != nullptr) { loguru::remove_callback(log_callback_id); }
+    if(log_box != box) { delete log_box; }
+    log_box = box;
+    loguru::g_stderr_verbosity = box != nullptr ? loguru::Verbosity_OFF : verbosity_of(log_level);
+  }
+
+  // A2 (L60): ERROR unless the caller sets a level. Only this library's copy of loguru is set,
+  // except in a system-loguru build, where every loguru user in the process shares it.
+  [[maybe_unused]] const bool default_log_level = (loguru::g_stderr_verbosity = loguru::Verbosity_ERROR, true);
 }
 
 extern "C" {
@@ -222,12 +360,24 @@ DPDF_API uint32_t dpdf_abi_version(void)
 DPDF_API dpdf_status dpdf_set_log_level(int32_t level, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
-    static const char* const labels[] = {"info", "warning", "error", "fatal"};
     if(level < DPDF_LOG_INFO or level > DPDF_LOG_FATAL)
       {
         fail(DPDF_ERR_INVALID_ARGUMENT, "unknown log level " + std::to_string(level));
       }
-    docling::set_loglevel_with_label(labels[level]);
+    std::lock_guard<std::mutex> guard(log_mutex);
+    log_level = level;
+    apply_log_state(log_box); // re-registers the callback at the new level
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_set_log_callback(dpdf_log_fn fn_or_null, void* user_data,
+                                           dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto box = fn_or_null ? std::make_unique<log_target>(log_target{fn_or_null, user_data}) : nullptr;
+    std::lock_guard<std::mutex> guard(log_mutex);
+    apply_log_state(box.release());
     return DPDF_OK;
   });
 }
@@ -247,6 +397,24 @@ DPDF_API dpdf_status dpdf_set_resources_dir(const char* utf8_path, dpdf_error_t*
              "assets are loaded once per process; call dpdf_set_resources_dir before the first parser");
       }
     resource_utils::set_resources_dir(path);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_count(const dpdf_source_t* source, int32_t* count,
+                                     dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& s = require(source, "source");
+    require_out(count, "count");
+    // The load's own QPDF calls and error categories, without a parser.
+    pdflib::pdf_decoder<pdflib::DOCUMENT> decoder;
+    auto password = s.password;
+    if(not decoder.process_document_from_bytesio(s.bytes, password, "page count", false))
+      {
+        fail(status_of_load_category(decoder.get_load_error_category()), decoder.get_load_error_message());
+      }
+    *count = decoder.get_number_of_pages();
     return DPDF_OK;
   });
 }
@@ -321,14 +489,20 @@ DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
   });
 }
 
+DPDF_API dpdf_status dpdf_source_has_password(const dpdf_source_t* source, bool* has_password)
+{
+  if(source == nullptr or has_password == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *has_password = source->password.has_value();
+  return DPDF_OK;
+}
+
 DPDF_API void dpdf_source_retain(dpdf_source_t* source) { retain(source); }
 DPDF_API void dpdf_source_release(dpdf_source_t* source) { release(source); }
 
 // ---- parser ----------------------------------------------------------------
 
 DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_results,
-                                        bool renderable, dpdf_parser_t** out,
-                                        dpdf_error_t** err)
+                                        dpdf_parser_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     require_out(out, "out");
@@ -344,9 +518,7 @@ DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_res
              + " (dpdf_set_resources_dir or DOCLING_PDF_RESOURCES)");
       }
 
-    pdflib::decode_config config;
-    config.extract_font_programs = renderable;
-    *out = new dpdf_parser(threads, max_pending_results, config, renderable);
+    *out = new dpdf_parser(threads, max_pending_results);
     return DPDF_OK;
   });
 }
@@ -358,9 +530,13 @@ DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t
     auto& p = require(parser, "parser");
     const auto& s = require(source, "source");
     require_out(doc, "doc");
-    if(p.run_created) { fail(DPDF_ERR_INVALID_ARGUMENT, "cannot load after the run was created"); }
-
-    const std::uint64_t id = p.next_doc++;
+    std::uint64_t id = 0;
+    {
+      std::lock_guard<std::mutex> guard(p.mutex);
+      if(not detach_terminal_run(p)) { fail(DPDF_ERR_INVALID_ARGUMENT, "cannot load while a run is running"); }
+      id = p.next_doc++;
+    }
+    // Outside the bookkeeping lock: the load logs. No run can start meanwhile (one thread at a time).
     const std::string key = doc_key(id);
     if(not p.engine.load_document_from_buffer(key, s.bytes, s.password))
       {
@@ -370,6 +546,7 @@ DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t
         fail(category == reason.end() ? DPDF_ERR_UNKNOWN : status_of_load_category(category->second),
              message == reason.end() ? std::string("load failed") : message->second);
       }
+    std::lock_guard<std::mutex> guard(p.mutex);
     p.docs.push_back(id);
     *doc = id;
     return DPDF_OK;
@@ -382,11 +559,30 @@ DPDF_API dpdf_status dpdf_parser_page_count(const dpdf_parser_t* parser, uint64_
   return guarded(err, [&]() {
     const auto& p = require(parser, "parser");
     require_out(count, "count");
-    if(std::find(p.docs.begin(), p.docs.end(), doc) == p.docs.end())
-      {
-        fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(doc));
-      }
+    {
+      std::lock_guard<std::mutex> guard(p.mutex);
+      if(not has_doc(p, doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(doc)); }
+    }
     *count = p.engine.number_of_pages(doc_key(doc));
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_parser_unload(dpdf_parser_t* parser, uint64_t doc, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& p = require(parser, "parser");
+    {
+      std::lock_guard<std::mutex> guard(p.mutex);
+      if(not detach_terminal_run(p))
+        {
+          fail(DPDF_ERR_INVALID_ARGUMENT, "cannot unload while pages of a run are outstanding; cancel first");
+        }
+      if(not has_doc(p, doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(doc)); }
+      p.docs.erase(std::find(p.docs.begin(), p.docs.end(), doc));
+    }
+    // Outside the bookkeeping lock: the decoder's destruction logs. Pages already returned survive.
+    p.engine.unload_document(doc_key(doc));
     return DPDF_OK;
   });
 }
@@ -396,28 +592,118 @@ DPDF_API void dpdf_parser_release(dpdf_parser_t* parser) { release(parser); }
 
 // ---- run -------------------------------------------------------------------
 
-DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser, dpdf_run_t** out,
-                                     dpdf_error_t** err)
+// ---- request ---------------------------------------------------------------
+
+DPDF_API dpdf_status dpdf_request_create(uint64_t doc, dpdf_request_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = new dpdf_request{doc};
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_range(dpdf_request_t* request, int32_t first, int32_t last,
+                                            dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& q = require(request, "request");
+    if(first < 1 or last < first)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "invalid page range [" + std::to_string(first) + ", "
+             + std::to_string(last) + "]");
+      }
+    q.kind = dpdf_request::selection::range;
+    q.first = first;
+    q.last = last;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_pages(dpdf_request_t* request, const int32_t* pages,
+                                            size_t n, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& q = require(request, "request");
+    if(n > 0) { require_out(pages, "pages"); }
+    std::vector<std::int32_t> sorted(pages, pages + n);
+    for(auto page : sorted)
+      {
+        if(page < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "invalid page number " + std::to_string(page)); }
+      }
+    std::sort(sorted.begin(), sorted.end());
+    sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+    q.kind = dpdf_request::selection::pages;
+    q.pages = std::move(sorted);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_renderable(dpdf_request_t* request, bool renderable,
+                                                 dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").renderable = renderable;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API void dpdf_request_release(dpdf_request_t* request)
+{
+  delete request;
+}
+
+// ---- run -------------------------------------------------------------------
+
+DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
+                                     const dpdf_request_t* const* requests, size_t n,
+                                     dpdf_run_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     auto& p = require(parser, "parser");
     require_out(out, "out");
     *out = nullptr;
-    if(p.run_created) { fail(DPDF_ERR_INVALID_ARGUMENT, "a parser has one run"); }
+    if(requests == nullptr or n == 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "a run needs at least one request"); }
+
+    std::lock_guard<std::mutex> guard(p.mutex);
+    if(not detach_terminal_run(p)) { fail(DPDF_ERR_INVALID_ARGUMENT, "a run of this parser is running"); }
 
     auto run = std::make_unique<dpdf_run>();
-    for(auto doc : p.docs) { run->total += p.engine.scheduled_number_of_pages(doc_key(doc)); }
+    std::vector<docling::run_request> engine_requests;
+    std::map<std::uint64_t, std::vector<bool>> selected; // L62: no (document, page) twice
+    for(std::size_t i = 0; i < n; ++i)
+      {
+        const auto& q = require(requests[i], "a request");
+        if(not has_doc(p, q.doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(q.doc)); }
+        const int count = p.engine.number_of_pages(doc_key(q.doc));
+        auto pages = resolve(q, count);
+        auto& seen = selected[q.doc];
+        seen.resize(count);
+        for(int page : pages)
+          {
+            if(seen[page])
+              {
+                fail(DPDF_ERR_INVALID_ARGUMENT, "two requests select page " + std::to_string(page + 1)
+                     + " of document " + std::to_string(q.doc));
+              }
+            seen[page] = true;
+          }
+        run->total += static_cast<std::int64_t>(pages.size());
+        run->renderable.push_back(q.renderable);
+        run->docs.push_back(q.doc);
+        engine_requests.push_back({doc_key(q.doc), std::move(pages), q.renderable ? p.renderable : p.parse_only});
+      }
     try
       {
-        p.engine.start_run(p.engine.scheduled_run());
+        p.engine.start_run(std::move(engine_requests));
       }
     catch(const std::exception& exc)
       {
         fail(DPDF_ERR_FATAL, exc.what()); // nothing started: the parser stays usable
       }
-    p.run_created = true;
     retain(parser);
     run->parser = parser;
+    p.active = run.get();
     *out = run.release();
     return DPDF_OK;
   });
@@ -444,7 +730,16 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
     *doc = 0;
     *page_number = 0;
 
-    auto [outcome, result] = r.parser->engine.next();
+    bool attached = false;
+    {
+      std::lock_guard<std::mutex> guard(r.parser->mutex);
+      attached = r.parser->active == &r;
+    }
+    // A detached run's state is final; an attached one asks the engine (one thread at a time,
+    // so no other run of the parser can start meanwhile).
+    auto [outcome, result] = attached ? r.parser->engine.next()
+                                      : std::pair{r.final_state, docling::page_decode_result{}};
+    if(not attached) { result.error_message = r.fatal_message; }
     if(outcome == docling::run_state::fatal)
       {
         *state = DPDF_RUN_FATAL;
@@ -452,7 +747,7 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
       }
     if(outcome == docling::run_state::done or outcome == docling::run_state::cancelled)
       {
-        *state = DPDF_RUN_DONE; // this ABI has no cancel; only destruction cancels
+        *state = outcome == docling::run_state::done ? DPDF_RUN_DONE : DPDF_RUN_CANCELLED; // A4: status OK
         return DPDF_OK;
       }
 
@@ -467,9 +762,32 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
 
     auto handle = std::make_unique<dpdf_page>();
     handle->storage = std::move(result.page);
-    handle->renderable = r.parser->renderable;
+    handle->renderable = r.renderable.at(result.request); // the request's, not the parser's (L62)
     *page = handle.release();
     *state = DPDF_RUN_PAGE;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_run_cancel(dpdf_run_t* run, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& r = require(run, "run");
+    std::lock_guard<std::mutex> guard(r.parser->mutex);
+    if(r.parser->active == &r) { r.parser->engine.cancel_run(); } // a detached run: no-op
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_run_cancel_document(dpdf_run_t* run, uint64_t doc, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& r = require(run, "run");
+    std::lock_guard<std::mutex> guard(r.parser->mutex);
+    if(r.parser->active == &r and std::find(r.docs.begin(), r.docs.end(), doc) != r.docs.end())
+      {
+        r.parser->engine.cancel_document(doc_key(doc));
+      }
     return DPDF_OK;
   });
 }

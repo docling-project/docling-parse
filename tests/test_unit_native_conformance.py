@@ -127,10 +127,31 @@ def _table(page: dp.Page, name: str) -> dp.Table:
     return page.shapes() if name == "shapes" else page.cells(KINDS[name])
 
 
+# The request/run contract rows of 4a.2 (C and C++); Python binds them in 4a.3.
+PENDING_4A3 = {
+    "select",
+    "select_error",
+    "overlap",
+    "request_renderable",
+    "second_run",
+    "load_during_run",
+    "detached",
+    "cancel_document",
+    "cancel_run",
+    "unload",
+    "view_after_unload",
+    "page_error",
+    "page_count_source",
+    "log_callback",
+}
+
+
 @pytest.mark.parametrize("row", _rows(), ids=lambda r: f"{r.line}-{r.verb}")
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
+    if v in PENDING_4A3:
+        pytest.skip("bound in 4a.3")
 
     if v == "abi_version":
         assert dp.abi_version() == int(row.exp[0])
@@ -154,7 +175,7 @@ def test_conformance_row(row: Row) -> None:
         assert _status(lambda: dp.Parser(threads=t, max_pending_results=m)) == want
         return
     if v == "load_error":
-        source = dp.Source.from_file(str(path))
+        source = dp.Source.from_file(str(path), row.args[0] if row.args else None)
         parser = dp.Parser(threads=1, max_pending_results=1)
         assert _status(lambda: parser.load(source)) == want
         return
@@ -181,7 +202,9 @@ def test_conformance_row(row: Row) -> None:
     if v == "run_total":
         assert d.total == int(row.exp[0])
     elif v == "run_order":
-        assert d.order == [int(e) for e in row.exp]
+        assert sorted(d.order) == [
+            int(e) for e in row.exp
+        ]  # no order is promised (L62)
     elif v == "rows":
         assert page is not None and len(_table(page, row.args[1])) == int(row.exp[0])
     elif v == "text":

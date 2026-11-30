@@ -14,14 +14,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace docling_pdf
 {
@@ -45,7 +49,7 @@ namespace docling_pdf
     internal = DPDF_ERR_INTERNAL,
   };
 
-  // One type in 3b; per-category types are settled with Python's classes in 4a.
+  // The base of every error; the SDK throws the per-category type below (plan §3 rule 3).
   class Error : public std::exception
   {
   public:
@@ -62,8 +66,63 @@ namespace docling_pdf
     std::optional<int> page_number_;
   };
 
+  template<ErrorCategory C>
+  class CategoryError : public Error
+  {
+  public:
+    explicit CategoryError(std::string message, std::optional<int> page_number = std::nullopt):
+      Error(C, std::move(message), page_number) {}
+  };
+
+  using DamagedError = CategoryError<ErrorCategory::damaged>;
+  using UnsupportedError = CategoryError<ErrorCategory::unsupported>;
+  using IoError = CategoryError<ErrorCategory::io>;
+  using UnknownError = CategoryError<ErrorCategory::unknown>;
+  using InvalidArgumentError = CategoryError<ErrorCategory::invalid_argument>;
+  using MissingContentError = CategoryError<ErrorCategory::missing_content>;
+  using ClosedError = CategoryError<ErrorCategory::closed>;
+  using CancelledError = CategoryError<ErrorCategory::cancelled>;
+  using FatalError = CategoryError<ErrorCategory::fatal>;
+  using InternalError = CategoryError<ErrorCategory::internal>;
+
+  // The edit categories get their types with the editor (4e); until then they throw Error.
+  class PasswordError : public Error
+  {
+  public:
+    PasswordError(std::string message, bool password_supplied):
+      Error(ErrorCategory::password, std::move(message)), password_supplied_(password_supplied) {}
+
+    // True when the source carried a password (a wrong one), false when it had none.
+    bool password_supplied() const noexcept { return password_supplied_; }
+
+  private:
+    bool password_supplied_;
+  };
+
   namespace detail
   {
+    // Throws `e` as its category's type, so a catch of the type works (no slicing to Error).
+    [[noreturn]] inline void throw_error(const Error& e, bool password_supplied = false)
+    {
+      std::string m = e.what();
+      const auto page = e.page_number();
+      switch(e.category())
+        {
+        case ErrorCategory::password: throw PasswordError(std::move(m), password_supplied);
+        case ErrorCategory::damaged: throw DamagedError(std::move(m), page);
+        case ErrorCategory::unsupported: throw UnsupportedError(std::move(m), page);
+        case ErrorCategory::io: throw IoError(std::move(m), page);
+        case ErrorCategory::unknown: throw UnknownError(std::move(m), page);
+        case ErrorCategory::invalid_argument: throw InvalidArgumentError(std::move(m), page);
+        case ErrorCategory::missing_content: throw MissingContentError(std::move(m), page);
+        case ErrorCategory::closed: throw ClosedError(std::move(m), page);
+        case ErrorCategory::cancelled: throw CancelledError(std::move(m), page);
+        case ErrorCategory::fatal: throw FatalError(std::move(m), page);
+        case ErrorCategory::internal: throw InternalError(std::move(m), page);
+        default: throw e;
+        }
+    }
+
     // Converts and releases a C error; `status` decides when the error is NULL.
     inline Error take_error(dpdf_status status, dpdf_error_t* err)
     {
@@ -79,7 +138,7 @@ namespace docling_pdf
     // `err` by reference: read in the body, after the native call that fills it (argument order is unspecified).
     inline void check(dpdf_status status, dpdf_error_t* const& err = nullptr)
     {
-      if(status != DPDF_OK) { throw take_error(status, err); }
+      if(status != DPDF_OK) { throw_error(take_error(status, err)); }
       dpdf_error_release(err);
     }
 
@@ -89,8 +148,8 @@ namespace docling_pdf
       static const bool compatible = dpdf_abi_version() == DPDF_ABI_VERSION;
       if(not compatible)
         {
-          throw Error(ErrorCategory::internal, "libdocling_pdf ABI " + std::to_string(dpdf_abi_version()) +
-                                                 ", this header needs " + std::to_string(DPDF_ABI_VERSION));
+          throw InternalError("libdocling_pdf ABI " + std::to_string(dpdf_abi_version()) +
+                              ", this header needs " + std::to_string(DPDF_ABI_VERSION));
         }
     }
 
@@ -117,7 +176,7 @@ namespace docling_pdf
     protected:
       T* get() const
       {
-        if(ptr_ == nullptr) { throw Error(ErrorCategory::closed, "the object is closed"); }
+        if(ptr_ == nullptr) { throw ClosedError("the object is closed"); }
         return ptr_;
       }
 
@@ -203,6 +262,38 @@ namespace docling_pdf
     detail::check(dpdf_set_resources_dir(utf8_path.c_str(), &err), err);
   }
 
+  using LogCallback = std::function<void(LogLevel, std::string_view)>;
+
+  namespace detail
+  {
+    // Takes no lock (scoping §3.1): the library holds its logger's lock during the call.
+    inline void log_trampoline(void* user_data, std::int32_t level, const char* message) noexcept
+    {
+      try
+        {
+          (*static_cast<const LogCallback*>(user_data))(static_cast<LogLevel>(level), message);
+        }
+      catch(...)
+        {
+          // no exception crosses into the library
+        }
+    }
+    inline std::mutex log_setter_mutex; // serialises the setters only, never the trampoline
+    inline LogCallback* log_callback = nullptr;
+  }
+
+  // Process-global (spec §1.7). Records at or above the log level go to `callback`, serialised,
+  // on the logging thread; it must not call docling-pdf. An empty callback restores stderr.
+  inline void set_log_callback(LogCallback callback)
+  {
+    detail::require_abi();
+    auto box = callback ? std::make_unique<LogCallback>(std::move(callback)) : nullptr;
+    std::lock_guard<std::mutex> guard(detail::log_setter_mutex);
+    dpdf_error_t* err = nullptr;
+    detail::check(dpdf_set_log_callback(box ? &detail::log_trampoline : nullptr, box.get(), &err), err);
+    delete std::exchange(detail::log_callback, box.release()); // the library no longer calls it
+  }
+
   // ---- columns -------------------------------------------------------------
 
   // An owning view of one column: it retains its owner (a table or an image), so it
@@ -250,7 +341,7 @@ namespace docling_pdf
     Column(std::shared_ptr<const void> owner, const dpdf_column_t& descriptor):
       owner_(std::move(owner)), d_(descriptor)
     {
-      if(d_.dtype != traits::dtype) { throw Error(ErrorCategory::invalid_argument, "column dtype does not match"); }
+      if(d_.dtype != traits::dtype) { throw InvalidArgumentError("column dtype does not match"); }
     }
 
     std::size_t size() const noexcept { return static_cast<std::size_t>(d_.length); }
@@ -266,7 +357,7 @@ namespace docling_pdf
     T at(std::int64_t i) const&& requires borrows_rows = delete;
     T at(std::int64_t i) const&
     {
-      if(i < 0 or i >= d_.length) { throw Error(ErrorCategory::invalid_argument, "row out of range"); }
+      if(i < 0 or i >= d_.length) { throw InvalidArgumentError("row out of range"); }
       return (*this)[i];
     }
 
@@ -285,7 +376,7 @@ namespace docling_pdf
     std::span<const T> as_span() const&
       requires std::is_arithmetic_v<T>
     {
-      if(not is_contiguous()) { throw Error(ErrorCategory::invalid_argument, "the column is strided, not contiguous"); }
+      if(not is_contiguous()) { throw InvalidArgumentError("the column is strided, not contiguous"); }
       return {static_cast<const T*>(d_.data), size()};
     }
 
@@ -503,8 +594,30 @@ namespace docling_pdf
 
   private:
     friend class Parser;
+    friend int page_count(const Source&);
     dpdf_source_t* c_handle() const { return get(); }
+    bool has_password() const
+    {
+      bool has = false;
+      detail::check(dpdf_source_has_password(get(), &has));
+      return has;
+    }
+    // A load error, with password_supplied for PasswordError.
+    [[noreturn]] void throw_load_error(dpdf_status status, dpdf_error_t* err) const
+    {
+      detail::throw_error(detail::take_error(status, err), has_password());
+    }
   };
+
+  // The page count without loading the source into a parser; load errors as Parser::load.
+  inline int page_count(const Source& source)
+  {
+    std::int32_t n = 0;
+    dpdf_error_t* err = nullptr;
+    const dpdf_status status = dpdf_page_count(source.c_handle(), &n, &err);
+    if(status != DPDF_OK) { source.throw_load_error(status, err); }
+    return n;
+  }
 
   // ---- run -----------------------------------------------------------------
 
@@ -524,10 +637,10 @@ namespace docling_pdf
     explicit operator bool() const noexcept { return not error_; }
     DocumentId document() const noexcept { return document_; }
     int page_number() const noexcept { return page_number_; } // 1-based
-    // Throws the page's error for a failed page.
+    // Throws the page's error, as its category's type, for a failed page.
     const Page& page() const
     {
-      if(error_) { throw *error_; }
+      if(error_) { detail::throw_error(*error_); }
       return page_;
     }
     const std::optional<Error>& error() const noexcept { return error_; }
@@ -557,7 +670,8 @@ namespace docling_pdf
       return n;
     }
 
-    // Blocks for the next result; nullopt once the run is done. A fatal run throws Error(fatal).
+    // Blocks for the next result; nullopt once the run is done or cancelled (A4). A fatal run
+    // throws FatalError.
     std::optional<PageResult> next()
     {
       std::int32_t state = 0, page_number = 0;
@@ -566,15 +680,32 @@ namespace docling_pdf
       dpdf_error_t* err = nullptr;
       // not detail::check: a page error comes with status OK and *err set
       const dpdf_status status = dpdf_run_next(get(), &state, &doc, &page_number, &page, &err);
-      if(status != DPDF_OK) { throw detail::take_error(status, err); }
+      if(status != DPDF_OK) { detail::throw_error(detail::take_error(status, err)); }
       switch(state)
         {
         case DPDF_RUN_PAGE: return PageResult(DocumentId(doc), page_number, Page(page));
         case DPDF_RUN_PAGE_ERROR:
           return PageResult(DocumentId(doc), page_number, detail::take_error(DPDF_ERR_UNKNOWN, err));
-        case DPDF_RUN_DONE: return std::nullopt;
-        default: throw Error(ErrorCategory::internal, "unknown run state " + std::to_string(state));
+        case DPDF_RUN_DONE:
+        case DPDF_RUN_CANCELLED: return std::nullopt;
+        default: throw InternalError("unknown run state " + std::to_string(state));
         }
+    }
+
+    // From any thread, also while another thread is inside next(): undelivered pages are
+    // dropped, pages already being decoded finish and are discarded, next() returns nullopt.
+    // A no-op on a finished run.
+    void cancel()
+    {
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_run_cancel(get(), &err), err);
+    }
+
+    // As cancel(), for one document; the run goes on with the others.
+    void cancel_document(DocumentId doc)
+    {
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_run_cancel_document(get(), static_cast<std::uint64_t>(doc), &err), err);
     }
 
     class iterator
@@ -610,11 +741,46 @@ namespace docling_pdf
 
   // ---- parser --------------------------------------------------------------
 
+  struct DecodeOptions
+  {
+    bool renderable = false; // keep what Page::render needs
+  };
+
+  // One document and a selection of its pages (1-based), decoded with `options`.
+  class PageRequest
+  {
+  public:
+    static PageRequest all(DocumentId doc, DecodeOptions options = {}) { return {doc, kind::all, 0, 0, {}, options}; }
+    // These pages, sorted and de-duplicated.
+    static PageRequest pages(DocumentId doc, std::vector<std::int32_t> pages, DecodeOptions options = {})
+    {
+      return {doc, kind::pages, 0, 0, std::move(pages), options};
+    }
+    // first..last inclusive; a last beyond the document is clipped.
+    static PageRequest range(DocumentId doc, int first, int last, DecodeOptions options = {})
+    {
+      return {doc, kind::range, first, last, {}, options};
+    }
+
+    DocumentId document() const noexcept { return doc_; }
+
+  private:
+    friend class Parser;
+    enum class kind { all, range, pages };
+    PageRequest(DocumentId doc, kind k, int first, int last, std::vector<std::int32_t> pages, DecodeOptions options):
+      doc_(doc), kind_(k), first_(first), last_(last), pages_(std::move(pages)), options_(options) {}
+
+    DocumentId doc_;
+    kind kind_;
+    int first_, last_;
+    std::vector<std::int32_t> pages_;
+    DecodeOptions options_;
+  };
+
   struct ParserOptions
   {
     int threads = 4;                // ≥ 1
     int max_pending_results = 32;   // ≥ 1
-    bool renderable = false;        // keep what Page::render needs
   };
 
   // Move-only (plan §9.3). Destroying the last reference stops and joins the workers.
@@ -631,8 +797,16 @@ namespace docling_pdf
     {
       std::uint64_t doc = 0;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_parser_load(get(), source.c_handle(), &doc, &err), err);
+      const dpdf_status status = dpdf_parser_load(get(), source.c_handle(), &doc, &err);
+      if(status != DPDF_OK) { source.throw_load_error(status, err); }
       return DocumentId(doc);
+    }
+
+    // Refused while a run's pages are outstanding; pages already returned stay valid.
+    void unload(DocumentId doc)
+    {
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_parser_unload(get(), static_cast<std::uint64_t>(doc), &err), err);
     }
 
     int page_count(DocumentId doc) const
@@ -643,14 +817,32 @@ namespace docling_pdf
       return n;
     }
 
-    // Every page of every loaded document; one run per parser in 3b.
-    Run run()
+    // One running run at a time; a new run detaches the previous, finished one.
+    Run run(std::span<const PageRequest> requests)
     {
+      using owned_request = std::unique_ptr<dpdf_request_t, void (*)(dpdf_request_t*)>;
+      std::vector<owned_request> owned;
+      std::vector<const dpdf_request_t*> handles;
+      for(const PageRequest& q : requests)
+        {
+          dpdf_request_t* c = nullptr;
+          dpdf_error_t* err = nullptr;
+          detail::check(dpdf_request_create(static_cast<std::uint64_t>(q.doc_), &c, &err), err);
+          owned.emplace_back(c, &dpdf_request_release);
+          if(q.kind_ == PageRequest::kind::range) { detail::check(dpdf_request_set_range(c, q.first_, q.last_, &err), err); }
+          if(q.kind_ == PageRequest::kind::pages)
+            {
+              detail::check(dpdf_request_set_pages(c, q.pages_.data(), q.pages_.size(), &err), err);
+            }
+          detail::check(dpdf_request_set_renderable(c, q.options_.renderable, &err), err);
+          handles.push_back(c);
+        }
       dpdf_run_t* r = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_run_create(get(), &r, &err), err);
+      detail::check(dpdf_run_create(get(), handles.data(), handles.size(), &r, &err), err);
       return Run(r);
     }
+    Run run(std::initializer_list<PageRequest> requests) { return run(std::span<const PageRequest>(requests.begin(), requests.size())); }
 
   private:
     static dpdf_parser_t* create(const ParserOptions& o)
@@ -658,7 +850,7 @@ namespace docling_pdf
       detail::require_abi();
       dpdf_parser_t* p = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_parser_create(o.threads, o.max_pending_results, o.renderable, &p, &err), err);
+      detail::check(dpdf_parser_create(o.threads, o.max_pending_results, &p, &err), err);
       return p;
     }
   };

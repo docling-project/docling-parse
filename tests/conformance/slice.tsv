@@ -54,3 +54,40 @@ slice.pdf	f64	2 word 0 r_y0	540.0	0.01
 slice.pdf	rows	2 shapes	0	-
 slice.pdf	render	2 1.0	792 612 3168	-
 slice.pdf	view_after_release	1 word r_x0	72.0 Hello	0.01
+# 4a.2: requests, runs, cancel and unload. pages.pdf has five pages, one word each.
+# Pages arrive in completion order for any thread count; rows compare them sorted (L62).
+pages.pdf	select	all	1,2,3,4,5	-
+pages.pdf	select	range 2 4	2,3,4	-
+pages.pdf	select	range 4 9	4,5	-
+pages.pdf	select	pages 5,1,3,3	1,3,5	-
+pages.pdf	select_error	pages 0	invalid_argument	-
+pages.pdf	select_error	pages 6	invalid_argument	-
+pages.pdf	select_error	range 0 2	invalid_argument	-
+pages.pdf	select_error	range 3 2	invalid_argument	-
+# requests of one run must not select the same (document, page) (L62)
+pages.pdf	overlap	range 1 3 / pages 3	invalid_argument	-
+pages.pdf	overlap	all / pages 5	invalid_argument	-
+# two requests on one document: renderable is the request's (page 1 renderable, page 2 not)
+slice.pdf	request_renderable	1 2	ok missing_content	-
+pages.pdf	second_run	running	invalid_argument	-
+pages.pdf	second_run	done	1,1,2,2,3,3,4,4,5,5	-
+pages.pdf	load_during_run	-	invalid_argument	-
+# a new run detaches the finished one: its next keeps its state, its cancel and release do nothing (L62)
+pages.pdf	detached	next	cancelled 1,2,3,4,5	-
+pages.pdf	detached	cancel	1,2,3,4,5	-
+pages.pdf	detached	release	1,2,3,4,5	-
+pages.pdf	cancel_document	-	1,2,3,4,5	-
+# a cancelled run ends quietly (A4)
+pages.pdf	cancel_run	-	cancelled	-
+pages.pdf	unload	done	ok	-
+pages.pdf	unload	running	invalid_argument	-
+slice.pdf	view_after_unload	1 word r_x0	72.0 Hello	0.01
+damaged_page.pdf	page_error	2	unknown	-
+slice.pdf	page_count_source	-	2	-
+not_a_pdf.bin	page_count_source	-	damaged	-
+encrypted.pdf	page_count_source	-	password	-
+encrypted.pdf	page_count_source	wrong	password	-
+encrypted.pdf	page_count_source	secret	1	-
+encrypted.pdf	load_error	-	password	-
+encrypted.pdf	load_error	wrong	password	-
+not_a_pdf.bin	log_callback	-	error	-

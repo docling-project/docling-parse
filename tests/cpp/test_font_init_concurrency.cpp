@@ -30,7 +30,7 @@ int main()
         start.arrive_and_wait();
         dpdf_parser_t* parser = nullptr;
         dpdf_error_t* err = nullptr;
-        if(dpdf_parser_create(1, 1, false, &parser, &err) != DPDF_OK)
+        if(dpdf_parser_create(1, 1, &parser, &err) != DPDF_OK)
           {
             std::fprintf(stderr, "dpdf_parser_create: %s\n", dpdf_error_message(err));
             ++failures;

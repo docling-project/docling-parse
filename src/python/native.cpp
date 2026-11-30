@@ -120,7 +120,18 @@ namespace
     T obj;
   };
 
-  using py_parser = guarded<dp::Parser>;
+  // 3c's surface until 4a.3 binds requests: Parser(renderable=) and run() over every loaded
+  // document, as PageRequest::all with the parser's renderable.
+  struct parser_3c
+  {
+    dp::Parser parser;
+    bool renderable = false;
+    std::vector<dp::DocumentId> docs;
+    void close() { parser.close(); }
+    bool is_closed() const { return parser.is_closed(); }
+  };
+
+  using py_parser = guarded<parser_3c>;
   using py_run = guarded<dp::Run>;
 
   // ---- columns ---------------------------------------------------------------
@@ -503,18 +514,22 @@ NB_MODULE(_native, m)
       "__init__",
       [](py_parser* self, int threads, int max_pending_results, bool renderable) {
         release_gil r; // the first parser loads the font tables
-        new(self) py_parser(dp::Parser(dp::ParserOptions{threads, max_pending_results, renderable}));
+        new(self) py_parser(parser_3c{dp::Parser(dp::ParserOptions{threads, max_pending_results}), renderable, {}});
       },
       nb::arg("threads") = 4, nb::arg("max_pending_results") = 32, nb::arg("renderable") = false)
     .def("load", [](py_parser& p, const dp::Source& s) {
       dp::Source local = s;
-      return p.call([&](dp::Parser& o) { return std::uint64_t(o.load(local)); });
+      return p.call([&](parser_3c& o) { return std::uint64_t(o.docs.emplace_back(o.parser.load(local))); });
     }, nb::arg("source"))
     .def("page_count", [](py_parser& p, std::uint64_t doc) {
-      return p.call([&](dp::Parser& o) { return o.page_count(dp::DocumentId(doc)); });
+      return p.call([&](parser_3c& o) { return o.parser.page_count(dp::DocumentId(doc)); });
     }, nb::arg("doc"))
     .def("run", [](py_parser& p) {
-      return new py_run(p.call([](dp::Parser& o) { return o.run(); }));
+      return new py_run(p.call([](parser_3c& o) {
+        std::vector<dp::PageRequest> requests;
+        for(auto doc : o.docs) { requests.push_back(dp::PageRequest::all(doc, {.renderable = o.renderable})); }
+        return o.parser.run(requests);
+      }));
     }, nb::rv_policy::take_ownership, "Starts the workers over every page of every loaded document.");
   move_only_idioms(parser, "Parser");
 }

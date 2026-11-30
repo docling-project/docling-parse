@@ -22,6 +22,8 @@
 #include <iterator>
 #include <map>
 #include <numeric>
+#include <optional>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -156,8 +158,30 @@ namespace
       }
   }
 
-  // Runs `call` and compares the outcome ("ok" or the error's category) with `want`.
-  void expect_status(const row_t& r, const std::string& want, const std::function<void()>& call)
+  // The SDK throws each category as its own type (no slicing to Error, scoping §3.6).
+  bool has_category_type(const dp::Error& e)
+  {
+    switch(e.category())
+      {
+      case dp::ErrorCategory::password: return dynamic_cast<const dp::PasswordError*>(&e) != nullptr;
+      case dp::ErrorCategory::damaged: return dynamic_cast<const dp::DamagedError*>(&e) != nullptr;
+      case dp::ErrorCategory::unsupported: return dynamic_cast<const dp::UnsupportedError*>(&e) != nullptr;
+      case dp::ErrorCategory::io: return dynamic_cast<const dp::IoError*>(&e) != nullptr;
+      case dp::ErrorCategory::unknown: return dynamic_cast<const dp::UnknownError*>(&e) != nullptr;
+      case dp::ErrorCategory::invalid_argument: return dynamic_cast<const dp::InvalidArgumentError*>(&e) != nullptr;
+      case dp::ErrorCategory::missing_content: return dynamic_cast<const dp::MissingContentError*>(&e) != nullptr;
+      case dp::ErrorCategory::closed: return dynamic_cast<const dp::ClosedError*>(&e) != nullptr;
+      case dp::ErrorCategory::cancelled: return dynamic_cast<const dp::CancelledError*>(&e) != nullptr;
+      case dp::ErrorCategory::fatal: return dynamic_cast<const dp::FatalError*>(&e) != nullptr;
+      case dp::ErrorCategory::internal: return dynamic_cast<const dp::InternalError*>(&e) != nullptr;
+      default: return true; // the edit categories (4e)
+      }
+  }
+
+  // Runs `call` and compares the outcome ("ok" or the error's category) with `want`;
+  // `password_supplied`: what a PasswordError must say.
+  void expect_status(const row_t& r, const std::string& want, const std::function<void()>& call,
+                     std::optional<bool> password_supplied = std::nullopt)
   {
     std::string got = "ok";
     try
@@ -168,9 +192,62 @@ namespace
       {
         got = category_name(e.category());
         expect(r, std::string(e.what()).size() > 0, "an error without a message");
+        expect(r, has_category_type(e), std::string("thrown as Error, not as its category's type: ") + got);
+        if(const auto* p = dynamic_cast<const dp::PasswordError*>(&e); p and password_supplied)
+          {
+            expect(r, p->password_supplied() == *password_supplied, "password_supplied");
+          }
       }
     expect(r, got == want, "status " + got + ", expected " + want);
   }
+
+  // Reads a run to its end: the pages' numbers, sorted (L62: no order is promised).
+  std::vector<int> drain(const row_t& r, dp::Run& run, std::optional<dp::DocumentId> doc = std::nullopt)
+  {
+    std::vector<int> pages;
+    while(auto result = run.next())
+      {
+        expect(r, bool(*result) and (not doc or result->document() == *doc)
+                    and result->page().number() == result->page_number(), "unexpected run result");
+        pages.push_back(result->page_number());
+      }
+    std::sort(pages.begin(), pages.end());
+    return pages;
+  }
+
+  void expect_pages(const row_t& r, const std::vector<int>& pages, std::size_t from = 0)
+  {
+    std::vector<int> want;
+    for(std::size_t i = from; i < r.expn.size(); ++i) { want.push_back(int(r.expn[i])); }
+    expect(r, pages == want, "pages of the run");
+  }
+
+  // A request from the selection tokens args[at..end): all | range a b | pages a b ...
+  dp::PageRequest request_of(const row_t& r, std::size_t at, std::size_t end, dp::DocumentId doc)
+  {
+    if(at < end and r.args[at] == "range") { return dp::PageRequest::range(doc, int(r.argn[at + 1]), int(r.argn[at + 2])); }
+    if(at < end and r.args[at] == "pages")
+      {
+        return dp::PageRequest::pages(doc, std::vector<std::int32_t>(r.argn.begin() + std::ptrdiff_t(at) + 1,
+                                                                     r.argn.begin() + std::ptrdiff_t(end)));
+      }
+    return dp::PageRequest::all(doc);
+  }
+
+  // The requests of the args, split at "/".
+  std::vector<dp::PageRequest> requests_of(const row_t& r, dp::DocumentId doc)
+  {
+    std::vector<dp::PageRequest> out;
+    for(std::size_t at = 0; at < r.args.size();)
+      {
+        auto end = std::size_t(std::find(r.args.begin() + std::ptrdiff_t(at), r.args.end(), "/") - r.args.begin());
+        out.push_back(request_of(r, at, end, doc));
+        at = end + 1;
+      }
+    return out;
+  }
+
+  int log_counts[4] = {};
 
   std::string path_of(const row_t& r) { return conformance_dir + "/" + r.file; }
 
@@ -178,10 +255,10 @@ namespace
   struct doc_t
   {
     explicit doc_t(const row_t& r, int threads, bool renderable):
-      source(dp::Source::from_file(path_of(r))), parser({.threads = threads, .max_pending_results = 4, .renderable = renderable})
+      source(dp::Source::from_file(path_of(r))), parser({.threads = threads, .max_pending_results = 4})
     {
       id = parser.load(source);
-      run = parser.run();
+      run = parser.run({dp::PageRequest::all(id, {.renderable = renderable})});
       total = run.total();
       for(const dp::PageResult& result : run)
         {
@@ -230,6 +307,133 @@ namespace
                            [](std::uint64_t h, std::uint8_t b) { return h * 1099511628211ull ^ b; });
   }
 
+  // The request/run contract (4a.2). One worker and one pending result keep a run running
+  // until the row consumes it.
+  void run_contract_row(const row_t& r)
+  {
+    const std::string& v = r.verb;
+    const std::string want = r.exp.empty() ? "" : r.exp[0];
+    auto source = dp::Source::from_file(path_of(r));
+    dp::Parser parser({.threads = 1, .max_pending_results = 1});
+    const auto doc = parser.load(source);
+
+    if(v == "select")
+      {
+        auto run = parser.run(requests_of(r, doc));
+        expect_near(r, double(run.total()), double(r.expn.size()), 0);
+        expect_pages(r, drain(r, run, doc));
+      }
+    else if(v == "select_error" or v == "overlap") { expect_status(r, want, [&] { parser.run(requests_of(r, doc)); }); }
+    else if(v == "request_renderable")
+      {
+        auto run = parser.run({dp::PageRequest::pages(doc, {std::int32_t(r.argn[0])}, {.renderable = true}),
+                               dp::PageRequest::pages(doc, {std::int32_t(r.argn[1])})});
+        int seen = 0;
+        for(const dp::PageResult& result : run)
+          {
+            const int which = result.page_number() == int(r.argn[0]) ? 0 : 1;
+            expect(r, result.page().is_renderable() == (which == 0), "renderable is not the request's");
+            expect_status(r, r.exp[std::size_t(which)], [&] { (void)result.page().render(1.0); });
+            ++seen;
+          }
+        expect(r, seen == 2, "two pages");
+      }
+    else if(v == "second_run")
+      {
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        if(r.args[0] == "running") { expect_status(r, want, [&] { parser.run({dp::PageRequest::all(doc)}); }); }
+        else
+          {
+            drain(r, run, doc);
+            const auto doc2 = parser.load(source); // between runs
+            auto retry = parser.run({dp::PageRequest::all(doc), dp::PageRequest::all(doc2)});
+            expect_pages(r, drain(r, retry));
+          }
+      }
+    else if(v == "load_during_run")
+      {
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        expect_status(r, want, [&] { parser.load(source); });
+      }
+    else if(v == "detached")
+      {
+        auto old = parser.run({dp::PageRequest::all(doc)});
+        const bool cancelled = r.args[0] == "next";
+        if(cancelled) { old.cancel(); }
+        drain(r, old, doc);
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        if(cancelled) { expect(r, not old.next(), "the old run delivered"); }
+        else if(r.args[0] == "cancel")
+          {
+            old.cancel();
+            old.cancel_document(doc);
+          }
+        else { old.close(); }
+        expect_pages(r, drain(r, run, doc), cancelled ? 1 : 0);
+      }
+    else if(v == "cancel_document")
+      {
+        const auto doc2 = parser.load(source);
+        auto run = parser.run({dp::PageRequest::all(doc), dp::PageRequest::all(doc2)});
+        run.cancel_document(doc);
+        run.cancel_document(doc);
+        run.cancel_document(dp::DocumentId(999));
+        expect_pages(r, drain(r, run, doc2));
+      }
+    else if(v == "cancel_run")
+      {
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        run.cancel();
+        run.cancel();
+        expect(r, not run.next() and not run.next(), "A4: next() after cancel is nullopt"); // no throw
+        run.cancel();
+      }
+    else if(v == "unload")
+      {
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        if(r.args[0] == "done")
+          {
+            drain(r, run, doc);
+            expect_status(r, want, [&] { parser.unload(doc); });
+            expect_status(r, "invalid_argument", [&] { (void)parser.page_count(doc); });
+          }
+        else
+          {
+            expect_status(r, want, [&] { parser.unload(doc); });
+            run.cancel();
+            parser.unload(doc); // cancel, then unload
+          }
+      }
+    else if(v == "view_after_unload")
+      {
+        auto run = parser.run({dp::PageRequest::pages(doc, {std::int32_t(r.argn[0])})});
+        auto result = run.next();
+        expect(r, result and bool(*result), "a page");
+        dp::Page page = result->page();
+        drain(r, run, doc);
+        parser.unload(doc);
+        auto table = page.cells(cell_kind(r.args[1]));
+        expect_near(r, table.column<double>(r.args[2]).at(0), r.expn[0], r.tol);
+        auto text = table.text();
+        expect(r, text.at(0) == r.exp[1], "text after unload");
+      }
+    else if(v == "page_error")
+      {
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        int errors = 0;
+        for(const dp::PageResult& result : run)
+          {
+            if(result) { continue; }
+            ++errors;
+            expect(r, result.page_number() == int(r.argn[0]) and result.error()->page_number() == result.page_number()
+                        and std::string(result.error()->what()).find("page " + r.args[0]) != std::string::npos,
+                   "page error");
+            expect_status(r, want, [&] { (void)result.page(); }); // rethrown as UnknownError
+          }
+        expect(r, errors == 1, "expected one page error");
+      }
+  }
+
   void run_row(const row_t& r)
   {
     const std::string& v = r.verb;
@@ -266,9 +470,48 @@ namespace
       }
     if(v == "load_error")
       {
-        auto source = dp::Source::from_file(path_of(r));
+        std::optional<std::string> password;
+        if(not r.args.empty()) { password = r.args[0]; }
+        auto source = dp::Source::from_file(path_of(r), password);
         dp::Parser parser({.threads = 1, .max_pending_results = 1});
-        expect_status(r, want, [&] { parser.load(source); });
+        expect_status(r, want, [&] { parser.load(source); }, password.has_value());
+        return;
+      }
+    if(v == "page_count_source")
+      {
+        std::optional<std::string> password;
+        if(not r.args.empty()) { password = r.args[0]; }
+        auto source = dp::Source::from_file(path_of(r), password);
+        if(std::isdigit(static_cast<unsigned char>(want[0]))) { expect_near(r, dp::page_count(source), r.expn[0], 0); }
+        else { expect_status(r, want, [&] { (void)dp::page_count(source); }, password.has_value()); }
+        return;
+      }
+    if(v == "log_callback")
+      {
+        // the SDK trampoline: records at the level reach the std::function, none after unsetting
+        std::fill(std::begin(log_counts), std::end(log_counts), 0);
+        dp::set_log_level(dp::LogLevel::error);
+        dp::set_log_callback([](dp::LogLevel level, std::string_view message) {
+          ++log_counts[int(level)];
+          if(message.empty()) { throw std::runtime_error("an empty record"); } // must not escape
+        });
+        auto source = dp::Source::from_file(path_of(r));
+        expect_status(r, "damaged", [&] { (void)dp::page_count(source); });
+        expect(r, log_counts[int(dp::LogLevel::error)] >= 1 and log_counts[0] + log_counts[1] == 0,
+               "the callback did not get exactly the records at the level");
+        dp::set_log_callback({});
+        dp::set_log_level(dp::LogLevel::fatal);
+        std::fill(std::begin(log_counts), std::end(log_counts), 0);
+        expect_status(r, "damaged", [&] { (void)dp::page_count(source); });
+        expect(r, log_counts[int(dp::LogLevel::error)] == 0, "a record after the callback was unset");
+        return;
+      }
+
+    if(v == "select" or v == "select_error" or v == "overlap" or v == "request_renderable" or v == "second_run"
+       or v == "load_during_run" or v == "detached" or v == "cancel_document" or v == "cancel_run" or v == "unload"
+       or v == "view_after_unload" or v == "page_error")
+      {
+        run_contract_row(r);
         return;
       }
     if(v == "page_count")
@@ -298,6 +541,7 @@ namespace
     if(v == "run_total") { expect_near(r, double(d.total), r.expn[0], 0); }
     else if(v == "run_order")
       {
+        std::sort(d.order.begin(), d.order.end()); // no order is promised (L62)
         expect(r, d.order.size() == r.expn.size(), "page count of the run");
         for(std::size_t i = 0; i < d.order.size() and i < r.expn.size(); ++i) { expect_near(r, d.order[i], r.expn[i], 0); }
       }

@@ -64,6 +64,7 @@ typedef int32_t dpdf_status;
 #define DPDF_RUN_PAGE_ERROR 2
 #define DPDF_RUN_DONE       3
 #define DPDF_RUN_FATAL      4
+#define DPDF_RUN_CANCELLED  5
 
 #define DPDF_TABLE_CHAR_CELLS 1
 #define DPDF_TABLE_WORD_CELLS 2
@@ -87,6 +88,7 @@ typedef int32_t dpdf_status;
 typedef struct dpdf_error  dpdf_error_t;
 typedef struct dpdf_source dpdf_source_t;
 typedef struct dpdf_parser dpdf_parser_t;
+typedef struct dpdf_request dpdf_request_t; /* caller-owned, no retain */
 typedef struct dpdf_run    dpdf_run_t;
 typedef struct dpdf_page   dpdf_page_t;
 typedef struct dpdf_table  dpdf_table_t;
@@ -112,11 +114,22 @@ typedef struct dpdf_span_t {
 
 /* ---- lib ---------------------------------------------------------------- */
 
+/* A log record: level is DPDF_LOG_*, message is UTF-8 and valid during the call only. */
+typedef void (*dpdf_log_fn)(void* user_data, int32_t level, const char* message);
+
 DPDF_API uint32_t dpdf_abi_version(void);
-/* Process-global; set it before creating parsers. */
+/* Process-global; set it before creating parsers. The default is DPDF_LOG_ERROR. */
 DPDF_API dpdf_status dpdf_set_log_level(int32_t level, dpdf_error_t** err);
+/* Process-global. Records at or above the log level go to fn instead of stderr; NULL restores
+ * stderr. Calls are serialised; fn must not call dpdf_ functions. After the call returns, the
+ * previous fn is never called again. */
+DPDF_API dpdf_status dpdf_set_log_callback(dpdf_log_fn fn_or_null, void* user_data,
+                                           dpdf_error_t** err);
 /* Process-global, startup only: refused once the assets are loaded. */
 DPDF_API dpdf_status dpdf_set_resources_dir(const char* utf8_path, dpdf_error_t** err);
+/* The page count of a source without loading it into a parser. */
+DPDF_API dpdf_status dpdf_page_count(const dpdf_source_t* source, int32_t* count,
+                                     dpdf_error_t** err);
 
 /* ---- error -------------------------------------------------------------- */
 
@@ -133,29 +146,50 @@ DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* pa
 DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
                                             const char* password_or_null,
                                             dpdf_source_t** out, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_source_has_password(const dpdf_source_t* source, bool* has_password);
 DPDF_API void dpdf_source_retain(dpdf_source_t* source);
 DPDF_API void dpdf_source_release(dpdf_source_t* source);
 
 /* ---- parser ------------------------------------------------------------- */
 
 DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_results,
-                                        bool renderable, dpdf_parser_t** out,
-                                        dpdf_error_t** err);
+                                        dpdf_parser_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t* source,
                                       uint64_t* doc, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_parser_page_count(const dpdf_parser_t* parser, uint64_t doc,
                                             int32_t* count, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_parser_unload(dpdf_parser_t* parser, uint64_t doc, dpdf_error_t** err);
 DPDF_API void dpdf_parser_retain(dpdf_parser_t* parser);
 DPDF_API void dpdf_parser_release(dpdf_parser_t* parser);
 
+/* ---- request ------------------------------------------------------------ */
+
+/* Every page of `doc`, parse-only, until a setter changes it. Pages are 1-based. */
+DPDF_API dpdf_status dpdf_request_create(uint64_t doc, dpdf_request_t** out, dpdf_error_t** err);
+/* Pages first..last inclusive; a last beyond the document is clipped. */
+DPDF_API dpdf_status dpdf_request_set_range(dpdf_request_t* request, int32_t first, int32_t last,
+                                            dpdf_error_t** err);
+/* These pages, sorted and de-duplicated; pages may be NULL when n == 0. */
+DPDF_API dpdf_status dpdf_request_set_pages(dpdf_request_t* request, const int32_t* pages,
+                                            size_t n, dpdf_error_t** err);
+/* Keep what dpdf_page_render needs (embedded font programs). */
+DPDF_API dpdf_status dpdf_request_set_renderable(dpdf_request_t* request, bool renderable,
+                                                 dpdf_error_t** err);
+DPDF_API void dpdf_request_release(dpdf_request_t* request);
+
 /* ---- run ---------------------------------------------------------------- */
 
-DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser, dpdf_run_t** out,
-                                     dpdf_error_t** err);
+/* n >= 1 requests; the run copies them, so they may be released afterwards. */
+DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
+                                     const dpdf_request_t* const* requests, size_t n,
+                                     dpdf_run_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_run_total(const dpdf_run_t* run, int64_t* total);
 DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* doc,
                                    int32_t* page_number, dpdf_page_t** page,
                                    dpdf_error_t** err);
+/* From any thread, also while another thread is inside dpdf_run_next on this run. */
+DPDF_API dpdf_status dpdf_run_cancel(dpdf_run_t* run, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_run_cancel_document(dpdf_run_t* run, uint64_t doc, dpdf_error_t** err);
 DPDF_API void dpdf_run_retain(dpdf_run_t* run);
 DPDF_API void dpdf_run_release(dpdf_run_t* run);
 
