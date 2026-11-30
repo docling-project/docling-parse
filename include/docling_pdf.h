@@ -81,6 +81,9 @@ typedef int32_t dpdf_status;
 #define DPDF_BOX_TRIM  4
 #define DPDF_BOX_ART   5
 
+#define DPDF_TEXT_PLAIN  1
+#define DPDF_TEXT_LAYOUT 2
+
 #define DPDF_DTYPE_F64       1
 #define DPDF_DTYPE_I32       2
 #define DPDF_DTYPE_U8        3
@@ -182,9 +185,47 @@ DPDF_API dpdf_status dpdf_request_set_range(dpdf_request_t* request, int32_t fir
 /* These pages, sorted and de-duplicated; pages may be NULL when n == 0. */
 DPDF_API dpdf_status dpdf_request_set_pages(dpdf_request_t* request, const int32_t* pages,
                                             size_t n, dpdf_error_t** err);
-/* Keep what dpdf_page_render needs (embedded font programs). */
+/* Keep what dpdf_page_render needs (embedded font programs, image samples). */
 DPDF_API dpdf_status dpdf_request_set_renderable(dpdf_request_t* request, bool renderable,
                                                  dpdf_error_t** err);
+/* Decode options of the request's pages (spec §6.1); the defaults are in brackets. A table or
+ * query of content that was switched off is DPDF_ERR_MISSING_CONTENT. */
+/* [true] shapes: SHAPES, the shape queries, intersects with SHAPES; false refuses renderable. */
+DPDF_API dpdf_status dpdf_request_set_keep_shapes(dpdf_request_t* request, bool keep,
+                                                  dpdf_error_t** err);
+/* [true] images: IMAGES, intersects with BITMAPS; false refuses renderable. */
+DPDF_API dpdf_status dpdf_request_set_keep_bitmaps(dpdf_request_t* request, bool keep,
+                                                   dpdf_error_t** err);
+/* [true] clip paths for the cells' clip box, also when shapes are not kept. */
+DPDF_API dpdf_status dpdf_request_set_keep_clips(dpdf_request_t* request, bool keep,
+                                                 dpdf_error_t** err);
+/* [true] CHAR_CELLS (chars are still built for words and lines). */
+DPDF_API dpdf_status dpdf_request_set_keep_char_cells(dpdf_request_t* request, bool keep,
+                                                      dpdf_error_t** err);
+/* [true] WORD_CELLS and the LAYOUT text. */
+DPDF_API dpdf_status dpdf_request_set_create_word_cells(dpdf_request_t* request, bool create,
+                                                        dpdf_error_t** err);
+/* [true] LINE_CELLS and the PLAIN text. */
+DPDF_API dpdf_status dpdf_request_set_create_line_cells(dpdf_request_t* request, bool create,
+                                                        dpdf_error_t** err);
+/* [false] true: a glyph without a Unicode mapping reads GLYPH<...>, not U+FFFD. */
+DPDF_API dpdf_status dpdf_request_set_keep_glyphs(dpdf_request_t* request, bool keep,
+                                                  dpdf_error_t** err);
+/* [true] fold typographic dashes and the minus sign to '-'. */
+DPDF_API dpdf_status dpdf_request_set_char_normalization(dpdf_request_t* request, bool normalize,
+                                                         dpdf_error_t** err);
+/* [true] substitute /ActualText for the text it replaces. */
+DPDF_API dpdf_status dpdf_request_set_apply_actual_text(dpdf_request_t* request, bool apply,
+                                                        dpdf_error_t** err);
+/* [true] drop text drawn twice over itself. */
+DPDF_API dpdf_status dpdf_request_set_remove_duplicate_cells(dpdf_request_t* request, bool remove,
+                                                             dpdf_error_t** err);
+/* [DPDF_BOX_CROP] the cell frame's origin and extent: DPDF_BOX_CROP or DPDF_BOX_MEDIA. */
+DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int32_t box,
+                                                    dpdf_error_t** err);
+/* [1e-3] a clip path at most this wide or high (finite, >= 0) does not clip an image. */
+DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* request,
+                                                              double extent, dpdf_error_t** err);
 DPDF_API void dpdf_request_release(dpdf_request_t* request);
 
 /* ---- run ---------------------------------------------------------------- */
@@ -223,6 +264,16 @@ DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,
 DPDF_API dpdf_status dpdf_page_intersects(const dpdf_page_t* page, double x0, double y0,
                                           double x1, double y1, uint32_t content_mask,
                                           bool* out, dpdf_error_t** err);
+/* The page text in a DPDF_TEXT_* mode, built once per mode; owned by the page. */
+DPDF_API dpdf_status dpdf_page_text(const dpdf_page_t* page, int32_t mode, dpdf_span_t* out,
+                                    dpdf_error_t** err);
+/* Axis-aligned stroked segments as a box table (fields x0, y0, x1, y1). */
+DPDF_API dpdf_status dpdf_page_shape_lines(const dpdf_page_t* page, bool horizontal, bool vertical,
+                                           double tolerance, dpdf_table_t** out,
+                                           dpdf_error_t** err);
+/* The bounds of groups of visible shapes that touch within tolerance, as a box table. */
+DPDF_API dpdf_status dpdf_page_connected_shape_bounds(const dpdf_page_t* page, double tolerance,
+                                                      dpdf_table_t** out, dpdf_error_t** err);
 DPDF_API void dpdf_page_retain(dpdf_page_t* page);
 DPDF_API void dpdf_page_release(dpdf_page_t* page);
 

@@ -532,6 +532,15 @@ namespace docling_pdf
     DOCLING_PDF_FIELD(Column<double>, seconds)
   };
 
+  // The boxes of a shape query (Page::shape_lines, Page::connected_shape_bounds); contiguous.
+  class BoxTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_BOX_FIELDS
+  };
+
 #undef DOCLING_PDF_BOX_FIELDS
 #undef DOCLING_PDF_FIELD
 
@@ -594,6 +603,20 @@ namespace docling_pdf
   {
     return static_cast<ContentMask>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
   }
+
+  enum class TextMode : std::int32_t
+  {
+    plain = DPDF_TEXT_PLAIN,
+    layout = DPDF_TEXT_LAYOUT,
+  };
+
+  // Page::shape_lines: which axis-aligned stroked segments, within `tolerance` of the axis.
+  struct ShapeLineOptions
+  {
+    bool horizontal = true;
+    bool vertical = true;
+    double tolerance = 1e-3;
+  };
 
   // A box in the cell frame (spec §7).
   struct Rect
@@ -671,6 +694,32 @@ namespace docling_pdf
       detail::check(dpdf_page_intersects(get(), box.x0, box.y0, box.x1, box.y1,
                                          static_cast<std::uint32_t>(mask), &hit, &err), err);
       return hit;
+    }
+
+    // A copy of the page's text (the C ABI builds it once per mode).
+    std::string text(TextMode mode = TextMode::plain) const
+    {
+      dpdf_span_t span{};
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_text(get(), static_cast<std::int32_t>(mode), &span, &err), err);
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
+    }
+
+    BoxTable shape_lines(const ShapeLineOptions& options = {}) const
+    {
+      dpdf_table_t* t = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_shape_lines(get(), options.horizontal, options.vertical, options.tolerance, &t, &err),
+                    err);
+      return BoxTable(t);
+    }
+
+    BoxTable connected_shape_bounds(double tolerance = 0) const
+    {
+      dpdf_table_t* t = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_connected_shape_bounds(get(), tolerance, &t, &err), err);
+      return BoxTable(t);
     }
 
   private:
@@ -860,9 +909,28 @@ namespace docling_pdf
 
   // ---- parser --------------------------------------------------------------
 
+  enum class PageBoundary : std::int32_t
+  {
+    crop = DPDF_BOX_CROP,
+    media = DPDF_BOX_MEDIA,
+  };
+
+  // How a request's pages are decoded (spec §6.1); content switched off reads as MissingContentError.
   struct DecodeOptions
   {
-    bool renderable = false; // keep what Page::render needs
+    bool renderable = false; // keep what Page::render needs; needs keep_shapes and keep_bitmaps
+    bool keep_shapes = true;
+    bool keep_bitmaps = true;
+    bool keep_clips = true;  // the cells' clip box, also without shapes
+    bool keep_char_cells = true;
+    bool create_word_cells = true;  // also Page::text(TextMode::layout)
+    bool create_line_cells = true;  // also Page::text(TextMode::plain)
+    bool keep_glyphs = false;       // GLYPH<...> instead of U+FFFD for an unmapped glyph
+    bool char_normalization = true; // typographic dashes and the minus sign to '-'
+    bool apply_actual_text = true;
+    bool remove_duplicate_cells = true;
+    PageBoundary page_boundary = PageBoundary::crop;
+    double min_visible_clip_extent = 1e-3; // a narrower clip path does not clip an image
   };
 
   // One document and a selection of its pages (1-based), decoded with `options`.
@@ -953,7 +1021,7 @@ namespace docling_pdf
             {
               detail::check(dpdf_request_set_pages(c, q.pages_.data(), q.pages_.size(), &err), err);
             }
-          detail::check(dpdf_request_set_renderable(c, q.options_.renderable, &err), err);
+          set_options(c, q.options_);
           handles.push_back(c);
         }
       dpdf_run_t* r = nullptr;
@@ -964,6 +1032,24 @@ namespace docling_pdf
     Run run(std::initializer_list<PageRequest> requests) { return run(std::span<const PageRequest>(requests.begin(), requests.size())); }
 
   private:
+    static void set_options(dpdf_request_t* c, const DecodeOptions& o)
+    {
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_request_set_renderable(c, o.renderable, &err), err);
+      detail::check(dpdf_request_set_keep_shapes(c, o.keep_shapes, &err), err);
+      detail::check(dpdf_request_set_keep_bitmaps(c, o.keep_bitmaps, &err), err);
+      detail::check(dpdf_request_set_keep_clips(c, o.keep_clips, &err), err);
+      detail::check(dpdf_request_set_keep_char_cells(c, o.keep_char_cells, &err), err);
+      detail::check(dpdf_request_set_create_word_cells(c, o.create_word_cells, &err), err);
+      detail::check(dpdf_request_set_create_line_cells(c, o.create_line_cells, &err), err);
+      detail::check(dpdf_request_set_keep_glyphs(c, o.keep_glyphs, &err), err);
+      detail::check(dpdf_request_set_char_normalization(c, o.char_normalization, &err), err);
+      detail::check(dpdf_request_set_apply_actual_text(c, o.apply_actual_text, &err), err);
+      detail::check(dpdf_request_set_remove_duplicate_cells(c, o.remove_duplicate_cells, &err), err);
+      detail::check(dpdf_request_set_page_boundary(c, static_cast<std::int32_t>(o.page_boundary), &err), err);
+      detail::check(dpdf_request_set_min_visible_clip_extent(c, o.min_visible_clip_extent, &err), err);
+    }
+
     static dpdf_parser_t* create(const ParserOptions& o)
     {
       detail::require_abi();

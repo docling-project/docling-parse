@@ -20,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include <edit/text_layout.h>
 #include <engine/docling_threaded_parser.h>
 #include <render/blend2d_renderer.h>
 
@@ -105,15 +106,9 @@ struct dpdf_parser : refcounted
 {
   dpdf_parser(int threads, int max_pending_results):
     engine(std::nullopt, threads, max_pending_results, pdflib::decode_config{})
-  {
-    pdflib::decode_config config;
-    parse_only = std::make_shared<const pdflib::decode_config>(config);
-    config.extract_font_programs = true;
-    renderable = std::make_shared<const pdflib::decode_config>(config);
-  }
+  {}
 
   docling::docling_threaded_parser engine;
-  std::shared_ptr<const pdflib::decode_config> parse_only, renderable;
 
   // The bookkeeping below: a run's last release may come from any thread and ends the run.
   mutable std::mutex mutex;
@@ -129,6 +124,7 @@ struct dpdf_request
   std::int32_t first = 0, last = 0;
   std::vector<std::int32_t> pages;
   bool renderable = false;
+  pdflib::decode_config config; // the decode options; the defaults are decode_config's
 };
 
 struct dpdf_run : refcounted
@@ -137,6 +133,7 @@ struct dpdf_run : refcounted
   std::int64_t total = 0;
   std::vector<std::uint64_t> docs; // the documents its requests name
   std::vector<bool> renderable;    // by request index (the engine result's `request`)
+  std::vector<std::shared_ptr<const pdflib::decode_config>> configs; // by request index
   // Set when a later run or a load detached this one: what next() keeps returning.
   docling::run_state final_state = docling::run_state::done;
   std::string fatal_message;
@@ -165,6 +162,10 @@ struct dpdf_page : refcounted
 {
   std::shared_ptr<pdflib::page_storage> storage;
   bool renderable = false;
+  std::shared_ptr<const pdflib::decode_config> config; // what the page was decoded with
+  // dpdf_page_text by mode - 1: built on the first call, under the once_flag (b2)
+  mutable std::once_flag text_once[2];
+  mutable std::string text[2];
 };
 
 namespace
@@ -203,11 +204,52 @@ struct dpdf_table : refcounted
   const field_def* fields = nullptr;
   std::size_t field_count = 0;
   std::unique_ptr<lazy_spans[]> spans; // by field index
-  // SHAPES: the per-shape bounds x0, y0, x1, y1, four contiguous columns of `rows` each.
+  // SHAPES: the per-shape bounds x0, y0, x1, y1, four contiguous columns of `rows` each;
+  // a box table: its rows, in the same layout.
   mutable std::once_flag bounds_once;
   mutable std::vector<double> bounds;
   std::vector<timing_row> timings; // TIMINGS: the rows, owned by the table
 };
+
+namespace
+{
+  // The kind of the box tables of dpdf_page_shape_lines and dpdf_page_connected_shape_bounds:
+  // no fields, only x0 ... y1 in `bounds`, filled when the table is made. Not a DPDF_TABLE_*.
+  constexpr int32_t box_table_kind = -1;
+
+  void require_shapes(const dpdf_page& pg)
+  {
+    if(not pg.config->keep_shapes) { fail(DPDF_ERR_MISSING_CONTENT, "shapes were not kept"); }
+  }
+
+  void require_bitmaps(const dpdf_page& pg)
+  {
+    if(not pg.config->keep_bitmaps) { fail(DPDF_ERR_MISSING_CONTENT, "bitmaps were not kept"); }
+  }
+
+  // A box table owning `boxes` as four contiguous columns x0, y0, x1, y1.
+  dpdf_table* box_table(const std::vector<std::array<double, 4>>& boxes)
+  {
+    auto table = std::make_unique<dpdf_table>();
+    const auto n = boxes.size();
+    table->kind = box_table_kind;
+    table->rows = static_cast<int64_t>(n);
+    table->bounds.resize(4 * n);
+    for(std::size_t i = 0; i < n; ++i)
+      {
+        for(std::size_t b = 0; b < 4; ++b) { table->bounds[b * n + i] = boxes[i][b]; }
+      }
+    return table.release();
+  }
+
+  void require_tolerance(double tolerance)
+  {
+    if(not std::isfinite(tolerance) or tolerance < 0.0)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "tolerance must be finite and >= 0");
+      }
+  }
+}
 
 struct dpdf_image : refcounted
 {
@@ -770,6 +812,55 @@ DPDF_API dpdf_status dpdf_request_set_renderable(dpdf_request_t* request, bool r
   });
 }
 
+// One decode option of the request: `field` = the argument.
+#define DPDF_REQUEST_FLAG(name, type, field)                                                    \
+  DPDF_API dpdf_status dpdf_request_set_##name(dpdf_request_t* request, type value, dpdf_error_t** err) \
+  {                                                                                             \
+    return guarded(err, [&]() {                                                                 \
+      require(request, "request").config.field = value;                                         \
+      return DPDF_OK;                                                                           \
+    });                                                                                         \
+  }
+DPDF_REQUEST_FLAG(keep_shapes, bool, keep_shapes)
+DPDF_REQUEST_FLAG(keep_bitmaps, bool, keep_bitmaps)
+DPDF_REQUEST_FLAG(keep_clips, bool, keep_clips)
+DPDF_REQUEST_FLAG(keep_char_cells, bool, keep_char_cells)
+DPDF_REQUEST_FLAG(create_word_cells, bool, create_word_cells)
+DPDF_REQUEST_FLAG(create_line_cells, bool, create_line_cells)
+DPDF_REQUEST_FLAG(keep_glyphs, bool, keep_glyphs)
+DPDF_REQUEST_FLAG(char_normalization, bool, do_char_normalization)
+DPDF_REQUEST_FLAG(apply_actual_text, bool, apply_actual_text)
+DPDF_REQUEST_FLAG(remove_duplicate_cells, bool, do_remove_duplicate_cells)
+#undef DPDF_REQUEST_FLAG
+
+DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int32_t box,
+                                                    dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& q = require(request, "request");
+    if(box != DPDF_BOX_CROP and box != DPDF_BOX_MEDIA)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "the page boundary must be DPDF_BOX_CROP or DPDF_BOX_MEDIA");
+      }
+    q.config.page_boundary = box == DPDF_BOX_MEDIA ? "media_box" : "crop_box";
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* request,
+                                                              double extent, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& q = require(request, "request");
+    if(not std::isfinite(extent) or extent < 0.0)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "min_visible_clip_extent must be finite and >= 0");
+      }
+    q.config.min_visible_clip_extent = extent;
+    return DPDF_OK;
+  });
+}
+
 DPDF_API void dpdf_request_release(dpdf_request_t* request)
 {
   delete request;
@@ -797,6 +888,11 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
       {
         const auto& q = require(requests[i], "a request");
         if(not has_doc(p, q.doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(q.doc)); }
+        // a render draws the shapes and images (plan §5)
+        if(q.renderable and not(q.config.keep_shapes and q.config.keep_bitmaps))
+          {
+            fail(DPDF_ERR_INVALID_ARGUMENT, "a renderable request keeps shapes and bitmaps");
+          }
         const int count = p.engine.number_of_pages(doc_key(q.doc));
         auto pages = resolve(q, count);
         auto& seen = selected[q.doc];
@@ -811,9 +907,13 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
             seen[page] = true;
           }
         run->total += static_cast<std::int64_t>(pages.size());
+        auto config = std::make_shared<pdflib::decode_config>(q.config);
+        config->extract_font_programs = q.renderable;
+        config->extract_bitmap_pixels = q.renderable; // parse-only pages need no image samples (b8)
         run->renderable.push_back(q.renderable);
+        run->configs.push_back(config);
         run->docs.push_back(q.doc);
-        engine_requests.push_back({doc_key(q.doc), std::move(pages), q.renderable ? p.renderable : p.parse_only});
+        engine_requests.push_back({doc_key(q.doc), std::move(pages), std::move(config)});
       }
     try
       {
@@ -885,6 +985,7 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
     auto handle = std::make_unique<dpdf_page>();
     handle->storage = std::move(result.page);
     handle->renderable = r.renderable.at(result.request); // the request's, not the parser's (L62)
+    handle->config = r.configs.at(result.request);
     *page = handle.release();
     *state = DPDF_RUN_PAGE;
     return DPDF_OK;
@@ -998,7 +1099,10 @@ DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
     table->kind = kind;
     switch(kind)
       {
-      case DPDF_TABLE_CHAR_CELLS: bind_container(*table, storage.get_char_cells(), cell_fields); break;
+      case DPDF_TABLE_CHAR_CELLS:
+        if(not pg.config->keep_char_cells) { fail(DPDF_ERR_MISSING_CONTENT, "char cells were not kept"); }
+        bind_container(*table, storage.get_char_cells(), cell_fields);
+        break;
       case DPDF_TABLE_WORD_CELLS:
         if(not storage.has_word_cells()) { fail(DPDF_ERR_MISSING_CONTENT, "word cells were not created"); }
         bind_container(*table, storage.get_word_cells(), cell_fields);
@@ -1007,8 +1111,14 @@ DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
         if(not storage.has_line_cells()) { fail(DPDF_ERR_MISSING_CONTENT, "line cells were not created"); }
         bind_container(*table, storage.get_line_cells(), cell_fields);
         break;
-      case DPDF_TABLE_SHAPES: bind_container(*table, storage.get_page_shapes(), shape_fields); break;
-      case DPDF_TABLE_IMAGES: bind_container(*table, storage.get_page_images(), image_fields); break;
+      case DPDF_TABLE_SHAPES:
+        require_shapes(pg);
+        bind_container(*table, storage.get_page_shapes(), shape_fields);
+        break;
+      case DPDF_TABLE_IMAGES:
+        require_bitmaps(pg);
+        bind_container(*table, storage.get_page_images(), image_fields);
+        break;
       case DPDF_TABLE_WIDGETS: bind_container(*table, storage.get_page_widgets(), widget_fields); break;
       case DPDF_TABLE_HYPERLINKS: bind_container(*table, storage.get_page_hyperlinks(), link_fields); break;
       case DPDF_TABLE_TIMINGS:
@@ -1071,10 +1181,80 @@ DPDF_API dpdf_status dpdf_page_intersects(const dpdf_page_t* page, double x0, do
       {
         fail(DPDF_ERR_INVALID_ARGUMENT, "content_mask must be a non-empty set of DPDF_CONTENT_* bits");
       }
+    const auto& config = *pg.config;
+    if((content_mask & DPDF_CONTENT_CHARS) != 0
+       and not(config.keep_char_cells or config.create_word_cells or config.create_line_cells))
+      {
+        fail(DPDF_ERR_MISSING_CONTENT, "no cells were created");
+      }
+    if((content_mask & DPDF_CONTENT_SHAPES) != 0) { require_shapes(pg); }
+    if((content_mask & DPDF_CONTENT_BITMAPS) != 0) { require_bitmaps(pg); }
     *out = pg.storage->intersects_with({x0, y0, x1, y1},
                                        content_mask & DPDF_CONTENT_CHARS,
                                        content_mask & DPDF_CONTENT_SHAPES,
                                        content_mask & DPDF_CONTENT_BITMAPS);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_text(const dpdf_page_t* page, int32_t mode, dpdf_span_t* out,
+                                    dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(out, "out");
+    auto& storage = *pg.storage;
+    if(mode == DPDF_TEXT_PLAIN and not storage.has_line_cells())
+      {
+        fail(DPDF_ERR_MISSING_CONTENT, "line cells were not created");
+      }
+    if(mode == DPDF_TEXT_LAYOUT and not storage.has_word_cells())
+      {
+        fail(DPDF_ERR_MISSING_CONTENT, "word cells were not created");
+      }
+    if(mode != DPDF_TEXT_PLAIN and mode != DPDF_TEXT_LAYOUT)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "unknown text mode " + std::to_string(mode));
+      }
+    const auto i = static_cast<std::size_t>(mode - 1);
+    std::call_once(pg.text_once[i], [&] {
+      pg.text[i] = mode == DPDF_TEXT_PLAIN ? pdflib::pdf_text_layout::plain(storage.get_line_cells())
+                                           : pdflib::pdf_text_layout::layout(storage.get_word_cells());
+    });
+    *out = span_of(pg.text[i]);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_shape_lines(const dpdf_page_t* page, bool horizontal, bool vertical,
+                                           double tolerance, dpdf_table_t** out,
+                                           dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(out, "out");
+    *out = nullptr;
+    require_tolerance(tolerance);
+    if(not horizontal and not vertical)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "shape_lines needs horizontal, vertical or both");
+      }
+    require_shapes(pg);
+    *out = box_table(pg.storage->get_shape_lines(horizontal, vertical, tolerance));
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_connected_shape_bounds(const dpdf_page_t* page, double tolerance,
+                                                      dpdf_table_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(out, "out");
+    *out = nullptr;
+    require_tolerance(tolerance);
+    require_shapes(pg);
+    *out = box_table(pg.storage->get_connected_shape_bounding_boxes(tolerance));
     return DPDF_OK;
   });
 }
@@ -1119,13 +1299,14 @@ DPDF_API dpdf_status dpdf_table_column(const dpdf_table_t* table, const char* fi
         return DPDF_OK;
       }
 
-    if(t.kind == DPDF_TABLE_SHAPES)
+    if(t.kind == DPDF_TABLE_SHAPES or t.kind == box_table_kind)
       {
         static constexpr const char* bound_names[] = {"x0", "y0", "x1", "y1"};
         for(int b = 0; b < 4; ++b)
           {
             if(name != bound_names[b]) { continue; }
-            std::call_once(t.bounds_once, [&] {
+            // a box table's bounds are its rows, filled when it was made
+            if(t.kind == DPDF_TABLE_SHAPES) { std::call_once(t.bounds_once, [&] {
               const auto n = static_cast<std::size_t>(t.rows);
               t.bounds.assign(4 * n, std::numeric_limits<double>::quiet_NaN()); // NaN: no points
               const auto& shapes = t.storage->get_page_shapes();
@@ -1141,7 +1322,7 @@ DPDF_API dpdf_status dpdf_table_column(const dpdf_table_t* table, const char* fi
                   t.bounds[2 * n + i] = *x1;
                   t.bounds[3 * n + i] = *y1;
                 }
-            });
+            }); }
             *out = {t.rows > 0 ? t.bounds.data() + b * t.rows : nullptr, t.rows,
                     static_cast<int64_t>(sizeof(double)), DPDF_DTYPE_F64, 0};
             return DPDF_OK;
