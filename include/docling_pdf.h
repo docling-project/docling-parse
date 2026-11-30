@@ -185,7 +185,8 @@ DPDF_API dpdf_status dpdf_request_set_range(dpdf_request_t* request, int32_t fir
 /* These pages, sorted and de-duplicated; pages may be NULL when n == 0. */
 DPDF_API dpdf_status dpdf_request_set_pages(dpdf_request_t* request, const int32_t* pages,
                                             size_t n, dpdf_error_t** err);
-/* Keep what dpdf_page_render needs (embedded font programs, image samples). */
+/* Keep what dpdf_page_render needs (embedded font programs, image samples). dpdf_run_create refuses it
+ * with keep_shapes or keep_bitmaps off, or with all three cell switches off. */
 DPDF_API dpdf_status dpdf_request_set_renderable(dpdf_request_t* request, bool renderable,
                                                  dpdf_error_t** err);
 /* Decode options of the request's pages (spec §6.1); the defaults are in brackets. A table or

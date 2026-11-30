@@ -918,7 +918,7 @@ namespace docling_pdf
   // How a request's pages are decoded (spec §6.1); content switched off reads as MissingContentError.
   struct DecodeOptions
   {
-    bool renderable = false; // keep what Page::render needs; needs keep_shapes and keep_bitmaps
+    bool renderable = false; // keep what Page::render needs; needs keep_shapes, keep_bitmaps and one cell switch
     bool keep_shapes = true;
     bool keep_bitmaps = true;
     bool keep_clips = true;  // the cells' clip box, also without shapes

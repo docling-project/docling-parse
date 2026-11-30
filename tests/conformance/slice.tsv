@@ -191,7 +191,7 @@ slice.pdf	geometry	2 crop	0 0 792 612	0
 slice.pdf	geometry	1 rotation	0	-
 # 4b.2: page text, shape queries, decode options. A name=value arg is a decode option of the
 # row's request (any verb); an expected status name on rows or intersects is the status of
-# opening the table or of the query. Rows with keep_shapes=0 or keep_bitmaps=0 set renderable=0
+# opening the table or of the query. Rows with keep_shapes=0, keep_bitmaps=0 or all three cell switches off set renderable=0
 # (the runners' documents are renderable otherwise). content.pdf page 3 (CONTENT_3): Twice drawn
 # twice over itself, Actual under /ActualText (Replaced), A in a font mapping it to /g123.
 content.pdf	page_text	1 plain	Range 1-2\nClipped\nTagged\nFooter\nValue	-
@@ -230,7 +230,8 @@ content.pdf	rows	create_word_cells=0 1 word	missing_content	-
 content.pdf	page_text	create_word_cells=0 1 layout	missing_content	-
 content.pdf	rows	create_line_cells=0 1 line	missing_content	-
 content.pdf	page_text	create_line_cells=0 1 plain	missing_content	-
-content.pdf	intersects	keep_char_cells=0 create_word_cells=0 create_line_cells=0 1 chars 0 0 612 792	missing_content	-
+content.pdf	intersects	keep_char_cells=0 create_word_cells=0 create_line_cells=0 renderable=0 1 chars 0 0 612 792	missing_content	-
+content.pdf	select_error	keep_char_cells=0 create_word_cells=0 create_line_cells=0 renderable=1 all	invalid_argument	-
 # content options
 content.pdf	text	char_normalization=0 1 word 1	1–2	-
 content.pdf	rows	3 word	3	-

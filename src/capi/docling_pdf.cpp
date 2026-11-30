@@ -888,10 +888,12 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
       {
         const auto& q = require(requests[i], "a request");
         if(not has_doc(p, q.doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(q.doc)); }
-        // a render draws the shapes and images (plan §5)
-        if(q.renderable and not(q.config.keep_shapes and q.config.keep_bitmaps))
+        // a render draws the shapes and images (plan §5), and the text only when a cell table is built (L77)
+        if(q.renderable
+           and not(q.config.keep_shapes and q.config.keep_bitmaps
+                   and (q.config.keep_char_cells or q.config.create_word_cells or q.config.create_line_cells)))
           {
-            fail(DPDF_ERR_INVALID_ARGUMENT, "a renderable request keeps shapes and bitmaps");
+            fail(DPDF_ERR_INVALID_ARGUMENT, "a renderable request keeps shapes, bitmaps and at least one cell table");
           }
         const int count = p.engine.number_of_pages(doc_key(q.doc));
         auto pages = resolve(q, count);
