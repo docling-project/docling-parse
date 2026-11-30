@@ -165,7 +165,7 @@ C ABI + C++ SDK + TSan exit / 4a.3 Python / 4a.4 Rust + final checks, **reviewed
 The holistic review is done and decided (**L61, L62**, `review/holistic-review-codex.md`, validations
 `review/holistic-review-validation-part1.md` and `-part2.md`); **L63** sets the test-growth rules.
 
-**Status: 4a.2 done** `ca0d2ac..3453e72` (L64), **4a.3 done** `11d2289..08ade3b` (L65), **4a.4 done** `d4b074f..3e3d2e3` (L66); all of 4a is **in review**: Codex REQUEST CHANGES, validated, fix-up L67 in progress, then one Codex check of the fix-up. The 4a.2 brief below is kept as the record. **The user has given the go for 4a.2** (pasting this prompt is the go). Your job: one implementation subagent for
+**Status: 4a.2 done** `ca0d2ac..3453e72` (L64), **4a.3 done** `11d2289..08ade3b` (L65), **4a.4 done** `d4b074f..3e3d2e3` (L66); **step 4a is approved** (fix-up L67, Codex approved it). Next: **4b** (plan §14 "4b"), on the user's go; as for 3a–4a, a read-only scoping pass first. Rewrite this section for 4b then. The 4a.2 brief below is kept as the record. **The user has given the go for 4a.2** (pasting this prompt is the go). Your job: one implementation subagent for
 4a.2, then host-check its result (diff stat, commits, a grep or test output), record it in the step log, and ask the
 user before starting 4a.3. The 4a.2 brief is self-contained and names, at least:
 - **Scope:** scoping §6's 4a.2 row and §1.2's C and C++ rows, §3.1 (log callback, C direct delivery, no lock in any
