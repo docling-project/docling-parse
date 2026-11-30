@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -22,9 +23,8 @@
 #include <engine/docling_threaded_parser.h>
 #include <render/blend2d_renderer.h>
 
-static_assert(sizeof(int) == 4 and sizeof(bool) == 1, "the I32 and U8 columns read int and bool members");
-static_assert(sizeof(pdflib::page_item<pdflib::PAGE_CELL>) % sizeof(double) == 0,
-              "a cell stride must be a multiple of every element size");
+static_assert(sizeof(int) == 4 and sizeof(bool) == 1 and sizeof(std::uint32_t) == 4,
+              "the I32 and U8 columns read int, uint32_t and bool members");
 
 namespace
 {
@@ -167,14 +167,46 @@ struct dpdf_page : refcounted
   bool renderable = false;
 };
 
+namespace
+{
+  // One field of a table kind: a scalar member of the stored row item (a strided column over
+  // the stored rows, nothing copied) or, for the span dtypes, the row's span.
+  struct field_def
+  {
+    const char* name;
+    int32_t dtype;
+    const void* (*at)(const void* item);   // scalar dtypes: the element in the item
+    dpdf_span_t (*span)(const void* item); // span dtypes: the row
+  };
+
+  // A span column, built on its first read (b3): concurrent readers race only on the once_flag.
+  struct lazy_spans
+  {
+    std::once_flag once;
+    std::vector<dpdf_span_t> rows;
+  };
+
+  struct timing_row
+  {
+    std::string key;
+    double seconds;
+  };
+}
+
 struct dpdf_table : refcounted
 {
   std::shared_ptr<pdflib::page_storage> storage; // co-owns what the columns point into
   int32_t kind = 0;
-  pdflib::page_item<pdflib::PAGE_CELLS>* cells = nullptr;
-  pdflib::page_item<pdflib::PAGE_SHAPES>* shapes = nullptr;
-  // Built when the table is created, so concurrent readers need no lock.
-  std::vector<dpdf_span_t> text, x, y;
+  const char* first = nullptr; // row 0 of the stored items; NULL when rows == 0
+  int64_t rows = 0;
+  int64_t stride = 0;
+  const field_def* fields = nullptr;
+  std::size_t field_count = 0;
+  std::unique_ptr<lazy_spans[]> spans; // by field index
+  // SHAPES: the per-shape bounds x0, y0, x1, y1, four contiguous columns of `rows` each.
+  mutable std::once_flag bounds_once;
+  mutable std::vector<double> bounds;
+  std::vector<timing_row> timings; // TIMINGS: the rows, owned by the table
 };
 
 struct dpdf_image : refcounted
@@ -227,30 +259,120 @@ namespace
   }
 
   using cell_type = pdflib::page_item<pdflib::PAGE_CELL>;
+  using shape_type = pdflib::page_item<pdflib::PAGE_SHAPE>;
+  using image_type = pdflib::page_item<pdflib::PAGE_IMAGE>;
+  using widget_type = pdflib::page_item<pdflib::PAGE_WIDGET>;
+  using link_type = pdflib::page_item<pdflib::PAGE_HYPERLINK>;
 
-  // The fixed-width cell fields: element address in `cell` (may be NULL) and dtype.
-  bool cell_field(cell_type* cell, std::string_view name, const void** at, int32_t* dtype)
+  dpdf_span_t span_of(const std::string& s) { return {s.data(), static_cast<int64_t>(s.size())}; }
+  dpdf_span_t span_of(const std::vector<double>& v) { return {v.data(), static_cast<int64_t>(v.size())}; }
+
+  // A field of item type T: `expr` reads it from `r`, a const T&.
+#define DPDF_SCALAR(T, name, dtype, expr)                                                         \
+  field_def{name, dtype,                                                                          \
+            [](const void* p) -> const void* { const auto& r = *static_cast<const T*>(p); return &(expr); }, \
+            nullptr}
+#define DPDF_SPAN(T, name, dtype, expr)                                                           \
+  field_def{name, dtype, nullptr,                                                                 \
+            [](const void* p) { const auto& r = *static_cast<const T*>(p); return span_of(expr); }}
+#define DPDF_MEMBER(T, dtype, m) DPDF_SCALAR(T, #m, dtype, r.m)
+#define DPDF_BOX(T) DPDF_MEMBER(T, DPDF_DTYPE_F64, x0), DPDF_MEMBER(T, DPDF_DTYPE_F64, y0), \
+                    DPDF_MEMBER(T, DPDF_DTYPE_F64, x1), DPDF_MEMBER(T, DPDF_DTYPE_F64, y1)
+
+  const field_def cell_fields[] = {
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x0), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y0),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x1), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y1),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x2), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y2),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x3), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y3),
+    DPDF_BOX(cell_type),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, rendering_mode),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_U8, left_to_right),
+    DPDF_SPAN(cell_type, "text", DPDF_DTYPE_SPAN_UTF8, r.text),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, space_width),
+    DPDF_SPAN(cell_type, "font_name", DPDF_DTYPE_SPAN_UTF8, r.font_name),
+    DPDF_SPAN(cell_type, "font_key", DPDF_DTYPE_SPAN_UTF8, r.font_key),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_U8, widget),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_U8, has_clip_bbox),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_x0), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_y0),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_x1), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_y1),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, mcid),
+    DPDF_SPAN(cell_type, "artifact_type", DPDF_DTYPE_SPAN_UTF8, r.get_artifact_type()),
+    DPDF_SPAN(cell_type, "artifact_subtype", DPDF_DTYPE_SPAN_UTF8, r.get_artifact_subtype()),
+  };
+
+  // x0 ... y1 of SHAPES are the computed bounds (dpdf_table::bounds), not in this list.
+  const field_def shape_fields[] = {
+    // the raw members: page_item<PAGE_SHAPE>::get() rounds them in place (B7)
+    DPDF_SPAN(shape_type, "x", DPDF_DTYPE_SPAN_F64, r.get_x()),
+    DPDF_SPAN(shape_type, "y", DPDF_DTYPE_SPAN_F64, r.get_y()),
+    DPDF_SCALAR(shape_type, "has_graphics_state", DPDF_DTYPE_U8, r.get_has_graphics_state()),
+    DPDF_SCALAR(shape_type, "line_width", DPDF_DTYPE_F64, r.get_line_width()),
+    DPDF_SCALAR(shape_type, "miter_limit", DPDF_DTYPE_F64, r.get_miter_limit()),
+    DPDF_SCALAR(shape_type, "line_cap", DPDF_DTYPE_I32, r.get_line_cap()),
+    DPDF_SCALAR(shape_type, "line_join", DPDF_DTYPE_I32, r.get_line_join()),
+    DPDF_SCALAR(shape_type, "dash_phase", DPDF_DTYPE_F64, r.get_dash_phase()),
+    DPDF_SPAN(shape_type, "dash_array", DPDF_DTYPE_SPAN_F64, r.get_dash_array()),
+    DPDF_SCALAR(shape_type, "flatness", DPDF_DTYPE_F64, r.get_flatness()),
+    DPDF_SCALAR(shape_type, "rgb_stroking_r", DPDF_DTYPE_I32, r.get_rgb_stroking_ops()[0]),
+    DPDF_SCALAR(shape_type, "rgb_stroking_g", DPDF_DTYPE_I32, r.get_rgb_stroking_ops()[1]),
+    DPDF_SCALAR(shape_type, "rgb_stroking_b", DPDF_DTYPE_I32, r.get_rgb_stroking_ops()[2]),
+    DPDF_SCALAR(shape_type, "rgb_filling_r", DPDF_DTYPE_I32, r.get_rgb_filling_ops()[0]),
+    DPDF_SCALAR(shape_type, "rgb_filling_g", DPDF_DTYPE_I32, r.get_rgb_filling_ops()[1]),
+    DPDF_SCALAR(shape_type, "rgb_filling_b", DPDF_DTYPE_I32, r.get_rgb_filling_ops()[2]),
+  };
+
+  const field_def image_fields[] = {
+    DPDF_BOX(image_type),
+    DPDF_MEMBER(image_type, DPDF_DTYPE_U8, is_visible),
+    DPDF_MEMBER(image_type, DPDF_DTYPE_U8, has_visible_bbox),
+    DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_x0), DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_y0),
+    DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_x1), DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_y1),
+    DPDF_MEMBER(image_type, DPDF_DTYPE_I32, image_width),
+    DPDF_MEMBER(image_type, DPDF_DTYPE_I32, image_height),
+  };
+
+  const field_def widget_fields[] = {
+    DPDF_BOX(widget_type),
+    DPDF_SPAN(widget_type, "text", DPDF_DTYPE_SPAN_UTF8, r.text),
+    DPDF_SPAN(widget_type, "description", DPDF_DTYPE_SPAN_UTF8, r.description),
+    DPDF_SPAN(widget_type, "field_name", DPDF_DTYPE_SPAN_UTF8, r.field_name),
+    DPDF_SPAN(widget_type, "field_type", DPDF_DTYPE_SPAN_UTF8, r.field_type),
+    DPDF_MEMBER(widget_type, DPDF_DTYPE_I32, field_flags), // a uint32_t; /Ff uses bits 1-28 (b5)
+    DPDF_SPAN(widget_type, "appearance_state", DPDF_DTYPE_SPAN_UTF8, r.appearance_state),
+  };
+
+  const field_def link_fields[] = {
+    DPDF_BOX(link_type),
+    DPDF_SPAN(link_type, "uri", DPDF_DTYPE_SPAN_UTF8, r.uri),
+  };
+
+  const field_def timing_fields[] = {
+    DPDF_SPAN(timing_row, "key", DPDF_DTYPE_SPAN_UTF8, r.key),
+    DPDF_MEMBER(timing_row, DPDF_DTYPE_F64, seconds),
+  };
+
+#undef DPDF_BOX
+#undef DPDF_MEMBER
+#undef DPDF_SPAN
+#undef DPDF_SCALAR
+
+  // Points the table at `rows` stored items of type T, starting at `first`.
+  template<typename T, std::size_t N>
+  void bind_rows(dpdf_table& t, T* first, std::size_t rows, const field_def (&fields)[N])
   {
-    const auto f64 = [&](double cell_type::* member) {
-      *at = cell ? &(cell->*member) : nullptr; *dtype = DPDF_DTYPE_F64; return true;
-    };
-    if(name == "r_x0") { return f64(&cell_type::r_x0); }
-    if(name == "r_y0") { return f64(&cell_type::r_y0); }
-    if(name == "r_x1") { return f64(&cell_type::r_x1); }
-    if(name == "r_y1") { return f64(&cell_type::r_y1); }
-    if(name == "r_x2") { return f64(&cell_type::r_x2); }
-    if(name == "r_y2") { return f64(&cell_type::r_y2); }
-    if(name == "r_x3") { return f64(&cell_type::r_x3); }
-    if(name == "r_y3") { return f64(&cell_type::r_y3); }
-    if(name == "rendering_mode")
-      {
-        *at = cell ? &cell->rendering_mode : nullptr; *dtype = DPDF_DTYPE_I32; return true;
-      }
-    if(name == "left_to_right")
-      {
-        *at = cell ? &cell->left_to_right : nullptr; *dtype = DPDF_DTYPE_U8; return true;
-      }
-    return false;
+    static_assert(sizeof(T) % sizeof(double) == 0, "a stride must be a multiple of every element size");
+    t.first = rows > 0 ? reinterpret_cast<const char*>(first) : nullptr;
+    t.rows = static_cast<int64_t>(rows);
+    t.stride = static_cast<int64_t>(sizeof(T));
+    t.fields = fields;
+    t.field_count = N;
+    t.spans = std::make_unique<lazy_spans[]>(N);
+  }
+
+  template<typename C>
+  void bind_container(dpdf_table& t, C& items, const auto& fields)
+  {
+    bind_rows(t, items.size() > 0 ? &*items.begin() : nullptr, items.size(), fields);
   }
 
   // The parser's mutex is held. Detaches a terminal attached run: it keeps its terminal state,
@@ -811,6 +933,57 @@ DPDF_API dpdf_status dpdf_page_is_renderable(const dpdf_page_t* page, bool* rend
   return DPDF_OK;
 }
 
+DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, int32_t box, double* x0, double* y0,
+                                   double* x1, double* y1, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(x0, "x0");
+    require_out(y0, "y0");
+    require_out(x1, "x1");
+    require_out(y1, "y1");
+    const auto& dimension = pg.storage->get_page_dimension();
+    std::array<double, 4> b{};
+    switch(box)
+      {
+      case DPDF_BOX_MEDIA: b = dimension.get_media_bbox(); break;
+      case DPDF_BOX_CROP: b = dimension.get_crop_bbox(); break;
+      case DPDF_BOX_BLEED: b = dimension.get_bleed_bbox(); break;
+      case DPDF_BOX_TRIM: b = dimension.get_trim_bbox(); break;
+      case DPDF_BOX_ART: b = dimension.get_art_bbox(); break;
+      default: fail(DPDF_ERR_INVALID_ARGUMENT, "unknown box " + std::to_string(box));
+      }
+    *x0 = b[0];
+    *y0 = b[1];
+    *x1 = b[2];
+    *y1 = b[3];
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_size(const dpdf_page_t* page, double* width, double* height)
+{
+  if(page == nullptr or width == nullptr or height == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  const auto bbox = page->storage->get_page_dimension().get_bbox();
+  *width = bbox[2] - bbox[0];
+  *height = bbox[3] - bbox[1];
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_page_rotation(const dpdf_page_t* page, int32_t* degrees)
+{
+  if(page == nullptr or degrees == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *degrees = ((page->storage->get_page_frame_angle() % 360) + 360) % 360;
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_page_user_unit(const dpdf_page_t* page, double* user_unit)
+{
+  if(page == nullptr or user_unit == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *user_unit = page->storage->get_page_dimension().get_user_unit();
+  return DPDF_OK;
+}
+
 DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
                                      dpdf_table_t** out, dpdf_error_t** err)
 {
@@ -825,41 +998,28 @@ DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
     table->kind = kind;
     switch(kind)
       {
-      case DPDF_TABLE_CHAR_CELLS: table->cells = &storage.get_char_cells(); break;
+      case DPDF_TABLE_CHAR_CELLS: bind_container(*table, storage.get_char_cells(), cell_fields); break;
       case DPDF_TABLE_WORD_CELLS:
         if(not storage.has_word_cells()) { fail(DPDF_ERR_MISSING_CONTENT, "word cells were not created"); }
-        table->cells = &storage.get_word_cells();
+        bind_container(*table, storage.get_word_cells(), cell_fields);
         break;
       case DPDF_TABLE_LINE_CELLS:
         if(not storage.has_line_cells()) { fail(DPDF_ERR_MISSING_CONTENT, "line cells were not created"); }
-        table->cells = &storage.get_line_cells();
+        bind_container(*table, storage.get_line_cells(), cell_fields);
         break;
-      case DPDF_TABLE_SHAPES: table->shapes = &storage.get_page_shapes(); break;
+      case DPDF_TABLE_SHAPES: bind_container(*table, storage.get_page_shapes(), shape_fields); break;
+      case DPDF_TABLE_IMAGES: bind_container(*table, storage.get_page_images(), image_fields); break;
+      case DPDF_TABLE_WIDGETS: bind_container(*table, storage.get_page_widgets(), widget_fields); break;
+      case DPDF_TABLE_HYPERLINKS: bind_container(*table, storage.get_page_hyperlinks(), link_fields); break;
+      case DPDF_TABLE_TIMINGS:
+        {
+          const auto sums = storage.get_timings().to_sum_map();
+          const std::map<std::string, double> sorted(sums.begin(), sums.end());
+          for(const auto& [key, seconds] : sorted) { table->timings.push_back({key, seconds}); }
+          bind_container(*table, table->timings, timing_fields);
+          break;
+        }
       default: fail(DPDF_ERR_INVALID_ARGUMENT, "unknown table kind " + std::to_string(kind));
-      }
-
-    if(table->cells)
-      {
-        auto& cells = *table->cells;
-        table->text.reserve(cells.size());
-        for(auto& cell : cells)
-          {
-            table->text.push_back({cell.text.data(), static_cast<int64_t>(cell.text.size())});
-          }
-      }
-    else
-      {
-        const auto& shapes = *table->shapes;
-        table->x.reserve(shapes.size());
-        table->y.reserve(shapes.size());
-        for(std::size_t i = 0; i < shapes.size(); ++i)
-          {
-            // the raw members: page_item<PAGE_SHAPE>::get() rounds them in place (B7)
-            const auto& xs = shapes[i].get_x();
-            const auto& ys = shapes[i].get_y();
-            table->x.push_back({xs.data(), static_cast<int64_t>(xs.size())});
-            table->y.push_back({ys.data(), static_cast<int64_t>(ys.size())});
-          }
       }
     *out = table.release();
     return DPDF_OK;
@@ -927,8 +1087,7 @@ DPDF_API void dpdf_page_release(dpdf_page_t* page) { release(page); }
 DPDF_API dpdf_status dpdf_table_row_count(const dpdf_table_t* table, int64_t* rows)
 {
   if(table == nullptr or rows == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
-  *rows = table->cells ? static_cast<int64_t>(table->text.size())
-                       : static_cast<int64_t>(table->x.size());
+  *rows = table->rows;
   return DPDF_OK;
 }
 
@@ -941,30 +1100,52 @@ DPDF_API dpdf_status dpdf_table_column(const dpdf_table_t* table, const char* fi
     require_out(out, "out");
     const std::string_view name(field);
 
-    const auto spans = [&](const std::vector<dpdf_span_t>& column, int32_t dtype) {
-      *out = {column.empty() ? nullptr : column.data(), static_cast<int64_t>(column.size()),
-              static_cast<int64_t>(sizeof(dpdf_span_t)), dtype, 0};
-      return DPDF_OK;
-    };
-
-    if(t.cells)
+    for(std::size_t f = 0; f < t.field_count; ++f)
       {
-        if(name == "text") { return spans(t.text, DPDF_DTYPE_SPAN_UTF8); }
-        auto& cells = *t.cells;
-        cell_type* first = cells.size() > 0 ? &cells[0] : nullptr;
-        const void* at = nullptr;
-        int32_t dtype = 0;
-        if(cell_field(first, name, &at, &dtype))
+        const field_def& def = t.fields[f];
+        if(name != def.name) { continue; }
+        if(def.span == nullptr)
           {
-            *out = {at, static_cast<int64_t>(cells.size()),
-                    static_cast<int64_t>(sizeof(cell_type)), dtype, 0};
+            *out = {t.first ? def.at(t.first) : nullptr, t.rows, t.stride, def.dtype, 0};
             return DPDF_OK;
           }
+        lazy_spans& column = t.spans[f];
+        std::call_once(column.once, [&] {
+          column.rows.reserve(static_cast<std::size_t>(t.rows));
+          for(int64_t i = 0; i < t.rows; ++i) { column.rows.push_back(def.span(t.first + i * t.stride)); }
+        });
+        *out = {column.rows.empty() ? nullptr : column.rows.data(), t.rows,
+                static_cast<int64_t>(sizeof(dpdf_span_t)), def.dtype, 0};
+        return DPDF_OK;
       }
-    else
+
+    if(t.kind == DPDF_TABLE_SHAPES)
       {
-        if(name == "x") { return spans(t.x, DPDF_DTYPE_SPAN_F64); }
-        if(name == "y") { return spans(t.y, DPDF_DTYPE_SPAN_F64); }
+        static constexpr const char* bound_names[] = {"x0", "y0", "x1", "y1"};
+        for(int b = 0; b < 4; ++b)
+          {
+            if(name != bound_names[b]) { continue; }
+            std::call_once(t.bounds_once, [&] {
+              const auto n = static_cast<std::size_t>(t.rows);
+              t.bounds.assign(4 * n, std::numeric_limits<double>::quiet_NaN()); // NaN: no points
+              const auto& shapes = t.storage->get_page_shapes();
+              for(std::size_t i = 0; i < n; ++i)
+                {
+                  const auto& xs = shapes[i].get_x();
+                  const auto& ys = shapes[i].get_y();
+                  if(xs.empty() or ys.empty()) { continue; }
+                  const auto [x0, x1] = std::minmax_element(xs.begin(), xs.end());
+                  const auto [y0, y1] = std::minmax_element(ys.begin(), ys.end());
+                  t.bounds[i] = *x0;
+                  t.bounds[n + i] = *y0;
+                  t.bounds[2 * n + i] = *x1;
+                  t.bounds[3 * n + i] = *y1;
+                }
+            });
+            *out = {t.rows > 0 ? t.bounds.data() + b * t.rows : nullptr, t.rows,
+                    static_cast<int64_t>(sizeof(double)), DPDF_DTYPE_F64, 0};
+            return DPDF_OK;
+          }
       }
     fail(DPDF_ERR_INVALID_ARGUMENT, "unknown field '" + std::string(name) + "' for this table");
   });

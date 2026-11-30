@@ -28,6 +28,8 @@ namespace pdflib
   public:
 
     int get_page_number() const { return page_number; }
+    // the /Rotate the decoder applied to the cells, shapes and images
+    int get_page_frame_angle() const { return page_frame_angle; }
 
     page_item<PAGE_DIMENSION>& get_page_dimension() { return page_dimension; }
     page_item<PAGE_SHAPES>& get_page_shapes() { return page_shapes; }

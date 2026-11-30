@@ -70,6 +70,16 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_WORD_CELLS 2
 #define DPDF_TABLE_LINE_CELLS 3
 #define DPDF_TABLE_SHAPES     4
+#define DPDF_TABLE_IMAGES     5
+#define DPDF_TABLE_WIDGETS    6
+#define DPDF_TABLE_HYPERLINKS 7
+#define DPDF_TABLE_TIMINGS    8
+
+#define DPDF_BOX_MEDIA 1
+#define DPDF_BOX_CROP  2
+#define DPDF_BOX_BLEED 3
+#define DPDF_BOX_TRIM  4
+#define DPDF_BOX_ART   5
 
 #define DPDF_DTYPE_F64       1
 #define DPDF_DTYPE_I32       2
@@ -197,6 +207,15 @@ DPDF_API void dpdf_run_release(dpdf_run_t* run);
 
 DPDF_API dpdf_status dpdf_page_number(const dpdf_page_t* page, int32_t* page_number);
 DPDF_API dpdf_status dpdf_page_is_renderable(const dpdf_page_t* page, bool* renderable);
+/* A DPDF_BOX_* page box, in the stored (rotated) frame. */
+DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, int32_t box, double* x0, double* y0,
+                                   double* x1, double* y1, dpdf_error_t** err);
+/* The size of the cell frame (the crop box after /Rotate). */
+DPDF_API dpdf_status dpdf_page_size(const dpdf_page_t* page, double* width, double* height);
+/* The /Rotate the decoder applied: 0, 90, 180 or 270. */
+DPDF_API dpdf_status dpdf_page_rotation(const dpdf_page_t* page, int32_t* degrees);
+/* /UserUnit, 1 when the page has none. */
+DPDF_API dpdf_status dpdf_page_user_unit(const dpdf_page_t* page, double* user_unit);
 DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
                                      dpdf_table_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,

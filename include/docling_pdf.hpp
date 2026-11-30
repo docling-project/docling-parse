@@ -422,22 +422,42 @@ namespace docling_pdf
     }
   };
 
+  // A typed accessor: `type name()` reads the field of that name (spec §8).
+#define DOCLING_PDF_FIELD(type, name) \
+  type name() const { return column<typename type::value_type>(#name); }
+#define DOCLING_PDF_BOX_FIELDS                                                         \
+  DOCLING_PDF_FIELD(Column<double>, x0) DOCLING_PDF_FIELD(Column<double>, y0)          \
+  DOCLING_PDF_FIELD(Column<double>, x1) DOCLING_PDF_FIELD(Column<double>, y1)
+
   class CellTable : public Table
   {
   public:
     using Table::Table;
 
-    Column<double> r_x0() const { return column<double>("r_x0"); }
-    Column<double> r_y0() const { return column<double>("r_y0"); }
-    Column<double> r_x1() const { return column<double>("r_x1"); }
-    Column<double> r_y1() const { return column<double>("r_y1"); }
-    Column<double> r_x2() const { return column<double>("r_x2"); }
-    Column<double> r_y2() const { return column<double>("r_y2"); }
-    Column<double> r_x3() const { return column<double>("r_x3"); }
-    Column<double> r_y3() const { return column<double>("r_y3"); }
-    Column<std::int32_t> rendering_mode() const { return column<std::int32_t>("rendering_mode"); }
-    Column<std::uint8_t> left_to_right() const { return column<std::uint8_t>("left_to_right"); }
-    TextColumn text() const { return column<std::string_view>("text"); }
+    DOCLING_PDF_FIELD(Column<double>, r_x0)
+    DOCLING_PDF_FIELD(Column<double>, r_y0)
+    DOCLING_PDF_FIELD(Column<double>, r_x1)
+    DOCLING_PDF_FIELD(Column<double>, r_y1)
+    DOCLING_PDF_FIELD(Column<double>, r_x2)
+    DOCLING_PDF_FIELD(Column<double>, r_y2)
+    DOCLING_PDF_FIELD(Column<double>, r_x3)
+    DOCLING_PDF_FIELD(Column<double>, r_y3)
+    DOCLING_PDF_BOX_FIELDS
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rendering_mode)
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, left_to_right)
+    DOCLING_PDF_FIELD(TextColumn, text)
+    DOCLING_PDF_FIELD(Column<double>, space_width)
+    DOCLING_PDF_FIELD(TextColumn, font_name)
+    DOCLING_PDF_FIELD(TextColumn, font_key)
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, widget)
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, has_clip_bbox)
+    DOCLING_PDF_FIELD(Column<double>, clip_x0)
+    DOCLING_PDF_FIELD(Column<double>, clip_y0)
+    DOCLING_PDF_FIELD(Column<double>, clip_x1)
+    DOCLING_PDF_FIELD(Column<double>, clip_y1)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, mcid)
+    DOCLING_PDF_FIELD(TextColumn, artifact_type)
+    DOCLING_PDF_FIELD(TextColumn, artifact_subtype)
   };
 
   class ShapeTable : public Table
@@ -445,9 +465,75 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    SpanColumn<double> x() const { return column<std::span<const double>>("x"); }
-    SpanColumn<double> y() const { return column<std::span<const double>>("y"); }
+    DOCLING_PDF_FIELD(SpanColumn<double>, x)
+    DOCLING_PDF_FIELD(SpanColumn<double>, y)
+    DOCLING_PDF_BOX_FIELDS // the bounds of the points; contiguous
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, has_graphics_state)
+    DOCLING_PDF_FIELD(Column<double>, line_width)
+    DOCLING_PDF_FIELD(Column<double>, miter_limit)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, line_cap)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, line_join)
+    DOCLING_PDF_FIELD(Column<double>, dash_phase)
+    DOCLING_PDF_FIELD(SpanColumn<double>, dash_array)
+    DOCLING_PDF_FIELD(Column<double>, flatness)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_stroking_r)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_stroking_g)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_stroking_b)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_filling_r)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_filling_g)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_filling_b)
   };
+
+  class ImageTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_BOX_FIELDS
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, is_visible)
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, has_visible_bbox)
+    DOCLING_PDF_FIELD(Column<double>, visible_x0)
+    DOCLING_PDF_FIELD(Column<double>, visible_y0)
+    DOCLING_PDF_FIELD(Column<double>, visible_x1)
+    DOCLING_PDF_FIELD(Column<double>, visible_y1)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, image_width)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, image_height)
+  };
+
+  class WidgetTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_BOX_FIELDS
+    DOCLING_PDF_FIELD(TextColumn, text)
+    DOCLING_PDF_FIELD(TextColumn, description)
+    DOCLING_PDF_FIELD(TextColumn, field_name)
+    DOCLING_PDF_FIELD(TextColumn, field_type)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, field_flags)
+    DOCLING_PDF_FIELD(TextColumn, appearance_state)
+  };
+
+  class LinkTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_BOX_FIELDS
+    DOCLING_PDF_FIELD(TextColumn, uri)
+  };
+
+  class TimingTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(TextColumn, key)
+    DOCLING_PDF_FIELD(Column<double>, seconds)
+  };
+
+#undef DOCLING_PDF_BOX_FIELDS
+#undef DOCLING_PDF_FIELD
 
   // ---- image ---------------------------------------------------------------
 
@@ -515,6 +601,16 @@ namespace docling_pdf
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
   };
 
+  // The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate
+  // (0, 90, 180, 270) and /UserUnit (spec §7).
+  struct Geometry
+  {
+    Rect media, crop, bleed, trim, art;
+    double width = 0, height = 0;
+    int rotation = 0;
+    double user_unit = 1;
+  };
+
   class Page : public PageHandle
   {
   public:
@@ -534,8 +630,31 @@ namespace docling_pdf
       return renderable;
     }
 
+    Geometry geometry() const
+    {
+      Geometry g;
+      const std::pair<std::int32_t, Rect*> boxes[] = {{DPDF_BOX_MEDIA, &g.media}, {DPDF_BOX_CROP, &g.crop},
+                                                      {DPDF_BOX_BLEED, &g.bleed}, {DPDF_BOX_TRIM, &g.trim},
+                                                      {DPDF_BOX_ART, &g.art}};
+      for(const auto& [box, rect] : boxes)
+        {
+          dpdf_error_t* err = nullptr;
+          detail::check(dpdf_page_box(get(), box, &rect->x0, &rect->y0, &rect->x1, &rect->y1, &err), err);
+        }
+      std::int32_t rotation = 0;
+      detail::check(dpdf_page_size(get(), &g.width, &g.height));
+      detail::check(dpdf_page_rotation(get(), &rotation));
+      detail::check(dpdf_page_user_unit(get(), &g.user_unit));
+      g.rotation = rotation;
+      return g;
+    }
+
     CellTable cells(CellKind kind) const { return CellTable(table(static_cast<std::int32_t>(kind))); }
     ShapeTable shapes() const { return ShapeTable(table(DPDF_TABLE_SHAPES)); }
+    ImageTable images() const { return ImageTable(table(DPDF_TABLE_IMAGES)); }
+    WidgetTable widgets() const { return WidgetTable(table(DPDF_TABLE_WIDGETS)); }
+    LinkTable hyperlinks() const { return LinkTable(table(DPDF_TABLE_HYPERLINKS)); }
+    TimingTable timings() const { return TimingTable(table(DPDF_TABLE_TIMINGS)); }
 
     Image render(double scale) const
     {
