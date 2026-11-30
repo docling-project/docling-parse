@@ -3,8 +3,9 @@
 // Run cancel and destroy through the C++ SDK and the C ABI (scoping §3.4, step 4a.2's exit):
 // cancel from another thread with an empty and a full queue, cancel of one of two documents,
 // destruction with blocked producers, the parser released before its run, and a run released
-// on another thread while the owner loads (the parser's bookkeeping mutex). Each case loops at
-// random cancel points; the TSan proof runs it with about 200 iterations (L40).
+// on another thread while the owner loads (the parser's bookkeeping mutex); and (4b.2) four threads
+// making the first reads of one page's text and one table's built columns at once. Each case loops
+// at random cancel points; the TSan proof runs it with about 200 iterations (L40).
 //
 //   run_lifecycle <conformance dir> <asset dir> [iterations]
 
@@ -23,7 +24,7 @@ namespace dp = docling_pdf;
 
 namespace
 {
-  std::string pages_pdf;
+  std::string pages_pdf, content_pdf;
   int failures = 0;
   std::mt19937 rng(4242);
 
@@ -148,6 +149,42 @@ namespace
     releaser.join();
     expect(drain(next, iteration) == 5, "the new run lost pages", iteration);
   }
+
+  // Four threads read one page's text (both modes) and one fresh table's span columns and shape
+  // bounds at once: each is built on its first read, once, under std::call_once (b2, b3, 4b.1 D2).
+  void first_reads_race(int iteration)
+  {
+    dp::Parser parser({.threads = 1, .max_pending_results = 1});
+    auto doc = parser.load(dp::Source::from_file(content_pdf));
+    auto run = parser.run({dp::PageRequest::pages(doc, {1})});
+    auto result = run.next();
+    const dp::Page page = result->page();
+    const auto words = page.cells(dp::CellKind::word_cells);
+    const auto shapes = page.shapes();
+    std::atomic<int> waiting{4};
+    std::string texts[4], fonts[4];
+    double bounds[4] = {};
+    std::vector<std::thread> threads;
+    for(int t = 0; t < 4; ++t)
+      {
+        threads.emplace_back([&, t] {
+          waiting.fetch_sub(1);
+          while(waiting.load() > 0) {} // start together
+          texts[t] = page.text(t % 2 == 0 ? dp::TextMode::plain : dp::TextMode::layout);
+          const auto font = words.font_name();
+          const auto text = words.text();
+          fonts[t] = std::string(font[0]) + std::string(text[1]);
+          bounds[t] = shapes.x0()[0];
+        });
+      }
+    for(auto& thread : threads) { thread.join(); }
+    expect(texts[0] == texts[2] and texts[1] == texts[3] and texts[0].rfind("Range 1-2\n", 0) == 0,
+           "page text", iteration);
+    for(int t = 0; t < 4; ++t)
+      {
+        expect(fonts[t] == "/Helvetica1-2" and bounds[t] == 300, "first column reads", iteration);
+      }
+  }
 }
 
 int main(int argc, char** argv)
@@ -158,6 +195,7 @@ int main(int argc, char** argv)
       return 2;
     }
   pages_pdf = std::string(argv[1]) + "/pages.pdf";
+  content_pdf = std::string(argv[1]) + "/content.pdf";
   const int iterations = argc > 3 ? std::atoi(argv[3]) : 20;
   try
     {
@@ -170,6 +208,7 @@ int main(int argc, char** argv)
           cancel_one_document(i);
           destroy(i);
           release_races_load(i);
+          first_reads_race(i);
         }
     }
   catch(const dp::Error& e)
