@@ -162,12 +162,67 @@ enum Selection {
     Pages(Vec<i32>),
 }
 
+/// The cell frame of [`DecodeOptions::page_boundary`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum PageBoundary {
+    Crop = sys::DPDF_BOX_CROP,
+    Media = sys::DPDF_BOX_MEDIA,
+}
+
+/// How a request's pages are decoded (spec §6.1); `Default` is the engine's defaults. Content
+/// switched off reads as `MissingContent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecodeOptions {
+    /// Keep what [`Page::render`] needs; refused at [`Parser::run`] with `keep_shapes` or
+    /// `keep_bitmaps` off.
+    pub renderable: bool,
+    pub keep_shapes: bool,
+    pub keep_bitmaps: bool,
+    /// The cells' clip box, also without shapes.
+    pub keep_clips: bool,
+    pub keep_char_cells: bool,
+    /// Also [`TextMode::Layout`](crate::TextMode::Layout).
+    pub create_word_cells: bool,
+    /// Also [`TextMode::Plain`](crate::TextMode::Plain).
+    pub create_line_cells: bool,
+    /// `GLYPH<...>` instead of U+FFFD for an unmapped glyph.
+    pub keep_glyphs: bool,
+    /// Typographic dashes and the minus sign to `-`.
+    pub char_normalization: bool,
+    pub apply_actual_text: bool,
+    pub remove_duplicate_cells: bool,
+    pub page_boundary: PageBoundary,
+    /// A narrower clip path does not clip an image; finite, `>= 0`.
+    pub min_visible_clip_extent: f64,
+}
+
+impl Default for DecodeOptions {
+    fn default() -> Self {
+        DecodeOptions {
+            renderable: false,
+            keep_shapes: true,
+            keep_bitmaps: true,
+            keep_clips: true,
+            keep_char_cells: true,
+            create_word_cells: true,
+            create_line_cells: true,
+            keep_glyphs: false,
+            char_normalization: true,
+            apply_actual_text: true,
+            remove_duplicate_cells: true,
+            page_boundary: PageBoundary::Crop,
+            min_visible_clip_extent: 1e-3,
+        }
+    }
+}
+
 /// One document, a selection of its pages (1-based) and how to decode them (spec §6.1).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PageRequest {
     doc: DocumentId,
     selection: Selection,
-    renderable: bool,
+    options: DecodeOptions,
 }
 
 struct CRequest(*mut sys::dpdf_request_t);
@@ -184,7 +239,7 @@ impl PageRequest {
         PageRequest {
             doc,
             selection: Selection::All,
-            renderable: false,
+            options: DecodeOptions::default(),
         }
     }
 
@@ -193,7 +248,7 @@ impl PageRequest {
         PageRequest {
             doc,
             selection: Selection::Range(first, last),
-            renderable: false,
+            options: DecodeOptions::default(),
         }
     }
 
@@ -202,13 +257,19 @@ impl PageRequest {
         PageRequest {
             doc,
             selection: Selection::Pages(pages.to_vec()),
-            renderable: false,
+            options: DecodeOptions::default(),
         }
     }
 
-    /// Keep what [`Page::render`] needs (C++ `DecodeOptions::renderable`).
+    /// Keep what [`Page::render`] needs ([`DecodeOptions::renderable`]).
     pub fn renderable(mut self, renderable: bool) -> PageRequest {
-        self.renderable = renderable;
+        self.options.renderable = renderable;
+        self
+    }
+
+    /// All decode options at once, `renderable` included.
+    pub fn options(mut self, options: DecodeOptions) -> PageRequest {
+        self.options = options;
         self
     }
 
@@ -229,7 +290,40 @@ impl PageRequest {
                 sys::dpdf_request_set_pages(q.0, pages.as_ptr(), pages.len(), err)
             })?,
         }
-        call(|err| unsafe { sys::dpdf_request_set_renderable(q.0, self.renderable, err) })?;
+        let o = &self.options;
+        type SetBool = unsafe extern "C" fn(
+            *mut sys::dpdf_request_t,
+            bool,
+            *mut *mut sys::dpdf_error_t,
+        ) -> sys::dpdf_status;
+        let flags: [(SetBool, bool); 11] = [
+            (sys::dpdf_request_set_renderable, o.renderable),
+            (sys::dpdf_request_set_keep_shapes, o.keep_shapes),
+            (sys::dpdf_request_set_keep_bitmaps, o.keep_bitmaps),
+            (sys::dpdf_request_set_keep_clips, o.keep_clips),
+            (sys::dpdf_request_set_keep_char_cells, o.keep_char_cells),
+            (sys::dpdf_request_set_create_word_cells, o.create_word_cells),
+            (sys::dpdf_request_set_create_line_cells, o.create_line_cells),
+            (sys::dpdf_request_set_keep_glyphs, o.keep_glyphs),
+            (
+                sys::dpdf_request_set_char_normalization,
+                o.char_normalization,
+            ),
+            (sys::dpdf_request_set_apply_actual_text, o.apply_actual_text),
+            (
+                sys::dpdf_request_set_remove_duplicate_cells,
+                o.remove_duplicate_cells,
+            ),
+        ];
+        for (set, value) in flags {
+            call(|err| unsafe { set(q.0, value, err) })?;
+        }
+        call(|err| unsafe {
+            sys::dpdf_request_set_page_boundary(q.0, o.page_boundary as i32, err)
+        })?;
+        call(|err| unsafe {
+            sys::dpdf_request_set_min_visible_clip_extent(q.0, o.min_visible_clip_extent, err)
+        })?;
         Ok(q)
     }
 }

@@ -26,6 +26,52 @@ pub struct Rect {
     pub y1: f64,
 }
 
+/// A page's boxes, in the frame they are stored in (after `/Rotate`), and its cell frame (spec §7).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Geometry {
+    pub media: Rect,
+    pub crop: Rect,
+    pub bleed: Rect,
+    pub trim: Rect,
+    pub art: Rect,
+    /// The cell frame's size (the crop box after `/Rotate`).
+    pub width: f64,
+    pub height: f64,
+    /// The `/Rotate` the decoder applied: 0, 90, 180 or 270.
+    pub rotation: i32,
+    /// `/UserUnit`, 1 when absent.
+    pub user_unit: f64,
+}
+
+/// [`Page::text`]'s modes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum TextMode {
+    /// The line cells' text, joined by `\n`.
+    Plain = sys::DPDF_TEXT_PLAIN,
+    /// The word cells on a character grid that keeps columns, indentation and blank lines.
+    Layout = sys::DPDF_TEXT_LAYOUT,
+}
+
+/// [`Page::shape_lines`]'s options; the defaults are both directions and `1e-3`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeLineOptions {
+    pub horizontal: bool,
+    pub vertical: bool,
+    /// Finite, `>= 0`.
+    pub tolerance: f64,
+}
+
+impl Default for ShapeLineOptions {
+    fn default() -> Self {
+        ShapeLineOptions {
+            horizontal: true,
+            vertical: true,
+            tolerance: 1e-3,
+        }
+    }
+}
+
 /// What [`Page::intersects`] looks at; combine with `|`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ContentMask(u32);
@@ -79,6 +125,88 @@ impl Page {
 
     pub fn shapes(&self) -> Result<ShapeTable> {
         self.table(sys::DPDF_TABLE_SHAPES).map(ShapeTable)
+    }
+
+    pub fn images(&self) -> Result<ImageTable> {
+        self.table(sys::DPDF_TABLE_IMAGES).map(ImageTable)
+    }
+
+    pub fn widgets(&self) -> Result<WidgetTable> {
+        self.table(sys::DPDF_TABLE_WIDGETS).map(WidgetTable)
+    }
+
+    pub fn hyperlinks(&self) -> Result<LinkTable> {
+        self.table(sys::DPDF_TABLE_HYPERLINKS).map(LinkTable)
+    }
+
+    pub fn timings(&self) -> Result<TimingTable> {
+        self.table(sys::DPDF_TABLE_TIMINGS).map(TimingTable)
+    }
+
+    pub fn geometry(&self) -> Geometry {
+        let p = self.0.as_ptr();
+        let rect = |kind| {
+            let mut r = Rect::default();
+            // cannot fail: a valid page and box
+            let _ = call(|err| unsafe {
+                sys::dpdf_page_box(p, kind, &mut r.x0, &mut r.y0, &mut r.x1, &mut r.y1, err)
+            });
+            r
+        };
+        let mut g = Geometry {
+            media: rect(sys::DPDF_BOX_MEDIA),
+            crop: rect(sys::DPDF_BOX_CROP),
+            bleed: rect(sys::DPDF_BOX_BLEED),
+            trim: rect(sys::DPDF_BOX_TRIM),
+            art: rect(sys::DPDF_BOX_ART),
+            ..Geometry::default()
+        };
+        unsafe {
+            sys::dpdf_page_size(p, &mut g.width, &mut g.height);
+            sys::dpdf_page_rotation(p, &mut g.rotation);
+            sys::dpdf_page_user_unit(p, &mut g.user_unit);
+        }
+        g
+    }
+
+    /// The page text, copied once (the page keeps the text of each mode it was asked for).
+    /// `MissingContent` when the line cells (`Plain`) or word cells (`Layout`) were not created.
+    pub fn text(&self, mode: TextMode) -> Result<String> {
+        let mut span = sys::dpdf_span_t {
+            data: std::ptr::null(),
+            length: 0,
+        };
+        call(|err| unsafe { sys::dpdf_page_text(self.0.as_ptr(), mode as i32, &mut span, err) })?;
+        let bytes = if span.length == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(span.data.cast::<u8>(), span.length as usize) }
+        };
+        String::from_utf8(bytes.to_vec())
+            .map_err(|e| Error::new(ErrorKind::Internal, format!("page text: {e}")))
+    }
+
+    /// The visible stroked segments within `tolerance` of horizontal or vertical, one box each.
+    pub fn shape_lines(&self, options: ShapeLineOptions) -> Result<BoxTable> {
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_shape_lines(
+                self.0.as_ptr(),
+                options.horizontal,
+                options.vertical,
+                options.tolerance,
+                out,
+                err,
+            )
+        })
+        .map(BoxTable)
+    }
+
+    /// The bounds of each group of visible shapes whose boxes touch within `tolerance`.
+    pub fn connected_shape_bounds(&self, tolerance: f64) -> Result<BoxTable> {
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_connected_shape_bounds(self.0.as_ptr(), tolerance, out, err)
+        })
+        .map(BoxTable)
     }
 
     fn table(&self, kind: i32) -> Result<Handle<sys::dpdf_table_t>> {
@@ -297,8 +425,8 @@ impl TextColumn {
     }
 }
 
-/// A column of `f64` point lists (the shape `x` and `y`), borrowed from the column. Retains its
-/// table.
+/// A column of `f64` lists (the shape `x`, `y` and `dash_array`), borrowed from the column.
+/// Retains its table.
 #[derive(Clone)]
 pub struct SpanColumn(Raw);
 
@@ -311,6 +439,14 @@ impl SpanColumn {
         self.0.len == 0
     }
 
+    /// Row `i`, borrowed from the column.
+    ///
+    /// ```compile_fail,E0716
+    /// # fn f(page: &docling_pdf::Page) -> docling_pdf::Result<()> {
+    /// let dashes = page.shapes()?.dash_array()?.get(0); // borrowed from a temporary column
+    /// println!("{dashes:?}");
+    /// # Ok(()) }
+    /// ```
     pub fn get(&self, i: usize) -> Option<&[f64]> {
         (i < self.0.len).then(|| unsafe { self.0.span::<f64>(i) })
     }
@@ -320,77 +456,148 @@ impl SpanColumn {
     }
 }
 
-/// A cell table (spec §8.1). Read-only: `Send + Sync`; clone = retain.
-#[derive(Clone)]
-pub struct CellTable(Handle<sys::dpdf_table_t>);
+/// A column type a table field opens as.
+trait Field: Sized {
+    fn open(table: &Handle<sys::dpdf_table_t>, field: &str) -> Result<Self>;
+}
 
-unsafe impl Send for CellTable {}
-unsafe impl Sync for CellTable {}
+impl<T: Element> Field for Column<T> {
+    fn open(table: &Handle<sys::dpdf_table_t>, field: &str) -> Result<Self> {
+        Ok(Column {
+            raw: Raw::new(table, field, T::DTYPE)?,
+            _t: PhantomData,
+        })
+    }
+}
 
-macro_rules! fields {
-    ($($name:ident: $t:ty),*) => {$(
-        pub fn $name(&self) -> Result<Column<$t>> {
-            self.column(stringify!($name))
+impl Field for TextColumn {
+    fn open(table: &Handle<sys::dpdf_table_t>, field: &str) -> Result<Self> {
+        Raw::new(table, field, sys::DPDF_DTYPE_SPAN_UTF8).map(TextColumn)
+    }
+}
+
+impl Field for SpanColumn {
+    fn open(table: &Handle<sys::dpdf_table_t>, field: &str) -> Result<Self> {
+        Raw::new(table, field, sys::DPDF_DTYPE_SPAN_F64).map(SpanColumn)
+    }
+}
+
+// One table type per kind: the generic accessors, then one typed accessor per field, named as
+// the field (spec §8). Read-only: `Send + Sync`; clone = retain.
+macro_rules! table {
+    ($(#[$doc:meta])* $name:ident { $($field:ident: $t:ty),* $(,)? }) => {
+        $(#[$doc])*
+        #[derive(Clone)]
+        pub struct $name(Handle<sys::dpdf_table_t>);
+
+        unsafe impl Send for $name {}
+        unsafe impl Sync for $name {}
+
+        impl $name {
+            pub fn len(&self) -> usize {
+                table_len(&self.0)
+            }
+
+            pub fn is_empty(&self) -> bool {
+                self.len() == 0
+            }
+
+            /// A scalar field by name; `InvalidArgument` for an unknown field or another dtype.
+            pub fn column<T: Element>(&self, field: &str) -> Result<Column<T>> {
+                Field::open(&self.0, field)
+            }
+
+            /// A SPAN_UTF8 field by name; `InvalidArgument` for an unknown field or another dtype.
+            pub fn text_column(&self, field: &str) -> Result<TextColumn> {
+                Field::open(&self.0, field)
+            }
+
+            /// A SPAN_F64 field by name; `InvalidArgument` for an unknown field or another dtype.
+            pub fn span_column(&self, field: &str) -> Result<SpanColumn> {
+                Field::open(&self.0, field)
+            }
+
+            $(
+                pub fn $field(&self) -> Result<$t> {
+                    Field::open(&self.0, stringify!($field))
+                }
+            )*
         }
-    )*};
+    };
 }
 
-impl CellTable {
-    pub fn len(&self) -> usize {
-        table_len(&self.0)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// A scalar field by name; `InvalidArgument` for an unknown field or another dtype.
-    pub fn column<T: Element>(&self, field: &str) -> Result<Column<T>> {
-        Ok(Column {
-            raw: Raw::new(&self.0, field, T::DTYPE)?,
-            _t: PhantomData,
-        })
-    }
-
-    fields!(r_x0: f64, r_y0: f64, r_x1: f64, r_y1: f64, r_x2: f64, r_y2: f64, r_x3: f64, r_y3: f64,
-            rendering_mode: i32, left_to_right: u8);
-
-    pub fn text(&self) -> Result<TextColumn> {
-        Raw::new(&self.0, "text", sys::DPDF_DTYPE_SPAN_UTF8).map(TextColumn)
+table! {
+    /// A cell table (spec §8.1).
+    CellTable {
+        r_x0: Column<f64>, r_y0: Column<f64>, r_x1: Column<f64>, r_y1: Column<f64>,
+        r_x2: Column<f64>, r_y2: Column<f64>, r_x3: Column<f64>, r_y3: Column<f64>,
+        x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>,
+        rendering_mode: Column<i32>, left_to_right: Column<u8>, text: TextColumn,
+        space_width: Column<f64>, font_name: TextColumn, font_key: TextColumn,
+        widget: Column<u8>, has_clip_bbox: Column<u8>,
+        clip_x0: Column<f64>, clip_y0: Column<f64>, clip_x1: Column<f64>, clip_y1: Column<f64>,
+        mcid: Column<i32>, artifact_type: TextColumn, artifact_subtype: TextColumn,
     }
 }
 
-/// The shape table, one row per flattened subpath (spec §8.2). `Send + Sync`; clone = retain.
-#[derive(Clone)]
-pub struct ShapeTable(Handle<sys::dpdf_table_t>);
-
-unsafe impl Send for ShapeTable {}
-unsafe impl Sync for ShapeTable {}
-
-impl ShapeTable {
-    pub fn len(&self) -> usize {
-        table_len(&self.0)
+table! {
+    /// The shape table, one row per flattened subpath (spec §8.2). The bounds `x0` … `y1` are
+    /// contiguous.
+    ShapeTable {
+        x: SpanColumn, y: SpanColumn,
+        x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>,
+        has_graphics_state: Column<u8>, line_width: Column<f64>, miter_limit: Column<f64>,
+        line_cap: Column<i32>, line_join: Column<i32>, dash_phase: Column<f64>,
+        dash_array: SpanColumn, flatness: Column<f64>,
+        rgb_stroking_r: Column<i32>, rgb_stroking_g: Column<i32>, rgb_stroking_b: Column<i32>,
+        rgb_filling_r: Column<i32>, rgb_filling_g: Column<i32>, rgb_filling_b: Column<i32>,
     }
+}
 
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+table! {
+    /// The image placements of a page, visible or not (spec §8.3).
+    ImageTable {
+        x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>,
+        is_visible: Column<u8>, has_visible_bbox: Column<u8>,
+        visible_x0: Column<f64>, visible_y0: Column<f64>,
+        visible_x1: Column<f64>, visible_y1: Column<f64>,
+        image_width: Column<i32>, image_height: Column<i32>,
     }
+}
 
-    /// A scalar field by name (shapes have none yet: `InvalidArgument`).
-    pub fn column<T: Element>(&self, field: &str) -> Result<Column<T>> {
-        Ok(Column {
-            raw: Raw::new(&self.0, field, T::DTYPE)?,
-            _t: PhantomData,
-        })
+table! {
+    /// The widget annotations of a page (spec §8.4).
+    WidgetTable {
+        x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>,
+        text: TextColumn, description: TextColumn, field_name: TextColumn,
+        field_type: TextColumn, field_flags: Column<i32>, appearance_state: TextColumn,
     }
+}
 
-    pub fn x(&self) -> Result<SpanColumn> {
-        Raw::new(&self.0, "x", sys::DPDF_DTYPE_SPAN_F64).map(SpanColumn)
+table! {
+    /// The URI links of a page (spec §8.5).
+    LinkTable {
+        x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>, uri: TextColumn,
     }
+}
 
-    pub fn y(&self) -> Result<SpanColumn> {
-        Raw::new(&self.0, "y", sys::DPDF_DTYPE_SPAN_F64).map(SpanColumn)
-    }
+table! {
+    /// The decode timings of a page, sorted by key (spec §8.6).
+    TimingTable { key: TextColumn, seconds: Column<f64> }
+}
+
+table! {
+    /// Boxes from [`Page::shape_lines`] and [`Page::connected_shape_bounds`]; contiguous columns
+    /// owned by the table.
+    ///
+    /// ```compile_fail,E0716
+    /// # fn f(page: &docling_pdf::Page) -> docling_pdf::Result<()> {
+    /// // borrowed from a temporary column: does not compile
+    /// let x0 = page.connected_shape_bounds(0.0)?.x0()?.as_slice();
+    /// println!("{x0:?}");
+    /// # Ok(()) }
+    /// ```
+    BoxTable { x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64> }
 }
 
 // ---- image ------------------------------------------------------------------------

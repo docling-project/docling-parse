@@ -67,10 +67,14 @@ mod run;
 
 pub use error::{Error, ErrorKind, Result};
 pub use page::{
-    CellKind, CellTable, Column, ContentMask, Element, Image, Page, PixelFormat, Rect, ShapeTable,
-    SpanColumn, TextColumn,
+    BoxTable, CellKind, CellTable, Column, ContentMask, Element, Geometry, Image, ImageTable,
+    LinkTable, Page, PixelFormat, Rect, ShapeLineOptions, ShapeTable, SpanColumn, TextColumn,
+    TextMode, TimingTable, WidgetTable,
 };
-pub use run::{Canceller, DocumentId, PageRequest, PageResult, Parser, ParserOptions, Run, Source};
+pub use run::{
+    Canceller, DecodeOptions, DocumentId, PageBoundary, PageRequest, PageResult, Parser,
+    ParserOptions, Run, Source,
+};
 
 use docling_pdf_sys as sys;
 use error::call;
