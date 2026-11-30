@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L63; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" amendments), the step log, the open
+   (L1–L64; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" amendments), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L64**, next question **Q18**.
+   its date, reasoning, and source. Continue the numbering: next decision **L65**, next question **Q18**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -165,7 +165,7 @@ C ABI + C++ SDK + TSan exit / 4a.3 Python / 4a.4 Rust + final checks, **reviewed
 The holistic review is done and decided (**L61, L62**, `review/holistic-review-codex.md`, validations
 `review/holistic-review-validation-part1.md` and `-part2.md`); **L63** sets the test-growth rules.
 
-**The user has given the go for 4a.2** (pasting this prompt is the go). Your job: one implementation subagent for
+**Status: 4a.2 done** `ca0d2ac..3453e72` (L64, step log); 4a.3 waits for the user's go, and this section needs a 4a.3 brief then. The 4a.2 brief below is kept as the record. **The user has given the go for 4a.2** (pasting this prompt is the go). Your job: one implementation subagent for
 4a.2, then host-check its result (diff stat, commits, a grep or test output), record it in the step log, and ask the
 user before starting 4a.3. The 4a.2 brief is self-contained and names, at least:
 - **Scope:** scoping §6's 4a.2 row and §1.2's C and C++ rows, §3.1 (log callback, C direct delivery, no lock in any
