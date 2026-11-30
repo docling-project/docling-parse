@@ -231,8 +231,9 @@ with `py.typed`.
 - **GIL.** Released around native work: `Parser(...)`, `load`, `unload`, `page_count`, `run`, `next`,
   `cancel`, `cancel_document`, `render`, `Source.from_file`/`from_bytes`, the module's `page_count(source)`,
   and `close()` or destruction of `Parser` and `Run` (which may join the workers); kept while Python is
-  finalizing, for O(1) getters, tables and `intersects`. `Parser` and `Run` serialise their calls (`Run`:
-  except `cancel*`): a `close()` from one thread waits for a call another thread is running. One page is
+  finalizing, for O(1) getters, tables and `intersects`. A `Parser` and all its runs share one call mutex
+  (`Run`: except `cancel*`; L67 (2)): a `close()` from one thread waits for a call another thread is running, and
+  a parser call waits for a run's `next()` on another thread. One page is
   still used by one thread at a time (§1.4).
 
 ### 1.10 Rust

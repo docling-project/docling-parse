@@ -855,6 +855,37 @@ def test_cancel_and_close_wake_next(how: str) -> None:
     assert woke < 0.3 + 0.5, (woke, time.monotonic() - start)
 
 
+_LOAD_DURING_NEXT_CHILD = """
+import sys, threading, time
+from docling_pdf import _native as dp
+dp.set_log_level(dp.LogLevel.fatal)
+data = sys.stdin.buffer.read()
+parser = dp.Parser(threads=1, max_pending_results=1)
+doc = parser.load(dp.Source.from_bytes(data))
+run = parser.run([dp.PageRequest.all(doc)])
+loaded = []
+def other():
+    time.sleep(0.3)  # the owner is blocked in next(), the worker inside the slow page
+    loaded.append(parser.load(dp.Source.from_bytes(data)))  # waits for next(), then detaches the run
+helper = threading.Thread(target=other)
+helper.start()
+assert run.next()  # the slow page
+helper.join()
+assert loaded and run.next() is None
+"""
+
+
+def test_parser_call_waits_for_run_next() -> None:
+    """L67 (2): a parser and its runs share one call mutex, so an old run's next() cannot take
+    a new run's results. Bite: separate mutexes let the load run during next(); it is refused."""
+    subprocess.run(
+        [sys.executable, "-c", _LOAD_DURING_NEXT_CHILD],
+        input=_slow_pdf(),
+        check=True,
+        timeout=60,
+    )
+
+
 # ---- log callback (L60 A3, scoping §3.1) ---------------------------------------
 
 _DEFAULT_LEVEL_CHILD = """

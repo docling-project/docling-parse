@@ -8,8 +8,9 @@
 // - The GIL is released around native work (create, load, run, next, cancel, render,
 //   source reads, page_count(source), close and destruction of Parser and Run), but
 //   not while Python is finalizing.
-// - Parser and Run hold a call mutex: close() from one thread waits for a call that
-//   another thread is running without the GIL, instead of freeing under it. Run's
+// - A Parser and all its Runs share one call mutex (spec §1.4, L67 (2)): close() from one
+//   thread waits for a call that another thread is running without the GIL, instead of
+//   freeing under it, and a load cannot overlap a run's next(). Run's
 //   cancel() and cancel_document() do not take it, and close() cancels first, so a
 //   blocked next() returns (scoping §3.5).
 // - Log records are delivered late (L60 A3, scoping §3.1): the library's callback
@@ -215,6 +216,8 @@ namespace
   // ---- Parser and Run --------------------------------------------------------
 
   // A move-only SDK object behind a mutex. Calls run without the GIL and under the lock.
+  // A parser shares its mutex with all its runs (spec §1.4, L67 (2)); shared, as a run may
+  // outlive its parser object.
   template<typename T>
   struct guarded
   {
@@ -226,20 +229,20 @@ namespace
     auto call(F&& f)
     {
       release_gil r;
-      std::lock_guard<std::mutex> g(m);
+      std::lock_guard<std::mutex> g(*m);
       return f(obj);
     }
 
     void close()
     {
       release_gil r; // the last release may join the workers
-      std::lock_guard<std::mutex> g(m);
+      std::lock_guard<std::mutex> g(*m);
       obj.close();
     }
 
     bool is_closed() { return call([](T& o) { return o.is_closed(); }); }
 
-    std::mutex m;
+    std::shared_ptr<std::mutex> m = std::make_shared<std::mutex>();
     T obj;
   };
 
@@ -249,7 +252,10 @@ namespace
   // under a short lock and call the thread-safe C functions, so close() can wake a next().
   struct py_run
   {
-    explicit py_run(dp::Run r): run(std::make_shared<dp::Run>(std::move(r))) {}
+    py_run(dp::Run r, std::shared_ptr<std::mutex> parser_m)
+      : call_m(std::move(parser_m)), run(std::make_shared<dp::Run>(std::move(r)))
+    {
+    }
     py_run(const py_run&) = delete;
     ~py_run() { close(); }
 
@@ -263,7 +269,7 @@ namespace
     std::optional<dp::PageResult> next()
     {
       release_gil r; // released first, retaken last: the copy's release may join the workers
-      std::lock_guard<std::mutex> g(call_m);
+      std::lock_guard<std::mutex> g(*call_m);
       return get()->next();
     }
 
@@ -292,7 +298,7 @@ namespace
         {
           // only for a NULL handle
         }
-      std::lock_guard<std::mutex> g(call_m);
+      std::lock_guard<std::mutex> g(*call_m);
       std::lock_guard<std::mutex> p(ptr_m);
       run.reset();
     } // `mine` goes first: the last release of the run, without the GIL
@@ -310,7 +316,7 @@ namespace
       return run->total();
     }
 
-    std::mutex call_m; // next() and close()
+    std::shared_ptr<std::mutex> call_m; // next() and close(), shared with the parser's calls
     std::mutex ptr_m;  // `run` itself; held only to copy or reset it
     std::shared_ptr<dp::Run> run;
   };
@@ -784,7 +790,7 @@ NB_MODULE(_native, m)
       return p.call([&](dp::Parser& o) { return o.page_count(dp::DocumentId(doc)); });
     }, nb::arg("doc"))
     .def("run", [](py_parser& p, const std::vector<dp::PageRequest>& requests) {
-      return new py_run(p.call([&](dp::Parser& o) { return o.run(requests); }));
+      return new py_run(p.call([&](dp::Parser& o) { return o.run(requests); }), p.m);
     }, nb::arg("requests"), nb::rv_policy::take_ownership,
        "Starts the workers over the requests; one running run per parser, a new run detaches a finished one.");
   move_only_idioms(parser, "Parser");
