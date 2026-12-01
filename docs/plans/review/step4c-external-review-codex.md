@@ -1,0 +1,15 @@
+APPROVE WITH CHANGES
+
+1. **P2 — Numeric validation precedes a lossy conversion** — `src/capi/docling_pdf.cpp:1075`, `:1146`. **Introduced by 4c.1; non-blocking edge case.** Finite doubles can become infinity or zero when stored as floats. Confirmed: both setters accept `1e300`; that stroke width silently removes strokes, while scale `1e-50` is accepted by its setter but rejected when used. **Fix:** reject values outside the float range before conversion, require the converted scale to remain positive, document the limits, and add boundary checks.
+
+2. **P2 — Crop rounding depends on the caller’s rounding mode** — `src/capi/docling_pdf.cpp:396`. **Introduced by 4c.1; non-blocking.** `nearbyint` follows the active floating-point rounding mode, whereas §7 promises half-to-even. Confirmed using the same eager image: crop `(100.5,500,300,600)` produces width **200** under `FE_TONEAREST`, **199** under `FE_UPWARD`. **Fix:** implement rounding independent of the ambient mode and test it while preserving the caller’s environment.
+
+3. **P2 — Encoded-image concurrency evidence needs its committed regression** — `tests/cpp/test_run_lifecycle.cpp:205`, `rust/docling-pdf/src/page.rs:103`. **Introduced by 4c.4; non-blocking, already acknowledged by L84.** The committed TSan case never calls `encoded_images()`; its coverage remains in `/tmp/step4c4-san/encoded_threads.c`. I inspected that program and its clean/bite logs. **Fix:** incorporate the case into `run_lifecycle`, including page 2’s JPEG re-encode, as planned.
+
+The reasoning in **4c.4 §3 holds for the audited paths**: published page fields are read-only, lazy results use `call_once`, buffer getters only read, and JPEG work uses per-call state. The CMYK memo and locked system-font cache arguments also hold, with B36’s documented limitation. TSan supports this reasoning but cannot certify uninstrumented dependencies. The claim in `step4c1-implementation-report.md:238` that its fixtures exercise *all* caches is too broad: they contain no embedded font programs.
+
+The eager block stays inactive for legacy requests; render exceptions become page errors. A direct probe confirmed that an eager-render failure still permits a healthy page to arrive. C++ borrowing, Python memoryview ownership/config copying/GIL release, Rust slice lifetimes, the 95 bindgen declarations and wildcard exports appear consistent. No unrelated deletion or scope expansion found.
+
+Verification: **280 rows passed in each language**, using existing C/C++/Rust binaries and Python with file-writing disabled; Rust’s four thread tests passed. The reduced-resolution rows test the amended contract meaningfully. D3’s seven option rows prove acceptance only. Corpus parity demonstrates equivalence to the same legacy engine, not independent rendering correctness; CCITT/OTHER labels remain counted exceptions.
+
+Not checked: rebuilds, fresh MSRV/platform/full-suite runs, or corpus replay. Sanitizer evidence was reviewed from existing logs; an additional ASan probe could not initialize its interceptors.
