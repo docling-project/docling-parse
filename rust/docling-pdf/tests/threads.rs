@@ -1,8 +1,9 @@
 //! The thread markers of L62 (b) and spec §1.4, beside the conformance rows: a run is consumed on
 //! one thread (one worker, so it mostly waits in `next`) and cancelled from others through its
 //! `Canceller`; pages move to another thread; tables and columns are read from several, and one
-//! page is rendered and its images built from several at once (4c). The negative markers (`Run`
-//! and `Parser` are not `Sync`) are `compile_fail` doctests in `src/lib.rs`.
+//! page is rendered and its images built from several at once (4c); one DocumentInfo is read
+//! from several (4d). The negative markers (`Run` and `Parser` are not `Sync`) are `compile_fail`
+//! doctests in `src/lib.rs`.
 
 use docling_pdf::{
     set_log_level, set_resources_dir, Canceller, CellKind, CellTable, Column, DecodeOptions,
@@ -57,6 +58,15 @@ fn markers() {
     clone_send_sync::<Page>();
     clone_send_sync::<EncodedImage>();
     clone_send_sync::<RenderConfig>();
+    clone_send_sync::<docling_pdf::DocumentInfo>();
+    clone_send_sync::<docling_pdf::OutlineTable>();
+    clone_send_sync::<docling_pdf::InfoTable>();
+    clone_send_sync::<docling_pdf::NamedDestinationTable>();
+    clone_send_sync::<docling_pdf::OpenDestinationTable>();
+    clone_send_sync::<docling_pdf::AttachmentTable>();
+    clone_send_sync::<docling_pdf::ScriptTable>();
+    clone_send_sync::<Column<i64>>();
+    clone_send_sync::<docling_pdf::Encryption>();
     send_sync::<docling_pdf::Error>();
 }
 
@@ -192,4 +202,38 @@ fn one_page_from_several_threads() {
         });
         assert!(moved.join().unwrap() == serial);
     }
+}
+
+#[test]
+fn one_document_info_from_several_threads() {
+    setup();
+    let parser = Parser::new(ParserOptions::default()).unwrap();
+    let doc = parser
+        .load(&Source::from_file(fixture("docinfo.pdf"), None).unwrap())
+        .unwrap();
+    let info = parser.document_info(doc).unwrap();
+    drop(parser); // the snapshot is detached
+    let work = |info: &docling_pdf::DocumentInfo| {
+        let titles = info.outline().unwrap().title().unwrap();
+        let titles: Vec<String> = titles.iter().map(|t| t.unwrap().to_owned()).collect();
+        let names = info.named_destinations().unwrap().name().unwrap();
+        let names: Vec<String> = names.iter().map(|t| t.unwrap().to_owned()).collect();
+        (
+            titles,
+            names,
+            info.page_label(2).unwrap(),
+            info.xmp().map(<[u8]>::to_vec),
+        )
+    };
+    let serial = work(&info);
+    assert_eq!(serial.0.len(), 8);
+    let clone = info.clone(); // the same info, retained, on another thread
+    let moved = thread::spawn(move || work(&clone));
+    thread::scope(|s| {
+        let threads: Vec<_> = (0..4).map(|_| s.spawn(|| work(&info))).collect();
+        for t in threads {
+            assert!(t.join().unwrap() == serial);
+        }
+    });
+    assert!(moved.join().unwrap() == serial);
 }

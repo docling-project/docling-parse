@@ -22,9 +22,9 @@
 //!
 //! # Threads (spec §1.4, L62 (b))
 //!
-//! [`Source`], [`Page`], the tables, the columns, [`Image`] and [`EncodedImage`] are
-//! `Send + Sync`; any number of threads may use one page at once (4c), and a clone of a page
-//! retains the same page. [`Parser`] and [`Run`] are `Send` only; another thread cancels a run
+//! [`Source`], [`Page`], the tables, the columns, [`Image`], [`EncodedImage`] and
+//! [`DocumentInfo`] are `Send + Sync`; any number of threads may use one page at once (4c), and a
+//! clone of a page retains the same page. [`Parser`] and [`Run`] are `Send` only; another thread cancels a run
 //! through its [`Canceller`] (`Clone + Send + Sync`). A run iterates by `&mut`, so it has one
 //! consumer:
 //!
@@ -43,7 +43,7 @@
 //! Handles retain what they need: a column retains its table, so it stays valid after every
 //! other handle is gone. A slice, a `&str` row or image pixels borrow from the column or image
 //! and cannot be taken from a temporary (see [`Column::as_slice`], [`TextColumn::get`],
-//! [`Image::pixels`], [`EncodedImage::bytes`]).
+//! [`Image::pixels`], [`EncodedImage::bytes`], [`DocumentInfo::xmp`]).
 //!
 //! # Process state (spec §1.7)
 //!
@@ -52,10 +52,15 @@
 
 mod error;
 mod handle;
+mod info;
 mod page;
 mod run;
 
 pub use error::{Error, ErrorKind, Result};
+pub use info::{
+    AttachmentTable, DestinationKind, DocumentInfo, Encryption, EncryptionMethod, InfoTable,
+    NamedDestinationTable, OpenDestinationTable, OutlineTable, ScriptTable,
+};
 pub use page::{
     BoxTable, CellKind, CellTable, ColorModel, Column, ContentMask, Element, EncodedImage,
     Geometry, Image, ImageFormat, ImageTable, LinkTable, Page, PixelFormat, Rect, RenderConfig,

@@ -1,5 +1,6 @@
 use crate::error::{call, Error, ErrorKind, Result};
 use crate::handle::Handle;
+use crate::info::DocumentInfo;
 use crate::page::{Page, RenderConfig};
 use crate::{c_path, c_string, require_abi};
 use docling_pdf_sys as sys;
@@ -126,6 +127,17 @@ impl Parser {
             sys::dpdf_parser_page_count(self.handle.as_ptr(), doc.0, &mut n, err)
         })?;
         Ok(n)
+    }
+
+    /// A snapshot of the document's document-level data, built now (spec §5.1); it outlives the
+    /// document, the run and the parser. Allowed whenever the document is loaded, also during a
+    /// run; like every parser call it waits while another thread is inside the run's `next`.
+    pub fn document_info(&self, doc: DocumentId) -> Result<DocumentInfo> {
+        let _calls = lock(&self.calls);
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_parser_document_info(self.handle.as_ptr(), doc.0, out, err)
+        })
+        .map(DocumentInfo)
     }
 
     /// Starts a run over `requests` (at least one); one running run at a time, and a new run

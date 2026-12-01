@@ -286,6 +286,7 @@ mod private {
     impl Sealed for f64 {}
     impl Sealed for i32 {}
     impl Sealed for u8 {}
+    impl Sealed for i64 {}
 }
 
 impl Element for f64 {
@@ -296,6 +297,9 @@ impl Element for i32 {
 }
 impl Element for u8 {
     const DTYPE: i32 = sys::DPDF_DTYPE_U8;
+}
+impl Element for i64 {
+    const DTYPE: i32 = sys::DPDF_DTYPE_I64;
 }
 
 /// A column descriptor and the table it points into (retained).
@@ -352,13 +356,13 @@ impl Raw {
     }
 }
 
-fn table_len(table: &Handle<sys::dpdf_table_t>) -> usize {
+pub(crate) fn table_len(table: &Handle<sys::dpdf_table_t>) -> usize {
     let mut n = 0;
     unsafe { sys::dpdf_table_row_count(table.as_ptr(), &mut n) };
     n as usize
 }
 
-/// A scalar column (`f64`, `i32`, `u8`): row `i` is `stride` bytes after row `i - 1`, over the
+/// A scalar column (`f64`, `i32`, `u8`, `i64`): row `i` is `stride` bytes after row `i - 1`, over the
 /// stored cells, so nothing is copied. It retains its table: it stays valid after every other
 /// handle is gone. Clone = retain.
 #[derive(Clone)]
@@ -491,7 +495,7 @@ impl SpanColumn {
 }
 
 /// A column type a table field opens as.
-trait Field: Sized {
+pub(crate) trait Field: Sized {
     fn open(table: &Handle<sys::dpdf_table_t>, field: &str) -> Result<Self>;
 }
 
@@ -559,6 +563,7 @@ macro_rules! table {
         }
     };
 }
+pub(crate) use table;
 
 table! {
     /// A cell table (spec §8.1).

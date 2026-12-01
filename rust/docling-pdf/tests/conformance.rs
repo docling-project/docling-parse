@@ -1,19 +1,21 @@
-//! Every row of tests/conformance/slice.tsv through the Rust crate (docs/api/spec.md §10), as
-//! tests/c/c_consumer.c runs them through C. One test: the rows share process state (log level,
-//! log callback, asset folder) and run in file order.
+//! Every row of tests/conformance/slice.tsv, then docinfo.tsv (L91 D1), through the Rust crate
+//! (docs/api/spec.md §10), as tests/c/c_consumer.c runs them through C. One test: the rows share
+//! process state (log level, log callback, asset folder) and run in file order.
 //!
 //! Rows that do not apply to Rust: `log_level 9`, `page_text … bad`, `page_boundary=trim` and
 //! `format=2` (a `LogLevel`, `TextMode`, `PageBoundary` or `PixelFormat` cannot hold the value: the
 //! C error cannot be reached).
 //! C++'s `closed` check (no row) does not apply either: ownership makes a closed handle
-//! unrepresentable.
+//! unrepresentable. A table kind of the other owner (a page's `outline`, the document's `char`)
+//! cannot be asked for through the typed calls either; such a row must expect `invalid_argument`.
 
 use docling_pdf::{
-    page_count, set_log_callback, set_log_level, set_resources_dir, CellKind, CellTable,
-    ColorModel, Column, ContentMask, DecodeOptions, DocumentId, Element, Error, ErrorKind, Image,
-    ImageFormat, ImageTable, LinkTable, LogLevel, Page, PageBoundary, PageRequest, Parser,
-    ParserOptions, PixelFormat, Rect, RenderConfig, Run, ShapeLineOptions, ShapeTable, Source,
-    SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
+    page_count, set_log_callback, set_log_level, set_resources_dir, AttachmentTable, CellKind,
+    CellTable, ColorModel, Column, ContentMask, DecodeOptions, DocumentId, DocumentInfo, Element,
+    Error, ErrorKind, Image, ImageFormat, ImageTable, InfoTable, LinkTable, LogLevel,
+    NamedDestinationTable, OpenDestinationTable, OutlineTable, Page, PageBoundary, PageRequest,
+    Parser, ParserOptions, PixelFormat, Rect, RenderConfig, Run, ScriptTable, ShapeLineOptions,
+    ShapeTable, Source, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 struct Row {
-    line: usize,
+    line: String, // file:line
     file: String,
     verb: String,
     args: Vec<String>,
@@ -89,8 +91,15 @@ fn split(field: &str) -> Vec<String> {
 }
 
 fn rows() -> Vec<Row> {
-    let text = std::fs::read_to_string(conformance_dir().join("slice.tsv")).expect("slice.tsv");
     let mut rows = Vec::new();
+    for name in ["slice.tsv", "docinfo.tsv"] {
+        read_rows(name, &mut rows);
+    }
+    rows
+}
+
+fn read_rows(name: &str, rows: &mut Vec<Row>) {
+    let text = std::fs::read_to_string(conformance_dir().join(name)).expect(name);
     for (i, line) in text.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -99,13 +108,13 @@ fn rows() -> Vec<Row> {
         assert_eq!(
             f.len(),
             5,
-            "slice.tsv:{}: expected 5 tab-separated fields",
+            "{name}:{}: expected 5 tab-separated fields",
             i + 1
         );
         let (opts, args): (Vec<String>, Vec<String>) =
             split(f[2]).into_iter().partition(|a| a.contains('='));
         rows.push(Row {
-            line: i + 1,
+            line: format!("{name}:{}", i + 1),
             file: f[0].into(),
             verb: f[1].into(),
             args,
@@ -121,7 +130,6 @@ fn rows() -> Vec<Row> {
             tol: split(f[4]).first().map_or(0.0, |t| t.parse().unwrap()),
         });
     }
-    rows
 }
 
 fn kind_name(kind: ErrorKind) -> &'static str {
@@ -172,8 +180,8 @@ fn is_status_name(s: &str) -> bool {
 }
 
 fn near(got: f64, want: f64, tol: f64) -> Check {
-    if (got - want).abs() <= tol {
-        Ok(()) // false for NaN
+    if (got - want).abs() <= tol || (got.is_nan() && want.is_nan()) {
+        Ok(()) // an expected nan matches NaN, as in C++
     } else {
         Err(Fail(format!("{got}, expected {want} +- {tol}")))
     }
@@ -296,7 +304,7 @@ fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
                 }
             }
             "min_visible_clip_extent" => o.min_visible_clip_extent = value.parse().unwrap(),
-            other => panic!("line {}: unknown option {other}", row.line),
+            other => panic!("{}: unknown option {other}", row.line),
         }
     }
     Some(o)
@@ -358,8 +366,10 @@ fn requests(row: &Row, doc: DocumentId) -> Vec<PageRequest> {
         .collect()
 }
 
-/// One document, parsed to the end of its run, by page number.
+/// One document, parsed to the end of its run, by page number; with its DocumentInfo when the
+/// row reads a "doc" table.
 struct Doc {
+    info: Option<DocumentInfo>,
     total: i64,
     order: Vec<i32>,
     pages: BTreeMap<i32, Page>,
@@ -376,6 +386,8 @@ fn open_doc(
         max_pending_results: 4,
     })?;
     let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
+    let wants_info = row.args.first().map(String::as_str) == Some("doc");
+    let info = wants_info.then(|| parser.document_info(doc)).transpose()?;
     let options = DecodeOptions {
         eager,
         ..options(row, renderable).unwrap()
@@ -383,6 +395,7 @@ fn open_doc(
     let mut run = parser.run(&[PageRequest::all(doc).options(options)])?;
     let total = run.total();
     let mut d = Doc {
+        info,
         total,
         order: Vec::new(),
         pages: BTreeMap::new(),
@@ -407,7 +420,7 @@ fn cells(row: &Row, d: &Doc) -> Result<CellTable, Fail> {
     Ok(page(row, d)?.cells(table_kind(&row.args[1]))?)
 }
 
-/// Any table of a page, by its TSV name.
+/// Any table of a page or of a DocumentInfo, by its TSV name.
 enum Table {
     Cells(CellTable),
     Shapes(ShapeTable),
@@ -415,6 +428,12 @@ enum Table {
     Widgets(WidgetTable),
     Links(LinkTable),
     Timings(TimingTable),
+    Outline(OutlineTable),
+    Info(InfoTable),
+    NamedDestinations(NamedDestinationTable),
+    OpenDestination(OpenDestinationTable),
+    Attachments(AttachmentTable),
+    Scripts(ScriptTable),
 }
 
 macro_rules! each {
@@ -426,6 +445,12 @@ macro_rules! each {
             Table::Widgets($t) => $e,
             Table::Links($t) => $e,
             Table::Timings($t) => $e,
+            Table::Outline($t) => $e,
+            Table::Info($t) => $e,
+            Table::NamedDestinations($t) => $e,
+            Table::OpenDestination($t) => $e,
+            Table::Attachments($t) => $e,
+            Table::Scripts($t) => $e,
         }
     };
 }
@@ -445,8 +470,34 @@ impl Table {
     }
 }
 
-/// The table `args[1]` of page `args[0]`; the error is the table's own (a status row).
+const INFO_TABLES: [&str; 6] = [
+    "outline",
+    "info",
+    "named_destinations",
+    "open_destination",
+    "attachments",
+    "scripts",
+];
+
+/// A page's DocumentInfo table or the reverse: the typed calls cannot ask for it.
+fn other_owner(row: &Row) -> bool {
+    (row.args[0] == "doc") != INFO_TABLES.contains(&row.args[1].as_str())
+}
+
+/// The table `args[1]` of page `args[0]`, or of the DocumentInfo for "doc"; the error is the
+/// table's own (a status row).
 fn table_of(row: &Row, d: &Doc) -> Result<Result<Table, Error>, Fail> {
+    ensure!(!other_owner(row), "a table of the other owner");
+    if let Some(info) = &d.info {
+        return Ok(match row.args[1].as_str() {
+            "outline" => info.outline().map(Table::Outline),
+            "info" => info.info().map(Table::Info),
+            "named_destinations" => info.named_destinations().map(Table::NamedDestinations),
+            "open_destination" => info.open_destination().map(Table::OpenDestination),
+            "attachments" => info.attachments().map(Table::Attachments),
+            _ => info.scripts().map(Table::Scripts),
+        });
+    }
     let page = page(row, d)?;
     Ok(match row.args[1].as_str() {
         "shapes" => page.shapes().map(Table::Shapes),
@@ -483,6 +534,61 @@ fn boxes(table: &docling_pdf::BoxTable) -> Result<Vec<f64>, Fail> {
         .collect())
 }
 
+/// `info <what> [arg]`: a DocumentInfo scalar (4d.1, 4d.2), read after its parser and source
+/// are gone; `encryption <password | ->` opens an encrypted document.
+fn info_row(row: &Row) -> Check {
+    let password = match row.args.get(1).map(String::as_str) {
+        Some(p) if row.args[0] == "encryption" && p != "-" => Some(p),
+        _ => None,
+    };
+    let source = Source::from_file(path_of(row), password)?;
+    let parser = Parser::new(one_thread())?;
+    let doc = parser.load(&source)?;
+    let what = row.args[0].as_str();
+    if what == "unknown_doc" {
+        return expect_status(row, &parser.document_info(DocumentId(doc.0 + 1)));
+    }
+    let info = parser.document_info(doc)?;
+    drop((parser, source));
+    if what == "page_label" && is_status_name(row.want()) {
+        return expect_status(row, &info.page_label(row.argi(1)));
+    }
+    let got = match what {
+        "language" => info.language(),
+        "marked" => Some(u8::from(info.marked()).to_string()),
+        "version" => Some(format!("{} {}", info.pdf_version(), info.extension_level())),
+        "encryption" => {
+            let e = info.encryption();
+            Some(format!(
+                "{} {} {} {} {} {} {}",
+                u8::from(e.encrypted),
+                e.revision,
+                e.version,
+                e.permissions,
+                e.stream_method as i32,
+                e.string_method as i32,
+                e.file_method as i32
+            ))
+        }
+        "page_label" => Some(info.page_label(row.argi(1))?),
+        "page_layout" => info.page_layout(),
+        "page_mode" => info.page_mode(),
+        "viewer_preferences" => info.viewer_preferences(),
+        "xmp" => info.xmp().map(|b| {
+            let hex: String = b.iter().take(4).map(|x| format!("{x:02x}")).collect();
+            if b.len() >= 4 {
+                format!("{} {hex}", b.len())
+            } else {
+                b.len().to_string()
+            }
+        }),
+        other => return Err(Fail(format!("unknown info {other}"))),
+    }
+    .unwrap_or_else(|| "absent".into());
+    ensure!(got == row.exp_raw, "got {got}");
+    Ok(())
+}
+
 /// The verbs of the request/run contract (4a.2), on one parser with the row file loaded.
 fn contract_row(row: &Row) -> Check {
     let source = Source::from_file(path_of(row), None)?;
@@ -494,7 +600,7 @@ fn contract_row(row: &Row) -> Check {
                 && e.message.contains("unable to find trailer dictionary") =>
         {
             println!(
-                "line {}: skipped, qpdf < 12 does not recover a file without a trailer",
+                "{}: skipped, qpdf < 12 does not recover a file without a trailer",
                 row.line
             );
             return Ok(());
@@ -655,6 +761,32 @@ fn contract_row(row: &Row) -> Check {
                 "healthy pages {healthy:?}"
             );
         }
+        "info_after_unload" => {
+            // document_info while a run is running (b2); its columns outlive the info, the unload,
+            // the run, the parser and the source. Expected: row 0's title and page, the language.
+            let mut run = parser.run(&all)?;
+            let info = parser.document_info(doc)?;
+            ensure!(
+                info.language().as_deref() == Some(row.exp[2].as_str()),
+                "language during the run"
+            );
+            let outline = info.outline()?;
+            let (title, page) = (outline.title()?, outline.page()?);
+            drop((info, outline));
+            drain(&mut run, Some(doc))?;
+            parser.unload(doc)?;
+            ensure!(
+                status(&parser.document_info(doc)) == "invalid_argument",
+                "the document is still loaded"
+            );
+            drop((run, parser, source));
+            ensure!(title.get(0)? == row.exp[0], "title after unload");
+            near(
+                f64::from(page.get(0).ok_or(Fail("row".into()))?),
+                row.expn(1),
+                0.0,
+            )?;
+        }
         other => return Err(Fail(format!("unknown verb {other}"))),
     }
     Ok(())
@@ -673,6 +805,7 @@ const CONTRACT_VERBS: &[&str] = &[
     "unload",
     "view_after_unload",
     "page_error",
+    "info_after_unload",
 ];
 
 fn run_row(row: &Row) -> Check {
@@ -689,6 +822,7 @@ fn run_row(row: &Row) -> Check {
         return contract_row(row);
     }
     match v {
+        "info" => return info_row(row),
         "abi_version" => {
             ensure!(
                 docling_pdf::abi_version() == row.want().parse::<u32>().unwrap(),
@@ -819,6 +953,10 @@ fn run_row(row: &Row) -> Check {
             order.sort_unstable(); // no order is promised (L62)
             expect_pages(row, &order, 0)?;
         }
+        "rows" if is_status_name(row.want()) && other_owner(row) => {
+            // does not apply: not expressible through the typed calls
+            ensure!(row.want() == "invalid_argument", "expected {}", row.want());
+        }
         "rows" if is_status_name(row.want()) => expect_status(row, &table_of(row, &d)?)?,
         "rows" => near(table(row, &d)?.len() as f64, row.expn(0), 0.0)?,
         "text" => {
@@ -854,6 +992,11 @@ fn run_row(row: &Row) -> Check {
         "f64" => near(scalar::<f64>(row, &d)?, row.expn(0), row.tol)?,
         "i32" => near(scalar::<i32>(row, &d)?, row.expn(0), 0.0)?,
         "u8" => near(scalar::<u8>(row, &d)?, row.expn(0), 0.0)?,
+        "i64" => {
+            let col = table(row, &d)?.column::<i64>(&row.args[3])?;
+            let got = col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?;
+            near(got as f64, row.expn(0), 0.0)?;
+        }
         "column" => {
             // every row of a multi-row, non-unit-stride column through its stride
             let col = cells(row, &d)?.column::<f64>(&row.args[2])?;
@@ -1174,10 +1317,7 @@ fn conformance_rows() {
     let mut failures = Vec::new();
     for row in &rows {
         if let Err(Fail(why)) = run_row(row) {
-            failures.push(format!(
-                "line {} ({} {}): {why}",
-                row.line, row.file, row.verb
-            ));
+            failures.push(format!("{} ({} {}): {why}", row.line, row.file, row.verb));
         }
     }
     println!("{} rows, {} failures", rows.len(), failures.len());
