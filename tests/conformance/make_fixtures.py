@@ -203,6 +203,7 @@ def images_pdf() -> bytes:
         ]
     )
 
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())

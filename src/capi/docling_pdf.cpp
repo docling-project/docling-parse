@@ -300,7 +300,7 @@ namespace
     if(decoded) { return DPDF_IMAGE_FORMAT_RAW; }
     if(has_filter(item, "/JBIG2Decode")) { return DPDF_IMAGE_FORMAT_JBIG2; }
     if(has_filter(item, "/CCITTFaxDecode")) { return DPDF_IMAGE_FORMAT_CCITT; }
-    return DPDF_IMAGE_FORMAT_RAW; // shortcut: the raw stream of an image QPDF failed to defilter; no enum for it
+    return DPDF_IMAGE_FORMAT_RAW; // shortcut: also an undefiltered stream (no enum fits it); revisit with B35
   }
 
   // get_pil_mode()'s colour spaces, with OTHER where it falls back to "RGB" (/Indexed, /Lab, ...).
