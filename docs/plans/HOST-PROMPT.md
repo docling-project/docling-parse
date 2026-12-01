@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L87**, next question **Q21**.
+   its date, reasoning, and source. Continue the numbering: next decision **L97**, next question **Q22**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -158,35 +158,17 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to **4c are approved** (see the step log; CI exit parts pending Q16, still deferred). 4b: decisions L68–L78;
-4c: decisions L79–L86. The go for 4b–4d in advance is **L72** (keep going between steps unless a decision is the
-user's; the full review gate stays). Next numbers: decision **L87**, question **Q21**, backlog **B41**.
+Steps 0 to **4c are approved**; **4d.1–4d.4 are implemented** (L91, L93–L95; full suite 1719/2/18 of 1739, 407
+conformance rows in all four languages, corpus parity 0 mismatches). The user's go for 4e is **L92** ("try to move on
+with 4e unless it needs new decisions"). 4d's Codex review (`review/step4d-external-review-codex.md`) is **REQUEST
+CHANGES**, one finding, validated LEGITIMATE (`review/step4d-external-review-validation.md`): a failing
+`DocumentInfo` section gives a successful, silently incomplete snapshot. **The fix-up waits for the user's Q21**
+(ledger "Open questions"). Also open: **Q18** (structure tree shape; slice 4d.S after the answer, its own review, L89,
+L96). Next numbers: decision **L97**, question **Q22**, backlog **B43**.
 
-**Step 4d** (plan §14 "4d": DocumentInfo, the union model, one outline reader, destination and label rows of §10)
-has its read-only scoping done: `review/step4d-scoping.md` (committed `110fe1b`). Key result: most of "one
-implementation" already exists (the editor's read mode uses the parser's own decoder; its `annotations()` equals
-`get_annotations` on all 466 corpus files); only outline, XMP and form have two readers; the two outline readers
-agree on the corpus (55 documents, 2,602 items) and differ only for integer page destinations (B42 candidate).
-Proposed split 4d.1 DocumentInfo handle + parser sections C/C++ / 4d.2 editor sections C/C++ + ASan/TSan once /
-4d.3 Python + one corpus parity run / 4d.4 Rust + final checks; one Codex review after 4d.4.
-
-**First thing to do: ask the user the three open 4d decisions (ledger Q18–Q20), one by one with the options and
-the scoping's recommendation, record the answers (L87…), then accept or put the host decisions b1… of scoping §7 (b)
-and the backlog candidates (B41 XMP whitespace loss, B42 integer page destinations), and start 4d.1.** The user was
-asked once at the end of the previous conversation and chose to answer in a clean conversation. Do not decide them
-yourself: the permission check refused the host taking user decisions on the user's behalf in 4c (it counts as
-undermining oversight), even when they follow from earlier answers.
-- **Q18 (A1) structure tree shape** (today one nested JSON tree, 19 MB on `PDF32000_2008.pdf`; Docling does not read
-  it): (i) tables: elements, kids (element, MCID, object reference), role map, role map by namespace, namespaces;
-  attribute dicts and `/Ref` lists as JSON text columns; joins with the 4b `mcid` cell column, replacing
-  `get_marked_content` (plan §12.4) [recommended]; (ii) one JSON text in today's shape; (iii) both.
-- **Q19 (A2) form**: (i) the editor's typed fields (names, type, kind, value, default, flags, read-only, choices,
-  states, widget boxes, 1-based widget pages, plus has-form/has-XFA/need-appearances); the raw dump stays in the legacy
-  `get_annotations` until 5b, raw object access returns with the editor in 4e [recommended]; (ii) the parser's raw
-  `/AcroForm` JSON (up to 2.5 MB per corpus file); (iii) both. Docling reads neither.
-- **Q20 (A3) XMP**: (i) the raw packet bytes (nothing lost; text decoding is the editor's §7.2 item in 4f)
-  [recommended]; (ii) the parser's normalized text (line breaks deleted, whitespace collapsed, which changes values,
-  B41); (iii) both.
+**First thing to do:** ask the user Q21 (and Q18 if they want to answer it), record the answers, have the validator
+apply the fix (the validation lists the tests and the bite), run one read-only Codex check of the fix-up, record 4d
+(without 4d.S) as approved, then start 4e with a read-only scoping (L92); stop at any user decision.
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
 need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
