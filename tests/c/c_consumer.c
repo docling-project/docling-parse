@@ -1668,6 +1668,8 @@ static void run_row(const row_t* r)
                 memcmp(span->data, r->exp[1], (size_t)span->length) != 0) {
                 row_fail(r, "text after release");
             }
+            dpdf_table_release(table); /* it co-owns the page content: the images must not need it */
+            table = NULL;
             if (image_checksum(image) != image_sum || image_checksum(cut) != cut_sum) {
                 row_fail(r, "pixels after release");
             }

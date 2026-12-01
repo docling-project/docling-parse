@@ -960,6 +960,8 @@ namespace
                "pixel span after release");
         expect(r, text0 == r.exp[1], "text row after release");
         expect(r, std::equal(xs0.begin(), xs0.end(), xs0_before.begin(), xs0_before.end()), "shape row after release");
+        col = {}, text = {}, xs = {}; // they co-own the page content: the images must not need it
+        expect(r, checksum(px) == reference, "pixels after the columns");
         expect(r, checksum(cut) == cut_reference, "crop after release");
         expect(r, checksum(bytes) == bytes_reference and bytes_span.size() == bytes.size()
                     and std::equal(bytes_span.begin(), bytes_span.end(), bytes.begin()),
