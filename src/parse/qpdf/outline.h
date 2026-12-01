@@ -71,6 +71,10 @@ namespace pdflib
     // Every item, depth-first; nullopt when the document has no /Outlines (get(): null).
     std::optional<std::vector<pdf_outline_item>> get_items();
 
+    // The destination fields of `result` (has_destination ... y) for a destination array, by the
+    // walk's rules; nothing when `dest` is not a non-empty array (4d.2: named and open destinations).
+    void read_destination(QPDFObjectHandle dest, pdf_outline_item& result);
+
   private:
 
     // Everything needed to place a destination on one page, measured once per
@@ -278,6 +282,11 @@ namespace pdflib
         dest = dest.getKey("/D");
       }
 
+    read_destination(dest, result);
+  }
+
+  void pdf_outline::read_destination(QPDFObjectHandle dest, pdf_outline_item& result)
+  {
     if(not dest.isInitialized() or
        not dest.isArray() or
        dest.getArrayNItems()==0)

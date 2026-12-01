@@ -21,6 +21,8 @@
 #include <tuple>
 #include <vector>
 
+#include <edit/attachment_ops.h>
+#include <edit/catalog_ops.h>
 #include <edit/document_info.h>
 #include <edit/text_layout.h>
 #include <engine/docling_threaded_parser.h>
@@ -211,13 +213,36 @@ namespace
   };
 
   // A destination record (b6) as columns: has_page ... arguments, the same names in every table.
-  struct outline_row
+  struct destination_record
   {
-    std::string title, url;
     std::vector<double> arguments;
     double x = 0, y = 0, page_width = 0, page_height = 0;
-    std::int32_t level = 0, page = 0, kind = DPDF_DESTINATION_NONE, object = 0;
-    bool has_page = false, has_point = false, open = true;
+    std::int32_t page = 0, kind = DPDF_DESTINATION_NONE;
+    bool has_page = false, has_point = false;
+  };
+
+  struct outline_row : destination_record
+  {
+    std::string title, url;
+    std::int32_t level = 0, object = 0;
+    bool open = true;
+  };
+
+  struct named_destination_row : destination_record
+  {
+    std::string name;
+  };
+
+  // INFO (key, value) and SCRIPTS (name, script)
+  struct text_pair_row
+  {
+    std::string key, value;
+  };
+
+  struct attachment_row
+  {
+    std::string name, filename, description, mime_type, creation_date, modification_date;
+    std::int64_t size = 0;
   };
 }
 
@@ -228,6 +253,18 @@ struct dpdf_document_info : refcounted
   std::optional<std::string> xmp;
   bool marked = false;
   std::vector<outline_row> outline;
+
+  std::string pdf_version;
+  std::int32_t extension_level = 0;
+  bool encrypted = false;
+  std::int32_t revision = 0, version = 0, permissions = 0;
+  std::int32_t stream_method = DPDF_CRYPT_NONE, string_method = DPDF_CRYPT_NONE, file_method = DPDF_CRYPT_NONE;
+  std::vector<std::string> page_labels; // by 0-based page offset; read by 1-based page number
+  std::optional<std::string> page_layout, page_mode, viewer_preferences;
+  std::vector<text_pair_row> info, scripts;
+  std::vector<named_destination_row> named_destinations;
+  std::vector<destination_record> open_destination; // 0 or 1 rows
+  std::vector<attachment_row> attachments;
 };
 
 struct dpdf_table : refcounted
@@ -582,23 +619,51 @@ namespace
     DPDF_MEMBER(timing_row, DPDF_DTYPE_F64, seconds),
   };
 
+  // The destination record's fields (b6), in every table that has one.
+#define DPDF_DESTINATION(T)                                                                           \
+    DPDF_MEMBER(T, DPDF_DTYPE_U8, has_page), DPDF_MEMBER(T, DPDF_DTYPE_I32, page),                      \
+    DPDF_MEMBER(T, DPDF_DTYPE_I32, kind), DPDF_MEMBER(T, DPDF_DTYPE_U8, has_point),                     \
+    DPDF_MEMBER(T, DPDF_DTYPE_F64, x), DPDF_MEMBER(T, DPDF_DTYPE_F64, y),                               \
+    DPDF_MEMBER(T, DPDF_DTYPE_F64, page_width), DPDF_MEMBER(T, DPDF_DTYPE_F64, page_height),           \
+    DPDF_SPAN(T, "arguments", DPDF_DTYPE_SPAN_F64, r.arguments)
+
   const field_def outline_fields[] = {
     DPDF_SPAN(outline_row, "title", DPDF_DTYPE_SPAN_UTF8, r.title),
     DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, level),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, has_page),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, page),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, kind),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, has_point),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, x),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, y),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, page_width),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, page_height),
-    DPDF_SPAN(outline_row, "arguments", DPDF_DTYPE_SPAN_F64, r.arguments),
+    DPDF_DESTINATION(outline_row),
     DPDF_SPAN(outline_row, "url", DPDF_DTYPE_SPAN_UTF8, r.url),
     DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, open),
     DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, object),
   };
 
+  const field_def named_destination_fields[] = {
+    DPDF_SPAN(named_destination_row, "name", DPDF_DTYPE_SPAN_UTF8, r.name),
+    DPDF_DESTINATION(named_destination_row),
+  };
+
+  const field_def open_destination_fields[] = {DPDF_DESTINATION(destination_record)};
+
+  const field_def info_fields[] = {
+    DPDF_SPAN(text_pair_row, "key", DPDF_DTYPE_SPAN_UTF8, r.key),
+    DPDF_SPAN(text_pair_row, "value", DPDF_DTYPE_SPAN_UTF8, r.value),
+  };
+
+  const field_def script_fields[] = {
+    DPDF_SPAN(text_pair_row, "name", DPDF_DTYPE_SPAN_UTF8, r.key),
+    DPDF_SPAN(text_pair_row, "script", DPDF_DTYPE_SPAN_UTF8, r.value),
+  };
+
+  const field_def attachment_fields[] = {
+    DPDF_SPAN(attachment_row, "name", DPDF_DTYPE_SPAN_UTF8, r.name),
+    DPDF_SPAN(attachment_row, "filename", DPDF_DTYPE_SPAN_UTF8, r.filename),
+    DPDF_SPAN(attachment_row, "description", DPDF_DTYPE_SPAN_UTF8, r.description),
+    DPDF_SPAN(attachment_row, "mime_type", DPDF_DTYPE_SPAN_UTF8, r.mime_type),
+    DPDF_SPAN(attachment_row, "creation_date", DPDF_DTYPE_SPAN_UTF8, r.creation_date),
+    DPDF_SPAN(attachment_row, "modification_date", DPDF_DTYPE_SPAN_UTF8, r.modification_date),
+    DPDF_MEMBER(attachment_row, DPDF_DTYPE_I64, size),
+  };
+
+#undef DPDF_DESTINATION
 #undef DPDF_BOX
 #undef DPDF_MEMBER
 #undef DPDF_SPAN
@@ -639,6 +704,39 @@ namespace
       }
   }
 
+  std::int32_t crypt_code(const std::string& method)
+  {
+    if(method == "none") { return DPDF_CRYPT_NONE; }
+    if(method == "rc4") { return DPDF_CRYPT_RC4; }
+    if(method == "aes") { return DPDF_CRYPT_AES; }
+    if(method == "aesv3") { return DPDF_CRYPT_AESV3; }
+    return DPDF_CRYPT_UNKNOWN;
+  }
+
+  // Text from the editor's readers: PDF names may hold any bytes; the surface is UTF-8 (spec §1.5).
+  std::string utf8(const std::string& text) { return utils::string::fix_into_valid_utf8(text); }
+
+  // The destination record of a walked item (b6): kind and arguments with any destination array, the
+  // page fields only with a resolved page.
+  void copy_destination(pdflib::pdf_outline_item& item, destination_record& row)
+  {
+    if(item.has_destination)
+      {
+        row.kind = destination_code(item.kind);
+        row.arguments = std::move(item.arguments);
+      }
+    row.has_page = item.has_page;
+    if(item.has_page)
+      {
+        row.page = item.page_number; // already 1-based: nothing adds 1 (plan §10)
+        row.has_point = item.has_point;
+        row.x = item.x;
+        row.y = item.y;
+        row.page_width = item.page_width;
+        row.page_height = item.page_height;
+      }
+  }
+
   // A section whose reader throws stays empty, with a warning, as legacy get_annotations() leaves it.
   template<typename F>
   void read_section(const char* name, F&& read)
@@ -665,7 +763,21 @@ namespace
       const auto language = pdflib::extract_language_in_json(qpdf, root);
       if(language.is_string()) { info->language = language.get<std::string>(); }
     });
-    read_section("XMP", [&] { info->xmp = pdflib::pdf_document_info::read(qpdf).get_xmp(); }); // raw bytes (L87)
+    read_section("document info", [&] { // version, /Info, XMP (raw bytes, L87), encryption: one editor reader
+      const auto read = pdflib::pdf_document_info::read(qpdf);
+      info->xmp = read.get_xmp();
+      info->pdf_version = read.get_pdf_version();
+      info->extension_level = read.get_extension_level();
+      for(const auto& [key, value] : read.get_info()) { info->info.push_back({utf8(key), utf8(value)}); }
+      const auto& encryption = read.get_encryption();
+      info->encrypted = encryption.is_encrypted();
+      info->revision = encryption.get_revision();
+      info->version = encryption.get_version();
+      info->permissions = encryption.get_permissions();
+      info->stream_method = crypt_code(encryption.get_stream_method());
+      info->string_method = crypt_code(encryption.get_string_method());
+      info->file_method = crypt_code(encryption.get_file_method());
+    });
     read_section("structure", [&] {
       const auto structure = pdflib::pdf_structure(qpdf, pages).get();
       info->marked = structure.is_object() and structure.value("marked", false);
@@ -681,22 +793,85 @@ namespace
           row.level = item.level;
           row.open = item.open;
           row.object = item.object;
-          if(item.has_destination)
-            {
-              row.kind = destination_code(item.kind);
-              row.arguments = std::move(item.arguments);
-            }
-          row.has_page = item.has_page;
-          if(item.has_page)
-            {
-              row.page = item.page_number; // already 1-based: nothing adds 1 (plan §10)
-              row.has_point = item.has_point;
-              row.x = item.x;
-              row.y = item.y;
-              row.page_width = item.page_width;
-              row.page_height = item.page_height;
-            }
+          copy_destination(item, row);
           info->outline.push_back(std::move(row));
+        }
+    });
+    read_section("page labels", [&] {
+      for(auto& label : pdflib::pdf_catalog_ops::page_labels(qpdf)) { info->page_labels.push_back(utf8(label)); }
+    });
+    read_section("viewer settings", [&] {
+      const auto settings = pdflib::pdf_catalog_ops::read_settings(qpdf);
+      const auto text = [&](const char* key) -> std::optional<std::string> {
+        if(not settings[key].is_string()) { return std::nullopt; }
+        return utf8(settings[key].get<std::string>());
+      };
+      info->page_layout = text("page_layout");
+      info->page_mode = text("page_mode");
+      if(not settings["viewer_preferences"].is_null()) // b10: JSON text, invalid UTF-8 replaced
+        {
+          info->viewer_preferences =
+            settings["viewer_preferences"].dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        }
+    });
+    // Named and open destinations: the editor's resolver gives the array (catalog_ops.h), the outline
+    // walk's rules make the record (b5, b6). The names as the editor lists them: /Dests, then the
+    // /Names /Dests tree, which wins for a name in both; sorted by name.
+    read_section("named destinations", [&] {
+      pdflib::pdf_outline reader(qpdf, pages);
+      QPDFOutlineDocumentHelper resolver = pdflib::make_outline_helper(qpdf);
+      std::map<std::string, named_destination_row> rows;
+      const auto add = [&](const std::string& name, QPDFObjectHandle value) {
+        pdflib::pdf_outline_item item;
+        reader.read_destination(pdflib::pdf_object_json::resolve_destination(value, resolver), item);
+        if(not item.has_destination) { return; }
+        named_destination_row row;
+        row.name = utf8(name);
+        copy_destination(item, row);
+        rows[row.name] = std::move(row);
+      };
+      QPDFObjectHandle dictionary = root.getKey("/Dests");
+      if(dictionary.isDictionary())
+        {
+          for(const std::string& key : dictionary.getKeys()) { add(key.substr(1), dictionary.getKey(key)); }
+        }
+      QPDFObjectHandle names = root.getKey("/Names");
+      if(names.isDictionary() and names.getKey("/Dests").isDictionary())
+        {
+          QPDFNameTreeObjectHelper tree(names.getKey("/Dests"), qpdf);
+          for(auto itr = tree.begin(); itr != tree.end(); ++itr) { add(itr->first, itr->second); }
+        }
+      for(auto& entry : rows) { info->named_destinations.push_back(std::move(entry.second)); }
+    });
+    read_section("open destination", [&] {
+      pdflib::pdf_outline reader(qpdf, pages);
+      QPDFOutlineDocumentHelper resolver = pdflib::make_outline_helper(qpdf);
+      pdflib::pdf_outline_item item;
+      reader.read_destination(pdflib::pdf_object_json::resolve_destination(root.getKey("/OpenAction"), resolver),
+                              item);
+      if(not item.has_destination) { return; }
+      destination_record row;
+      copy_destination(item, row);
+      info->open_destination.push_back(std::move(row));
+    });
+    read_section("attachments", [&] {
+      for(const auto& entry : pdflib::pdf_attachment_ops::read(qpdf))
+        {
+          attachment_row row;
+          row.name = utf8(entry.value("name", ""));
+          row.filename = utf8(entry.value("filename", ""));
+          row.description = utf8(entry.value("description", ""));
+          row.mime_type = utf8(entry.value("mime_type", ""));
+          row.creation_date = utf8(entry.value("creation_date", ""));
+          row.modification_date = utf8(entry.value("modification_date", ""));
+          row.size = entry.value("size", std::int64_t(0)); // b11: 0 when unknown, as the editor
+          info->attachments.push_back(std::move(row));
+        }
+    });
+    read_section("scripts", [&] {
+      for(const auto& [name, script] : pdflib::pdf_attachment_ops::javascript(qpdf).items())
+        {
+          info->scripts.push_back({utf8(name), utf8(script.get<std::string>())});
         }
     });
     return info;
@@ -1938,6 +2113,81 @@ DPDF_API dpdf_status dpdf_document_info_marked(const dpdf_document_info_t* info,
   return DPDF_OK;
 }
 
+DPDF_API dpdf_status dpdf_document_info_version(const dpdf_document_info_t* info, dpdf_span_t* pdf_version,
+                                                int32_t* extension_level)
+{
+  if(info == nullptr or pdf_version == nullptr or extension_level == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *pdf_version = span_of(info->pdf_version);
+  *extension_level = info->extension_level;
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_document_info_encryption(const dpdf_document_info_t* info, bool* encrypted,
+                                                   int32_t* revision, int32_t* version, int32_t* permissions,
+                                                   int32_t* stream_method, int32_t* string_method,
+                                                   int32_t* file_method)
+{
+  if(info == nullptr or encrypted == nullptr or revision == nullptr or version == nullptr or permissions == nullptr or
+     stream_method == nullptr or string_method == nullptr or file_method == nullptr)
+    {
+      return DPDF_ERR_INVALID_ARGUMENT;
+    }
+  *encrypted = info->encrypted;
+  *revision = info->revision;
+  *version = info->version;
+  *permissions = info->permissions;
+  *stream_method = info->stream_method;
+  *string_method = info->string_method;
+  *file_method = info->file_method;
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_document_info_page_label(const dpdf_document_info_t* info, int32_t page,
+                                                   dpdf_span_t* label, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& di = require(info, "info");
+    require_out(label, "label");
+    if(page < 1 or static_cast<std::size_t>(page) > di.page_labels.size())
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "page " + std::to_string(page) + " is not in 1.." +
+                                          std::to_string(di.page_labels.size()));
+      }
+    *label = span_of(di.page_labels[static_cast<std::size_t>(page) - 1]);
+    return DPDF_OK;
+  });
+}
+
+namespace
+{
+  // `text` is a member of the info, NULL with a NULL info; the span points into it.
+  dpdf_status optional_text(const std::optional<std::string>* text, bool* has, dpdf_span_t* out)
+  {
+    if(text == nullptr or has == nullptr or out == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+    *has = text->has_value();
+    *out = *text ? span_of(**text) : dpdf_span_t{nullptr, 0};
+    return DPDF_OK;
+  }
+}
+
+DPDF_API dpdf_status dpdf_document_info_page_layout(const dpdf_document_info_t* info, bool* has_layout,
+                                                    dpdf_span_t* layout)
+{
+  return optional_text(info ? &info->page_layout : nullptr, has_layout, layout);
+}
+
+DPDF_API dpdf_status dpdf_document_info_page_mode(const dpdf_document_info_t* info, bool* has_mode,
+                                                  dpdf_span_t* mode)
+{
+  return optional_text(info ? &info->page_mode : nullptr, has_mode, mode);
+}
+
+DPDF_API dpdf_status dpdf_document_info_viewer_preferences(const dpdf_document_info_t* info,
+                                                           bool* has_preferences, dpdf_span_t* json)
+{
+  return optional_text(info ? &info->viewer_preferences : nullptr, has_preferences, json);
+}
+
 DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, int32_t kind,
                                               dpdf_table_t** out, dpdf_error_t** err)
 {
@@ -1945,15 +2195,22 @@ DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, 
     const auto& di = require(info, "info");
     require_out(out, "out");
     *out = nullptr;
-    if(kind != DPDF_TABLE_OUTLINE)
-      {
-        fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document info table kind " + std::to_string(kind));
-      }
     auto table = std::make_unique<dpdf_table>();
+    switch(kind)
+      {
+      case DPDF_TABLE_OUTLINE: bind_container(*table, di.outline, outline_fields); break;
+      case DPDF_TABLE_INFO: bind_container(*table, di.info, info_fields); break;
+      case DPDF_TABLE_NAMED_DESTINATIONS:
+        bind_container(*table, di.named_destinations, named_destination_fields);
+        break;
+      case DPDF_TABLE_OPEN_DESTINATION: bind_container(*table, di.open_destination, open_destination_fields); break;
+      case DPDF_TABLE_ATTACHMENTS: bind_container(*table, di.attachments, attachment_fields); break;
+      case DPDF_TABLE_SCRIPTS: bind_container(*table, di.scripts, script_fields); break;
+      default: fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document info table kind " + std::to_string(kind));
+      }
     table->info = const_cast<dpdf_document_info*>(&di); // the refcount is the only thing written
     retain(table->info);
     table->kind = kind;
-    bind_container(*table, di.outline, outline_fields);
     *out = table.release();
     return DPDF_OK;
   });

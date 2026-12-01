@@ -74,8 +74,13 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_WIDGETS    6
 #define DPDF_TABLE_HYPERLINKS 7
 #define DPDF_TABLE_TIMINGS    8
-/* DocumentInfo tables (dpdf_document_info_table; spec §8.7) */
-#define DPDF_TABLE_OUTLINE    9
+/* DocumentInfo tables (dpdf_document_info_table; spec §8.7-§8.11) */
+#define DPDF_TABLE_OUTLINE            9
+#define DPDF_TABLE_INFO               10
+#define DPDF_TABLE_NAMED_DESTINATIONS 11
+#define DPDF_TABLE_OPEN_DESTINATION   12
+#define DPDF_TABLE_ATTACHMENTS        13
+#define DPDF_TABLE_SCRIPTS            14
 
 #define DPDF_BOX_MEDIA 1
 #define DPDF_BOX_CROP  2
@@ -91,6 +96,7 @@ typedef int32_t dpdf_status;
 #define DPDF_DTYPE_U8        3
 #define DPDF_DTYPE_SPAN_UTF8 4
 #define DPDF_DTYPE_SPAN_F64  5
+#define DPDF_DTYPE_I64       6
 
 #define DPDF_CONTENT_CHARS   1u
 #define DPDF_CONTENT_SHAPES  2u
@@ -122,6 +128,13 @@ typedef int32_t dpdf_status;
 #define DPDF_DESTINATION_FIT_BH  7
 #define DPDF_DESTINATION_FIT_BV  8
 #define DPDF_DESTINATION_UNKNOWN 9 /* a kind name the reader does not know, or none */
+
+/* How an encrypted document's streams, strings and embedded files are encrypted (spec §5.1). */
+#define DPDF_CRYPT_NONE    0
+#define DPDF_CRYPT_RC4     1
+#define DPDF_CRYPT_AES     2
+#define DPDF_CRYPT_AESV3   3
+#define DPDF_CRYPT_UNKNOWN 4
 
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 
@@ -430,7 +443,28 @@ DPDF_API dpdf_status dpdf_document_info_xmp(const dpdf_document_info_t* info, bo
                                             const uint8_t** data, size_t* size);
 /* /MarkInfo /Marked of a document with a structure tree; false without one. */
 DPDF_API dpdf_status dpdf_document_info_marked(const dpdf_document_info_t* info, bool* marked);
-/* A DPDF_TABLE_* DocumentInfo kind (OUTLINE); a page table kind is refused. The table retains the info. */
+/* The header's PDF version ("1.7") and the extension level (0 when none). Owned by the info. */
+DPDF_API dpdf_status dpdf_document_info_version(const dpdf_document_info_t* info, dpdf_span_t* pdf_version,
+                                                int32_t* extension_level);
+/* The /Encrypt parameters as stored: /R, /V, the raw signed /P and DPDF_CRYPT_* methods; all 0 (NONE)
+ * when the document is not encrypted. */
+DPDF_API dpdf_status dpdf_document_info_encryption(const dpdf_document_info_t* info, bool* encrypted,
+                                                   int32_t* revision, int32_t* version, int32_t* permissions,
+                                                   int32_t* stream_method, int32_t* string_method,
+                                                   int32_t* file_method);
+/* The label of 1-based page `page` as a viewer shows it ("1", "2", ... without /PageLabels). */
+DPDF_API dpdf_status dpdf_document_info_page_label(const dpdf_document_info_t* info, int32_t page,
+                                                   dpdf_span_t* label, dpdf_error_t** err);
+/* The catalog's /PageLayout and /PageMode names ("/OneColumn"); has false (NULL, 0) when not a name. */
+DPDF_API dpdf_status dpdf_document_info_page_layout(const dpdf_document_info_t* info, bool* has_layout,
+                                                    dpdf_span_t* layout);
+DPDF_API dpdf_status dpdf_document_info_page_mode(const dpdf_document_info_t* info, bool* has_mode,
+                                                  dpdf_span_t* mode);
+/* The catalog's /ViewerPreferences as JSON text (the legacy editor's bounded view); has false without one. */
+DPDF_API dpdf_status dpdf_document_info_viewer_preferences(const dpdf_document_info_t* info,
+                                                           bool* has_preferences, dpdf_span_t* json);
+/* A DPDF_TABLE_* DocumentInfo kind (OUTLINE ... SCRIPTS); a page table kind is refused. The table retains
+ * the info. */
 DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, int32_t kind,
                                               dpdf_table_t** out, dpdf_error_t** err);
 DPDF_API void dpdf_document_info_retain(dpdf_document_info_t* info);
