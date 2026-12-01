@@ -471,10 +471,35 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
         pytest.fail(f"unknown verb {v}")
 
 
+# The render options of 4c.1's rows (spec §10); Python binds RenderConfig in 4c.3.
+RENDER_OPTIONS = {
+    "canvas_width",
+    "canvas_height",
+    "crop",
+    "format",
+    "render_text",
+    "render_shapes",
+    "render_shadings",
+    "render_non_rect_clip_masks",
+    "render_soft_masks",
+    "min_stroke_width",
+    "resolve_fonts",
+    "use_embedded_fonts",
+    "font_similarity_cutoff",
+    "fit_glyph_bbox_to_target",
+    "draw_text_bbox",
+    "draw_text_basepoint",
+    "display_widgets",
+    "color_widgets",
+}
+
+
 @pytest.mark.parametrize("row", _rows(), ids=lambda r: f"{r.line}-{r.verb}")
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
+    if v in ("eager", "render_after_eager") or RENDER_OPTIONS & row.opts.keys():
+        pytest.skip("4c.1 render config row: Python binds it in 4c.3")
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return

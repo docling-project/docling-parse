@@ -246,3 +246,66 @@ content.pdf	select_error	page_boundary=trim all	invalid_argument	-
 # min_visible_clip_extent: a clip path at most this wide does not clip an image
 content.pdf	u8	min_visible_clip_extent=20 1 images 1 is_visible	1	-
 content.pdf	select_error	min_visible_clip_extent=-1 all	invalid_argument	-
+# 4c.1: the render config (spec §7). A render option is a name=value arg (crop and color_widgets take
+# a:b:c:d); scale stays positional ("-": unset). With a render option, render and pixel go through
+# dpdf_page_render_with_config, else through dpdf_page_render(scale).
+slice.pdf	render	1 2.0 render_text=1	1224 1584 4896	-
+slice.pdf	render	1 - canvas_width=306	306 396 1224	-
+slice.pdf	render	1 - canvas_height=396	306 396 1224	-
+slice.pdf	render	1 - canvas_width=100 canvas_height=50	100 50 400	-
+slice.pdf	render	2 - canvas_width=396	396 306 1584	-
+slice.pdf	render	1 - format=1	612 792 2448	-
+slice.pdf	render	1 2.0 canvas_width=100	invalid_argument	-
+slice.pdf	render	1 0 render_text=1	invalid_argument	-
+slice.pdf	render	1 - canvas_width=-1	invalid_argument	-
+slice.pdf	render	1 - format=2	invalid_argument	-
+slice.pdf	render	1 - min_stroke_width=-1	invalid_argument	-
+slice.pdf	render	1 - font_similarity_cutoff=1.5	invalid_argument	-
+slice.pdf	render	1 - color_widgets=0:0:256	invalid_argument	-
+# the options without a visible effect on the fixtures are taken
+slice.pdf	render	1 - render_shadings=0 render_non_rect_clip_masks=0 render_soft_masks=0 resolve_fonts=0 use_embedded_fonts=0 font_similarity_cutoff=0.5 fit_glyph_bbox_to_target=1	612 792 2448	-
+# the others take effect: page 1 at scale 1 has the H of Hello at (73, 87), the rectangle at (200, 242), the line's rows 391-392
+slice.pdf	pixel	1 1.0 render_text=1 73 87	0 0 0 255	0
+slice.pdf	pixel	1 1.0 render_text=0 73 87	255 255 255 255	0
+slice.pdf	pixel	1 1.0 render_shapes=0 200 242	255 255 255 255	0
+slice.pdf	pixel	1 1.0 render_shapes=1 150 389	255 255 255 255	0
+slice.pdf	pixel	1 1.0 min_stroke_width=6 150 389	0 0 0 255	0
+slice.pdf	pixel	1 1.0 draw_text_basepoint=1 72 92	255 0 0 255	0
+slice.pdf	pixel	1 1.0 draw_text_bbox=1 71 88	196 220 239 255	2
+content.pdf	pixel	1 1.0 display_widgets=0 100 382	255 255 255 255	0
+content.pdf	pixel	1 1.0 display_widgets=1 100 382	153 214 255 255	2
+content.pdf	pixel	1 1.0 display_widgets=1 color_widgets=255:0:0 100 382	255 153 153 255	2
+# crop (b8): a box in the cell frame, cut from the whole page; edges round half to even and are clamped to the page
+slice.pdf	render	1 - crop=100:500:300:600	200 100 800	-
+slice.pdf	render	1 2.0 crop=100:500:300:600	400 200 1600	-
+slice.pdf	render	1 - crop=100.5:500:300:600	200 100 800	-
+slice.pdf	render	1 - crop=101.5:500:300:600	198 100 792	-
+slice.pdf	render	1 - crop=-50:-50:50:50	50 50 200	-
+slice.pdf	render	1 - crop=0:0:612:792	612 792 2448	-
+slice.pdf	pixel	1 - crop=90:490:310:610 5 5	255 255 255 255	0
+slice.pdf	pixel	1 - crop=90:490:310:610 15 15	0 0 0 255	0
+slice.pdf	render	1 - crop=700:0:800:10	invalid_argument	-
+slice.pdf	render	1 - crop=100:500:100:600	invalid_argument	-
+slice.pdf	render	1 - crop=300:500:100:600	invalid_argument	-
+slice.pdf	render	1 - crop=100.2:500:100.4:600	invalid_argument	-
+# the rotated page (/Rotate 90): the cell frame after /Rotate, the word at x 697.5
+slice.pdf	render	2 - crop=690:530:760:560	70 30 280	-
+slice.pdf	pixel	2 - crop=690:530:760:560 12 21	14 14 14 255	2
+# content.pdf page 2: the canvas is the crop box [10 20 600 780]; the cell frame is the crop box, or the media box
+content.pdf	pixel	2 - crop=50:670:130:700 13 12	0 0 0 255	0
+content.pdf	pixel	page_boundary=media 2 - crop=60:690:140:720 13 12	0 0 0 255	0
+content.pdf	render	page_boundary=media 2 - crop=0:0:612:792	590 760 2360	-
+# eager render (b2-b6): the request renders its pages in the worker (the row's scale and options);
+# render(same config) returns that image, equal to a render without eager render; TIMINGS has render_page
+slice.pdf	eager	1 1.0	612 792 2448	-
+slice.pdf	eager	2 2.0	1584 1224 6336	-
+slice.pdf	eager	1 - canvas_width=306	306 396 1224	-
+content.pdf	eager	1 1.0 display_widgets=1	612 792 2448	-
+slice.pdf	eager	1 1.0 renderable=0	invalid_argument	-
+slice.pdf	eager	1 1.0 crop=0:0:10:10	invalid_argument	-
+slice.pdf	eager	1 2.0 canvas_width=10	invalid_argument	-
+# the reduced-resolution contract (plan §14 4c): images.pdf page 1 holds 256 x 256 noise as /DCTDecode in 32 x 32 pt.
+# Eager at the coarse scale, then a render at the fine scale, equals an eager render at the fine scale;
+# a page decoded at full resolution (no eager render) differs from it
+images.pdf	render_after_eager	1 1 2	equal unequal	-
+images.pdf	render_after_eager	1 1 3	equal unequal	-

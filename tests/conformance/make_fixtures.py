@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, content.pdf, not_a_pdf.bin).
+encrypted.pdf, content.pdf, images.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -141,10 +141,40 @@ def content_pdf() -> bytes:
     )
 
 
+def images_pdf() -> bytes:
+    """Page 1 (4c.1, the reduced-resolution contract): 256x256 grey noise as /DCTDecode drawn into
+    32x32 points of a 200x200 page, so scale 1 decodes it at 1/8 and scale 2 at 1/4 (as
+    tests/test_unit_rerender_reduced_bitmaps.py)."""
+    import io
+    import random
+
+    from PIL import Image  # dev only
+
+    extent = 256
+    jpeg = io.BytesIO()
+    noise = random.Random(0).randbytes(extent * extent)
+    Image.frombytes("L", (extent, extent), noise).save(jpeg, format="JPEG", quality=75)
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            content_stream("q 32 0 0 32 84 84 cm /Im1 Do Q\n"),
+            stream_object(
+                f"/Type /XObject /Subtype /Image /Width {extent} /Height {extent}"
+                " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode",
+                jpeg.getvalue(),
+            ),
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
     (HERE / "damaged_page.pdf").write_bytes(damaged_page_pdf())
     (HERE / "encrypted.pdf").write_bytes(encrypted_pdf())
     (HERE / "content.pdf").write_bytes(content_pdf())
+    (HERE / "images.pdf").write_bytes(images_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

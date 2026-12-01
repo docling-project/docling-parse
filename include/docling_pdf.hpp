@@ -10,6 +10,7 @@
 
 #include "docling_pdf.h"
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -624,6 +625,62 @@ namespace docling_pdf
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
   };
 
+  // Page::render and the eager render of DecodeOptions (spec §7): unset geometry renders at scale 1.
+  struct RenderConfig
+  {
+    std::optional<double> scale;              // multiples of 72 ppi; not with a canvas size
+    int canvas_width = 0, canvas_height = 0;  // pixels; 0 derives that side from the other
+    std::optional<Rect> crop;                 // cell frame; the whole page is rendered, then cut
+    PixelFormat format = PixelFormat::rgba8;
+    bool render_text = true;
+    bool render_shapes = true;
+    bool render_shadings = true;
+    bool render_non_rect_clip_masks = true;
+    bool render_soft_masks = true;
+    double min_stroke_width = 1;              // device pixels
+    bool resolve_fonts = true;
+    bool use_embedded_fonts = true;
+    double font_similarity_cutoff = 0.75;     // [0, 1]
+    bool fit_glyph_bbox_to_target = false;
+    bool draw_text_bbox = false;
+    bool draw_text_basepoint = false;
+    bool display_widgets = false;
+    std::array<int, 3> color_widgets{0x00, 0x99, 0xFF};
+  };
+
+  namespace detail
+  {
+    using render_config_ptr = std::unique_ptr<dpdf_render_config_t, void (*)(dpdf_render_config_t*)>;
+
+    inline render_config_ptr make_render_config(const RenderConfig& o)
+    {
+      dpdf_render_config_t* raw = nullptr;
+      dpdf_error_t* err = nullptr;
+      check(dpdf_render_config_create(&raw, &err), err);
+      render_config_ptr c(raw, &dpdf_render_config_release);
+      if(o.scale) { check(dpdf_render_config_set_scale(raw, *o.scale, &err), err); }
+      check(dpdf_render_config_set_canvas_size(raw, o.canvas_width, o.canvas_height, &err), err);
+      if(o.crop) { check(dpdf_render_config_set_crop(raw, o.crop->x0, o.crop->y0, o.crop->x1, o.crop->y1, &err), err); }
+      check(dpdf_render_config_set_format(raw, static_cast<std::int32_t>(o.format), &err), err);
+      check(dpdf_render_config_set_render_text(raw, o.render_text, &err), err);
+      check(dpdf_render_config_set_render_shapes(raw, o.render_shapes, &err), err);
+      check(dpdf_render_config_set_render_shadings(raw, o.render_shadings, &err), err);
+      check(dpdf_render_config_set_render_non_rect_clip_masks(raw, o.render_non_rect_clip_masks, &err), err);
+      check(dpdf_render_config_set_render_soft_masks(raw, o.render_soft_masks, &err), err);
+      check(dpdf_render_config_set_min_stroke_width(raw, o.min_stroke_width, &err), err);
+      check(dpdf_render_config_set_resolve_fonts(raw, o.resolve_fonts, &err), err);
+      check(dpdf_render_config_set_use_embedded_fonts(raw, o.use_embedded_fonts, &err), err);
+      check(dpdf_render_config_set_font_similarity_cutoff(raw, o.font_similarity_cutoff, &err), err);
+      check(dpdf_render_config_set_fit_glyph_bbox_to_target(raw, o.fit_glyph_bbox_to_target, &err), err);
+      check(dpdf_render_config_set_draw_text_bbox(raw, o.draw_text_bbox, &err), err);
+      check(dpdf_render_config_set_draw_text_basepoint(raw, o.draw_text_basepoint, &err), err);
+      check(dpdf_render_config_set_display_widgets(raw, o.display_widgets, &err), err);
+      check(dpdf_render_config_set_color_widgets(raw, o.color_widgets[0], o.color_widgets[1], o.color_widgets[2], &err),
+            err);
+      return c;
+    }
+  }
+
   // The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate
   // (0, 90, 180, 270) and /UserUnit (spec §7).
   struct Geometry
@@ -684,6 +741,16 @@ namespace docling_pdf
       dpdf_image_t* image = nullptr;
       dpdf_error_t* err = nullptr;
       detail::check(dpdf_page_render(get(), scale, &image, &err), err);
+      return Image(image);
+    }
+
+    // The eager image when its canvas size and every option match `config`, else a render.
+    Image render(const RenderConfig& config) const
+    {
+      const auto c = detail::make_render_config(config);
+      dpdf_image_t* image = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_render_with_config(get(), c.get(), &image, &err), err);
       return Image(image);
     }
 
@@ -931,6 +998,7 @@ namespace docling_pdf
     bool remove_duplicate_cells = true;
     PageBoundary page_boundary = PageBoundary::crop;
     double min_visible_clip_extent = 1e-3; // a narrower clip path does not clip an image
+    std::optional<RenderConfig> eager;     // rendered in the worker; needs renderable, no crop
   };
 
   // One document and a selection of its pages (1-based), decoded with `options`.
@@ -1048,6 +1116,7 @@ namespace docling_pdf
       detail::check(dpdf_request_set_remove_duplicate_cells(c, o.remove_duplicate_cells, &err), err);
       detail::check(dpdf_request_set_page_boundary(c, static_cast<std::int32_t>(o.page_boundary), &err), err);
       detail::check(dpdf_request_set_min_visible_clip_extent(c, o.min_visible_clip_extent, &err), err);
+      if(o.eager) { detail::check(dpdf_request_set_eager_render(c, detail::make_render_config(*o.eager).get(), &err), err); }
     }
 
     static dpdf_parser_t* create(const ParserOptions& o)

@@ -876,13 +876,47 @@ fn run_row(row: &Row) -> Check {
     Ok(())
 }
 
+/// 4c.1's render config rows (spec §10); the crate binds RenderConfig in 4c.4.
+fn is_render_config_row(row: &Row) -> bool {
+    const RENDER_OPTIONS: [&str; 18] = [
+        "canvas_width",
+        "canvas_height",
+        "crop",
+        "format",
+        "render_text",
+        "render_shapes",
+        "render_shadings",
+        "render_non_rect_clip_masks",
+        "render_soft_masks",
+        "min_stroke_width",
+        "resolve_fonts",
+        "use_embedded_fonts",
+        "font_similarity_cutoff",
+        "fit_glyph_bbox_to_target",
+        "draw_text_bbox",
+        "draw_text_basepoint",
+        "display_widgets",
+        "color_widgets",
+    ];
+    matches!(row.verb.as_str(), "eager" | "render_after_eager")
+        || row
+            .opts
+            .iter()
+            .any(|(name, _)| RENDER_OPTIONS.contains(&name.as_str()))
+}
+
 #[test]
 fn conformance_rows() {
     set_log_level(LogLevel::Fatal).unwrap(); // first (L53)
     set_resources_dir(asset_dir()).unwrap();
     let rows = rows();
     let mut failures = Vec::new();
+    let mut skipped = 0;
     for row in &rows {
+        if is_render_config_row(row) {
+            skipped += 1;
+            continue;
+        }
         if let Err(Fail(why)) = run_row(row) {
             failures.push(format!(
                 "line {} ({} {}): {why}",
@@ -890,6 +924,10 @@ fn conformance_rows() {
             ));
         }
     }
-    println!("{} rows, {} failures", rows.len(), failures.len());
+    println!(
+        "{} rows, {skipped} skipped, {} failures",
+        rows.len(),
+        failures.len()
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

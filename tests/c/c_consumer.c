@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 256
+#define MAX_ROWS 320
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define MAX_PAGES 8
@@ -38,6 +38,7 @@ typedef struct {
     int nopts; /* decode options: the name=value args, taken out of args */
     char opts[MAX_TOKENS][TOKEN_LEN];
     double optn[MAX_TOKENS]; /* their values as numbers, parsed before any setlocale */
+    double optv[MAX_TOKENS][4]; /* a value a:b:c:d (crop, color_widgets) as numbers */
 } row_t;
 
 static row_t rows[MAX_ROWS];
@@ -81,7 +82,14 @@ static void take_options(row_t* r)
     for (i = 0; i < r->nargs; ++i) {
         const char* eq = strchr(r->args[i], '=');
         if (eq != NULL) {
+            const char* p = eq + 1;
+            int k;
             copy_token(r->opts[r->nopts], r->args[i]);
+            for (k = 0; k < 4; ++k) {
+                char* end;
+                r->optv[r->nopts][k] = strtod(p, &end);
+                p = *end == ':' ? end + 1 : end;
+            }
             r->optn[r->nopts++] = strtod(eq + 1, NULL);
         } else {
             if (n != i) {
@@ -236,6 +244,99 @@ static int is_status_name(const char* s)
     return 0;
 }
 
+/* The render options (4c.1): name=value args that go to a render config, not to the request. */
+static const char* const render_options[] = {
+    "canvas_width",     "canvas_height",       "crop",          "format",
+    "render_text",      "render_shapes",       "render_shadings", "render_non_rect_clip_masks",
+    "render_soft_masks", "min_stroke_width",   "resolve_fonts", "use_embedded_fonts",
+    "font_similarity_cutoff", "fit_glyph_bbox_to_target", "draw_text_bbox", "draw_text_basepoint",
+    "display_widgets",  "color_widgets"};
+
+static int option_is(const char* opt, const char* name)
+{
+    size_t n = strlen(name);
+    return strncmp(opt, name, n) == 0 && opt[n] == '=';
+}
+
+static int is_render_option(const char* opt)
+{
+    size_t i;
+    for (i = 0; i < sizeof render_options / sizeof render_options[0]; ++i) {
+        if (option_is(opt, render_options[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int has_render_options(const row_t* r)
+{
+    int i;
+    for (i = 0; i < r->nopts; ++i) {
+        if (is_render_option(r->opts[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* A render config of the row's render options, scale args[scale_arg] unless it is "-" (or
+   scale_arg < 0); the first failing status (*out NULL then). */
+static dpdf_status make_render_config(const row_t* r, int scale_arg, dpdf_render_config_t** out,
+                                      dpdf_error_t** err)
+{
+    int i, canvas = 0;
+    int32_t width = 0, height = 0;
+    dpdf_status s = dpdf_render_config_create(out, err);
+    if (s == DPDF_OK && scale_arg >= 0 && strcmp(r->args[scale_arg], "-") != 0) {
+        s = dpdf_render_config_set_scale(*out, r->argn[scale_arg], err);
+    }
+    for (i = 0; i < r->nopts && s == DPDF_OK; ++i) {
+        const char* o = r->opts[i];
+        const double* v = r->optv[i];
+        bool on = v[0] != 0;
+#define DPDF_RFLAG(option) else if (option_is(o, #option)) s = dpdf_render_config_set_##option(*out, on, err)
+        if (!is_render_option(o)) {
+        } else if (option_is(o, "canvas_width")) {
+            width = (int32_t)v[0];
+            canvas = 1;
+        } else if (option_is(o, "canvas_height")) {
+            height = (int32_t)v[0];
+            canvas = 1;
+        } else if (option_is(o, "crop")) {
+            s = dpdf_render_config_set_crop(*out, v[0], v[1], v[2], v[3], err);
+        } else if (option_is(o, "format")) {
+            s = dpdf_render_config_set_format(*out, (int32_t)v[0], err);
+        } else if (option_is(o, "min_stroke_width")) {
+            s = dpdf_render_config_set_min_stroke_width(*out, v[0], err);
+        } else if (option_is(o, "font_similarity_cutoff")) {
+            s = dpdf_render_config_set_font_similarity_cutoff(*out, v[0], err);
+        } else if (option_is(o, "color_widgets")) {
+            s = dpdf_render_config_set_color_widgets(*out, (int32_t)v[0], (int32_t)v[1], (int32_t)v[2], err);
+        }
+        DPDF_RFLAG(render_text);
+        DPDF_RFLAG(render_shapes);
+        DPDF_RFLAG(render_shadings);
+        DPDF_RFLAG(render_non_rect_clip_masks);
+        DPDF_RFLAG(render_soft_masks);
+        DPDF_RFLAG(resolve_fonts);
+        DPDF_RFLAG(use_embedded_fonts);
+        DPDF_RFLAG(fit_glyph_bbox_to_target);
+        DPDF_RFLAG(draw_text_bbox);
+        DPDF_RFLAG(draw_text_basepoint);
+        DPDF_RFLAG(display_widgets);
+#undef DPDF_RFLAG
+    }
+    if (s == DPDF_OK && canvas) {
+        s = dpdf_render_config_set_canvas_size(*out, width, height, err);
+    }
+    if (s != DPDF_OK) {
+        dpdf_render_config_release(*out);
+        *out = NULL;
+    }
+    return s;
+}
+
 /* The row's decode options on `request`; the first failing status. */
 static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_error_t** err)
 {
@@ -248,6 +349,9 @@ static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_e
         bool on = r->optn[i] != 0;
         copy_token(name, r->opts[i]);
         name[value - 1 - r->opts[i]] = '\0';
+        if (is_render_option(r->opts[i])) {
+            continue;
+        }
 #define DPDF_FLAG(option) else if (strcmp(name, #option) == 0) s = dpdf_request_set_##option(request, on, err)
         if (0) {
         }
@@ -310,20 +414,23 @@ static void close_doc(doc_t* d)
 }
 
 /* A run of one request for every page of `doc`. */
-static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool renderable, dpdf_run_t** run)
+static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool renderable,
+                     const dpdf_render_config_t* eager, dpdf_run_t** run)
 {
     dpdf_error_t* err = NULL;
     dpdf_request_t* request = NULL;
     int started = ok(r, dpdf_request_create(doc, &request, &err), &err, "request_create") &&
                   ok(r, dpdf_request_set_renderable(request, renderable, &err), &err, "set_renderable") &&
                   ok(r, apply_options(r, request, &err), &err, "options") &&
+                  ok(r, dpdf_request_set_eager_render(request, eager, &err), &err, "set_eager_render") &&
                   ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)&request, 1, run, &err), &err,
                      "run_create");
     dpdf_request_release(request);
     return started;
 }
 
-static int open_doc(const row_t* r, int32_t threads, bool renderable, doc_t* d)
+static int open_doc(const row_t* r, int32_t threads, bool renderable, const dpdf_render_config_t* eager,
+                    doc_t* d)
 {
     char path[2048];
     dpdf_error_t* err = NULL;
@@ -332,7 +439,7 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, doc_t* d)
     if (!ok(r, dpdf_source_from_file(path, NULL, &d->source, &err), &err, "source_from_file") ||
         !ok(r, dpdf_parser_create(threads, 4, &d->parser, &err), &err, "parser_create") ||
         !ok(r, dpdf_parser_load(d->parser, d->source, &d->doc, &err), &err, "parser_load") ||
-        !start_all(r, d->parser, d->doc, renderable, &d->run) ||
+        !start_all(r, d->parser, d->doc, renderable, eager, &d->run) ||
         !ok(r, dpdf_run_total(d->run, &d->total), NULL, "run_total")) {
         close_doc(d);
         return 0;
@@ -667,7 +774,7 @@ static int run_contract_row(const row_t* r)
         dpdf_request_release(q[0]);
         dpdf_request_release(q[1]);
     } else if (strcmp(v, "second_run") == 0) {
-        if (start_all(r, parser, doc, false, &run)) {
+        if (start_all(r, parser, doc, false, NULL, &run)) {
             if (strcmp(r->args[0], "running") == 0) {
                 /* a second run while the first can still deliver */
                 {
@@ -697,18 +804,18 @@ static int run_contract_row(const row_t* r)
         }
     } else if (strcmp(v, "load_during_run") == 0) {
         uint64_t doc2 = 0;
-        if (start_all(r, parser, doc, false, &run)) {
+        if (start_all(r, parser, doc, false, NULL, &run)) {
             expect_status(r, dpdf_parser_load(parser, source, &doc2, &err), &err);
         }
     } else if (strcmp(v, "detached") == 0) {
         /* L62: a new run detaches the finished one; the old handle cannot touch the new run */
         int cancelled = strcmp(r->args[0], "next") == 0;
-        if (start_all(r, parser, doc, false, &run)) {
+        if (start_all(r, parser, doc, false, NULL, &run)) {
             if (cancelled) {
                 ok(r, dpdf_run_cancel(run, &err), &err, "cancel");
             }
             expect_state(r, drain(r, run, doc, pages, &n), cancelled ? "cancelled" : "done");
-            if (start_all(r, parser, doc, false, &second)) {
+            if (start_all(r, parser, doc, false, NULL, &second)) {
                 if (cancelled) {
                     int32_t state = 0, page_number = 0;
                     uint64_t got = 0;
@@ -743,7 +850,7 @@ static int run_contract_row(const row_t* r)
         dpdf_request_release(q[0]);
         dpdf_request_release(q[1]);
     } else if (strcmp(v, "cancel_run") == 0) {
-        if (start_all(r, parser, doc, false, &run) &&
+        if (start_all(r, parser, doc, false, NULL, &run) &&
             ok(r, dpdf_run_cancel(run, &err), &err, "cancel") && ok(r, dpdf_run_cancel(run, &err), &err, "repeated")) {
             expect_state(r, drain(r, run, doc, pages, &n), r->exp[0]);
             expect_state(r, drain(r, run, doc, pages, &n), r->exp[0]);
@@ -754,7 +861,7 @@ static int run_contract_row(const row_t* r)
         }
     } else if (strcmp(v, "unload") == 0) {
         int32_t count = 0;
-        if (start_all(r, parser, doc, false, &run)) {
+        if (start_all(r, parser, doc, false, NULL, &run)) {
             if (strcmp(r->args[0], "done") == 0) {
                 expect_state(r, drain(r, run, doc, pages, &n), "done");
                 expect_status(r, dpdf_parser_unload(parser, doc, &err), &err);
@@ -856,6 +963,198 @@ static int run_contract_row(const row_t* r)
 }
 
 /* ---- verbs -------------------------------------------------------------- */
+
+/* ---- render config and eager render (4c.1) --------------------------------- */
+
+static int same_pixels(const dpdf_image_t* a, const dpdf_image_t* b)
+{
+    const uint8_t *pa = NULL, *pb = NULL;
+    size_t na = 0, nb = 0;
+    int32_t wa = 0, ha = 0, wb = 0, hb = 0, f = 0;
+    int64_t stride = 0;
+    dpdf_image_info(a, &wa, &ha, &stride, &f);
+    dpdf_image_info(b, &wb, &hb, &stride, &f);
+    dpdf_image_pixels(a, &pa, &na);
+    dpdf_image_pixels(b, &pb, &nb);
+    return wa == wb && ha == hb && na == nb && (na == 0 || memcmp(pa, pb, na) == 0);
+}
+
+static const uint8_t* pixels_at(const dpdf_image_t* image)
+{
+    const uint8_t* px = NULL;
+    size_t size = 0;
+    dpdf_image_pixels(image, &px, &size);
+    return px;
+}
+
+/* Whether the page's TIMINGS has the key `key`. */
+static int has_timing(const row_t* r, const dpdf_page_t* page, const char* key)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_table_t* table = NULL;
+    dpdf_column_t col;
+    int64_t i, n = 0, found = 0;
+    if (ok(r, dpdf_page_table(page, DPDF_TABLE_TIMINGS, &table, &err), &err, "timings") &&
+        column_of(r, table, "key", &col) && ok(r, dpdf_table_row_count(table, &n), NULL, "row_count")) {
+        for (i = 0; i < n; ++i) {
+            const dpdf_span_t* span = (const dpdf_span_t*)row_at(&col, i);
+            found |= span->length == (int64_t)strlen(key) && memcmp(span->data, key, strlen(key)) == 0;
+        }
+    }
+    dpdf_table_release(table);
+    return (int)found;
+}
+
+/* A config of only a scale. */
+static dpdf_render_config_t* scale_config(const row_t* r, double scale)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_render_config_t* config = NULL;
+    if (ok(r, dpdf_render_config_create(&config, &err), &err, "render_config_create") &&
+        !ok(r, dpdf_render_config_set_scale(config, scale, &err), &err, "set_scale")) {
+        dpdf_render_config_release(config);
+        config = NULL;
+    }
+    return config;
+}
+
+/* The render of `page` with `config`; NULL on failure. */
+static dpdf_image_t* render_with(const row_t* r, const dpdf_page_t* page, const dpdf_render_config_t* config)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_image_t* image = NULL;
+    ok(r, dpdf_page_render_with_config(page, config, &image, &err), &err, "render_with_config");
+    return image;
+}
+
+/* eager page scale|- [options]: the request renders the page in the worker. The page renders the
+   row's config as the eager image (the same buffer on every call) equal byte for byte to the
+   render of a page without eager render, and a crop is cut from it; another option renders anew;
+   TIMINGS has render_page only with the eager render. A status: the refusal by the setter or the run.
+   render_after_eager page coarse fine: A eager at coarse rendered at fine against B eager at fine,
+   then C without eager rendered at fine against B (the reduced-resolution contract, plan §14 4c). */
+static void render_row(const row_t* r)
+{
+    dpdf_error_t* err = NULL;
+    doc_t a, b, c;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    memset(&c, 0, sizeof c);
+    if (strcmp(r->verb, "eager") == 0 && is_status_name(r->exp[0])) {
+        dpdf_source_t* source = NULL;
+        dpdf_parser_t* parser = NULL;
+        dpdf_request_t* request = NULL;
+        dpdf_render_config_t* config = NULL;
+        dpdf_run_t* run = NULL;
+        uint64_t doc = 0;
+        char path[2048];
+        dpdf_status s;
+        fixture_path(r, path, sizeof path);
+        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
+            ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create") &&
+            ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
+            ok(r, dpdf_request_create(doc, &request, &err), &err, "request_create") &&
+            ok(r, dpdf_request_set_renderable(request, true, &err), &err, "set_renderable")) {
+            s = apply_options(r, request, &err);
+            if (s == DPDF_OK) {
+                s = make_render_config(r, 1, &config, &err);
+            }
+            if (s == DPDF_OK) {
+                s = dpdf_request_set_eager_render(request, config, &err);
+            }
+            if (s == DPDF_OK) {
+                s = dpdf_run_create(parser, (const dpdf_request_t* const*)&request, 1, &run, &err);
+            }
+            expect_status(r, s, &err);
+        }
+        dpdf_run_release(run);
+        dpdf_render_config_release(config);
+        dpdf_request_release(request);
+        dpdf_parser_release(parser);
+        dpdf_source_release(source);
+        return;
+    }
+    if (strcmp(r->verb, "eager") == 0) {
+        dpdf_render_config_t *config = NULL, *other = NULL, *cropped = NULL;
+        dpdf_image_t *first = NULL, *second = NULL, *plain = NULL, *changed = NULL, *cut_a = NULL, *cut_b = NULL;
+        double w = 0, h = 0;
+        if (ok(r, make_render_config(r, 1, &config, &err), &err, "render_config") &&
+            ok(r, make_render_config(r, 1, &other, &err), &err, "render_config") &&
+            ok(r, dpdf_render_config_set_min_stroke_width(other, 7.0, &err), &err, "set_min_stroke_width") &&
+            ok(r, make_render_config(r, 1, &cropped, &err), &err, "render_config") &&
+            open_doc(r, 2, true, config, &a) && open_doc(r, 2, true, NULL, &b)) {
+            dpdf_page_t* pa = page_of(r, &a, 0);
+            dpdf_page_t* pb = page_of(r, &b, 0);
+            if (pa && pb && dpdf_page_size(pa, &w, &h) == DPDF_OK &&
+                ok(r, dpdf_render_config_set_crop(cropped, w / 4, h / 4, 3 * w / 4, 3 * h / 4, &err), &err, "crop")) {
+                first = render_with(r, pa, config);
+                second = render_with(r, pa, config);
+                plain = render_with(r, pb, config);
+                changed = render_with(r, pa, other);
+                cut_a = render_with(r, pa, cropped);
+                cut_b = render_with(r, pb, cropped);
+            }
+            if (first && second && plain && changed && cut_a && cut_b) {
+                int32_t iw = 0, ih = 0, format = 0;
+                int64_t stride = 0;
+                dpdf_image_info(first, &iw, &ih, &stride, &format);
+                expect_near(r, iw, r->expn[0], 0);
+                expect_near(r, ih, r->expn[1], 0);
+                expect_near(r, (double)stride, r->expn[2], 0);
+                if (pixels_at(first) != pixels_at(second)) {
+                    row_fail(r, "render(cfg) is not the eager image");
+                }
+                if (!same_pixels(first, plain)) {
+                    row_fail(r, "the eager image differs from a render without eager render");
+                }
+                if (pixels_at(changed) == pixels_at(first)) {
+                    row_fail(r, "another option returned the eager image");
+                }
+                if (!same_pixels(cut_a, cut_b)) {
+                    row_fail(r, "a crop of the eager image differs");
+                }
+                if (!has_timing(r, pa, "render_page") || has_timing(r, pb, "render_page")) {
+                    row_fail(r, "render_page timing");
+                }
+            }
+        }
+        dpdf_image_release(first);
+        dpdf_image_release(second);
+        dpdf_image_release(plain);
+        dpdf_image_release(changed);
+        dpdf_image_release(cut_a);
+        dpdf_image_release(cut_b);
+        dpdf_render_config_release(config);
+        dpdf_render_config_release(other);
+        dpdf_render_config_release(cropped);
+    } else {
+        dpdf_render_config_t* coarse = scale_config(r, r->argn[1]);
+        dpdf_render_config_t* fine = scale_config(r, r->argn[2]);
+        dpdf_image_t *ia = NULL, *ib = NULL, *ic = NULL;
+        if (coarse && fine && open_doc(r, 2, true, coarse, &a) && open_doc(r, 2, true, fine, &b) &&
+            open_doc(r, 2, true, NULL, &c) && page_of(r, &a, 0) && page_of(r, &b, 0) && page_of(r, &c, 0)) {
+            ia = render_with(r, page_of(r, &a, 0), fine);
+            ib = render_with(r, page_of(r, &b, 0), fine);
+            ic = render_with(r, page_of(r, &c, 0), fine);
+        }
+        if (ia && ib && ic) {
+            if (strcmp(same_pixels(ia, ib) ? "equal" : "unequal", r->exp[0]) != 0) {
+                row_fail(r, "eager coarse then fine against eager fine");
+            }
+            if (strcmp(same_pixels(ic, ib) ? "equal" : "unequal", r->exp[1]) != 0) {
+                row_fail(r, "a full-resolution render against eager fine");
+            }
+        }
+        dpdf_image_release(ia);
+        dpdf_image_release(ib);
+        dpdf_image_release(ic);
+        dpdf_render_config_release(coarse);
+        dpdf_render_config_release(fine);
+    }
+    close_doc(&a);
+    close_doc(&b);
+    close_doc(&c);
+}
 
 static void run_row(const row_t* r)
 {
@@ -965,11 +1264,16 @@ static void run_row(const row_t* r)
         return;
     }
 
+    if (strcmp(v, "eager") == 0 || strcmp(v, "render_after_eager") == 0) {
+        render_row(r);
+        return;
+    }
+
     /* the verbs below read a fully parsed document */
     {
         int32_t threads = (strcmp(v, "run_order") == 0) ? (int32_t)r->argn[0] : 2;
         bool renderable = strcmp(v, "render_unrenderable") != 0;
-        if (!open_doc(r, threads, renderable, &d)) {
+        if (!open_doc(r, threads, renderable, NULL, &d)) {
             return;
         }
     }
@@ -1189,9 +1493,23 @@ static void run_row(const row_t* r)
         }
         dpdf_table_release(table);
     } else if (strcmp(v, "render") == 0 || strcmp(v, "pixel") == 0) {
+        /* with render options through a render config (4c.1), else dpdf_page_render(scale) */
         dpdf_page_t* page = page_of(r, &d, 0);
         dpdf_image_t* image = NULL;
-        if (page && ok(r, dpdf_page_render(page, r->argn[1], &image, &err), &err, "render")) {
+        dpdf_render_config_t* config = NULL;
+        dpdf_status s = DPDF_OK;
+        if (page && has_render_options(r)) {
+            s = make_render_config(r, 1, &config, &err);
+            if (s == DPDF_OK) {
+                s = dpdf_page_render_with_config(page, config, &image, &err);
+            }
+            dpdf_render_config_release(config);
+        } else if (page) {
+            s = dpdf_page_render(page, r->argn[1], &image, &err);
+        }
+        if (page && is_status_name(r->exp[0])) {
+            expect_status(r, s, &err);
+        } else if (page && ok(r, s, &err, "render")) {
             int32_t w = 0, h = 0, format = 0;
             int64_t stride = 0;
             const uint8_t* px = NULL;

@@ -233,6 +233,65 @@ namespace
     return s == "ok" or s == "invalid_argument" or s == "missing_content";
   }
 
+  // The render options (4c.1): name=value args that go to a RenderConfig, not to the request.
+  const std::vector<std::string> render_options = {
+    "canvas_width", "canvas_height", "crop", "format", "render_text", "render_shapes", "render_shadings",
+    "render_non_rect_clip_masks", "render_soft_masks", "min_stroke_width", "resolve_fonts", "use_embedded_fonts",
+    "font_similarity_cutoff", "fit_glyph_bbox_to_target", "draw_text_bbox", "draw_text_basepoint", "display_widgets",
+    "color_widgets"};
+
+  bool is_render_option(const std::string& name)
+  {
+    return std::find(render_options.begin(), render_options.end(), name) != render_options.end();
+  }
+
+  bool has_render_options(const row_t& r)
+  {
+    return std::any_of(r.opts.begin(), r.opts.end(), [](const auto& o) { return is_render_option(o.first); });
+  }
+
+  // A value a:b:c:d as numbers.
+  std::vector<double> numbers(const std::string& value)
+  {
+    std::vector<double> out;
+    std::stringstream ss(value);
+    for(std::string part; std::getline(ss, part, ':');) { out.push_back(number(part)); }
+    return out;
+  }
+
+  // The row's render options, scale args[scale_arg] unless it is "-".
+  dp::RenderConfig render_config_of(const row_t& r, std::size_t scale_arg)
+  {
+    dp::RenderConfig c;
+    if(r.args.at(scale_arg) != "-") { c.scale = r.argn[scale_arg]; }
+    const std::map<std::string, bool dp::RenderConfig::*> flags = {
+      {"render_text", &dp::RenderConfig::render_text},
+      {"render_shapes", &dp::RenderConfig::render_shapes},
+      {"render_shadings", &dp::RenderConfig::render_shadings},
+      {"render_non_rect_clip_masks", &dp::RenderConfig::render_non_rect_clip_masks},
+      {"render_soft_masks", &dp::RenderConfig::render_soft_masks},
+      {"resolve_fonts", &dp::RenderConfig::resolve_fonts},
+      {"use_embedded_fonts", &dp::RenderConfig::use_embedded_fonts},
+      {"fit_glyph_bbox_to_target", &dp::RenderConfig::fit_glyph_bbox_to_target},
+      {"draw_text_bbox", &dp::RenderConfig::draw_text_bbox},
+      {"draw_text_basepoint", &dp::RenderConfig::draw_text_basepoint},
+      {"display_widgets", &dp::RenderConfig::display_widgets}};
+    for(const auto& [name, value] : r.opts)
+      {
+        const auto v = numbers(value);
+        if(not is_render_option(name)) { continue; }
+        if(auto it = flags.find(name); it != flags.end()) { c.*(it->second) = v.at(0) != 0; }
+        else if(name == "canvas_width") { c.canvas_width = int(v.at(0)); }
+        else if(name == "canvas_height") { c.canvas_height = int(v.at(0)); }
+        else if(name == "crop") { c.crop = dp::Rect{v.at(0), v.at(1), v.at(2), v.at(3)}; }
+        else if(name == "format") { c.format = dp::PixelFormat(int(v.at(0))); }
+        else if(name == "min_stroke_width") { c.min_stroke_width = v.at(0); }
+        else if(name == "font_similarity_cutoff") { c.font_similarity_cutoff = v.at(0); }
+        else if(name == "color_widgets") { c.color_widgets = {int(v.at(0)), int(v.at(1)), int(v.at(2))}; }
+      }
+    return c;
+  }
+
   // The row's decode options over `renderable`.
   dp::DecodeOptions options_of(const row_t& r, bool renderable)
   {
@@ -254,6 +313,7 @@ namespace
       {"art", DPDF_BOX_ART}};
     for(const auto& [name, value] : r.opts)
       {
+        if(is_render_option(name)) { continue; }
         if(auto it = flags.find(name); it != flags.end()) { o.*(it->second) = number(value) != 0; }
         else if(name == "page_boundary") { o.page_boundary = dp::PageBoundary(boxes.at(value)); }
         else if(name == "min_visible_clip_extent") { o.min_visible_clip_extent = number(value); }
@@ -299,11 +359,13 @@ namespace
   // One document, run to the end.
   struct doc_t
   {
-    explicit doc_t(const row_t& r, int threads, bool renderable):
+    explicit doc_t(const row_t& r, int threads, bool renderable, std::optional<dp::RenderConfig> eager = std::nullopt):
       source(dp::Source::from_file(path_of(r))), parser({.threads = threads, .max_pending_results = 4})
     {
       id = parser.load(source);
-      run = parser.run({dp::PageRequest::all(id, options_of(r, renderable))});
+      auto options = options_of(r, renderable);
+      options.eager = std::move(eager);
+      run = parser.run({dp::PageRequest::all(id, options)});
       total = run.total();
       for(const dp::PageResult& result : run)
         {
@@ -493,6 +555,63 @@ namespace
       }
   }
 
+  bool same_pixels(const dp::Image& a, const dp::Image& b)
+  {
+    const auto pa = a.pixels(), pb = b.pixels();
+    return a.width() == b.width() and a.height() == b.height()
+           and std::ranges::equal(pa.as_span(), pb.as_span());
+  }
+
+  const std::uint8_t* pixels_at(const dp::Image& image)
+  {
+    const auto px = image.pixels(); // the column retains the image, which outlives this call
+    return px.as_span().data();
+  }
+
+  bool has_timing(const dp::Page& page, const std::string& key)
+  {
+    const auto keys = page.timings().key();
+    return std::any_of(keys.begin(), keys.end(), [&](std::string_view k) { return k == key; });
+  }
+
+  // eager and render_after_eager (spec §10; the C runner's render_row says what they check).
+  void render_row(const row_t& r)
+  {
+    if(r.verb == "eager" and is_status_name(r.exp[0]))
+      {
+        expect_status(r, r.exp[0], [&] { doc_t d(r, 1, true, render_config_of(r, 1)); });
+        return;
+      }
+    if(r.verb == "eager")
+      {
+        const auto config = render_config_of(r, 1);
+        auto other = config;
+        other.min_stroke_width = 7;
+        doc_t a(r, 2, true, config), b(r, 2, true);
+        const auto &pa = a.page(r, 0), &pb = b.page(r, 0);
+        const auto size = pa.geometry();
+        auto cropped = config;
+        cropped.crop = dp::Rect{size.width / 4, size.height / 4, 3 * size.width / 4, 3 * size.height / 4};
+        const auto first = pa.render(config), second = pa.render(config), plain = pb.render(config);
+        expect_near(r, first.width(), r.expn[0], 0);
+        expect_near(r, first.height(), r.expn[1], 0);
+        expect_near(r, double(first.stride()), r.expn[2], 0);
+        expect(r, pixels_at(first) == pixels_at(second), "render(cfg) is not the eager image");
+        expect(r, same_pixels(first, plain), "the eager image differs from a render without eager render");
+        expect(r, pixels_at(pa.render(other)) != pixels_at(first), "another option returned the eager image");
+        expect(r, same_pixels(pa.render(cropped), pb.render(cropped)), "a crop of the eager image differs");
+        expect(r, has_timing(pa, "render_page") and not has_timing(pb, "render_page"), "render_page timing");
+        return;
+      }
+    const dp::RenderConfig coarse{.scale = r.argn[1]}, fine{.scale = r.argn[2]};
+    doc_t a(r, 2, true, coarse), b(r, 2, true, fine), c(r, 2, true);
+    const auto ib = b.page(r, 0).render(fine);
+    expect(r, (same_pixels(a.page(r, 0).render(fine), ib) ? "equal" : "unequal") == r.exp[0],
+           "eager coarse then fine against eager fine");
+    expect(r, (same_pixels(c.page(r, 0).render(fine), ib) ? "equal" : "unequal") == r.exp[1],
+           "a full-resolution render against eager fine");
+  }
+
   void run_row(const row_t& r)
   {
     const std::string& v = r.verb;
@@ -591,6 +710,12 @@ namespace
         std::fill(bytes.begin(), bytes.end(), std::byte(0));
         dp::Parser parser({.threads = 1, .max_pending_results = 1});
         expect_near(r, parser.page_count(parser.load(source)), r.expn[0], 0);
+        return;
+      }
+
+    if(v == "eager" or v == "render_after_eager")
+      {
+        render_row(r);
         return;
       }
 
@@ -717,9 +842,17 @@ namespace
               }
           }
       }
+    else if((v == "render" or v == "pixel") and is_status_name(want))
+      {
+        const auto& page = d.page(r, 0);
+        expect_status(r, want, [&] {
+          (void)(has_render_options(r) ? page.render(render_config_of(r, 1)) : page.render(r.argn[1]));
+        });
+      }
     else if(v == "render" or v == "pixel")
       {
-        auto image = d.page(r, 0).render(r.argn[1]);
+        // with render options through a RenderConfig (4c.1), else render(scale)
+        auto image = has_render_options(r) ? d.page(r, 0).render(render_config_of(r, 1)) : d.page(r, 0).render(r.argn[1]);
         auto px = image.pixels();
         expect(r, image.format() == dp::PixelFormat::rgba8 and px.is_contiguous() and
                     px.size() == std::size_t(image.stride() * image.height()) and px.as_span().size() == px.size(),
