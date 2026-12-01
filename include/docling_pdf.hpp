@@ -235,6 +235,7 @@ namespace docling_pdf
   using PageHandle = detail::handle<dpdf_page_t, dpdf_page_retain, dpdf_page_release>;
   using TableHandle = detail::handle<dpdf_table_t, dpdf_table_retain, dpdf_table_release>;
   using ImageHandle = detail::handle<dpdf_image_t, dpdf_image_retain, dpdf_image_release>;
+  using EncodedImageHandle = detail::handle<dpdf_encoded_image_t, dpdf_encoded_image_retain, dpdf_encoded_image_release>;
 
   // ---- library -------------------------------------------------------------
 
@@ -681,6 +682,64 @@ namespace docling_pdf
     }
   }
 
+  // ---- encoded image ---------------------------------------------------------
+
+  // What EncodedImage::bytes() are (spec §9).
+  enum class ImageFormat : std::int32_t
+  {
+    jpeg = DPDF_IMAGE_FORMAT_JPEG,
+    jpx = DPDF_IMAGE_FORMAT_JPX,
+    jbig2 = DPDF_IMAGE_FORMAT_JBIG2,
+    ccitt = DPDF_IMAGE_FORMAT_CCITT,
+    raw = DPDF_IMAGE_FORMAT_RAW,
+  };
+
+  enum class ColorModel : std::int32_t
+  {
+    gray = DPDF_COLOR_MODEL_GRAY,
+    rgb = DPDF_COLOR_MODEL_RGB,
+    cmyk = DPDF_COLOR_MODEL_CMYK,
+    bilevel = DPDF_COLOR_MODEL_BILEVEL,
+    other = DPDF_COLOR_MODEL_OTHER,
+  };
+
+  // One image placement's bytes (Page::encoded_image); independent of its page.
+  class EncodedImage : public EncodedImageHandle
+  {
+  public:
+    using EncodedImageHandle::EncodedImageHandle;
+
+    ImageFormat format() const { return static_cast<ImageFormat>(info().format); }
+    ColorModel color_model() const { return static_cast<ColorModel>(info().color_model); }
+    int width() const { return info().width; }
+    int height() const { return info().height; }
+    int bits_per_component() const { return info().bits_per_component; }
+    Rect box() const { return info().box; } // the placement, as the IMAGES row's x0 ... y1
+
+    // An owning, contiguous view of the bytes; as_span() gives a std::span.
+    Column<std::uint8_t> bytes() const
+    {
+      const std::uint8_t* data = nullptr;
+      std::size_t size = 0;
+      detail::check(dpdf_encoded_image_bytes(get(), &data, &size));
+      return Column<std::uint8_t>(share(), {data, static_cast<std::int64_t>(size), 1, DPDF_DTYPE_U8, 0});
+    }
+
+  private:
+    struct layout
+    {
+      std::int32_t format = 0, color_model = 0, width = 0, height = 0, bits_per_component = 0;
+      Rect box;
+    };
+    layout info() const
+    {
+      layout l;
+      detail::check(dpdf_encoded_image_info(get(), &l.format, &l.color_model, &l.width, &l.height,
+                                            &l.bits_per_component, &l.box.x0, &l.box.y0, &l.box.x1, &l.box.y1));
+      return l;
+    }
+  };
+
   // The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate
   // (0, 90, 180, 270) and /UserUnit (spec §7).
   struct Geometry
@@ -735,6 +794,26 @@ namespace docling_pdf
     WidgetTable widgets() const { return WidgetTable(table(DPDF_TABLE_WIDGETS)); }
     LinkTable hyperlinks() const { return LinkTable(table(DPDF_TABLE_HYPERLINKS)); }
     TimingTable timings() const { return TimingTable(table(DPDF_TABLE_TIMINGS)); }
+
+    // One per IMAGES row, bytes built on the call; needs DecodeOptions::keep_image_bytes.
+    std::vector<EncodedImage> encoded_images() const
+    {
+      std::size_t n = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_encoded_image_count(get(), &n, &err), err);
+      std::vector<EncodedImage> images;
+      images.reserve(n);
+      for(std::size_t i = 0; i < n; ++i) { images.push_back(encoded_image(i)); }
+      return images;
+    }
+
+    EncodedImage encoded_image(std::size_t index) const
+    {
+      dpdf_encoded_image_t* image = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_encoded_image(get(), index, &image, &err), err);
+      return EncodedImage(image);
+    }
 
     Image render(double scale) const
     {
@@ -998,6 +1077,7 @@ namespace docling_pdf
     bool remove_duplicate_cells = true;
     PageBoundary page_boundary = PageBoundary::crop;
     double min_visible_clip_extent = 1e-3; // a narrower clip path does not clip an image
+    bool keep_image_bytes = false;         // Page::encoded_images
     std::optional<RenderConfig> eager;     // rendered in the worker; needs renderable, no crop
   };
 
@@ -1116,6 +1196,7 @@ namespace docling_pdf
       detail::check(dpdf_request_set_remove_duplicate_cells(c, o.remove_duplicate_cells, &err), err);
       detail::check(dpdf_request_set_page_boundary(c, static_cast<std::int32_t>(o.page_boundary), &err), err);
       detail::check(dpdf_request_set_min_visible_clip_extent(c, o.min_visible_clip_extent, &err), err);
+      detail::check(dpdf_request_set_keep_image_bytes(c, o.keep_image_bytes, &err), err);
       if(o.eager) { detail::check(dpdf_request_set_eager_render(c, detail::make_render_config(*o.eager).get(), &err), err); }
     }
 

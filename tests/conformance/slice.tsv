@@ -309,3 +309,25 @@ slice.pdf	eager	1 2.0 canvas_width=10	invalid_argument	-
 # a page decoded at full resolution (no eager render) differs from it
 images.pdf	render_after_eager	1 1 2	equal unequal	-
 images.pdf	render_after_eager	1 1 3	equal unequal	-
+# 4c.2: encoded images (spec §9). encoded page row -> format, colour model, width, height, bits per
+# component, byte count (within the tolerance), the first bytes in hex. They need keep_image_bytes,
+# also on a renderable page; one per IMAGES row, invisible placements included.
+images.pdf	encoded	1 0	missing_content	-
+images.pdf	encoded	keep_image_bytes=0 1 0	missing_content	-
+# the /DCTDecode image is passed through as stored, also on a parse-only page
+images.pdf	encoded	keep_image_bytes=1 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
+images.pdf	encoded	keep_image_bytes=1 renderable=0 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
+# page 2: Flate RGB re-encoded as JPEG (its size depends on the JPEG library), RunLength CMYK defiltered,
+# CCITT codec bytes of an image mask, an /Indexed colour space
+images.pdf	encoded	keep_image_bytes=1 2 0	jpeg rgb 4 2 8 657 ffd8ffe0	64
+images.pdf	encoded	keep_image_bytes=1 2 1	raw cmyk 2 2 8 16 00102030	-
+images.pdf	encoded	keep_image_bytes=1 2 2	ccitt bilevel 8 8 1 4 ff001001	-
+images.pdf	encoded	keep_image_bytes=1 2 3	raw other 2 2 8 4 00010100	-
+images.pdf	encoded	keep_image_bytes=1 renderable=0 2 2	ccitt bilevel 8 8 1 4 ff001001	-
+images.pdf	encoded	keep_image_bytes=1 2 4	invalid_argument	-
+content.pdf	encoded	keep_image_bytes=1 1 0	raw gray 3 2 8 6 00ff00ff	-
+content.pdf	encoded	keep_image_bytes=1 1 1	raw gray 3 2 8 6 00ff00ff	-
+content.pdf	encoded	keep_image_bytes=1 keep_bitmaps=0 renderable=0 1 0	missing_content	-
+slice.pdf	encoded	keep_image_bytes=1 1 0	invalid_argument	-
+# the encoded bytes, the eager image and a crop of it outlive the page, run, parser and source
+content.pdf	view_after_release	keep_image_bytes=1 1 word r_x0	72.0 Range	0.01

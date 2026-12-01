@@ -876,7 +876,7 @@ fn run_row(row: &Row) -> Check {
     Ok(())
 }
 
-/// 4c.1's render config rows (spec §10); the crate binds RenderConfig in 4c.4.
+/// 4c.1's render config rows and 4c.2's encoded image rows (spec §10); the crate binds them in 4c.4.
 fn is_render_config_row(row: &Row) -> bool {
     const RENDER_OPTIONS: [&str; 18] = [
         "canvas_width",
@@ -898,7 +898,10 @@ fn is_render_config_row(row: &Row) -> bool {
         "display_widgets",
         "color_widgets",
     ];
-    matches!(row.verb.as_str(), "eager" | "render_after_eager")
+    matches!(
+        row.verb.as_str(),
+        "eager" | "render_after_eager" | "encoded"
+    ) || row.opts.iter().any(|(name, _)| name == "keep_image_bytes")
         || row
             .opts
             .iter()

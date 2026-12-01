@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 320
+#define MAX_ROWS 400
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define MAX_PAGES 8
@@ -366,6 +366,7 @@ static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_e
         DPDF_FLAG(char_normalization);
         DPDF_FLAG(apply_actual_text);
         DPDF_FLAG(remove_duplicate_cells);
+        DPDF_FLAG(keep_image_bytes);
 #undef DPDF_FLAG
         else if (strcmp(name, "page_boundary") == 0) {
             int32_t box = 0;
@@ -987,6 +988,33 @@ static const uint8_t* pixels_at(const dpdf_image_t* image)
     return px;
 }
 
+/* FNV-1a over `n` bytes: a value to compare before and after a release. */
+static uint64_t checksum(const uint8_t* data, size_t n)
+{
+    uint64_t h = 1469598103934665603ull;
+    size_t i;
+    for (i = 0; i < n; ++i) {
+        h = (h ^ data[i]) * 1099511628211ull;
+    }
+    return h;
+}
+
+static uint64_t image_checksum(const dpdf_image_t* image)
+{
+    const uint8_t* px = NULL;
+    size_t size = 0;
+    dpdf_image_pixels(image, &px, &size);
+    return checksum(px, size);
+}
+
+static uint64_t encoded_checksum(const dpdf_encoded_image_t* image)
+{
+    const uint8_t* data = NULL;
+    size_t size = 0;
+    dpdf_encoded_image_bytes(image, &data, &size);
+    return checksum(data, size);
+}
+
 /* Whether the page's TIMINGS has the key `key`. */
 static int has_timing(const row_t* r, const dpdf_page_t* page, const char* key)
 {
@@ -1160,6 +1188,7 @@ static void run_row(const row_t* r)
 {
     doc_t d;
     dpdf_error_t* err = NULL;
+    dpdf_render_config_t* eager_config = NULL; /* view_after_release's eager render */
     const char* v = r->verb;
 
     if (strcmp(v, "abi_version") == 0) {
@@ -1269,11 +1298,15 @@ static void run_row(const row_t* r)
         return;
     }
 
-    /* the verbs below read a fully parsed document */
+    /* the verbs below read a fully parsed document; view_after_release's is rendered eagerly */
     {
         int32_t threads = (strcmp(v, "run_order") == 0) ? (int32_t)r->argn[0] : 2;
         bool renderable = strcmp(v, "render_unrenderable") != 0;
-        if (!open_doc(r, threads, renderable, NULL, &d)) {
+        if (strcmp(v, "view_after_release") == 0) {
+            eager_config = scale_config(r, 1.0);
+        }
+        if (!open_doc(r, threads, renderable, eager_config, &d)) {
+            dpdf_render_config_release(eager_config);
             return;
         }
     }
@@ -1545,12 +1578,89 @@ static void run_row(const row_t* r)
             expect_status(r, dpdf_page_render(page, r->argn[1], &image, &err), &err);
         }
         dpdf_image_release(image);
+    } else if (strcmp(v, "encoded") == 0) {
+        /* page, IMAGES row -> format, colour model, width, height, bits per component, byte count
+           (within the tolerance), the first bytes in hex; the box is the IMAGES row's (4c.2) */
+        static const char* const formats[] = {"?", "jpeg", "jpx", "jbig2", "ccitt", "raw"};
+        static const char* const models[] = {"?", "gray", "rgb", "cmyk", "bilevel", "other"};
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_encoded_image_t* image = NULL;
+        dpdf_status s = DPDF_OK;
+        size_t count = 0;
+        if (page) {
+            s = dpdf_page_encoded_image_count(page, &count, &err);
+            if (s == DPDF_OK) {
+                s = dpdf_page_encoded_image(page, (size_t)r->argn[1], &image, &err);
+            }
+        }
+        if (page && is_status_name(r->exp[0])) {
+            expect_status(r, s, &err);
+        } else if (page && ok(r, s, &err, "encoded_image")) {
+            int32_t format = 0, model = 0, w = 0, h = 0, bpc = 0;
+            double box[4] = {0, 0, 0, 0};
+            const uint8_t* data = NULL;
+            size_t size = 0, k;
+            char hex[16] = "";
+            static const char* const fields[] = {"x0", "y0", "x1", "y1"};
+            dpdf_table_t* table = NULL;
+            int64_t rows = -1;
+            int b;
+            dpdf_encoded_image_info(image, &format, &model, &w, &h, &bpc, &box[0], &box[1], &box[2], &box[3]);
+            dpdf_encoded_image_bytes(image, &data, &size);
+            for (k = 0; k < size && k < 4; ++k) {
+                snprintf(hex + 2 * k, 3, "%02x", data[k]);
+            }
+            if (format < 1 || format > 5 || model < 1 || model > 5 || strcmp(formats[format], r->exp[0]) != 0 ||
+                strcmp(models[model], r->exp[1]) != 0) {
+                row_fail(r, "format or colour model");
+            }
+            expect_near(r, w, r->expn[2], 0);
+            expect_near(r, h, r->expn[3], 0);
+            expect_near(r, bpc, r->expn[4], 0);
+            expect_near(r, (double)size, r->expn[5], r->tol);
+            if (strcmp(hex, r->exp[6]) != 0) {
+                row_fail(r, "first bytes");
+            }
+            if (ok(r, dpdf_page_table(page, DPDF_TABLE_IMAGES, &table, &err), &err, "images") &&
+                ok(r, dpdf_table_row_count(table, &rows), NULL, "row_count")) {
+                if ((size_t)rows != count) {
+                    row_fail(r, "count is not the IMAGES row count");
+                }
+                for (b = 0; b < 4; ++b) {
+                    dpdf_column_t col;
+                    if (column_of(r, table, fields[b], &col)) {
+                        expect_near(r, box[b], *(const double*)row_at(&col, (int64_t)r->argn[1]), 0);
+                    }
+                }
+            }
+            dpdf_table_release(table);
+        }
+        dpdf_encoded_image_release(image);
     } else if (strcmp(v, "view_after_release") == 0) {
-        /* the column stays valid while its table is retained, after everything else is gone */
+        /* the column stays valid while its table is retained, after everything else is gone; so do
+           the eager image, a crop of it and (with keep_image_bytes) an encoded image's bytes (4c.2) */
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col, text;
-        if (table && column_of(r, table, r->args[2], &col) && column_of(r, table, "text", &text)) {
+        dpdf_render_config_t* cropped = scale_config(r, 1.0);
+        dpdf_image_t *image = NULL, *cut = NULL;
+        dpdf_encoded_image_t* encoded = NULL;
+        int keep = 0, i;
+        for (i = 0; i < r->nopts; ++i) {
+            keep |= option_is(r->opts[i], "keep_image_bytes") && r->optn[i] != 0;
+        }
+        if (table && cropped && column_of(r, table, r->args[2], &col) && column_of(r, table, "text", &text) &&
+            ok(r, dpdf_render_config_set_crop(cropped, 0, 0, 100, 100, &err), &err, "crop") &&
+            (image = render_with(r, page_of(r, &d, 0), eager_config)) != NULL &&
+            (cut = render_with(r, page_of(r, &d, 0), cropped)) != NULL &&
+            (!keep || ok(r, dpdf_page_encoded_image(page_of(r, &d, 0), 0, &encoded, &err), &err, "encoded_image"))) {
             const dpdf_span_t* span;
+            uint64_t image_sum = image_checksum(image), cut_sum = image_checksum(cut);
+            uint64_t encoded_sum = encoded ? encoded_checksum(encoded) : 0;
+            dpdf_image_t* again = render_with(r, page_of(r, &d, 0), eager_config);
+            if (again == NULL || pixels_at(again) != pixels_at(image)) {
+                row_fail(r, "not the eager image");
+            }
+            dpdf_image_release(again);
             close_doc(&d);
             span = (const dpdf_span_t*)row_at(&text, 0);
             expect_near(r, *(const double*)row_at(&col, 0), r->expn[0], r->tol);
@@ -1558,12 +1668,23 @@ static void run_row(const row_t* r)
                 memcmp(span->data, r->exp[1], (size_t)span->length) != 0) {
                 row_fail(r, "text after release");
             }
+            if (image_checksum(image) != image_sum || image_checksum(cut) != cut_sum) {
+                row_fail(r, "pixels after release");
+            }
+            if (encoded && encoded_checksum(encoded) != encoded_sum) {
+                row_fail(r, "encoded bytes after release");
+            }
         }
+        dpdf_encoded_image_release(encoded);
+        dpdf_image_release(image);
+        dpdf_image_release(cut);
+        dpdf_render_config_release(cropped);
         dpdf_table_release(table);
     } else {
         row_fail(r, "unknown verb");
     }
     close_doc(&d);
+    dpdf_render_config_release(eager_config);
 }
 
 /* A2 (L60): before any dpdf_set_log_level the level is ERROR: an INFO record is not delivered,

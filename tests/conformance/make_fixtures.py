@@ -144,9 +144,13 @@ def content_pdf() -> bytes:
 def images_pdf() -> bytes:
     """Page 1 (4c.1, the reduced-resolution contract): 256x256 grey noise as /DCTDecode drawn into
     32x32 points of a 200x200 page, so scale 1 decodes it at 1/8 and scale 2 at 1/4 (as
-    tests/test_unit_rerender_reduced_bitmaps.py)."""
+    tests/test_unit_rerender_reduced_bitmaps.py). Page 2 (4c.2, the encoded-image formats): a
+    /FlateDecode RGB image (handed on re-encoded as JPEG), a /RunLengthDecode CMYK image (the
+    defiltered samples), a /CCITTFaxDecode image mask (the codec bytes: eight all-white G4 rows,
+    then EOFB) and an unfiltered /Indexed image (a colour space the enums call OTHER)."""
     import io
     import random
+    import zlib
 
     from PIL import Image  # dev only
 
@@ -154,10 +158,12 @@ def images_pdf() -> bytes:
     jpeg = io.BytesIO()
     noise = random.Random(0).randbytes(extent * extent)
     Image.frombytes("L", (extent, extent), noise).save(jpeg, format="JPEG", quality=75)
+    cmyk = bytes(range(0, 256, 16))  # 2x2 samples of 4 bytes
+    image = "/Type /XObject /Subtype /Image"
     return build_pdf(
         [
             "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
             " /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
             content_stream("q 32 0 0 32 84 84 cm /Im1 Do Q\n"),
@@ -166,9 +172,36 @@ def images_pdf() -> bytes:
                 " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode",
                 jpeg.getvalue(),
             ),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /XObject << /Im2 8 0 R /Im3 9 0 R /Im4 10 0 R /Im5 11 0 R >> >>"
+            " /Contents 7 0 R >>",
+            content_stream(
+                "q 40 0 0 20 20 20 cm /Im2 Do Q\n"
+                "q 20 0 0 20 100 20 cm /Im3 Do Q\n"
+                "q 20 0 0 20 20 100 cm /Im4 Do Q\n"
+                "q 20 0 0 20 100 100 cm /Im5 Do Q\n"
+            ),
+            stream_object(
+                f"{image} /Width 4 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode",
+                zlib.compress(bytes(range(0, 240, 10))),
+            ),
+            stream_object(
+                f"{image} /Width 2 /Height 2 /ColorSpace /DeviceCMYK /BitsPerComponent 8"
+                " /Filter /RunLengthDecode",
+                bytes([len(cmyk) - 1]) + cmyk + b"\x80",
+            ),
+            stream_object(
+                f"{image} /Width 8 /Height 8 /ImageMask true /BitsPerComponent 1"
+                " /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 8 >>",
+                b"\xff\x00\x10\x01",
+            ),
+            stream_object(
+                f"{image} /Width 2 /Height 2 /ColorSpace [/Indexed /DeviceRGB 1 <ff000000ff00>]"
+                " /BitsPerComponent 8",
+                b"\x00\x01\x01\x00",
+            ),
         ]
     )
-
 
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())

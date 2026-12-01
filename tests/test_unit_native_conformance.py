@@ -500,6 +500,8 @@ def test_conformance_row(row: Row) -> None:
     path = CONFORMANCE / row.file
     if v in ("eager", "render_after_eager") or RENDER_OPTIONS & row.opts.keys():
         pytest.skip("4c.1 render config row: Python binds it in 4c.3")
+    if v == "encoded" or "keep_image_bytes" in row.opts:
+        pytest.skip("4c.2 encoded image row: Python binds it in 4c.3")
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return

@@ -307,7 +307,8 @@ namespace
       {"keep_glyphs", &dp::DecodeOptions::keep_glyphs},
       {"char_normalization", &dp::DecodeOptions::char_normalization},
       {"apply_actual_text", &dp::DecodeOptions::apply_actual_text},
-      {"remove_duplicate_cells", &dp::DecodeOptions::remove_duplicate_cells}};
+      {"remove_duplicate_cells", &dp::DecodeOptions::remove_duplicate_cells},
+      {"keep_image_bytes", &dp::DecodeOptions::keep_image_bytes}};
     const std::map<std::string, std::int32_t> boxes = {
       {"media", DPDF_BOX_MEDIA}, {"crop", DPDF_BOX_CROP}, {"bleed", DPDF_BOX_BLEED}, {"trim", DPDF_BOX_TRIM},
       {"art", DPDF_BOX_ART}};
@@ -719,8 +720,10 @@ namespace
         return;
       }
 
-    // the verbs below read a fully parsed document
-    doc_t d(r, v == "run_order" ? int(r.argn[0]) : 2, v != "render_unrenderable");
+    // the verbs below read a fully parsed document; view_after_release's is rendered eagerly
+    const dp::RenderConfig eager{.scale = 1.0};
+    doc_t d(r, v == "run_order" ? int(r.argn[0]) : 2, v != "render_unrenderable",
+            v == "view_after_release" ? std::optional(eager) : std::nullopt);
 
     if(v == "run_total") { expect_near(r, double(d.total), r.expn[0], 0); }
     else if(v == "run_order")
@@ -875,14 +878,63 @@ namespace
         expect(r, not page.is_renderable(), "is_renderable");
         expect_status(r, want, [&] { (void)page.render(r.argn[1]); });
       }
+    else if(v == "encoded" and is_status_name(want))
+      {
+        const auto& page = d.page(r, 0);
+        expect_status(r, want, [&] { (void)page.encoded_images(), (void)page.encoded_image(std::size_t(r.argn[1])); });
+      }
+    else if(v == "encoded")
+      {
+        // the C runner says what the expected tokens are (4c.2)
+        static const std::map<dp::ImageFormat, std::string> formats = {
+          {dp::ImageFormat::jpeg, "jpeg"}, {dp::ImageFormat::jpx, "jpx"}, {dp::ImageFormat::jbig2, "jbig2"},
+          {dp::ImageFormat::ccitt, "ccitt"}, {dp::ImageFormat::raw, "raw"}};
+        static const std::map<dp::ColorModel, std::string> models = {
+          {dp::ColorModel::gray, "gray"}, {dp::ColorModel::rgb, "rgb"}, {dp::ColorModel::cmyk, "cmyk"},
+          {dp::ColorModel::bilevel, "bilevel"}, {dp::ColorModel::other, "other"}};
+        const auto& page = d.page(r, 0);
+        const auto all = page.encoded_images();
+        const auto row = std::int64_t(r.argn[1]);
+        const auto image = page.encoded_image(std::size_t(row));
+        const auto bytes = image.bytes();
+        const auto images = page.images();
+        expect(r, all.size() == images.size(), "count is not the IMAGES row count");
+        expect(r, formats.at(image.format()) == r.exp[0] and models.at(image.color_model()) == r.exp[1],
+               "format or colour model");
+        expect_near(r, image.width(), r.expn[2], 0);
+        expect_near(r, image.height(), r.expn[3], 0);
+        expect_near(r, image.bits_per_component(), r.expn[4], 0);
+        expect_near(r, double(bytes.size()), r.expn[5], r.tol);
+        std::string hex;
+        for(std::size_t k = 0; k < bytes.size() and k < 4; ++k)
+          {
+            static constexpr char digits[] = "0123456789abcdef";
+            hex += digits[bytes[std::int64_t(k)] >> 4];
+            hex += digits[bytes[std::int64_t(k)] & 15];
+          }
+        expect(r, hex == r.exp[6], "first bytes " + hex);
+        const auto box = image.box();
+        expect(r, box.x0 == images.x0()[row] and box.y0 == images.y0()[row] and box.x1 == images.x1()[row]
+                    and box.y1 == images.y1()[row],
+               "box is not the IMAGES row's");
+        const auto again = all.at(std::size_t(row)).bytes();
+        expect(r, std::ranges::equal(again.as_span(), bytes.as_span()), "encoded_images() differs");
+      }
     else if(v == "view_after_release")
       {
-        // scoping §6.3: take the views, drop every wrapper, then read every element
+        // scoping §6.3: take the views, drop every wrapper, then read every element; 4c.2: the eager
+        // image, a crop of it and (with keep_image_bytes) an encoded image's bytes too
         auto page = d.page(r, 0);
         auto table = page.cells(cell_kind(r.args[1]));
         auto col = table.column<double>(r.args[2]);
         auto text = table.text();
         auto px = page.render(1.0).pixels();
+        auto cut = page.render(dp::RenderConfig{.scale = 1.0, .crop = dp::Rect{0, 0, 100, 100}}).pixels();
+        expect(r, pixels_at(page.render(1.0)) == px.as_span().data(), "not the eager image");
+        const bool keep = options_of(r, true).keep_image_bytes;
+        const auto bytes = keep ? page.encoded_images().at(0).bytes() : dp::Column<std::uint8_t>();
+        const std::uint64_t cut_reference = checksum(cut), bytes_reference = checksum(bytes);
+        const std::span<const std::uint8_t> bytes_span = bytes.as_span();
         auto xs = page.shapes().x();
         const std::uint64_t reference = checksum(px);
         std::vector<double> col_before(col.begin(), col.end());
@@ -908,6 +960,10 @@ namespace
                "pixel span after release");
         expect(r, text0 == r.exp[1], "text row after release");
         expect(r, std::equal(xs0.begin(), xs0.end(), xs0_before.begin(), xs0_before.end()), "shape row after release");
+        expect(r, checksum(cut) == cut_reference, "crop after release");
+        expect(r, checksum(bytes) == bytes_reference and bytes_span.size() == bytes.size()
+                    and std::equal(bytes_span.begin(), bytes_span.end(), bytes.begin()),
+               "encoded bytes after release");
       }
     else { fail(r, "unknown verb"); }
   }
