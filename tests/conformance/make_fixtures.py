@@ -275,7 +275,8 @@ def docinfo_pdf() -> bytes:
             "<< /Title (Document info) /Author <FEFF00C40073> /Trapped /False >>",
         ]
     )
-    return pdf.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Info 28 0 R >>")  # build_pdf writes no /Info
+    # build_pdf writes no /Info
+    return pdf.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Info 28 0 R >>")
 
 
 if __name__ == "__main__":
