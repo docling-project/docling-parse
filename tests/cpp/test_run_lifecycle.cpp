@@ -6,7 +6,8 @@
 // on another thread while the owner loads (the parser's bookkeeping mutex); and (4b.2) four threads
 // making the first reads of one page's text and one table's built columns at once; and (4c.1, b9) four
 // eager-render workers, then four threads rendering, reading and querying one page at once and (4c fix-up,
-// L85) building its encoded images. Each case loops at random cancel points; the TSan proof runs it with
+// L85) building its encoded images; and (4d.2, b16) document_info from three other threads while the owner
+// consumes a run of the same documents. Each case loops at random cancel points; the TSan proof runs it with
 // about 200 iterations (L40).
 //
 //   run_lifecycle <conformance dir> <asset dir> [iterations]
@@ -26,7 +27,7 @@ namespace dp = docling_pdf;
 
 namespace
 {
-  std::string pages_pdf, content_pdf, images_pdf;
+  std::string pages_pdf, content_pdf, images_pdf, docinfo_pdf;
   int failures = 0;
   std::mt19937 rng(4242);
 
@@ -257,6 +258,43 @@ namespace
   }
 }
 
+namespace
+{
+  // document_info (b2) from three threads, two on one document, while the owner consumes a run of both
+  // documents: built under the document mutex, which the workers take to copy a page out; every
+  // snapshot is complete, and the run loses no page.
+  void document_info_during_run(int iteration)
+  {
+    dp::Parser parser({.threads = 2, .max_pending_results = 1});
+    auto source = dp::Source::from_file(docinfo_pdf);
+    auto a = parser.load(source);
+    auto b = parser.load(source);
+    auto run = parser.run({dp::PageRequest::all(a), dp::PageRequest::all(b)});
+    std::atomic<int> incomplete{0};
+    auto reader = [&parser, &incomplete](dp::DocumentId doc, std::chrono::microseconds delay) {
+      std::this_thread::sleep_for(delay);
+      for(int k = 0; k < 3; ++k)
+        {
+          const auto info = parser.document_info(doc);
+          const auto named = info.named_destinations();
+          const auto names = named.name(); // a text row borrows from its column
+          if(info.outline().size() != 8 or info.page_label(2) != "p-1" or named.size() != 4 or
+             names.at(3) != "wrapped" or info.info().size() != 2 or not info.viewer_preferences())
+            {
+              ++incomplete;
+            }
+        }
+    };
+    std::thread t1(reader, a, random_delay(500)), t2(reader, a, random_delay(500)), t3(reader, b, random_delay(500));
+    const int n = drain(run, iteration);
+    t1.join();
+    t2.join();
+    t3.join();
+    expect(n == 4, "the run lost pages", iteration);
+    expect(incomplete == 0, "an incomplete document info", iteration);
+  }
+}
+
 int main(int argc, char** argv)
 {
   if(argc < 3)
@@ -267,6 +305,7 @@ int main(int argc, char** argv)
   pages_pdf = std::string(argv[1]) + "/pages.pdf";
   content_pdf = std::string(argv[1]) + "/content.pdf";
   images_pdf = std::string(argv[1]) + "/images.pdf";
+  docinfo_pdf = std::string(argv[1]) + "/docinfo.pdf";
   const int iterations = argc > 3 ? std::atoi(argv[3]) : 20;
   try
     {
@@ -281,6 +320,7 @@ int main(int argc, char** argv)
           release_races_load(i);
           first_reads_race(i);
           same_page_concurrency(i);
+          document_info_during_run(i);
         }
     }
   catch(const dp::Error& e)
