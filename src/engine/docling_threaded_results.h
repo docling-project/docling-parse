@@ -41,6 +41,11 @@ namespace docling
   struct page_decode_result : page_task_result
   {
     page_decode_timings timings;
+
+    // The eager render of the request (4c.1): RGBA, {height, width, 4}; null without one. Not
+    // named image_data: app/run_scaling.cpp tells render results apart by that member.
+    std::shared_ptr<std::vector<unsigned char>> eager_image;
+    std::array<int, 3> eager_shape{0, 0, 4};
   };
 
   struct page_render_result : page_task_result

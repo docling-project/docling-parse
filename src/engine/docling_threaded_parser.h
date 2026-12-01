@@ -4,8 +4,10 @@
 #define ENGINE_THREADED_PDF_PARSER_H
 
 #include <chrono>
+#include <memory>
 
 #include <engine/docling_threaded_base.h>
+#include <render/blend2d_renderer.h>
 
 namespace docling
 {
@@ -30,11 +32,23 @@ namespace docling
     }
 
     void worker_loop();
+
+  private:
+
+    // Eager render (4c.1): shared by the workers as in the renderer engine; entries are keyed
+    // by a content hash of the font bytes, so they are safe across documents.
+    std::shared_ptr<pdflib::blend2d_embedded_font_cache> embedded_font_cache_
+      = std::make_shared<pdflib::blend2d_embedded_font_cache>();
   };
 
   inline void docling_threaded_parser::worker_loop()
   {
     using clock_type = std::chrono::steady_clock;
+    // Per worker, created on its first eager render (the renderer engine's reasons:
+    // FT_Face state, no shared lock; the canvas buffer reused across this worker's pages).
+    std::shared_ptr<pdflib::freetype_font_cache> freetype_font_cache;
+    std::shared_ptr<pdflib::glyph_bbox_cache> glyph_bbox_cache;
+    std::shared_ptr<BLImage> canvas_pool;
 
     while(auto task = take_task())
       {
@@ -93,6 +107,34 @@ namespace docling
                 // one-page QPDF and its buffer go before the page is published.
                 result.page = page_decoder->finalize();
                 page_decoder.reset();
+
+                // Eager render from the finished storage, the path of every later render.
+                if(request->eager)
+                  {
+                    if(not canvas_pool)
+                      {
+                        freetype_font_cache = std::make_shared<pdflib::freetype_font_cache>();
+                        glyph_bbox_cache = std::make_shared<pdflib::glyph_bbox_cache>(
+                          request->eager->glyph_bbox_cache_capacity);
+                        canvas_pool = std::make_shared<BLImage>();
+                      }
+                    stage_start = clock_type::now();
+                    {
+                      pdflib::renderer<pdflib::BLEND2D> rnd(*request->eager,
+                                                            nullptr, // the process-wide resolver
+                                                            embedded_font_cache_,
+                                                            freetype_font_cache,
+                                                            glyph_bbox_cache,
+                                                            canvas_pool);
+                      result.page->get_instructions().iterate_over_instructions(rnd);
+                      result.eager_image = rnd.get_canvas();
+                      result.eager_shape = rnd.get_shape();
+                      result.page->get_timings().merge(rnd.get_timings());
+                    }
+                    result.page->get_timings().add_timing(
+                      pdflib::pdf_timings::KEY_RENDER_PAGE,
+                      std::chrono::duration<double>(clock_type::now() - stage_start).count());
+                  }
 
                 result.timings.total_s
                   = std::chrono::duration<double>(clock_type::now() - total_start).count();

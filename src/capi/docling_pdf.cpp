@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <edit/text_layout.h>
@@ -125,6 +126,13 @@ struct dpdf_request
   std::vector<std::int32_t> pages;
   bool renderable = false;
   pdflib::decode_config config; // the decode options; the defaults are decode_config's
+  std::shared_ptr<const pdflib::render_config> eager; // the eager render, or null (4c.1)
+};
+
+struct dpdf_render_config
+{
+  pdflib::render_config config; // scale and canvas size -1: unset (scale 1)
+  std::optional<std::array<double, 4>> crop; // x0, y0, x1, y1 in the cell frame
 };
 
 struct dpdf_run : refcounted
@@ -134,6 +142,7 @@ struct dpdf_run : refcounted
   std::vector<std::uint64_t> docs; // the documents its requests name
   std::vector<bool> renderable;    // by request index (the engine result's `request`)
   std::vector<std::shared_ptr<const pdflib::decode_config>> configs; // by request index
+  std::vector<std::shared_ptr<const pdflib::render_config>> eagers;   // by request index; null: none
   // Set when a later run or a load detached this one: what next() keeps returning.
   docling::run_state final_state = docling::run_state::done;
   std::string fatal_message;
@@ -163,6 +172,10 @@ struct dpdf_page : refcounted
   std::shared_ptr<pdflib::page_storage> storage;
   bool renderable = false;
   std::shared_ptr<const pdflib::decode_config> config; // what the page was decoded with
+  // The eager render (4c.1): its config, or null, and its image, shared with every Image of it.
+  std::shared_ptr<const pdflib::render_config> eager;
+  std::shared_ptr<std::vector<std::uint8_t>> eager_pixels;
+  std::int32_t eager_width = 0, eager_height = 0;
   // dpdf_page_text by mode - 1: built on the first call, under the once_flag (b2)
   mutable std::once_flag text_once[2];
   mutable std::string text[2];
@@ -257,6 +270,97 @@ struct dpdf_image : refcounted
   std::int32_t width = 0;
   std::int32_t height = 0;
 };
+
+namespace
+{
+  // validate_render_config's refusals are argument errors (the setters check each value).
+  void require_valid(const pdflib::render_config& config)
+  {
+    try
+      {
+        pdflib::validate_render_config(config);
+      }
+    catch(const std::runtime_error& exc)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, exc.what());
+      }
+  }
+
+  // Every option but the geometry (and the cache size, which changes no pixel).
+  bool same_options(const pdflib::render_config& a, const pdflib::render_config& b)
+  {
+    const auto options = [](const pdflib::render_config& c) {
+      return std::tie(c.render_text, c.render_shapes, c.render_shadings, c.render_non_rect_clip_masks,
+                      c.render_soft_masks, c.min_stroke_width, c.draw_text_bbox, c.draw_text_basepoint,
+                      c.display_widgets, c.color_widgets, c.fit_glyph_bbox_to_target, c.resolve_fonts,
+                      c.use_embedded_fonts, c.font_similarity_cutoff);
+    };
+    return options(a) == options(b);
+  }
+
+  // The page image for `config`, uncut: the eager image when the canvas size and every option
+  // match (b4), else a render of the finished page with fresh caches (as app/pybind_parse.cpp).
+  void render_full(const dpdf_page& pg, const pdflib::render_config& config, dpdf_image& image)
+  {
+    if(pg.eager)
+      {
+        const auto crop = pg.storage->get_page_dimension().get_crop_bbox(); // the canvas (rotated)
+        const double w = crop[2] - crop[0], h = crop[3] - crop[1];
+        if(pdflib::resolve_canvas_size(w, h, config) == pdflib::resolve_canvas_size(w, h, *pg.eager)
+           and same_options(config, *pg.eager))
+          {
+            image.pixels = pg.eager_pixels;
+            image.width = pg.eager_width;
+            image.height = pg.eager_height;
+            return;
+          }
+      }
+    pdflib::renderer<pdflib::BLEND2D> renderer(config);
+    pg.storage->get_instructions().iterate_over_instructions(renderer);
+    image.pixels = renderer.get_canvas();
+    if(not image.pixels) { image.pixels = std::make_shared<std::vector<std::uint8_t>>(); }
+    const auto& shape = renderer.get_shape(); // {height, width, 4}
+    image.height = shape[0];
+    image.width = shape[1];
+  }
+
+  // Cuts `box` (cell frame) out of the page image (b8). The canvas is the crop box; the cell
+  // frame's origin is the page_boundary box's. Edges round half to even, as legacy's round().
+  void cut(const dpdf_page& pg, const std::array<double, 4>& box, dpdf_image& image)
+  {
+    const auto& dim = pg.storage->get_page_dimension();
+    const auto c = dim.get_crop_bbox();
+    const auto b = pg.config->page_boundary == "media_box" ? dim.get_media_bbox() : c;
+    const double sx = image.width / (c[2] - c[0]), sy = image.height / (c[3] - c[1]);
+    const auto edge = [](double v, int limit) {
+      return static_cast<int>(std::clamp(std::nearbyint(v), 0.0, static_cast<double>(limit)));
+    };
+    const int left = edge((box[0] + b[0] - c[0]) * sx, image.width);
+    const int right = edge((box[2] + b[0] - c[0]) * sx, image.width);
+    const int top = edge((c[3] - (box[3] + b[1])) * sy, image.height);
+    const int bottom = edge((c[3] - (box[1] + b[1])) * sy, image.height);
+    if(right <= left or bottom <= top) { fail(DPDF_ERR_INVALID_ARGUMENT, "the crop is empty on the page"); }
+    const std::size_t row = static_cast<std::size_t>(right - left) * 4;
+    auto pixels = std::make_shared<std::vector<std::uint8_t>>(row * static_cast<std::size_t>(bottom - top));
+    for(int y = top; y < bottom; ++y)
+      {
+        std::copy_n(image.pixels->data() + (static_cast<std::size_t>(y) * image.width + left) * 4, row,
+                    pixels->data() + static_cast<std::size_t>(y - top) * row);
+      }
+    image.pixels = std::move(pixels);
+    image.width = right - left;
+    image.height = bottom - top;
+  }
+
+  dpdf_image* render_page_image(const dpdf_page& pg, const dpdf_render_config& config)
+  {
+    if(not pg.renderable) { fail(DPDF_ERR_MISSING_CONTENT, "the page was parsed without renderable = true"); }
+    auto image = std::make_unique<dpdf_image>();
+    render_full(pg, config.config, *image);
+    if(config.crop) { cut(pg, *config.crop, *image); }
+    return image.release();
+  }
+}
 
 namespace
 {
@@ -861,9 +965,150 @@ DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* re
   });
 }
 
+DPDF_API dpdf_status dpdf_request_set_eager_render(dpdf_request_t* request,
+                                                   const dpdf_render_config_t* config_or_null,
+                                                   dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& q = require(request, "request");
+    if(config_or_null == nullptr)
+      {
+        q.eager.reset();
+        return DPDF_OK;
+      }
+    require_valid(config_or_null->config);
+    if(config_or_null->crop) { fail(DPDF_ERR_INVALID_ARGUMENT, "an eager render has no crop: it is the page image"); }
+    q.eager = std::make_shared<const pdflib::render_config>(config_or_null->config);
+    return DPDF_OK;
+  });
+}
+
 DPDF_API void dpdf_request_release(dpdf_request_t* request)
 {
   delete request;
+}
+
+// ---- render config -------------------------------------------------------------
+
+DPDF_API dpdf_status dpdf_render_config_create(dpdf_render_config_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = new dpdf_render_config();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_scale(dpdf_render_config_t* config, double scale,
+                                                 dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    if(not std::isfinite(scale) or scale <= 0.0) { fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0"); }
+    c.config.scale = static_cast<float>(scale);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_canvas_size(dpdf_render_config_t* config, int32_t width,
+                                                       int32_t height, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    if(width < 0 or height < 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "a canvas side must be >= 0"); }
+    c.config.canvas_width = width > 0 ? width : -1;
+    c.config.canvas_height = height > 0 ? height : -1;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_crop(dpdf_render_config_t* config, double x0, double y0,
+                                                double x1, double y1, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    if(not(std::isfinite(x0) and std::isfinite(y0) and std::isfinite(x1) and std::isfinite(y1)) or x1 <= x0
+       or y1 <= y0)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "a crop needs finite x0 < x1 and y0 < y1");
+      }
+    c.crop = std::array<double, 4>{x0, y0, x1, y1};
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_format(dpdf_render_config_t* config, int32_t format,
+                                                  dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config");
+    if(format != DPDF_PIXEL_RGBA8) { fail(DPDF_ERR_INVALID_ARGUMENT, "the pixel format must be DPDF_PIXEL_RGBA8"); }
+    return DPDF_OK;
+  });
+}
+
+// One switch of the render config: `field` = the argument.
+#define DPDF_RENDER_FLAG(name)                                                                  \
+  DPDF_API dpdf_status dpdf_render_config_set_##name(dpdf_render_config_t* config, bool value,  \
+                                                     dpdf_error_t** err)                        \
+  {                                                                                             \
+    return guarded(err, [&]() {                                                                 \
+      require(config, "config").config.name = value;                                            \
+      return DPDF_OK;                                                                           \
+    });                                                                                         \
+  }
+DPDF_RENDER_FLAG(render_text)
+DPDF_RENDER_FLAG(render_shapes)
+DPDF_RENDER_FLAG(render_shadings)
+DPDF_RENDER_FLAG(render_non_rect_clip_masks)
+DPDF_RENDER_FLAG(render_soft_masks)
+DPDF_RENDER_FLAG(resolve_fonts)
+DPDF_RENDER_FLAG(use_embedded_fonts)
+DPDF_RENDER_FLAG(fit_glyph_bbox_to_target)
+DPDF_RENDER_FLAG(draw_text_bbox)
+DPDF_RENDER_FLAG(draw_text_basepoint)
+DPDF_RENDER_FLAG(display_widgets)
+#undef DPDF_RENDER_FLAG
+
+DPDF_API dpdf_status dpdf_render_config_set_min_stroke_width(dpdf_render_config_t* config, double width,
+                                                            dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    if(not std::isfinite(width) or width < 0.0) { fail(DPDF_ERR_INVALID_ARGUMENT, "min_stroke_width must be finite and >= 0"); }
+    c.config.min_stroke_width = static_cast<float>(width);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_font_similarity_cutoff(dpdf_render_config_t* config, double cutoff,
+                                                                  dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    if(not(cutoff >= 0.0 and cutoff <= 1.0)) { fail(DPDF_ERR_INVALID_ARGUMENT, "font_similarity_cutoff must be in [0, 1]"); }
+    c.config.font_similarity_cutoff = static_cast<float>(cutoff);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_color_widgets(dpdf_render_config_t* config, int32_t r, int32_t g,
+                                                         int32_t b, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    for(int32_t channel : {r, g, b})
+      {
+        if(channel < 0 or channel > 255) { fail(DPDF_ERR_INVALID_ARGUMENT, "color_widgets channels must be in [0, 255]"); }
+      }
+    c.config.color_widgets = {r, g, b};
+    return DPDF_OK;
+  });
+}
+
+DPDF_API void dpdf_render_config_release(dpdf_render_config_t* config)
+{
+  delete config;
 }
 
 // ---- run -------------------------------------------------------------------
@@ -895,6 +1140,8 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
           {
             fail(DPDF_ERR_INVALID_ARGUMENT, "a renderable request keeps shapes, bitmaps and at least one cell table");
           }
+        // the eager render draws from the finished page, which only a renderable request keeps (b3)
+        if(q.eager and not q.renderable) { fail(DPDF_ERR_INVALID_ARGUMENT, "an eager render needs renderable = true"); }
         const int count = p.engine.number_of_pages(doc_key(q.doc));
         auto pages = resolve(q, count);
         auto& seen = selected[q.doc];
@@ -912,10 +1159,14 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
         auto config = std::make_shared<pdflib::decode_config>(q.config);
         config->extract_font_programs = q.renderable;
         config->extract_bitmap_pixels = q.renderable; // parse-only pages skip image XObject samples (b8; inline images still decode, B34)
+        // decode oversampled images for the eager scale (D-N7; the canvas form keeps full resolution,
+        // as the renderer engine does)
+        if(q.eager and q.eager->scale > 0.0f) { config->bitmap_target_pixels_per_unit = q.eager->scale; }
         run->renderable.push_back(q.renderable);
         run->configs.push_back(config);
+        run->eagers.push_back(q.eager);
         run->docs.push_back(q.doc);
-        engine_requests.push_back({doc_key(q.doc), std::move(pages), std::move(config)});
+        engine_requests.push_back({doc_key(q.doc), std::move(pages), std::move(config), q.eager});
       }
     try
       {
@@ -988,6 +1239,14 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
     handle->storage = std::move(result.page);
     handle->renderable = r.renderable.at(result.request); // the request's, not the parser's (L62)
     handle->config = r.configs.at(result.request);
+    handle->eager = r.eagers.at(result.request);
+    if(handle->eager)
+      {
+        handle->eager_pixels = std::move(result.eager_image);
+        if(not handle->eager_pixels) { handle->eager_pixels = std::make_shared<std::vector<std::uint8_t>>(); }
+        handle->eager_height = result.eager_shape[0];
+        handle->eager_width = result.eager_shape[1];
+      }
     *page = handle.release();
     *state = DPDF_RUN_PAGE;
     return DPDF_OK;
@@ -1149,24 +1408,23 @@ DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,
       {
         fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0");
       }
-    if(not pg.renderable)
-      {
-        fail(DPDF_ERR_MISSING_CONTENT, "the page was parsed without renderable = true");
-      }
+    dpdf_render_config config;
+    config.config.scale = static_cast<float>(scale);
+    *out = render_page_image(pg, config);
+    return DPDF_OK;
+  });
+}
 
-    // As the Python module's render_image (app/pybind_parse.cpp).
-    pdflib::render_config config;
-    config.scale = static_cast<float>(scale);
-    pdflib::renderer<pdflib::BLEND2D> renderer(config);
-    pg.storage->get_instructions().iterate_over_instructions(renderer);
-
-    auto image = std::make_unique<dpdf_image>();
-    image->pixels = renderer.get_canvas();
-    if(not image->pixels) { image->pixels = std::make_shared<std::vector<std::uint8_t>>(); }
-    const auto& shape = renderer.get_shape(); // {height, width, 4}
-    image->height = shape[0];
-    image->width = shape[1];
-    *out = image.release();
+DPDF_API dpdf_status dpdf_page_render_with_config(const dpdf_page_t* page, const dpdf_render_config_t* config,
+                                                  dpdf_image_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    const auto& cfg = require(config, "config");
+    require_out(out, "out");
+    *out = nullptr;
+    require_valid(cfg.config);
+    *out = render_page_image(pg, cfg);
     return DPDF_OK;
   });
 }

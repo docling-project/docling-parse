@@ -106,6 +106,7 @@ typedef struct dpdf_run    dpdf_run_t;
 typedef struct dpdf_page   dpdf_page_t;
 typedef struct dpdf_table  dpdf_table_t;
 typedef struct dpdf_image  dpdf_image_t;
+typedef struct dpdf_render_config dpdf_render_config_t; /* caller-owned, no retain */
 
 /* ---- descriptors (the only public structs) -------------------------------- */
 
@@ -227,7 +228,67 @@ DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int
 /* [1e-3] a clip path at most this wide or high (finite, >= 0) does not clip an image. */
 DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* request,
                                                               double extent, dpdf_error_t** err);
+/* [none] Render the request's pages in the worker with `config` (copied; NULL clears it); a later
+ * dpdf_page_render_with_config whose canvas size and options match returns that image. A crop is
+ * refused here; dpdf_run_create refuses an eager render without renderable. */
+DPDF_API dpdf_status dpdf_request_set_eager_render(dpdf_request_t* request,
+                                                   const dpdf_render_config_t* config_or_null,
+                                                   dpdf_error_t** err);
 DPDF_API void dpdf_request_release(dpdf_request_t* request);
+
+/* ---- render config (spec §7) ----------------------------------------------- */
+
+/* Scale 1, the whole page, RGBA8 and the defaults in brackets, until a setter changes it. */
+DPDF_API dpdf_status dpdf_render_config_create(dpdf_render_config_t** out, dpdf_error_t** err);
+/* [unset] multiples of 72 ppi, finite and > 0; a render refuses it with a canvas size. */
+DPDF_API dpdf_status dpdf_render_config_set_scale(dpdf_render_config_t* config, double scale,
+                                                 dpdf_error_t** err);
+/* [unset] the canvas in pixels (>= 0); 0 derives that side from the other and the page's
+ * aspect; both 0 unsets it. */
+DPDF_API dpdf_status dpdf_render_config_set_canvas_size(dpdf_render_config_t* config, int32_t width,
+                                                       int32_t height, dpdf_error_t** err);
+/* [none] the region of the image to keep, a box in the cell frame (finite, x0 < x1, y0 < y1);
+ * the whole page is rendered, then this region is copied out. */
+DPDF_API dpdf_status dpdf_render_config_set_crop(dpdf_render_config_t* config, double x0, double y0,
+                                                double x1, double y1, dpdf_error_t** err);
+/* [DPDF_PIXEL_RGBA8] the only format. */
+DPDF_API dpdf_status dpdf_render_config_set_format(dpdf_render_config_t* config, int32_t format,
+                                                  dpdf_error_t** err);
+/* Content: [true] text, [true] shapes, [true] shadings. */
+DPDF_API dpdf_status dpdf_render_config_set_render_text(dpdf_render_config_t* config, bool on,
+                                                       dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_render_shapes(dpdf_render_config_t* config, bool on,
+                                                         dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_render_shadings(dpdf_render_config_t* config, bool on,
+                                                           dpdf_error_t** err);
+/* Fidelity: [true] non-rectangular clips, [true] soft masks, [1] the minimum stroke width in
+ * pixels (finite, >= 0), [true] system fonts by name, [true] embedded font programs, [0.75] the
+ * font-name match cutoff (in [0, 1]), [false] glyph outlines fitted to the glyph box. */
+DPDF_API dpdf_status dpdf_render_config_set_render_non_rect_clip_masks(dpdf_render_config_t* config,
+                                                                      bool on, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_render_soft_masks(dpdf_render_config_t* config, bool on,
+                                                             dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_min_stroke_width(dpdf_render_config_t* config, double width,
+                                                            dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_resolve_fonts(dpdf_render_config_t* config, bool on,
+                                                         dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_use_embedded_fonts(dpdf_render_config_t* config, bool on,
+                                                              dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_font_similarity_cutoff(dpdf_render_config_t* config,
+                                                                  double cutoff, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_fit_glyph_bbox_to_target(dpdf_render_config_t* config,
+                                                                    bool on, dpdf_error_t** err);
+/* Debug overlays: [false] text boxes, [false] text base points, [false] widget boxes in
+ * [0, 153, 255] (each channel in [0, 255]). */
+DPDF_API dpdf_status dpdf_render_config_set_draw_text_bbox(dpdf_render_config_t* config, bool on,
+                                                          dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_draw_text_basepoint(dpdf_render_config_t* config, bool on,
+                                                               dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_display_widgets(dpdf_render_config_t* config, bool on,
+                                                           dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_render_config_set_color_widgets(dpdf_render_config_t* config, int32_t r,
+                                                         int32_t g, int32_t b, dpdf_error_t** err);
+DPDF_API void dpdf_render_config_release(dpdf_render_config_t* config);
 
 /* ---- run ---------------------------------------------------------------- */
 
@@ -260,8 +321,14 @@ DPDF_API dpdf_status dpdf_page_rotation(const dpdf_page_t* page, int32_t* degree
 DPDF_API dpdf_status dpdf_page_user_unit(const dpdf_page_t* page, double* user_unit);
 DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
                                      dpdf_table_t** out, dpdf_error_t** err);
+/* dpdf_page_render_with_config with only the scale set. */
 DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,
                                       dpdf_image_t** out, dpdf_error_t** err);
+/* The eager image when the canvas size and every option match it, else a render; with a crop,
+ * a copy of that region. */
+DPDF_API dpdf_status dpdf_page_render_with_config(const dpdf_page_t* page,
+                                                  const dpdf_render_config_t* config,
+                                                  dpdf_image_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_page_intersects(const dpdf_page_t* page, double x0, double y0,
                                           double x1, double y1, uint32_t content_mask,
                                           bool* out, dpdf_error_t** err);

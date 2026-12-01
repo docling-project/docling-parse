@@ -28,6 +28,7 @@
 #endif
 
 #include <parse.h>
+#include <render/config.h>
 
 #include <engine/native_memory.h>
 #include <engine/docling_threaded_results.h>
@@ -63,12 +64,14 @@ namespace docling
   // What next() returns besides the result.
   enum class run_state { page, page_error, done, cancelled, fatal };
 
-  // One request of a run: a loaded document, its 0-based pages, how to decode them.
+  // One request of a run: a loaded document, its 0-based pages, how to decode them, and an
+  // optional eager render the parser's worker does after finalization (4c.1; null = none).
   struct run_request
   {
     std::string key;
     std::vector<int> pages;
     std::shared_ptr<const pdflib::decode_config> config;
+    std::shared_ptr<const pdflib::render_config> eager;
   };
 
   // ---------------------------------------------------------------------------
