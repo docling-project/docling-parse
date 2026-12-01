@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// docling_pdf._native (plan §9.3, steps 3c and 4a.3): nanobind over the C++ SDK
+// docling_pdf._native (plan §9.3, steps 3c, 4a.3 and 4d.3): nanobind over the C++ SDK
 // (include/docling_pdf.hpp) only, 1:1 under the spec names. No core header.
 //
 // - Columns and image pixels are read-only memoryviews whose owner capsule holds
@@ -453,6 +453,12 @@ namespace
   struct link_tag { static inline std::size_t fields = 0; };
   struct timing_tag { static inline std::size_t fields = 0; };
   struct box_tag { static inline std::size_t fields = 0; }; // no row views
+  struct outline_tag { static inline std::size_t fields = 0; };
+  struct info_tag { static inline std::size_t fields = 0; };
+  struct named_destination_tag { static inline std::size_t fields = 0; };
+  struct open_destination_tag { static inline std::size_t fields = 0; };
+  struct attachment_tag { static inline std::size_t fields = 0; };
+  struct script_tag { static inline std::size_t fields = 0; };
 
   using cell_table = row_table<dp::CellTable, cell_tag>;
   using shape_table = row_table<dp::ShapeTable, shape_tag>;
@@ -460,10 +466,16 @@ namespace
   using widget_table = row_table<dp::WidgetTable, widget_tag>;
   using link_table = row_table<dp::LinkTable, link_tag>;
   using timing_table = row_table<dp::TimingTable, timing_tag>;
+  using outline_table = row_table<dp::OutlineTable, outline_tag>;
+  using info_table = row_table<dp::InfoTable, info_tag>;
+  using named_destination_table = row_table<dp::NamedDestinationTable, named_destination_tag>;
+  using open_destination_table = row_table<dp::OpenDestinationTable, open_destination_tag>;
+  using attachment_table = row_table<dp::AttachmentTable, attachment_tag>;
+  using script_table = row_table<dp::ScriptTable, script_tag>;
 
   // The dtype of every scalar field name, filled as the fields are bound, for Table.column.
   // A name has one dtype in every table kind (checked when bound).
-  enum class scalar_kind { f64, i32, u8 };
+  enum class scalar_kind { f64, i32, u8, i64 };
   std::map<std::string, scalar_kind>& scalar_kinds()
   {
     static std::map<std::string, scalar_kind> kinds;
@@ -477,6 +489,7 @@ namespace
     const scalar_kind kind = it == scalar_kinds().end() ? scalar_kind::f64 : it->second;
     if(kind == scalar_kind::i32) { return nb::cast(column_view(t.column<std::int32_t>(field))); }
     if(kind == scalar_kind::u8) { return nb::cast(column_view(t.column<std::uint8_t>(field))); }
+    if(kind == scalar_kind::i64) { return nb::cast(column_view(t.column<std::int64_t>(field))); }
     return nb::cast(column_view(t.column<double>(field)));
   }
 
@@ -497,6 +510,7 @@ namespace
     {
       const scalar_kind kind = std::is_same_v<T, double>         ? scalar_kind::f64
                                : std::is_same_v<T, std::int32_t> ? scalar_kind::i32
+                               : std::is_same_v<T, std::int64_t> ? scalar_kind::i64
                                                                  : scalar_kind::u8;
       if(not scalar_kinds().emplace(name, kind).second and scalar_kinds().at(name) != kind)
         {
@@ -556,6 +570,14 @@ namespace
     {
       for(const char* name : {"x0", "y0", "x1", "y1"}) { scalar<double>(name); }
       return *this;
+    }
+
+    // The destination record of the DocumentInfo tables (spec §8.7, b6).
+    field_binder& destination()
+    {
+      return scalar<std::uint8_t>("has_page").template scalar<std::int32_t>("page").template scalar<std::int32_t>("kind")
+        .template scalar<std::uint8_t>("has_point").template scalar<double>("x").template scalar<double>("y")
+        .template scalar<double>("page_width").template scalar<double>("page_height").spans("arguments");
     }
   };
 
@@ -680,6 +702,25 @@ NB_MODULE(_native, m)
     .value("bilevel", dp::ColorModel::bilevel)
     .value("other", dp::ColorModel::other);
 
+  nb::enum_<dp::DestinationKind>(m, "DestinationKind")
+    .value("none", dp::DestinationKind::none)
+    .value("xyz", dp::DestinationKind::xyz)
+    .value("fit", dp::DestinationKind::fit)
+    .value("fit_h", dp::DestinationKind::fit_h)
+    .value("fit_v", dp::DestinationKind::fit_v)
+    .value("fit_r", dp::DestinationKind::fit_r)
+    .value("fit_b", dp::DestinationKind::fit_b)
+    .value("fit_bh", dp::DestinationKind::fit_bh)
+    .value("fit_bv", dp::DestinationKind::fit_bv)
+    .value("unknown", dp::DestinationKind::unknown);
+
+  nb::enum_<dp::EncryptionMethod>(m, "EncryptionMethod")
+    .value("none", dp::EncryptionMethod::none)
+    .value("rc4", dp::EncryptionMethod::rc4)
+    .value("aes", dp::EncryptionMethod::aes)
+    .value("aesv3", dp::EncryptionMethod::aesv3)
+    .value("unknown", dp::EncryptionMethod::unknown);
+
   // ---- Error -----------------------------------------------------------------
 
   error_type = PyErr_NewExceptionWithDoc("docling_pdf._native.Error",
@@ -801,6 +842,27 @@ NB_MODULE(_native, m)
   bind_rows<timing_table, timing_tag>(m, "TimingTable", "Timing", "TimingIterator").text("key").scalar<double>("seconds");
 
   bind_table<dp::BoxTable, box_tag>(m, "BoxTable").box();
+
+  // The DocumentInfo tables (spec §8.7-§8.12); `kind` holds DestinationKind values.
+  bind_rows<outline_table, outline_tag>(m, "OutlineTable", "OutlineItem", "OutlineItemIterator")
+    .text("title").scalar<std::int32_t>("level").destination().text("url").scalar<std::uint8_t>("open")
+    .scalar<std::int32_t>("object");
+
+  bind_rows<info_table, info_tag>(m, "InfoTable", "InfoEntry", "InfoEntryIterator").text("key").text("value");
+
+  bind_rows<named_destination_table, named_destination_tag>(m, "NamedDestinationTable", "NamedDestination",
+                                                            "NamedDestinationIterator")
+    .text("name").destination();
+
+  bind_rows<open_destination_table, open_destination_tag>(m, "OpenDestinationTable", "OpenDestination",
+                                                          "OpenDestinationIterator")
+    .destination();
+
+  bind_rows<attachment_table, attachment_tag>(m, "AttachmentTable", "Attachment", "AttachmentIterator")
+    .text("name").text("filename").text("description").text("mime_type").text("creation_date")
+    .text("modification_date").scalar<std::int64_t>("file_size");
+
+  bind_rows<script_table, script_tag>(m, "ScriptTable", "Script", "ScriptIterator").text("name").text("script");
 
   // ---- Image -----------------------------------------------------------------
 
@@ -943,6 +1005,44 @@ NB_MODULE(_native, m)
       nb::arg("tolerance") = 0.0, "The bounds of each group of visible shapes whose boxes touch within `tolerance`.");
   handle_idioms(page);
 
+  // ---- DocumentInfo (spec §5.1) ----------------------------------------------
+
+  nb::class_<dp::Encryption>(m, "Encryption")
+    .def_ro("encrypted", &dp::Encryption::encrypted)
+    .def_ro("revision", &dp::Encryption::revision)
+    .def_ro("version", &dp::Encryption::version)
+    .def_ro("permissions", &dp::Encryption::permissions, "/P, the raw signed flag word.")
+    .def_ro("stream_method", &dp::Encryption::stream_method)
+    .def_ro("string_method", &dp::Encryption::string_method)
+    .def_ro("file_method", &dp::Encryption::file_method);
+
+  nb::class_<dp::DocumentInfo> document_info(m, "DocumentInfo");
+  document_info.def_prop_ro("language", &dp::DocumentInfo::language, "The catalog's /Lang, or None.")
+    .def_prop_ro(
+      "xmp",
+      [](const dp::DocumentInfo& i) -> std::optional<view<std::uint8_t>> {
+        auto xmp = i.xmp();
+        if(not xmp) { return std::nullopt; }
+        return column_view(std::move(*xmp));
+      },
+      nb::rv_policy::automatic, "The raw XMP packet as a read-only, contiguous memoryview (B) that retains the info, or None.")
+    .def_prop_ro("marked", &dp::DocumentInfo::marked)
+    .def_prop_ro("pdf_version", &dp::DocumentInfo::pdf_version)
+    .def_prop_ro("extension_level", &dp::DocumentInfo::extension_level)
+    .def_prop_ro("encryption", &dp::DocumentInfo::encryption)
+    .def("page_label", &dp::DocumentInfo::page_label, nb::arg("page"),
+         "The label of the 1-based page; InvalidArgumentError outside 1..page count.")
+    .def_prop_ro("page_layout", &dp::DocumentInfo::page_layout)
+    .def_prop_ro("page_mode", &dp::DocumentInfo::page_mode)
+    .def_prop_ro("viewer_preferences", &dp::DocumentInfo::viewer_preferences, "/ViewerPreferences as JSON text, or None.")
+    .def("outline", [](const dp::DocumentInfo& i) { return outline_table(i.outline()); })
+    .def("info", [](const dp::DocumentInfo& i) { return info_table(i.info()); })
+    .def("named_destinations", [](const dp::DocumentInfo& i) { return named_destination_table(i.named_destinations()); })
+    .def("open_destination", [](const dp::DocumentInfo& i) { return open_destination_table(i.open_destination()); })
+    .def("attachments", [](const dp::DocumentInfo& i) { return attachment_table(i.attachments()); })
+    .def("scripts", [](const dp::DocumentInfo& i) { return script_table(i.scripts()); });
+  handle_idioms(document_info);
+
   // ---- Source ----------------------------------------------------------------
 
   nb::class_<dp::Source> source(m, "Source");
@@ -1077,6 +1177,9 @@ NB_MODULE(_native, m)
     .def("page_count", [](py_parser& p, std::uint64_t doc) {
       return p.call([&](dp::Parser& o) { return o.page_count(dp::DocumentId(doc)); });
     }, nb::arg("doc"))
+    .def("document_info", [](py_parser& p, std::uint64_t doc) {
+      return p.call([&](dp::Parser& o) { return o.document_info(dp::DocumentId(doc)); });
+    }, nb::arg("doc"), "A snapshot of the document's document-level data, built now; it outlives unload and the parser.")
     .def("run", [](py_parser& p, const std::vector<dp::PageRequest>& requests) {
       return new py_run(p.call([&](dp::Parser& o) { return o.run(requests); }), p.m);
     }, nb::arg("requests"), nb::rv_policy::take_ownership,

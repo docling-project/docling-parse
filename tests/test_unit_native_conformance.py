@@ -1,8 +1,8 @@
-"""docling_pdf._native (steps 3c, 4a.3): the conformance rows and the lifetime rules.
+"""docling_pdf._native (steps 3c, 4a.3, 4d.3): the conformance rows and the lifetime rules.
 
-Every row of tests/conformance/slice.tsv runs through the nanobind binding, as
-tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them through C
-and C++ (docs/api/spec.md §10). test_view_after_release is plan §14 3c's exit
+Every row of tests/conformance/slice.tsv and docinfo.tsv runs through the nanobind
+binding, as tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them
+through C and C++ (docs/api/spec.md §10). test_view_after_release is plan §14 3c's exit
 proof: a column read after its page is closed and every other wrapper is gone.
 """
 
@@ -31,6 +31,7 @@ dp.set_log_level(dp.LogLevel.fatal)  # first (L53)
 
 @dataclass
 class Row:
+    tsv: str  # slice or docinfo (4d.3)
     line: int
     file: str
     verb: str
@@ -61,28 +62,31 @@ def _split(f: str) -> list[str]:
 
 
 def _rows() -> list[Row]:
-    rows = []
-    lines = (CONFORMANCE / "slice.tsv").read_text(encoding="utf-8").splitlines()
-    for lineno, line in enumerate(lines, 1):
-        if not line or line.startswith("#"):
-            continue
-        f = line.split("\t")
-        assert len(f) == 5, f"slice.tsv:{lineno}: expected 5 tab-separated fields"
-        tol = _split(f[4])
-        args = _split(f[2])
-        rows.append(
-            Row(
-                lineno,
-                f[0],
-                f[1],
-                [a for a in args if "=" not in a],
-                _split(f[3]),
-                f[3],
-                float(tol[0]) if tol else 0.0,
-                dict(a.split("=", 1) for a in args if "=" in a),
-            )
-        )
-    return rows
+    rows: list[Row | None] = []
+    for tsv in ("slice", "docinfo"):  # docinfo.tsv stays its own file (L91 D1)
+        lines = (CONFORMANCE / f"{tsv}.tsv").read_text(encoding="utf-8").splitlines()
+        rows += [_row(tsv, lineno, line) for lineno, line in enumerate(lines, 1)]
+    return [r for r in rows if r is not None]
+
+
+def _row(tsv: str, lineno: int, line: str) -> Row | None:
+    if not line or line.startswith("#"):
+        return None
+    f = line.split("\t")
+    assert len(f) == 5, f"{tsv}.tsv:{lineno}: expected 5 tab-separated fields"
+    tol = _split(f[4])
+    args = _split(f[2])
+    return Row(
+        tsv,
+        lineno,
+        f[0],
+        f[1],
+        [a for a in args if "=" not in a],
+        _split(f[3]),
+        f[3],
+        float(tol[0]) if tol else 0.0,
+        dict(a.split("=", 1) for a in args if "=" in a),
+    )
 
 
 # The class each category raises (scoping b9); the edit categories raise Error until 4e.
@@ -251,8 +255,9 @@ def _doc(
     renderable: bool = True,
     opts: dict[str, str] | None = None,
     eager: dp.RenderConfig | None = None,
+    password: str | None = None,
 ) -> Doc:
-    source = dp.Source.from_file(path)  # os.PathLike (L62 (d))
+    source = dp.Source.from_file(path, password)  # os.PathLike (L62 (d))
     parser = dp.Parser(threads=threads, max_pending_results=4)
     doc_id = parser.load(source)
     kw = _options(opts or {}, renderable)
@@ -277,6 +282,30 @@ def _table(page: dp.Page, name: str) -> Any:
     if name in KINDS:
         return page.cells(KINDS[name])
     return getattr(page, name)()  # shapes, images, widgets, hyperlinks, timings
+
+
+# The DocumentInfo tables: "doc" in the page column (4d.1, 4d.2).
+INFO_TABLES = {
+    "outline",
+    "info",
+    "named_destinations",
+    "open_destination",
+    "attachments",
+    "scripts",
+}
+
+
+def _other_owner(row: Row) -> bool:
+    """A page table kind with "doc", or a DocumentInfo kind with a page number."""
+    return (row.args[0] == "doc") != (row.args[1] in INFO_TABLES)
+
+
+def _table_of(row: Row, d: "Doc", page: dp.Page | None) -> Any:
+    """The row's table: a page's, or with "doc" the loaded document's DocumentInfo table."""
+    if row.args[0] == "doc":
+        return getattr(d.parser.document_info(d.id), row.args[1])()
+    assert page is not None
+    return _table(page, row.args[1])
 
 
 def _request(
@@ -419,6 +448,25 @@ def _contract_row(row: Row) -> None:
         table = page.cells(KINDS[row.args[1]])
         assert table.column(row.args[2])[0] == pytest.approx(row.expn[0], abs=row.tol)
         assert table.text()[0] == row.exp[1]
+    elif v == "info_after_unload":
+        # document_info while a run is running (b2); its columns and row views outlive the
+        # info, the unload, the run, parser and source (4d.1)
+        run = parser.run([dp.PageRequest.all(doc)])
+        info = parser.document_info(doc)
+        assert info.language == row.exp[2]
+        outline = info.outline()
+        item, page_column = outline[0], outline.page
+        info.close()
+        outline.close()
+        _drain(run, doc)
+        parser.unload(doc)
+        assert _status(lambda: parser.document_info(doc)) == "invalid_argument"
+        for handle in (run, parser, source):
+            handle.close()
+        del info, outline, run, parser, source
+        gc.collect()
+        assert item.title == row.exp[0]
+        assert memoryview(page_column.tobytes()).cast("i")[0] == int(row.exp[1])
     elif v == "page_error":
         # the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
         n = int(row.args[0])
@@ -454,6 +502,7 @@ CONTRACT_VERBS = {
     "unload",
     "view_after_unload",
     "page_error",
+    "info_after_unload",
 }
 
 
@@ -463,6 +512,7 @@ CONTENT_VERBS = {
     "f64",
     "i32",
     "u8",
+    "i64",
     "column",
     "points",
     "intersects",
@@ -472,12 +522,13 @@ CONTENT_VERBS = {
 }
 
 
-def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
-    """The verbs that read one page's content (3b, 4b.1, 4b.2)."""
+def _content_row(row: Row, d: Doc, page: dp.Page | None) -> None:
+    """The verbs that read one page's content (3b, 4b.1, 4b.2), or with "doc" a
+    DocumentInfo table (4d.1, 4d.2)."""
     v, want = row.verb, (row.exp[0] if row.exp else "")
     if v == "text":
         # field `text` unless args[3] names one; row `*` is any row; `-` expects ""
-        table = _table(page, row.args[1])
+        table = _table_of(row, d, page)
         name = row.args[3] if len(row.args) > 3 else "text"
         texts = getattr(table, name)()
         expected = "" if row.exp_raw == "-" else row.exp_raw
@@ -489,6 +540,7 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
             assert texts[i] == expected
             assert getattr(table[i], name) == expected  # the row view
     elif v == "geometry":
+        assert page is not None
         g = page.geometry
         what = row.args[1]
         if what in ("media", "crop", "bleed", "trim", "art"):
@@ -499,15 +551,19 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
         else:
             got = [getattr(g, what)]  # rotation, user_unit
         assert got == pytest.approx(row.expn, abs=row.tol)
-    elif v in ("f64", "i32", "u8"):
-        table = _table(page, row.args[1])
+    elif v in ("f64", "i32", "u8", "i64"):
+        table = _table_of(row, d, page)
         i, name = int(row.args[2]), row.args[3]
         got = table.column(name)[i]
+        assert table.column(name).format == {"f64": "d", "i32": "i", "u8": "B"}.get(
+            v, "q"
+        )
         assert got == pytest.approx(row.expn[0], abs=row.tol if v == "f64" else 0)
         assert getattr(table, name)[i] == got  # the typed property
         assert getattr(table[i], name) == got  # the row view reads the same value
     elif v == "column":
         # a multi-row, non-unit-stride column: zero-copy, strided, read-only
+        assert page is not None
         cells = page.cells(KINDS[row.args[1]])
         col = getattr(cells, row.args[2])
         assert len(col) == len(row.exp) >= 2
@@ -519,14 +575,15 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
             row.expn, abs=row.tol
         )
     elif v == "points":
-        # a SPAN_F64 field of one shape: the table's per-row views and the row view's
-        shapes = page.shapes()
+        # a SPAN_F64 field of one row: the table's per-row views and the row view's;
+        # an expected nan matches a NaN (4d.1)
+        table = _table_of(row, d, page)
         i, name = int(row.args[2]), row.args[3]
-        assert getattr(shapes, name)()[i].tolist() == pytest.approx(
-            row.expn, abs=row.tol
-        )
-        assert getattr(shapes[i], name).tolist() == pytest.approx(row.expn, abs=row.tol)
+        want_points = pytest.approx(row.expn, abs=row.tol, nan_ok=True)
+        assert getattr(table, name)()[i].tolist() == want_points
+        assert getattr(table[i], name).tolist() == want_points
     elif v == "intersects":
+        assert page is not None
         mask = getattr(dp.ContentMask, row.args[1])
         box = dp.Rect(*row.argn[2:6])
         if want.isdigit():
@@ -535,6 +592,7 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
             assert _status(lambda: page.intersects(box, mask)) == want
     elif v == "page_text":
         # read after the run, parser and source are released: the text is the page's
+        assert page is not None
         for handle in (d.run, d.parser, d.source):
             handle.close()
         d.pages.clear()
@@ -552,6 +610,7 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
     elif v in ("shape_lines", "connected_bounds"):
 
         def query() -> dp.BoxTable:
+            assert page is not None
             if v == "shape_lines":
                 return page.shape_lines(
                     horizontal=row.argn[1] != 0,
@@ -636,10 +695,55 @@ def _image_row(row: Row, page: dp.Page) -> None:
         pytest.fail(f"unknown verb {v}")
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda r: f"{r.line}-{r.verb}")
+STATUS_NAMES = {c.name for c in dp.ErrorCategory}
+
+
+def _info_row(row: Row, d: Doc) -> None:
+    """A DocumentInfo scalar (4d.1, 4d.2; the C runner says what the expected tokens are)."""
+    what, want = row.args[0], row.exp[0]
+    if what == "unknown_doc":
+        assert _status(lambda: d.parser.document_info(d.id + 1)) == want
+        return
+    info = d.parser.document_info(d.id)
+    if what == "page_label" and want in STATUS_NAMES:
+        assert _status(lambda: info.page_label(int(row.args[1]))) == want
+        return
+    got: Any = None
+    if what in ("language", "page_layout", "page_mode", "viewer_preferences"):
+        got = getattr(info, what)
+    elif what == "marked":
+        got = str(int(info.marked))
+    elif what == "version":
+        got = f"{info.pdf_version} {info.extension_level}"
+    elif what == "encryption":
+        e = info.encryption
+        methods = (e.stream_method, e.string_method, e.file_method)
+        values = [e.encrypted, e.revision, e.version, e.permissions]
+        got = " ".join(str(int(x)) for x in values + [m.value for m in methods])
+    elif what == "page_label":
+        got = info.page_label(int(row.args[1]))
+    elif what == "xmp":
+        xmp = info.xmp
+        if xmp is not None:
+            assert xmp.readonly and xmp.format == "B" and xmp.c_contiguous
+            got = f"{len(xmp)} {xmp.tobytes()[:4].hex()}"
+    else:
+        pytest.fail(f"unknown info {what}")
+    assert (got if got is not None else "absent") == row.exp_raw
+
+
+@pytest.mark.parametrize(
+    "row",
+    _rows(),
+    ids=lambda r: f"{'' if r.tsv == 'slice' else r.tsv}{r.line}-{r.verb}",
+)
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
+    if v in ("rows", "bad_field") and _other_owner(row):
+        # the typed calls cannot ask for a table kind of the other owner (as C++, spec §10)
+        assert want == "invalid_argument"
+        return
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return
@@ -718,15 +822,19 @@ def test_conformance_row(row: Row) -> None:
         assert parser.page_count(parser.load(source)) == int(row.exp[0])
         return
 
-    # the verbs below read a fully parsed document; view_after_release's is rendered eagerly
+    # the verbs below read a fully parsed document; view_after_release's is rendered eagerly;
+    # `info encryption <password>` loads with the password (4d.2)
+    password = row.args[1] if row.args[:1] == ["encryption"] else "-"
     d = _doc(
         path,
         int(row.args[0]) if v == "run_order" else 2,
         v != "render_unrenderable",
         row.opts,
         dp.RenderConfig(scale=1.0) if v == "view_after_release" else None,
+        None if password == "-" else password,
     )
-    page = d.pages.get(int(row.args[0])) if v != "run_order" and row.args else None
+    on_page = v != "run_order" and row.args and row.args[0].isdigit()
+    page = d.pages.get(int(row.args[0])) if on_page else None
 
     if v == "run_total":
         assert d.total == int(row.exp[0])
@@ -734,17 +842,18 @@ def test_conformance_row(row: Row) -> None:
         assert sorted(d.order) == [
             int(e) for e in row.exp
         ]  # no order is promised (L62)
+    elif v == "info":
+        _info_row(row, d)
     elif v in CONTENT_VERBS:
-        assert page is not None
+        assert page is not None or row.args[0] == "doc"
         _content_row(row, d, page)
     elif v == "rows" and not want.isdigit():
         # the status of opening the table (missing_content)
-        assert page is not None and _status(lambda: _table(page, row.args[1])) == want
+        assert _status(lambda: _table_of(row, d, page)) == want
     elif v == "rows":
-        assert page is not None and len(_table(page, row.args[1])) == int(row.exp[0])
+        assert len(_table_of(row, d, page)) == int(row.exp[0])
     elif v == "bad_field":
-        assert page is not None
-        table = _table(page, row.args[1])
+        table = _table_of(row, d, page)
         assert _status(lambda: table.column(row.args[2])) == want
     elif v in ("render", "pixel", "encoded"):
         assert page is not None
@@ -1009,6 +1118,39 @@ def test_image_views_keep_their_owner_alive() -> None:
     assert len(cut.tobytes()) == 50 * 50 * 4 and cut.shape == (50, 50, 4)
 
 
+def test_info_views_keep_their_owner_alive() -> None:
+    # 4d.3: the XMP bytes, DocumentInfo columns, span views and row views, by the pattern
+    # above: read with tobytes() once the info, its tables and every handle are gone.
+    d = _doc(CONFORMANCE / "docinfo.pdf")
+    info = d.parser.document_info(d.id)
+    outline, attachments = info.outline(), info.attachments()
+    xmp, pages, arguments = info.xmp, outline.page, outline.arguments()
+    item, attachment, sizes = outline[4], attachments[0], attachments.file_size
+    twin = copy.copy(info)
+    info.close()
+    assert info.is_closed and not twin.is_closed
+    with pytest.raises(dp.ClosedError):
+        _ = info.language
+    with pytest.raises(dp.ClosedError):
+        info.outline()
+    twin.close()
+    outline.close()
+    attachments.close()
+    d.parser.unload(d.id)
+    del d, info, twin, outline, attachments
+    gc.collect()
+
+    assert xmp is not None and xmp.tobytes()[:5] == b"<?xpa" and len(xmp) == 342
+    assert list(memoryview(pages.tobytes()).cast("i")) == [2, 1, 0, 0, 1, 2, 1, 0]
+    assert list(memoryview(arguments[6].tobytes()).cast("d")) == [10, 20, 30, 40]
+    assert list(memoryview(sizes.tobytes()).cast("q")) == [11]
+    assert item.title == "Named" and item.kind == dp.DestinationKind.fit_h.value
+    assert attachment.filename == "notes.txt" and attachment.file_size == 11
+    del xmp, pages, arguments, sizes
+    gc.collect()
+    assert item.page == 1 and item.open is True and attachment.mime_type == "text/plain"
+
+
 def _heap_in_use() -> int | None:
     """Bytes the C heap has handed out (macOS, glibc >= 2.33), else None."""
     import ctypes
@@ -1091,7 +1233,12 @@ def test_copy_rules() -> None:
         .pages[1]
         .encoded_image(0)
     )
+    docinfo = _doc(CONFORMANCE / "docinfo.pdf")
+    info = docinfo.parser.document_info(docinfo.id)
     for obj in (
+        info,
+        info.outline(),
+        info.outline()[0],
         d.source,
         page,
         words,
@@ -1118,7 +1265,7 @@ def test_copy_rules() -> None:
             copy.copy(move_only)
         with pytest.raises(TypeError):
             copy.deepcopy(move_only)
-    for unpicklable in (d.source, page, words, image, encoded, d.parser):
+    for unpicklable in (d.source, page, words, image, encoded, info, d.parser):
         with pytest.raises(TypeError):
             pickle.dumps(unpicklable)
     with pytest.raises(TypeError):

@@ -93,6 +93,38 @@ class ColorModel(enum.Enum):
 
     other = 5
 
+class DestinationKind(enum.Enum):
+    none = 0
+
+    xyz = 1
+
+    fit = 2
+
+    fit_h = 3
+
+    fit_v = 4
+
+    fit_r = 5
+
+    fit_b = 6
+
+    fit_bh = 7
+
+    fit_bv = 8
+
+    unknown = 9
+
+class EncryptionMethod(enum.Enum):
+    none = 0
+
+    rc4 = 1
+
+    aes = 2
+
+    aesv3 = 3
+
+    unknown = 4
+
 class Error(RuntimeError):
     """A docling-pdf error: str(e) is the message."""
 
@@ -790,6 +822,384 @@ class BoxTable(Table):
     @property
     def y1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
 
+class OutlineTable(Table):
+    def __copy__(self) -> OutlineTable: ...
+
+    def __deepcopy__(self, memo: object) -> OutlineTable: ...
+
+    def __getitem__(self, i: int) -> OutlineItem: ...
+
+    def __iter__(self) -> Iterator[OutlineItem]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    def title(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    @property
+    def level(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def has_page(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def kind(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def has_point(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def x(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def y(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page_width(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page_height(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    def arguments(self) -> list[Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]]:
+        """One read-only memoryview per row, sharing one owner."""
+
+    def url(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    @property
+    def open(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def object(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+class OutlineItem:
+    def __copy__(self) -> OutlineItem: ...
+
+    def __deepcopy__(self, memo: object) -> OutlineItem: ...
+
+    @property
+    def title(self) -> str: ...
+
+    @property
+    def level(self) -> int: ...
+
+    @property
+    def has_page(self) -> bool: ...
+
+    @property
+    def page(self) -> int: ...
+
+    @property
+    def kind(self) -> int: ...
+
+    @property
+    def has_point(self) -> bool: ...
+
+    @property
+    def x(self) -> float: ...
+
+    @property
+    def y(self) -> float: ...
+
+    @property
+    def page_width(self) -> float: ...
+
+    @property
+    def page_height(self) -> float: ...
+
+    @property
+    def arguments(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def url(self) -> str: ...
+
+    @property
+    def open(self) -> bool: ...
+
+    @property
+    def object(self) -> int: ...
+
+class InfoTable(Table):
+    def __copy__(self) -> InfoTable: ...
+
+    def __deepcopy__(self, memo: object) -> InfoTable: ...
+
+    def __getitem__(self, i: int) -> InfoEntry: ...
+
+    def __iter__(self) -> Iterator[InfoEntry]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    def key(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def value(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+class InfoEntry:
+    def __copy__(self) -> InfoEntry: ...
+
+    def __deepcopy__(self, memo: object) -> InfoEntry: ...
+
+    @property
+    def key(self) -> str: ...
+
+    @property
+    def value(self) -> str: ...
+
+class NamedDestinationTable(Table):
+    def __copy__(self) -> NamedDestinationTable: ...
+
+    def __deepcopy__(self, memo: object) -> NamedDestinationTable: ...
+
+    def __getitem__(self, i: int) -> NamedDestination: ...
+
+    def __iter__(self) -> Iterator[NamedDestination]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    def name(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    @property
+    def has_page(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def kind(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def has_point(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def x(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def y(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page_width(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page_height(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    def arguments(self) -> list[Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]]:
+        """One read-only memoryview per row, sharing one owner."""
+
+class NamedDestination:
+    def __copy__(self) -> NamedDestination: ...
+
+    def __deepcopy__(self, memo: object) -> NamedDestination: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def has_page(self) -> bool: ...
+
+    @property
+    def page(self) -> int: ...
+
+    @property
+    def kind(self) -> int: ...
+
+    @property
+    def has_point(self) -> bool: ...
+
+    @property
+    def x(self) -> float: ...
+
+    @property
+    def y(self) -> float: ...
+
+    @property
+    def page_width(self) -> float: ...
+
+    @property
+    def page_height(self) -> float: ...
+
+    @property
+    def arguments(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+class OpenDestinationTable(Table):
+    def __copy__(self) -> OpenDestinationTable: ...
+
+    def __deepcopy__(self, memo: object) -> OpenDestinationTable: ...
+
+    def __getitem__(self, i: int) -> OpenDestination: ...
+
+    def __iter__(self) -> Iterator[OpenDestination]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    @property
+    def has_page(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def kind(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def has_point(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def x(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def y(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page_width(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def page_height(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    def arguments(self) -> list[Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]]:
+        """One read-only memoryview per row, sharing one owner."""
+
+class OpenDestination:
+    def __copy__(self) -> OpenDestination: ...
+
+    def __deepcopy__(self, memo: object) -> OpenDestination: ...
+
+    @property
+    def has_page(self) -> bool: ...
+
+    @property
+    def page(self) -> int: ...
+
+    @property
+    def kind(self) -> int: ...
+
+    @property
+    def has_point(self) -> bool: ...
+
+    @property
+    def x(self) -> float: ...
+
+    @property
+    def y(self) -> float: ...
+
+    @property
+    def page_width(self) -> float: ...
+
+    @property
+    def page_height(self) -> float: ...
+
+    @property
+    def arguments(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+class AttachmentTable(Table):
+    def __copy__(self) -> AttachmentTable: ...
+
+    def __deepcopy__(self, memo: object) -> AttachmentTable: ...
+
+    def __getitem__(self, i: int) -> Attachment: ...
+
+    def __iter__(self) -> Iterator[Attachment]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    def name(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def filename(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def description(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def mime_type(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def creation_date(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def modification_date(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    @property
+    def file_size(self) -> Annotated[memoryview, dict(dtype='int64', shape=(None,), device='cpu', writable=False)]: ...
+
+class Attachment:
+    def __copy__(self) -> Attachment: ...
+
+    def __deepcopy__(self, memo: object) -> Attachment: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def filename(self) -> str: ...
+
+    @property
+    def description(self) -> str: ...
+
+    @property
+    def mime_type(self) -> str: ...
+
+    @property
+    def creation_date(self) -> str: ...
+
+    @property
+    def modification_date(self) -> str: ...
+
+    @property
+    def file_size(self) -> int: ...
+
+class ScriptTable(Table):
+    def __copy__(self) -> ScriptTable: ...
+
+    def __deepcopy__(self, memo: object) -> ScriptTable: ...
+
+    def __getitem__(self, i: int) -> Script: ...
+
+    def __iter__(self) -> Iterator[Script]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    def name(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    def script(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+class Script:
+    def __copy__(self) -> Script: ...
+
+    def __deepcopy__(self, memo: object) -> Script: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def script(self) -> str: ...
+
 class Image:
     @property
     def width(self) -> int: ...
@@ -1081,6 +1491,93 @@ class Page:
 
     def __deepcopy__(self, memo: object) -> Page: ...
 
+class Encryption:
+    @property
+    def encrypted(self) -> bool: ...
+
+    @property
+    def revision(self) -> int: ...
+
+    @property
+    def version(self) -> int: ...
+
+    @property
+    def permissions(self) -> int:
+        """/P, the raw signed flag word."""
+
+    @property
+    def stream_method(self) -> EncryptionMethod: ...
+
+    @property
+    def string_method(self) -> EncryptionMethod: ...
+
+    @property
+    def file_method(self) -> EncryptionMethod: ...
+
+class DocumentInfo:
+    @property
+    def language(self) -> str | None:
+        """The catalog's /Lang, or None."""
+
+    @property
+    def xmp(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)] | None:
+        """
+        The raw XMP packet as a read-only, contiguous memoryview (B) that retains the info, or None.
+        """
+
+    @property
+    def marked(self) -> bool: ...
+
+    @property
+    def pdf_version(self) -> str: ...
+
+    @property
+    def extension_level(self) -> int: ...
+
+    @property
+    def encryption(self) -> Encryption: ...
+
+    def page_label(self, page: int) -> str:
+        """
+        The label of the 1-based page; InvalidArgumentError outside 1..page count.
+        """
+
+    @property
+    def page_layout(self) -> str | None: ...
+
+    @property
+    def page_mode(self) -> str | None: ...
+
+    @property
+    def viewer_preferences(self) -> str | None:
+        """/ViewerPreferences as JSON text, or None."""
+
+    def outline(self) -> OutlineTable: ...
+
+    def info(self) -> InfoTable: ...
+
+    def named_destinations(self) -> NamedDestinationTable: ...
+
+    def open_destination(self) -> OpenDestinationTable: ...
+
+    def attachments(self) -> AttachmentTable: ...
+
+    def scripts(self) -> ScriptTable: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    @property
+    def is_closed(self) -> bool: ...
+
+    def __enter__(self) -> DocumentInfo: ...
+
+    def __exit__(self, *args) -> None: ...
+
+    def __copy__(self) -> DocumentInfo: ...
+
+    def __deepcopy__(self, memo: object) -> DocumentInfo: ...
+
 class Source:
     @staticmethod
     def from_file(utf8_path: str | os.PathLike, password: str | None = None) -> Source:
@@ -1189,6 +1686,11 @@ class Parser:
         """
 
     def page_count(self, doc: int) -> int: ...
+
+    def document_info(self, doc: int) -> DocumentInfo:
+        """
+        A snapshot of the document's document-level data, built now; it outlives unload and the parser.
+        """
 
     def run(self, requests: Sequence[PageRequest]) -> Run:
         """
