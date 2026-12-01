@@ -9,7 +9,8 @@ options in C and C++, 4b.3 all of it in Python, 4b.4 in Rust, 4c.1 the render co
 eager render in C and C++, 4c.2 the encoded images in C and C++, 4c.3 both in Python, 4c.4 both in Rust, 4d.1 the
 `DocumentInfo` handle with its parser sections (language, XMP, `marked`, outline) in C and C++ (§5.1, §8.7), 4d.2 its
 editor-read sections (version, encryption, page labels, viewer settings, the info dictionary, named and open
-destinations, attachments, scripts) in C and C++ (§5.1, §8.8–§8.12), 4d.3 all of `DocumentInfo` in Python; §11
+destinations, attachments, scripts) in C and C++ (§5.1, §8.8–§8.12), 4d.3 all of `DocumentInfo` in Python, 4d.4 in
+Rust; §11
 lists what is not specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
@@ -321,19 +322,19 @@ published until 5c). `docling-pdf-sys` holds the committed bindgen output of `do
 set (a build error names it); it exports the directory through `links`, and the safe crate adds it as an rpath for
 its own tests (macOS, Linux). `docling-pdf` is the safe crate:
 
-- **Handles.** `Clone` = retain, `Drop` = release, on `Source`, `Page`, the tables, `Image` and `EncodedImage`
-  (a clone of a page is the same page). `Parser` and `Run` are not `Clone`. There is no `close()`: ownership
+- **Handles.** `Clone` = retain, `Drop` = release, on `Source`, `Page`, the tables, `Image`, `EncodedImage` and
+  `DocumentInfo` (a clone of a page is the same page). `Parser` and `Run` are not `Clone`. There is no `close()`: ownership
   makes a closed handle unrepresentable, so `CLOSED` never occurs.
 - **Errors.** Every fallible call returns `Result<T, Error>`; `Error { kind: ErrorKind, message: String,
   page_number: Option<i32>, password_supplied: Option<bool> }` implements `std::error::Error`. One type with a `kind`
   enum stands for C++'s and Python's per-category types (the Rust idiom). `password_supplied` is set on `Password`
   errors only. A `LogLevel` cannot hold an unknown level, so `set_log_level` never returns `InvalidArgument`.
-- **Views.** `Column<T>` (`T` = `f64`, `i32`, `u8`), `TextColumn` (rows `Result<&str>`, UTF-8 checked) and
+- **Views.** `Column<T>` (`T` = `f64`, `i32`, `u8`, `i64`), `TextColumn` (rows `Result<&str>`, UTF-8 checked) and
   `SpanColumn` (rows `&[f64]`) **retain their table**, so a column stays valid after every other handle is gone. A
   scalar column has `len()`, `stride()` (bytes), `get(i) -> Option<T>` (a copy), `iter()` (stride-aware) and
   `as_slice() -> Option<&[T]>`, which is `Some` only when the column is contiguous (the cell columns are strided).
-  Image pixels and encoded-image bytes are `&[u8]`. A slice, a `&str` row, the pixels and the bytes borrow from
-  the column or image, so
+  Image pixels, encoded-image bytes and the XMP packet are `&[u8]`. A slice, a `&str` row, the pixels and the bytes borrow from
+  the column, image or document info, so
   `page.cells(CellKind::WordCells)?.r_x0()?.as_slice()` kept beyond its statement does not compile (`compile_fail`
   doctests): keep the column first.
 - **Run.** `impl Iterator for Run` by `&mut` (one consumer, L62 (b)) with `Item = Result<PageResult, Error>`: a
@@ -343,7 +344,8 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   `cancel_document()` may be called from any thread, also while another thread waits in `next`. Dropping a `Run`
   cancels it, so a run ends with its consumer even when a `Canceller` outlives it.
 - **Threads.** `Source`, `Page`, the tables (`CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`,
-  `TimingTable`, `BoxTable`), the columns, `Image`, `EncodedImage` and `Canceller` are `Send + Sync`; `Page` is
+  `TimingTable`, `BoxTable`, and the six DocumentInfo tables), the columns, `Image`, `EncodedImage`, `DocumentInfo`
+  and `Canceller` are `Send + Sync`; a `DocumentInfo` and its tables are immutable once built (§1.4); `Page` is
   `Sync` because every page call reads the finished page and builds its result in a new handle (§1.4: renders,
   text, tables and queries certified in 4c.1, encoded images in 4c.4). `Parser` and `Run` are `Send` only. A
   parser and its runs share one lock around their C calls, so the rule of §1.4 holds even when a run is consumed on
@@ -399,7 +401,7 @@ The password is passed to the PDF reader unchanged.
 | `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | `DocumentId load(const Source&)` (a password error is a `PasswordError` with `password_supplied()`) | `load(source: Source) -> int` | `load(&self, &Source) -> Result<DocumentId>`; `DocumentId(pub u64)` | returns the document id; allowed before and between runs | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (while a run is running) |
 | `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | `int page_count(DocumentId)` | `page_count(doc: int) -> int` | `page_count(&self, DocumentId) -> Result<i32>` | | `INVALID_ARGUMENT` (unknown doc) |
 | `dpdf_parser_unload(dpdf_parser_t*, uint64_t doc, err)` | `void unload(DocumentId)` | `unload(doc: int)` | `unload(&self, DocumentId) -> Result<()>` | frees the document's parsed structure; pages already returned stay valid | `INVALID_ARGUMENT` (unknown doc; while pages of a run are outstanding: cancel first, or read the run to its end) |
-| `dpdf_parser_document_info(const dpdf_parser_t*, uint64_t doc, dpdf_document_info_t** out, err)` | `DocumentInfo document_info(DocumentId) const` | `document_info(doc: int) -> DocumentInfo` | 4d.4 | a snapshot of the document's document-level data (§5.1), built now; allowed whenever the document is loaded: before, between and during runs, from any thread (§1.4) | `INVALID_ARGUMENT` (NULL; unknown doc) |
+| `dpdf_parser_document_info(const dpdf_parser_t*, uint64_t doc, dpdf_document_info_t** out, err)` | `DocumentInfo document_info(DocumentId) const` | `document_info(doc: int) -> DocumentInfo` | `document_info(&self, DocumentId) -> Result<DocumentInfo>` (takes the parser's call lock, as `page_count`: it waits while another thread is inside the run's `next`) | a snapshot of the document's document-level data (§5.1), built now; allowed whenever the document is loaded: before, between and during runs, from any thread (§1.4) | `INVALID_ARGUMENT` (NULL; unknown doc) |
 | `dpdf_parser_retain` / `dpdf_parser_release` | destructor, `close()` | `close()`, `with`; `copy` raises `TypeError` | `Drop` | | The last release stops and joins the workers. A run retains its parser, so a parser released while its run lives goes with the run's last release. |
 
 ### 5.1 Document info
@@ -415,23 +417,23 @@ walk's destination record (§8.7: 1-based pages, b5's integer-page rule). Their 
 name may hold any bytes); on valid input it is the editor's text unchanged. A section whose reader fails is left
 empty and a WARNING is logged, as the legacy `get_annotations()` leaves it (one reader gives version, `/Info`, XMP and
 encryption, so they fail together). Each call builds a new snapshot; nothing is cached. The structure tree follows in
-4d.S (Q18), Rust in 4d.4.
+4d.S (Q18).
 There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` table (§8.4).
 
 | C | C++ (`DocumentInfo`) | Python | Rust | Returns | Errors |
 |---|---|---|---|---|---|
-| `dpdf_document_info_language(const dpdf_document_info_t*, bool* has_language, dpdf_span_t* language)` | `std::optional<std::string> language()` (a copy) | `language: str \| None` | 4d.4 | the catalog's `/Lang` as UTF-8 (fixed into valid UTF-8, as legacy); `has_language` false and `{NULL, 0}` when there is none (an empty `/Lang ()` is present and empty) | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_xmp(const dpdf_document_info_t*, bool* has_xmp, const uint8_t** data, size_t* size)` | `std::optional<Column<std::uint8_t>> xmp()` (contiguous, retains the info) | `xmp: memoryview \| None` (`B`, contiguous, retains the info) | 4d.4 | the XMP packet: the `/Metadata` stream's bytes with its filters undone, otherwise as stored (L87; not the legacy `meta_xml`, which deletes line breaks and collapses spaces, B41); no text decoding (4f); `has_xmp` false and `NULL, 0` when the catalog has no `/Metadata` stream | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_marked(const dpdf_document_info_t*, bool* marked)` | `bool marked()` | `marked: bool` | 4d.4 | `/MarkInfo /Marked` of a document that has a structure tree (`/StructTreeRoot`), as the legacy `structure.marked`; false without a structure tree | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_version(const dpdf_document_info_t*, dpdf_span_t* pdf_version, int32_t* extension_level)` | `std::string pdf_version()`, `int extension_level()` | `pdf_version: str`, `extension_level: int` | 4d.4 | the header's version (`"1.7"`, as qpdf reads it) and the Adobe extension level (0 when none) | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_encryption(const dpdf_document_info_t*, bool* encrypted, int32_t* revision, int32_t* version, int32_t* permissions, int32_t* stream_method, int32_t* string_method, int32_t* file_method)` | `Encryption encryption()`: `bool encrypted`, `std::int32_t revision`, `version`, `permissions`, `EncryptionMethod stream_method`, `string_method`, `file_method` | `encryption: Encryption` (a value with the C++ fields) | 4d.4 | the `/Encrypt` parameters as stored (b9): `/R`, `/V`, the raw signed `/P` (ISO 32000-1 table 22: bit 3 print, 4 modify, 5 copy, 6 annotate, 9 fill forms, 10 extract for accessibility, 11 assemble, 12 high-quality print; nothing enforces them; their names are 4f's) and the methods below; all 0 and `NONE` when the document is not encrypted. qpdf reports the methods only for `/V` 4 and 5 (crypt filters): an RC4 document with `/V` 1 or 2 has `NONE` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_page_label(const dpdf_document_info_t*, int32_t page, dpdf_span_t* label, err)` | `std::string page_label(int page)` (a copy) | `page_label(page: int) -> str` | 4d.4 | the label of the **1-based** page as a viewer shows it (prefix and number in the range's style); `"1"`, `"2"`, … without `/PageLabels`. No list by position (b7) | `INVALID_ARGUMENT` (NULL; `page` outside `1..page count`) |
-| `dpdf_document_info_page_layout(const dpdf_document_info_t*, bool* has_layout, dpdf_span_t* layout)`, `dpdf_document_info_page_mode(…, bool* has_mode, dpdf_span_t* mode)` | `std::optional<std::string> page_layout()`, `page_mode()` | `page_layout`, `page_mode: str \| None` | 4d.4 | the catalog's `/PageLayout`, `/PageMode` name with its slash (`/TwoColumnLeft`, `/UseOutlines`), as the legacy editor; `has_*` false (`{NULL, 0}`) when the entry is missing or not a name | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_viewer_preferences(const dpdf_document_info_t*, bool* has_preferences, dpdf_span_t* json)` | `std::optional<std::string> viewer_preferences()` | `viewer_preferences: str \| None` | 4d.4 | `/ViewerPreferences` as compact JSON text (b10): the legacy editor's bounded view (three levels deep, cycles cut, names keep their slash, keys sorted, `{"/Direction":"/R2L","/HideToolbar":true}`); `has_preferences` false when it is not a dictionary | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_table(const dpdf_document_info_t*, int32_t kind, dpdf_table_t** out, err)` | `OutlineTable outline()`, `InfoTable info()`, `NamedDestinationTable named_destinations()`, `OpenDestinationTable open_destination()`, `AttachmentTable attachments()`, `ScriptTable scripts()` | `outline()`, `info()`, `named_destinations()`, `open_destination()`, `attachments()`, `scripts()`, the C++ names | 4d.4 | a DocumentInfo table: `DPDF_TABLE_OUTLINE 9` (§8.7), `INFO 10` (§8.8), `NAMED_DESTINATIONS 11` (§8.9), `OPEN_DESTINATION 12` (§8.10), `ATTACHMENTS 13` (§8.11), `SCRIPTS 14` (§8.12); the table retains the info | `INVALID_ARGUMENT` (NULL; a page table kind 1–8 or an unknown kind). `dpdf_page_table` refuses the DocumentInfo kinds in the same way |
-| `dpdf_document_info_retain` / `dpdf_document_info_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | 4d.4 | | |
+| `dpdf_document_info_language(const dpdf_document_info_t*, bool* has_language, dpdf_span_t* language)` | `std::optional<std::string> language()` (a copy) | `language: str \| None` | `language(&self) -> Option<String>` (a copy) | the catalog's `/Lang` as UTF-8 (fixed into valid UTF-8, as legacy); `has_language` false and `{NULL, 0}` when there is none (an empty `/Lang ()` is present and empty) | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_xmp(const dpdf_document_info_t*, bool* has_xmp, const uint8_t** data, size_t* size)` | `std::optional<Column<std::uint8_t>> xmp()` (contiguous, retains the info) | `xmp: memoryview \| None` (`B`, contiguous, retains the info) | `xmp(&self) -> Option<&[u8]>` (borrowed from the info) | the XMP packet: the `/Metadata` stream's bytes with its filters undone, otherwise as stored (L87; not the legacy `meta_xml`, which deletes line breaks and collapses spaces, B41); no text decoding (4f); `has_xmp` false and `NULL, 0` when the catalog has no `/Metadata` stream | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_marked(const dpdf_document_info_t*, bool* marked)` | `bool marked()` | `marked: bool` | `marked(&self) -> bool` | `/MarkInfo /Marked` of a document that has a structure tree (`/StructTreeRoot`), as the legacy `structure.marked`; false without a structure tree | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_version(const dpdf_document_info_t*, dpdf_span_t* pdf_version, int32_t* extension_level)` | `std::string pdf_version()`, `int extension_level()` | `pdf_version: str`, `extension_level: int` | `pdf_version(&self) -> String`, `extension_level(&self) -> i32` | the header's version (`"1.7"`, as qpdf reads it) and the Adobe extension level (0 when none) | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_encryption(const dpdf_document_info_t*, bool* encrypted, int32_t* revision, int32_t* version, int32_t* permissions, int32_t* stream_method, int32_t* string_method, int32_t* file_method)` | `Encryption encryption()`: `bool encrypted`, `std::int32_t revision`, `version`, `permissions`, `EncryptionMethod stream_method`, `string_method`, `file_method` | `encryption: Encryption` (a value with the C++ fields) | `encryption(&self) -> Encryption` (a `Copy` struct with the C++ fields as `pub` fields; `EncryptionMethod::{None, Rc4, Aes, Aesv3, Unknown}`) | the `/Encrypt` parameters as stored (b9): `/R`, `/V`, the raw signed `/P` (ISO 32000-1 table 22: bit 3 print, 4 modify, 5 copy, 6 annotate, 9 fill forms, 10 extract for accessibility, 11 assemble, 12 high-quality print; nothing enforces them; their names are 4f's) and the methods below; all 0 and `NONE` when the document is not encrypted. qpdf reports the methods only for `/V` 4 and 5 (crypt filters): an RC4 document with `/V` 1 or 2 has `NONE` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_page_label(const dpdf_document_info_t*, int32_t page, dpdf_span_t* label, err)` | `std::string page_label(int page)` (a copy) | `page_label(page: int) -> str` | `page_label(&self, page: i32) -> Result<String>` | the label of the **1-based** page as a viewer shows it (prefix and number in the range's style); `"1"`, `"2"`, … without `/PageLabels`. No list by position (b7) | `INVALID_ARGUMENT` (NULL; `page` outside `1..page count`) |
+| `dpdf_document_info_page_layout(const dpdf_document_info_t*, bool* has_layout, dpdf_span_t* layout)`, `dpdf_document_info_page_mode(…, bool* has_mode, dpdf_span_t* mode)` | `std::optional<std::string> page_layout()`, `page_mode()` | `page_layout`, `page_mode: str \| None` | `page_layout(&self)`, `page_mode(&self) -> Option<String>` | the catalog's `/PageLayout`, `/PageMode` name with its slash (`/TwoColumnLeft`, `/UseOutlines`), as the legacy editor; `has_*` false (`{NULL, 0}`) when the entry is missing or not a name | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_viewer_preferences(const dpdf_document_info_t*, bool* has_preferences, dpdf_span_t* json)` | `std::optional<std::string> viewer_preferences()` | `viewer_preferences: str \| None` | `viewer_preferences(&self) -> Option<String>` | `/ViewerPreferences` as compact JSON text (b10): the legacy editor's bounded view (three levels deep, cycles cut, names keep their slash, keys sorted, `{"/Direction":"/R2L","/HideToolbar":true}`); `has_preferences` false when it is not a dictionary | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_table(const dpdf_document_info_t*, int32_t kind, dpdf_table_t** out, err)` | `OutlineTable outline()`, `InfoTable info()`, `NamedDestinationTable named_destinations()`, `OpenDestinationTable open_destination()`, `AttachmentTable attachments()`, `ScriptTable scripts()` | `outline()`, `info()`, `named_destinations()`, `open_destination()`, `attachments()`, `scripts()`, the C++ names | the C++ names, `-> Result<OutlineTable>` … `Result<ScriptTable>` | a DocumentInfo table: `DPDF_TABLE_OUTLINE 9` (§8.7), `INFO 10` (§8.8), `NAMED_DESTINATIONS 11` (§8.9), `OPEN_DESTINATION 12` (§8.10), `ATTACHMENTS 13` (§8.11), `SCRIPTS 14` (§8.12); the table retains the info | `INVALID_ARGUMENT` (NULL; a page table kind 1–8 or an unknown kind). `dpdf_page_table` refuses the DocumentInfo kinds in the same way |
+| `dpdf_document_info_retain` / `dpdf_document_info_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` (`Clone + Send + Sync`) | | |
 
-| Method (`DPDF_CRYPT_…`, C++ `EncryptionMethod::…`) | Code |
+| Method (`DPDF_CRYPT_…`, C++ `EncryptionMethod::…`, Rust `EncryptionMethod::Rc4` …) | Code |
 |---|---:|
 | `NONE` (`none`) | 0 |
 | `RC4` (`rc4`) | 1 |
@@ -596,10 +598,10 @@ copied.
 | `DPDF_DTYPE_SPAN_F64` | 5 | `dpdf_span_t` over `double`s |
 | `DPDF_DTYPE_I64` | 6 | `int64_t` (4d.2, b11: a byte count) |
 
-| C | C++ (`Table` and its kinds) | Python (`Table` and its kinds, as C++) | Rust (`CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`, `TimingTable`, `BoxTable`) | Errors |
+| C | C++ (`Table` and its kinds) | Python (`Table` and its kinds, as C++) | Rust (`CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`, `TimingTable`, `BoxTable`; `OutlineTable`, `InfoTable`, `NamedDestinationTable`, `OpenDestinationTable`, `AttachmentTable`, `ScriptTable`) | Errors |
 |---|---|---|---|---|
 | `dpdf_table_row_count(const dpdf_table_t*, int64_t* rows)` | `std::size_t size()` | `len(t)` | `len(&self) -> usize` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_table_column(const dpdf_table_t*, const char* field, dpdf_column_t* out, err)` | `template<T> Column<T> column(const std::string& field)`; the typed accessors below, one per field, named as the field | `column(field: str) -> memoryview` (scalar fields); the typed properties below | `column::<T>(&self, field: &str) -> Result<Column<T>>` (`T` = `f64`, `i32`, `u8`; also `InvalidArgument` when `T` does not match), `text_column(&self, field) -> Result<TextColumn>` (SPAN_UTF8), `span_column(&self, field) -> Result<SpanColumn>` (SPAN_F64); the typed accessors below | `INVALID_ARGUMENT` (unknown field for the kind; C++ also: `T` does not match the dtype) |
+| `dpdf_table_column(const dpdf_table_t*, const char* field, dpdf_column_t* out, err)` | `template<T> Column<T> column(const std::string& field)`; the typed accessors below, one per field, named as the field | `column(field: str) -> memoryview` (scalar fields); the typed properties below | `column::<T>(&self, field: &str) -> Result<Column<T>>` (`T` = `f64`, `i32`, `u8`, `i64`; also `InvalidArgument` when `T` does not match), `text_column(&self, field) -> Result<TextColumn>` (SPAN_UTF8), `span_column(&self, field) -> Result<SpanColumn>` (SPAN_F64); the typed accessors below | `INVALID_ARGUMENT` (unknown field for the kind; C++ also: `T` does not match the dtype) |
 | `dpdf_table_retain` / `dpdf_table_release` | copy / destructor, `close()`; every view retains its table | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop`; every column retains its table | |
 
 ### 8.1 Cells (`CHAR_CELLS`, `WORD_CELLS`, `LINE_CELLS`)
@@ -691,20 +693,20 @@ and `arguments` come from the destination array whenever the item has one (`NONE
 destination, a URI or remote action). The other fields need a page: when the array names no page of this document
 (an object outside the page tree, an index past the last page), `has_page` is 0 and they are 0.
 
-| Field | dtype | C++ (`OutlineTable`) | Python (`OutlineTable`; row view `OutlineItem`) | Rust | Meaning | Since |
+| Field | dtype | C++ (`OutlineTable`) | Python (`OutlineTable`; row view `OutlineItem`) | Rust (`OutlineTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `title` | SPAN_UTF8 | `TextColumn title()` | `title() -> list[str]`; `OutlineItem.title`: `str` | 4d.4 | `/Title`, fixed into valid UTF-8 | 4d.1 |
-| `level` | I32 | `Column<std::int32_t> level()` | `level`: `memoryview` (`i`); `OutlineItem.level`: `int` | 4d.4 | the depth: 0 for a top-level item | 4d.1 |
-| `has_page`, `page` | U8, I32 | `Column<std::uint8_t> has_page()`, `Column<std::int32_t> page()` | `has_page`: `memoryview` (`B`), `page`: `memoryview` (`i`); `OutlineItem.has_page`: `bool`, `OutlineItem.page`: `int` | 4d.4 | 1 and the **1-based** target page when the destination resolves to a page of this document (0 and 0 otherwise) | 4d.1 |
-| `kind` | I32 | `Column<std::int32_t> kind()` (values of `DestinationKind`) | `kind`: `memoryview` (`i`); `OutlineItem.kind`: `int` | 4d.4 | how the destination positions the page, below; `NONE` without a destination array | 4d.1 |
-| `has_point`, `x`, `y` | U8, F64 | `Column<std::uint8_t> has_point()`, `Column<double> x()`, `y()` | `has_point`: `memoryview` (`B`), `x`, `y`: `memoryview` (`d`); `OutlineItem.has_point`: `bool`, `OutlineItem.x`, `OutlineItem.y`: `float` | 4d.4 | 1 when the destination gives a vertical position (`XYZ`, `FIT_H`, `FIT_BH`, `FIT_R` with a number there); then its point as the legacy parser's `destination.point`: PDF user space turned by the target page's `/Rotate` as its cells are (bottom-left origin); a missing left is the media box's left edge. 0 otherwise. Docling's top-left `y` is `page_height − y` | 4d.1 |
-| `page_width`, `page_height` | F64 | `Column<double> page_width()`, `page_height()` | `page_width`: `memoryview` (`d`), `page_height`: `memoryview` (`d`); `OutlineItem.page_width`: `float`, `OutlineItem.page_height`: `float` | 4d.4 | the target page's crop box size after `/Rotate` (the legacy `page_size`) | 4d.1 |
-| `arguments` | SPAN_F64 | `SpanColumn<double> arguments()` | `arguments() -> list[memoryview]`; `OutlineItem.arguments`: `memoryview` | 4d.4 | the destination array after the kind, as stored (`[page /XYZ left top zoom]`: left, top, zoom), in PDF user space; NaN for `null` or another non-number | 4d.1 |
-| `url` | SPAN_UTF8 | `TextColumn url()` | `url() -> list[str]`; `OutlineItem.url`: `str` | 4d.4 | the `/URI` of the item's URI action; empty when none | 4d.1 |
-| `open` | U8 | `Column<std::uint8_t> open()` | `open`: `memoryview` (`B`); `OutlineItem.open`: `bool` | 4d.4 | 1 when the item shows its children (`/Count` > 0, or no `/Count`), 0 when closed (`/Count` < 0), as the legacy editor reads it | 4d.1 |
-| `object` | I32 | `Column<std::int32_t> object()` | `object`: `memoryview` (`i`); `OutlineItem.object`: `int` | 4d.4 | the item dictionary's object number (the legacy editor's `id`) | 4d.1 |
+| `title` | SPAN_UTF8 | `TextColumn title()` | `title() -> list[str]`; `OutlineItem.title`: `str` | `title() -> Result<TextColumn>` | `/Title`, fixed into valid UTF-8 | 4d.1 |
+| `level` | I32 | `Column<std::int32_t> level()` | `level`: `memoryview` (`i`); `OutlineItem.level`: `int` | `level() -> Result<Column<i32>>` | the depth: 0 for a top-level item | 4d.1 |
+| `has_page`, `page` | U8, I32 | `Column<std::uint8_t> has_page()`, `Column<std::int32_t> page()` | `has_page`: `memoryview` (`B`), `page`: `memoryview` (`i`); `OutlineItem.has_page`: `bool`, `OutlineItem.page`: `int` | `has_page() -> Result<Column<u8>>`, `page() -> Result<Column<i32>>` | 1 and the **1-based** target page when the destination resolves to a page of this document (0 and 0 otherwise) | 4d.1 |
+| `kind` | I32 | `Column<std::int32_t> kind()` (values of `DestinationKind`) | `kind`: `memoryview` (`i`); `OutlineItem.kind`: `int` | `kind() -> Result<Column<i32>>` | how the destination positions the page, below; `NONE` without a destination array | 4d.1 |
+| `has_point`, `x`, `y` | U8, F64 | `Column<std::uint8_t> has_point()`, `Column<double> x()`, `y()` | `has_point`: `memoryview` (`B`), `x`, `y`: `memoryview` (`d`); `OutlineItem.has_point`: `bool`, `OutlineItem.x`, `OutlineItem.y`: `float` | `has_point() -> Result<Column<u8>>`, `x() -> Result<Column<f64>>`, `y() -> Result<Column<f64>>` | 1 when the destination gives a vertical position (`XYZ`, `FIT_H`, `FIT_BH`, `FIT_R` with a number there); then its point as the legacy parser's `destination.point`: PDF user space turned by the target page's `/Rotate` as its cells are (bottom-left origin); a missing left is the media box's left edge. 0 otherwise. Docling's top-left `y` is `page_height − y` | 4d.1 |
+| `page_width`, `page_height` | F64 | `Column<double> page_width()`, `page_height()` | `page_width`: `memoryview` (`d`), `page_height`: `memoryview` (`d`); `OutlineItem.page_width`: `float`, `OutlineItem.page_height`: `float` | `page_width() -> Result<Column<f64>>`, `page_height() -> Result<Column<f64>>` | the target page's crop box size after `/Rotate` (the legacy `page_size`) | 4d.1 |
+| `arguments` | SPAN_F64 | `SpanColumn<double> arguments()` | `arguments() -> list[memoryview]`; `OutlineItem.arguments`: `memoryview` | `arguments() -> Result<SpanColumn>` | the destination array after the kind, as stored (`[page /XYZ left top zoom]`: left, top, zoom), in PDF user space; NaN for `null` or another non-number | 4d.1 |
+| `url` | SPAN_UTF8 | `TextColumn url()` | `url() -> list[str]`; `OutlineItem.url`: `str` | `url() -> Result<TextColumn>` | the `/URI` of the item's URI action; empty when none | 4d.1 |
+| `open` | U8 | `Column<std::uint8_t> open()` | `open`: `memoryview` (`B`); `OutlineItem.open`: `bool` | `open() -> Result<Column<u8>>` | 1 when the item shows its children (`/Count` > 0, or no `/Count`), 0 when closed (`/Count` < 0), as the legacy editor reads it | 4d.1 |
+| `object` | I32 | `Column<std::int32_t> object()` | `object`: `memoryview` (`i`); `OutlineItem.object`: `int` | `object() -> Result<Column<i32>>` | the item dictionary's object number (the legacy editor's `id`) | 4d.1 |
 
-| Kind (`DPDF_DESTINATION_…`, C++ `DestinationKind::…`) | Code | Destination |
+| Kind (`DPDF_DESTINATION_…`, C++ `DestinationKind::…`, Rust `DestinationKind::Xyz` …, `FitBh`, `FitBv`; `DestinationKind::try_from(code)`) | Code | Destination |
 |---|---:|---|
 | `NONE` (`none`) | 0 | no destination array |
 | `XYZ` (`xyz`) | 1 | `[page /XYZ left top zoom]` |
@@ -722,10 +724,10 @@ destination, a URI or remote action). The other fields need a page: when the arr
 One row per string entry of the trailer's `/Info` (14.3.3), sorted by key bytes, as the legacy editor's `metadata`;
 entries of another type (`/Trapped /False`) are not listed.
 
-| Field | dtype | C++ (`InfoTable`) | Python (`InfoTable`; row view `InfoEntry`) | Rust | Meaning | Since |
+| Field | dtype | C++ (`InfoTable`) | Python (`InfoTable`; row view `InfoEntry`) | Rust (`InfoTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `key` | SPAN_UTF8 | `TextColumn key()` | `key() -> list[str]`; `InfoEntry.key`: `str` | 4d.4 | the key without its slash (`Title`, `Author`, …) | 4d.2 |
-| `value` | SPAN_UTF8 | `TextColumn value()` | `value() -> list[str]`; `InfoEntry.value`: `str` | 4d.4 | the text string as UTF-8 (PDFDocEncoding or UTF-16 decoded) | 4d.2 |
+| `key` | SPAN_UTF8 | `TextColumn key()` | `key() -> list[str]`; `InfoEntry.key`: `str` | `key() -> Result<TextColumn>` | the key without its slash (`Title`, `Author`, …) | 4d.2 |
+| `value` | SPAN_UTF8 | `TextColumn value()` | `value() -> list[str]`; `InfoEntry.value`: `str` | `value() -> Result<TextColumn>` | the text string as UTF-8 (PDFDocEncoding or UTF-16 decoded) | 4d.2 |
 
 ### 8.9 Named destinations (`NAMED_DESTINATIONS`, a DocumentInfo table)
 
@@ -734,16 +736,17 @@ of the `/Names /Dests` tree (PDF 1.2), as the legacy editor's `named_destination
 tree's. A name whose value is not a destination array (directly, in a `<< /D [...] >>` dictionary or through another
 name) has no row. The legacy editor gives no page for an integer page (B42); here it is a 0-based page index (b5).
 
-| Field | dtype | C++ (`NamedDestinationTable`) | Python (`NamedDestinationTable`; row view `NamedDestination`) | Rust | Meaning | Since |
+| Field | dtype | C++ (`NamedDestinationTable`) | Python (`NamedDestinationTable`; row view `NamedDestination`) | Rust (`NamedDestinationTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `name` | SPAN_UTF8 | `TextColumn name()` | `name() -> list[str]`; `NamedDestination.name`: `str` | 4d.4 | the destination's name | 4d.2 |
-| `has_page` … `arguments` | | as `OutlineTable` | as `OutlineTable` | 4d.4 | the destination record (§8.7) | 4d.2 |
+| `name` | SPAN_UTF8 | `TextColumn name()` | `name() -> list[str]`; `NamedDestination.name`: `str` | `name() -> Result<TextColumn>` | the destination's name | 4d.2 |
+| `has_page` … `arguments` | | as `OutlineTable` | as `OutlineTable` | as `OutlineTable` | the destination record (§8.7) | 4d.2 |
 
 ### 8.10 Open destination (`OPEN_DESTINATION`, a DocumentInfo table)
 
 No row, or one: the catalog's `/OpenAction` when it is a destination array or a GoTo action (explicit or named), as the
 legacy editor's `open_destination`; a JavaScript or other action has no row. Fields: the destination record (§8.7),
-C++ `OpenDestinationTable` with the same accessors; Python `OpenDestinationTable`, row view `OpenDestination`.
+C++ `OpenDestinationTable` with the same accessors; Python `OpenDestinationTable`, row view `OpenDestination`; Rust
+`OpenDestinationTable` with the same accessors.
 
 ### 8.11 Attachments (`ATTACHMENTS`, a DocumentInfo table)
 
@@ -751,24 +754,24 @@ One row per embedded file of the `/Names /EmbeddedFiles` tree, sorted by name, a
 list. Metadata only: the bytes are an editor read (4e). A file specification without an embedded file stream has its
 names and description, the other fields empty and 0.
 
-| Field | dtype | C++ (`AttachmentTable`) | Python (`AttachmentTable`; row view `Attachment`) | Rust | Meaning | Since |
+| Field | dtype | C++ (`AttachmentTable`) | Python (`AttachmentTable`; row view `Attachment`) | Rust (`AttachmentTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `name` | SPAN_UTF8 | `TextColumn name()` | `name() -> list[str]`; `Attachment.name`: `str` | 4d.4 | the name in the tree | 4d.2 |
-| `filename` | SPAN_UTF8 | `TextColumn filename()` | `filename() -> list[str]`; `Attachment.filename`: `str` | 4d.4 | the file specification's file name (`/UF`, else `/F`) | 4d.2 |
-| `description` | SPAN_UTF8 | `TextColumn description()` | `description() -> list[str]`; `Attachment.description`: `str` | 4d.4 | `/Desc`; empty when none | 4d.2 |
-| `mime_type` | SPAN_UTF8 | `TextColumn mime_type()` | `mime_type() -> list[str]`; `Attachment.mime_type`: `str` | 4d.4 | the stream's `/Subtype` (`text/plain`); empty when none | 4d.2 |
-| `creation_date`, `modification_date` | SPAN_UTF8 | `TextColumn creation_date()`, `modification_date()` | `creation_date() -> list[str]`, `modification_date() -> list[str]`; `Attachment.creation_date`: `str`, `Attachment.modification_date`: `str` | 4d.4 | `/Params /CreationDate`, `/ModDate` as stored (`D:20260101120000Z`); empty when none | 4d.2 |
-| `file_size` | I64 | `Column<std::int64_t> file_size()` | `file_size`: `memoryview` (`q`); `Attachment.file_size`: `int` | 4d.4 | `/Params /Size`, the uncompressed byte count, as stored; 0 when unknown (b11). Not `size`: the C++ `Table::size()` is the row count | 4d.2 |
+| `name` | SPAN_UTF8 | `TextColumn name()` | `name() -> list[str]`; `Attachment.name`: `str` | `name() -> Result<TextColumn>` | the name in the tree | 4d.2 |
+| `filename` | SPAN_UTF8 | `TextColumn filename()` | `filename() -> list[str]`; `Attachment.filename`: `str` | `filename() -> Result<TextColumn>` | the file specification's file name (`/UF`, else `/F`) | 4d.2 |
+| `description` | SPAN_UTF8 | `TextColumn description()` | `description() -> list[str]`; `Attachment.description`: `str` | `description() -> Result<TextColumn>` | `/Desc`; empty when none | 4d.2 |
+| `mime_type` | SPAN_UTF8 | `TextColumn mime_type()` | `mime_type() -> list[str]`; `Attachment.mime_type`: `str` | `mime_type() -> Result<TextColumn>` | the stream's `/Subtype` (`text/plain`); empty when none | 4d.2 |
+| `creation_date`, `modification_date` | SPAN_UTF8 | `TextColumn creation_date()`, `modification_date()` | `creation_date() -> list[str]`, `modification_date() -> list[str]`; `Attachment.creation_date`: `str`, `Attachment.modification_date`: `str` | `creation_date() -> Result<TextColumn>`, `modification_date() -> Result<TextColumn>` | `/Params /CreationDate`, `/ModDate` as stored (`D:20260101120000Z`); empty when none | 4d.2 |
+| `file_size` | I64 | `Column<std::int64_t> file_size()` | `file_size`: `memoryview` (`q`); `Attachment.file_size`: `int` | `file_size() -> Result<Column<i64>>` | `/Params /Size`, the uncompressed byte count, as stored; 0 when unknown (b11). Not `size`: the C++ `Table::size()` is the row count | 4d.2 |
 
 ### 8.12 Scripts (`SCRIPTS`, a DocumentInfo table)
 
 One row per document-level script of the `/Names /JavaScript` tree, sorted by name, as the legacy editor's
 `javascript` (b12: with the text, not only the name). Scripts are data: nothing runs them.
 
-| Field | dtype | C++ (`ScriptTable`) | Python (`ScriptTable`; row view `Script`) | Rust | Meaning | Since |
+| Field | dtype | C++ (`ScriptTable`) | Python (`ScriptTable`; row view `Script`) | Rust (`ScriptTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `name` | SPAN_UTF8 | `TextColumn name()` | `name() -> list[str]`; `Script.name`: `str` | 4d.4 | the name in the tree | 4d.2 |
-| `script` | SPAN_UTF8 | `TextColumn script()` | `script() -> list[str]`; `Script.script`: `str` | 4d.4 | the action's `/JS`, a text string or the bytes of a stream; empty when the action has none | 4d.2 |
+| `name` | SPAN_UTF8 | `TextColumn name()` | `name() -> list[str]`; `Script.name`: `str` | `name() -> Result<TextColumn>` | the name in the tree | 4d.2 |
+| `script` | SPAN_UTF8 | `TextColumn script()` | `script() -> list[str]`; `Script.script`: `str` | `script() -> Result<TextColumn>` | the action's `/JS`, a text string or the bytes of a stream; empty when the action has none | 4d.2 |
 
 ## 9. Image
 
@@ -908,9 +911,10 @@ Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, 
 the generic column path; a page table kind with `doc` and a DocumentInfo kind with a page number are
 `invalid_argument` (the C++ SDK cannot ask for either, so C++ checks only that the row expects it). An expected `nan`
 matches a NaN. The DocumentInfo rows are in `tests/conformance/docinfo.tsv`, run by C, C++ and (4d.3) Python after
-`slice.tsv`; Rust runs them from 4d.4. As C++, Python cannot ask for a table kind of the other owner through its typed
-calls and checks only that the row expects `invalid_argument`. C++ also checks the DocumentInfo tables' accessors' dtypes (no row).
-`tests/cpp/test_run_lifecycle.cpp` also has three threads call `document_info` while the owner consumes a run (4d.2).
+`slice.tsv`, and (4d.4) Rust. As C++, Python and Rust cannot ask for a table kind of the other owner through their
+typed calls and check only that the row expects `invalid_argument`. C++ also checks the DocumentInfo tables' accessors' dtypes (no row).
+`tests/cpp/test_run_lifecycle.cpp` also has three threads call `document_info` while the owner consumes a run (4d.2);
+Rust's `tests/threads.rs` reads one `DocumentInfo` from four threads and a clone from a fifth (4d.4).
 Tolerances are absolute. Python and Rust run every row (4c.3, 4c.4); as for `log_level 9`, a value outside a Python or Rust enum cannot
 reach the library, so for `page_boundary=trim`, `page_text … bad` and `format=2` Python checks that the binding refuses it
 (`TypeError`) and Rust only that the row expects `invalid_argument`. Python also reads each field through its typed property and its row view, and checks beside the
@@ -927,6 +931,6 @@ the 4b comparison calls `document_info` before each document's run.
 
 Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
-and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18) and Rust
-(4d.4); `PdfEditor.info()`, link destinations, page-label ranges, attachment bytes and the editor's
+and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
+`PdfEditor.info()`, link destinations, page-label ranges, attachment bytes and the editor's
 output encryption (4e); XMP text decoding and permission names (4f). The editor (4e, 4f).
