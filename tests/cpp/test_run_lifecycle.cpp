@@ -5,8 +5,9 @@
 // destruction with blocked producers, the parser released before its run, and a run released
 // on another thread while the owner loads (the parser's bookkeeping mutex); and (4b.2) four threads
 // making the first reads of one page's text and one table's built columns at once; and (4c.1, b9) four
-// eager-render workers, then four threads rendering, reading and querying one page at once. Each case loops
-// at random cancel points; the TSan proof runs it with about 200 iterations (L40).
+// eager-render workers, then four threads rendering, reading and querying one page at once and (4c fix-up,
+// L85) building its encoded images. Each case loops at random cancel points; the TSan proof runs it with
+// about 200 iterations (L40).
 //
 //   run_lifecycle <conformance dir> <asset dir> [iterations]
 
@@ -199,28 +200,31 @@ namespace
   // Eager render in four workers at once (the shared embedded-font cache, the process font resolver,
   // per-worker caches), then four threads use one finished page at once: renders at the eager scale
   // (the eager image), at a finer scale (images.pdf decodes its JPEG again) and with a crop, the text,
-  // a table and a query. Every thread must see the same results (spec §1.4, b9).
+  // a table, a query and every encoded image (built on each call: copies, and images.pdf page 2's Flate
+  // image encoded to JPEG, L85). Every thread must see the same results (spec §1.4, b9).
   void same_page_concurrency(int iteration)
   {
     dp::Parser parser({.threads = 4, .max_pending_results = 8});
-    const dp::DecodeOptions eager{.renderable = true, .eager = dp::RenderConfig{.scale = 1.0}};
+    const dp::DecodeOptions eager{
+      .renderable = true, .keep_image_bytes = true, .eager = dp::RenderConfig{.scale = 1.0}};
     std::vector<dp::PageRequest> requests;
     for(const auto* path : {&images_pdf, &content_pdf, &images_pdf, &content_pdf})
       {
         requests.push_back(dp::PageRequest::all(parser.load(dp::Source::from_file(*path)), eager));
       }
     auto run = parser.run(requests);
-    std::vector<dp::Page> shared; // images.pdf page 1 and content.pdf page 1, first of each
+    std::vector<dp::Page> shared; // images.pdf pages 1 and 2 and content.pdf page 1, first of each
     while(auto result = run.next())
       {
         expect(bool(*result), "a page error", iteration);
         const auto doc = result->document();
-        if(result->page_number() == 1 and (doc == requests[0].document() or doc == requests[1].document()))
+        if((doc == requests[0].document() and result->page_number() <= 2)
+           or (doc == requests[1].document() and result->page_number() == 1))
           {
             shared.push_back(result->page());
           }
       }
-    expect(shared.size() == 2, "the shared pages", iteration);
+    expect(shared.size() == 3, "the shared pages", iteration);
     for(const auto& page : shared)
       {
         std::atomic<int> waiting{4};
@@ -239,6 +243,11 @@ namespace
               const auto words = page.cells(dp::CellKind::word_cells);
               h ^= std::uint64_t(words.size()) * 7 ^ std::uint64_t(page.images().size()) * 11;
               h ^= std::uint64_t(page.intersects({0, 0, 1000, 1000}, dp::ContentMask::bitmaps)) * 13;
+              for(const auto& image : page.encoded_images())
+                {
+                  const auto bytes = image.bytes();
+                  for(auto b : bytes.as_span()) { h = (h ^ b) * 1099511628211ull; }
+                }
               sums[t] = h;
             });
           }
