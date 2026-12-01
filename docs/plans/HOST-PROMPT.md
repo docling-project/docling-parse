@@ -158,20 +158,48 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to 4a are **approved** (see the step log; CI exit parts pending Q16, still deferred). 4a's record: scoping
-`review/step4a-scoping.md`, decisions L60–L67 (4a.1–4a.4 and the fix-up; the 4a.2 brief that stood here is in git history
-before `L68`).
+Steps 0 to **4c are approved** (see the step log; CI exit parts pending Q16, still deferred). 4b: decisions L68–L78;
+4c: decisions L79–L86. The go for 4b–4d in advance is **L72** (keep going between steps unless a decision is the
+user's; the full review gate stays). Next numbers: decision **L87**, question **Q21**, backlog **B41**.
 
-**Step 4b** (plan §14 "4b": every table and field of §4, `shapes()`, `text(mode)`, `shape_lines`,
-`connected_shape_bounds`, O1, the page rows of §10) has the user's go (**L68**). Your job: one read-only scoping subagent
-writing `review/step4b-scoping.md` (split by context, surface per language, O1, verification per L62 (3) and L63), then
-bring the user the genuine decisions with a recommendation each, record them (next **L69**), and ask before starting the
-first 4b sub-step. Standing constraints: L60's no-unrelated-deletions (do not touch `release_native_memory_every_n_pages`,
-`native_memory.h`, `do_thread_safe` or the parser/renderer split; delete only what the new API replaces, ask deletions one
-by one); the parser has **no random-access page reader**, the editor keeps `ed.page(n)` (L62); no Windows VM and no RHEL
-replay in 4b (L62 (3)); a TSV verb only if it checks API behaviour (L63). The session-only watchdog (`CronCreate`) was
-refused by the permission check earlier; if it is refused again, tell the user.
+**Step 4d** (plan §14 "4d": DocumentInfo, the union model, one outline reader, destination and label rows of §10)
+has its read-only scoping done: `review/step4d-scoping.md` (committed `110fe1b`). Key result: most of "one
+implementation" already exists (the editor's read mode uses the parser's own decoder; its `annotations()` equals
+`get_annotations` on all 466 corpus files); only outline, XMP and form have two readers; the two outline readers
+agree on the corpus (55 documents, 2,602 items) and differ only for integer page destinations (B42 candidate).
+Proposed split 4d.1 DocumentInfo handle + parser sections C/C++ / 4d.2 editor sections C/C++ + ASan/TSan once /
+4d.3 Python + one corpus parity run / 4d.4 Rust + final checks; one Codex review after 4d.4.
 
-Baseline after 4a (fix-up L67): ctest 20/20 (normal) and 12/12 (`build-native`); last whole `uv run pytest tests`
-1387 passed / 2 failed / 15 skipped of 1404 (end of 4a.4; the 2 environment-dependent `test_unit_performance_report`
-failures); `cargo test` on 1.100.1 and 1.75.0; 80 TSV rows in C, C++, Python and Rust; pre-commit green.
+**First thing to do: ask the user the three open 4d decisions (ledger Q18–Q20), one by one with the options and
+the scoping's recommendation, record the answers (L87…), then accept or put the host decisions b1… of scoping §7 (b)
+and the backlog candidates (B41 XMP whitespace loss, B42 integer page destinations), and start 4d.1.** The user was
+asked once at the end of the previous conversation and chose to answer in a clean conversation. Do not decide them
+yourself: the permission check refused the host taking user decisions on the user's behalf in 4c (it counts as
+undermining oversight), even when they follow from earlier answers.
+- **Q18 (A1) structure tree shape** (today one nested JSON tree, 19 MB on `PDF32000_2008.pdf`; Docling does not read
+  it): (i) tables: elements, kids (element, MCID, object reference), role map, role map by namespace, namespaces;
+  attribute dicts and `/Ref` lists as JSON text columns; joins with the 4b `mcid` cell column, replacing
+  `get_marked_content` (plan §12.4) [recommended]; (ii) one JSON text in today's shape; (iii) both.
+- **Q19 (A2) form**: (i) the editor's typed fields (names, type, kind, value, default, flags, read-only, choices,
+  states, widget boxes, 1-based widget pages, plus has-form/has-XFA/need-appearances); the raw dump stays in the legacy
+  `get_annotations` until 5b, raw object access returns with the editor in 4e [recommended]; (ii) the parser's raw
+  `/AcroForm` JSON (up to 2.5 MB per corpus file); (iii) both. Docling reads neither.
+- **Q20 (A3) XMP**: (i) the raw packet bytes (nothing lost; text decoding is the editor's §7.2 item in 4f)
+  [recommended]; (ii) the parser's normalized text (line breaks deleted, whitespace collapsed, which changes values,
+  B41); (iii) both.
+
+Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
+need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
+not really relevant to docling-pdf porting from docling-parse."); L60's no-unrelated-deletions (do not touch
+`release_native_memory_every_n_pages`, `native_memory.h`, `do_thread_safe`, the renderer engine or the parser/renderer
+split; delete only what the new API replaces, ask deletions one by one); the parser has **no random-access page
+reader**, the editor keeps `ed.page(n)` (L62); no Windows VM unless MSVC-specific code or packaging changes, no RHEL
+replay (L62 (3)); a TSV verb only if it checks API behaviour (L63); the corpus once through the common engine per
+slice (an opt-in parity test, `DOCLING_PDF_TEST_NATIVE_PARITY=1`, as 4b.3/4c.3). The session-only watchdog
+(`CronCreate`) was refused by the permission check; resume dead agents on their failure notification. The Mac may
+sleep: check `git log`, `git status` and running processes, then resume.
+
+Baseline after 4c (fix-up L85, `cdb3fb1`): ctest 20/20 (`/tmp/step3b1/build-py`) and 12/12
+(`/tmp/step3b1/build-native`); last whole `uv run pytest tests` 1591 passed / 2 failed / 17 skipped of 1610 (end of
+4c.4; the 2 environment-dependent `test_unit_performance_report` failures) plus the 4c fix-up's 1 row; 281 TSV rows in
+C, C++, Python and Rust; `cargo test` 18 on 1.100.1 and 1.75.0; 95 `dpdf_*` functions; pre-commit green.
