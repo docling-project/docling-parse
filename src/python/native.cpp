@@ -7,7 +7,9 @@
 //   an SDK column, which retains its table or image (plan §3 rule 2).
 // - The GIL is released around native work (create, load, run, next, cancel, render,
 //   source reads, page_count(source), close and destruction of Parser and Run), but
-//   not while Python is finalizing.
+//   not while Python is finalizing. A render copies its page and config first: one page
+//   may be rendered from several threads (spec §1.4, 4c.1), and the binding keeps no
+//   state of its own on a page.
 // - A Parser and all its Runs share one call mutex (spec §1.4, L67 (2)): close() from one
 //   thread waits for a call that another thread is running without the GIL, instead of
 //   freeing under it, and a load cannot overlap a run's next(). Run's
@@ -23,6 +25,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/make_iterator.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -41,6 +44,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -662,6 +666,20 @@ NB_MODULE(_native, m)
     .value("crop", dp::PageBoundary::crop)
     .value("media", dp::PageBoundary::media);
 
+  nb::enum_<dp::ImageFormat>(m, "ImageFormat")
+    .value("jpeg", dp::ImageFormat::jpeg)
+    .value("jpx", dp::ImageFormat::jpx)
+    .value("jbig2", dp::ImageFormat::jbig2)
+    .value("ccitt", dp::ImageFormat::ccitt)
+    .value("raw", dp::ImageFormat::raw);
+
+  nb::enum_<dp::ColorModel>(m, "ColorModel")
+    .value("gray", dp::ColorModel::gray)
+    .value("rgb", dp::ColorModel::rgb)
+    .value("cmyk", dp::ColorModel::cmyk)
+    .value("bilevel", dp::ColorModel::bilevel)
+    .value("other", dp::ColorModel::other);
+
   // ---- Error -----------------------------------------------------------------
 
   error_type = PyErr_NewExceptionWithDoc("docling_pdf._native.Error",
@@ -805,6 +823,53 @@ NB_MODULE(_native, m)
       nb::rv_policy::automatic, "Read-only (height, width, 4) RGBA view; it retains the image.");
   handle_idioms(image);
 
+  // ---- RenderConfig (spec §7): a value; keyword constructor, read-write attributes ----
+
+#define DOCLING_PDF_RENDER_FIELDS(X)                                                                       \
+  X(scale) X(canvas_width) X(canvas_height) X(crop) X(format) X(render_text) X(render_shapes) X(render_shadings) \
+    X(render_non_rect_clip_masks) X(render_soft_masks) X(min_stroke_width) X(resolve_fonts)                    \
+    X(use_embedded_fonts) X(font_similarity_cutoff) X(fit_glyph_bbox_to_target) X(draw_text_bbox)             \
+    X(draw_text_basepoint) X(display_widgets) X(color_widgets)
+#define DOCLING_PDF_RENDER_PARAM(name) , decltype(dp::RenderConfig::name) name
+#define DOCLING_PDF_RENDER_INIT(name) name,
+#define DOCLING_PDF_RENDER_ARG(name) , nb::arg(#name) = dp::RenderConfig{}.name
+
+  nb::class_<dp::RenderConfig> render_config(m, "RenderConfig");
+  render_config.def(
+    "__init__",
+    [](dp::RenderConfig* self DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_PARAM)) {
+      new(self) dp::RenderConfig{DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_INIT)};
+    },
+    nb::kw_only() DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_ARG),
+    "A scale or a canvas size (not both; neither: scale 1), an optional crop in the cell frame, and the options of\n"
+    "spec §7. The values are checked when the config is used.");
+#define DOCLING_PDF_RENDER_RW(name) \
+  if(std::string_view(#name) != "crop") { render_config.def_rw(#name, &dp::RenderConfig::name); }
+  DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_RW)
+#undef DOCLING_PDF_RENDER_RW
+  // By value: a Rect that referred into the optional would outlive `config.crop = None`.
+  render_config.def_prop_rw(
+    "crop", [](const dp::RenderConfig& c) { return c.crop; },
+    [](dp::RenderConfig& c, std::optional<dp::Rect> crop) { c.crop = crop; }, nb::arg("crop").none());
+#undef DOCLING_PDF_RENDER_ARG
+#undef DOCLING_PDF_RENDER_INIT
+#undef DOCLING_PDF_RENDER_PARAM
+#undef DOCLING_PDF_RENDER_FIELDS
+
+  // ---- EncodedImage (spec §9) -----------------------------------------------
+
+  nb::class_<dp::EncodedImage> encoded_image(m, "EncodedImage");
+  encoded_image.def_prop_ro("format", &dp::EncodedImage::format)
+    .def_prop_ro("color_model", &dp::EncodedImage::color_model)
+    .def_prop_ro("width", &dp::EncodedImage::width)
+    .def_prop_ro("height", &dp::EncodedImage::height)
+    .def_prop_ro("bits_per_component", &dp::EncodedImage::bits_per_component)
+    .def_prop_ro("box", &dp::EncodedImage::box, "The placement, as the IMAGES row's x0 ... y1.")
+    .def_prop_ro(
+      "bytes", [](const dp::EncodedImage& e) { return column_view(e.bytes()); }, nb::rv_policy::automatic,
+      "Read-only, contiguous memoryview of the bytes; it retains the encoded image.");
+  handle_idioms(encoded_image);
+
   // ---- Page ------------------------------------------------------------------
 
   nb::class_<dp::Geometry>(m, "Geometry")
@@ -837,6 +902,18 @@ NB_MODULE(_native, m)
         return local.render(scale);
       },
       nb::arg("scale"))
+    .def(
+      "render",
+      [](const dp::Page& p, const dp::RenderConfig& config) {
+        dp::Page local = p;
+        const dp::RenderConfig c = config; // another thread may change the Python object once the GIL is released
+        release_gil r;
+        return local.render(c);
+      },
+      nb::arg("config"), "The eager image when its canvas size and every option match `config`, else a render.")
+    .def("encoded_images", &dp::Page::encoded_images,
+         "One per IMAGES row, the bytes built on the call; needs keep_image_bytes.")
+    .def("encoded_image", &dp::Page::encoded_image, nb::arg("index"), "The encoded image of IMAGES row `index`.")
     .def("intersects", &dp::Page::intersects, nb::arg("box"), nb::arg("mask"))
     .def(
       "text",
@@ -936,12 +1013,13 @@ NB_MODULE(_native, m)
 #define DOCLING_PDF_DECODE_PARAMS                                                                                    \
   bool renderable, bool keep_shapes, bool keep_bitmaps, bool keep_clips, bool keep_char_cells, bool create_word_cells, \
     bool create_line_cells, bool keep_glyphs, bool char_normalization, bool apply_actual_text,                         \
-    bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent
+    bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent, bool keep_image_bytes, \
+    std::optional<dp::RenderConfig> eager
 #define DOCLING_PDF_DECODE_OPTIONS                                                                                \
   dp::DecodeOptions{renderable,      keep_shapes,        keep_bitmaps,      keep_clips,                         \
                     keep_char_cells, create_word_cells,  create_line_cells, keep_glyphs,                        \
                     char_normalization, apply_actual_text, remove_duplicate_cells, page_boundary,              \
-                    min_visible_clip_extent}
+                    min_visible_clip_extent, keep_image_bytes, eager}
 #define DOCLING_PDF_DECODE_ARG(name) nb::arg(#name) = dp::DecodeOptions{}.name
 #define DOCLING_PDF_DECODE_ARGS                                                                                     \
   DOCLING_PDF_DECODE_ARG(renderable), nb::kw_only(), DOCLING_PDF_DECODE_ARG(keep_shapes),                          \
@@ -949,7 +1027,8 @@ NB_MODULE(_native, m)
     DOCLING_PDF_DECODE_ARG(create_word_cells), DOCLING_PDF_DECODE_ARG(create_line_cells),                          \
     DOCLING_PDF_DECODE_ARG(keep_glyphs), DOCLING_PDF_DECODE_ARG(char_normalization),                               \
     DOCLING_PDF_DECODE_ARG(apply_actual_text), DOCLING_PDF_DECODE_ARG(remove_duplicate_cells),                     \
-    DOCLING_PDF_DECODE_ARG(page_boundary), DOCLING_PDF_DECODE_ARG(min_visible_clip_extent)
+    DOCLING_PDF_DECODE_ARG(page_boundary), DOCLING_PDF_DECODE_ARG(min_visible_clip_extent),                       \
+    DOCLING_PDF_DECODE_ARG(keep_image_bytes), DOCLING_PDF_DECODE_ARG(eager)
 
   nb::class_<dp::PageRequest>(m, "PageRequest")
     .def_static(

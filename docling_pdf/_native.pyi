@@ -71,6 +71,28 @@ class PageBoundary(enum.Enum):
 
     media = 1
 
+class ImageFormat(enum.Enum):
+    jpeg = 1
+
+    jpx = 2
+
+    jbig2 = 3
+
+    ccitt = 4
+
+    raw = 5
+
+class ColorModel(enum.Enum):
+    gray = 1
+
+    rgb = 2
+
+    cmyk = 3
+
+    bilevel = 4
+
+    other = 5
+
 class Error(RuntimeError):
     """A docling-pdf error: str(e) is the message."""
 
@@ -799,6 +821,167 @@ class Image:
 
     def __deepcopy__(self, memo: object) -> Image: ...
 
+class RenderConfig:
+    def __init__(self, *, scale: float | None = None, canvas_width: int = 0, canvas_height: int = 0, crop: Rect | None = None, format: PixelFormat = PixelFormat.rgba8, render_text: bool = True, render_shapes: bool = True, render_shadings: bool = True, render_non_rect_clip_masks: bool = True, render_soft_masks: bool = True, min_stroke_width: float = 1.0, resolve_fonts: bool = True, use_embedded_fonts: bool = True, font_similarity_cutoff: float = 0.75, fit_glyph_bbox_to_target: bool = False, draw_text_bbox: bool = False, draw_text_basepoint: bool = False, display_widgets: bool = False, color_widgets: Sequence[int] = [0, 153, 255]) -> None:
+        """
+        A scale or a canvas size (not both; neither: scale 1), an optional crop in the cell frame, and the options of
+        spec §7. The values are checked when the config is used.
+        """
+
+    @property
+    def scale(self) -> float | None: ...
+
+    @scale.setter
+    def scale(self, arg: float | None, /) -> None: ...
+
+    @property
+    def canvas_width(self) -> int: ...
+
+    @canvas_width.setter
+    def canvas_width(self, arg: int, /) -> None: ...
+
+    @property
+    def canvas_height(self) -> int: ...
+
+    @canvas_height.setter
+    def canvas_height(self, arg: int, /) -> None: ...
+
+    @property
+    def format(self) -> PixelFormat: ...
+
+    @format.setter
+    def format(self, arg: PixelFormat, /) -> None: ...
+
+    @property
+    def render_text(self) -> bool: ...
+
+    @render_text.setter
+    def render_text(self, arg: bool, /) -> None: ...
+
+    @property
+    def render_shapes(self) -> bool: ...
+
+    @render_shapes.setter
+    def render_shapes(self, arg: bool, /) -> None: ...
+
+    @property
+    def render_shadings(self) -> bool: ...
+
+    @render_shadings.setter
+    def render_shadings(self, arg: bool, /) -> None: ...
+
+    @property
+    def render_non_rect_clip_masks(self) -> bool: ...
+
+    @render_non_rect_clip_masks.setter
+    def render_non_rect_clip_masks(self, arg: bool, /) -> None: ...
+
+    @property
+    def render_soft_masks(self) -> bool: ...
+
+    @render_soft_masks.setter
+    def render_soft_masks(self, arg: bool, /) -> None: ...
+
+    @property
+    def min_stroke_width(self) -> float: ...
+
+    @min_stroke_width.setter
+    def min_stroke_width(self, arg: float, /) -> None: ...
+
+    @property
+    def resolve_fonts(self) -> bool: ...
+
+    @resolve_fonts.setter
+    def resolve_fonts(self, arg: bool, /) -> None: ...
+
+    @property
+    def use_embedded_fonts(self) -> bool: ...
+
+    @use_embedded_fonts.setter
+    def use_embedded_fonts(self, arg: bool, /) -> None: ...
+
+    @property
+    def font_similarity_cutoff(self) -> float: ...
+
+    @font_similarity_cutoff.setter
+    def font_similarity_cutoff(self, arg: float, /) -> None: ...
+
+    @property
+    def fit_glyph_bbox_to_target(self) -> bool: ...
+
+    @fit_glyph_bbox_to_target.setter
+    def fit_glyph_bbox_to_target(self, arg: bool, /) -> None: ...
+
+    @property
+    def draw_text_bbox(self) -> bool: ...
+
+    @draw_text_bbox.setter
+    def draw_text_bbox(self, arg: bool, /) -> None: ...
+
+    @property
+    def draw_text_basepoint(self) -> bool: ...
+
+    @draw_text_basepoint.setter
+    def draw_text_basepoint(self, arg: bool, /) -> None: ...
+
+    @property
+    def display_widgets(self) -> bool: ...
+
+    @display_widgets.setter
+    def display_widgets(self, arg: bool, /) -> None: ...
+
+    @property
+    def color_widgets(self) -> list[int]: ...
+
+    @color_widgets.setter
+    def color_widgets(self, arg: Sequence[int], /) -> None: ...
+
+    @property
+    def crop(self) -> Rect | None: ...
+
+    @crop.setter
+    def crop(self, crop: Rect | None) -> None: ...
+
+class EncodedImage:
+    @property
+    def format(self) -> ImageFormat: ...
+
+    @property
+    def color_model(self) -> ColorModel: ...
+
+    @property
+    def width(self) -> int: ...
+
+    @property
+    def height(self) -> int: ...
+
+    @property
+    def bits_per_component(self) -> int: ...
+
+    @property
+    def box(self) -> Rect:
+        """The placement, as the IMAGES row's x0 ... y1."""
+
+    @property
+    def bytes(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]:
+        """
+        Read-only, contiguous memoryview of the bytes; it retains the encoded image.
+        """
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    @property
+    def is_closed(self) -> bool: ...
+
+    def __enter__(self) -> EncodedImage: ...
+
+    def __exit__(self, *args) -> None: ...
+
+    def __copy__(self) -> EncodedImage: ...
+
+    def __deepcopy__(self, memo: object) -> EncodedImage: ...
+
 class Geometry:
     @property
     def media(self) -> Rect: ...
@@ -852,7 +1035,22 @@ class Page:
 
     def timings(self) -> TimingTable: ...
 
+    @overload
     def render(self, scale: float) -> Image: ...
+
+    @overload
+    def render(self, config: RenderConfig) -> Image:
+        """
+        The eager image when its canvas size and every option match `config`, else a render.
+        """
+
+    def encoded_images(self) -> list[EncodedImage]:
+        """
+        One per IMAGES row, the bytes built on the call; needs keep_image_bytes.
+        """
+
+    def encoded_image(self, index: int) -> EncodedImage:
+        """The encoded image of IMAGES row `index`."""
 
     def intersects(self, box: Rect, mask: ContentMask) -> bool: ...
 
@@ -964,15 +1162,15 @@ class Run:
 
 class PageRequest:
     @staticmethod
-    def all(doc: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001) -> PageRequest:
+    def all(doc: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, eager: RenderConfig | None = None) -> PageRequest:
         """Every page of the document."""
 
     @staticmethod
-    def pages(doc: int, pages: Sequence[int], renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001) -> PageRequest:
+    def pages(doc: int, pages: Sequence[int], renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, eager: RenderConfig | None = None) -> PageRequest:
         """These pages (1-based), sorted and de-duplicated."""
 
     @staticmethod
-    def range(doc: int, first: int, last: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001) -> PageRequest:
+    def range(doc: int, first: int, last: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, eager: RenderConfig | None = None) -> PageRequest:
         """
         Pages first..last inclusive (1-based); a last beyond the document is clipped.
         """

@@ -118,6 +118,103 @@ def _status(call: Any, password_supplied: bool | None = None) -> str:
     return "ok"
 
 
+# The render options of the rows (4c.1, spec §10): name=value args that go to a
+# RenderConfig, not to the request; crop and color_widgets take a:b:c:d.
+RENDER_OPTIONS = {
+    "canvas_width",
+    "canvas_height",
+    "crop",
+    "format",
+    "render_text",
+    "render_shapes",
+    "render_shadings",
+    "render_non_rect_clip_masks",
+    "render_soft_masks",
+    "min_stroke_width",
+    "resolve_fonts",
+    "use_embedded_fonts",
+    "font_similarity_cutoff",
+    "fit_glyph_bbox_to_target",
+    "draw_text_bbox",
+    "draw_text_basepoint",
+    "display_widgets",
+    "color_widgets",
+}
+
+
+def _render_config(row: Row) -> dp.RenderConfig:
+    """The row's render options; the scale is args[1] unless it is "-"."""
+    kw: dict[str, Any] = {} if row.args[1] == "-" else {"scale": row.argn[1]}
+    for name, value in row.opts.items():
+        if name not in RENDER_OPTIONS:
+            continue
+        v = [float(x) for x in value.split(":")]
+        if name == "crop":
+            kw[name] = dp.Rect(*v)
+        elif name == "color_widgets":
+            kw[name] = [int(x) for x in v]
+        elif name == "format":
+            kw[name] = dp.PixelFormat(int(v[0]))
+        elif name in ("canvas_width", "canvas_height"):
+            kw[name] = int(v[0])
+        elif name in ("min_stroke_width", "font_similarity_cutoff"):
+            kw[name] = v[0]
+        else:
+            kw[name] = v[0] != 0
+    return dp.RenderConfig(**kw)
+
+
+def _unbindable_format(row: Row) -> bool:
+    """A format outside PixelFormat: the binding refuses it before the library."""
+    value = row.opts.get("format")
+    return value is not None and int(value) not in {f.value for f in dp.PixelFormat}
+
+
+def _address(image: dp.Image) -> int:
+    """Where the image's pixels are: the eager image is one shared buffer."""
+    np = pytest.importorskip("numpy")
+    return int(np.asarray(image.pixels).__array_interface__["data"][0])
+
+
+def _render_row(row: Row) -> None:
+    """eager and render_after_eager (4c.1; the C runner's render_row says what they check)."""
+    path, number = CONFORMANCE / row.file, int(row.args[0])
+
+    def page(eager: dp.RenderConfig | None) -> dp.Page:
+        return _doc(path, 2, True, row.opts, eager).pages[number]
+
+    if row.verb == "eager" and not row.exp[0].isdigit():
+        assert (
+            _status(lambda: _doc(path, 1, True, row.opts, _render_config(row)))
+            == (row.exp[0])
+        )
+        return
+    if row.verb == "eager":
+        config, other, cropped = (_render_config(row) for _ in range(3))
+        other.min_stroke_width = 7
+        pa, pb = page(config), page(None)
+        g = pa.geometry
+        cropped.crop = dp.Rect(
+            g.width / 4, g.height / 4, 3 * g.width / 4, 3 * g.height / 4
+        )
+        first, second, plain = pa.render(config), pa.render(config), pb.render(config)
+        assert [first.width, first.height, first.stride] == [int(e) for e in row.exp]
+        assert _address(first) == _address(second), "render(cfg) is not the eager image"
+        assert bytes(first.pixels) == bytes(plain.pixels)
+        assert _address(pa.render(other)) != _address(first)
+        assert bytes(pa.render(cropped).pixels) == bytes(pb.render(cropped).pixels)
+        assert "render_page" in pa.timings().key()
+        assert "render_page" not in pb.timings().key()
+        return
+    coarse, fine = (
+        dp.RenderConfig(scale=row.argn[1]),
+        dp.RenderConfig(scale=row.argn[2]),
+    )
+    reference = bytes(page(fine).render(fine).pixels)
+    got = [bytes(page(e).render(fine).pixels) == reference for e in (coarse, None)]
+    assert ["equal" if same else "unequal" for same in got] == row.exp
+
+
 @dataclass
 class Doc:
     """One document, run to the end."""
@@ -135,6 +232,8 @@ def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
     """The PageRequest keyword arguments of a row's name=value args, over `renderable`."""
     kw: dict[str, Any] = {"renderable": renderable}
     for name, value in opts.items():
+        if name in RENDER_OPTIONS:
+            continue  # a RenderConfig's (_render_config)
         if name == "page_boundary":
             kw[name] = getattr(
                 dp.PageBoundary, value, value
@@ -151,11 +250,13 @@ def _doc(
     threads: int = 2,
     renderable: bool = True,
     opts: dict[str, str] | None = None,
+    eager: dp.RenderConfig | None = None,
 ) -> Doc:
     source = dp.Source.from_file(path)  # os.PathLike (L62 (d))
     parser = dp.Parser(threads=threads, max_pending_results=4)
     doc_id = parser.load(source)
-    run = parser.run([dp.PageRequest.all(doc_id, **_options(opts or {}, renderable))])
+    kw = _options(opts or {}, renderable)
+    run = parser.run([dp.PageRequest.all(doc_id, eager=eager, **kw)])
     d = Doc(source, parser, run, doc_id, run.total)
     for result in run:
         assert result and result.document == doc_id
@@ -471,37 +572,74 @@ def _content_row(row: Row, d: Doc, page: dp.Page) -> None:
         pytest.fail(f"unknown verb {v}")
 
 
-# The render options of 4c.1's rows (spec §10); Python binds RenderConfig in 4c.3.
-RENDER_OPTIONS = {
-    "canvas_width",
-    "canvas_height",
-    "crop",
-    "format",
-    "render_text",
-    "render_shapes",
-    "render_shadings",
-    "render_non_rect_clip_masks",
-    "render_soft_masks",
-    "min_stroke_width",
-    "resolve_fonts",
-    "use_embedded_fonts",
-    "font_similarity_cutoff",
-    "fit_glyph_bbox_to_target",
-    "draw_text_bbox",
-    "draw_text_basepoint",
-    "display_widgets",
-    "color_widgets",
-}
+def _image_row(row: Row, page: dp.Page) -> None:
+    """The verbs that render a page or read its encoded images (3b, 4c.1, 4c.2)."""
+    v, want = row.verb, (row.exp[0] if row.exp else "")
+    if v in ("render", "pixel") and _unbindable_format(row):
+        # as log_level 9: a format outside the enum cannot reach the library
+        assert want == "invalid_argument"
+        with pytest.raises(TypeError):
+            dp.RenderConfig(format=int(row.opts["format"]))  # type: ignore[arg-type]
+    elif v in ("render", "pixel"):
+
+        def render() -> dp.Image:
+            # with render options through a RenderConfig (4c.1), else render(scale)
+            if RENDER_OPTIONS & row.opts.keys():
+                return page.render(_render_config(row))
+            return page.render(row.argn[1])
+
+        if not want.isdigit():
+            assert _status(render) == want
+            return
+        image = render()
+        px = image.pixels
+        assert image.format == dp.PixelFormat.rgba8
+        assert px.shape == (image.height, image.width, 4)
+        assert (
+            px.strides == (image.stride, 4, 1)
+            and px.readonly
+            and px.nbytes == image.stride * image.height
+        )
+        if v == "render":
+            assert [image.width, image.height, image.stride] == [
+                int(e) for e in row.exp
+            ]
+        else:
+            x, y = int(row.args[2]), int(row.args[3])
+            assert [px[y, x, c] for c in range(4)] == [int(e) for e in row.exp]
+    elif v == "encoded" and want in ("missing_content", "invalid_argument"):
+        i = int(row.args[1])
+        assert _status(lambda: (page.encoded_images(), page.encoded_image(i))) == want
+    elif v == "encoded":
+        # the C runner says what the expected tokens are (4c.2)
+        i = int(row.args[1])
+        every, enc, images = (
+            page.encoded_images(),
+            page.encoded_image(i),
+            page.images(),
+        )
+        data = enc.bytes
+        assert len(every) == len(images), "count is not the IMAGES row count"
+        assert [enc.format.name, enc.color_model.name] == row.exp[:2]
+        assert [enc.width, enc.height, enc.bits_per_component] == [
+            int(e) for e in row.exp[2:5]
+        ]
+        assert len(data) == pytest.approx(int(row.exp[5]), abs=row.tol)
+        assert data.tobytes()[:4].hex() == row.exp[6]
+        assert data.readonly and data.format == "B" and data.c_contiguous
+        box = enc.box
+        assert [box.x0, box.y0, box.x1, box.y1] == [
+            getattr(images, f)[i] for f in ("x0", "y0", "x1", "y1")
+        ], "box is not the IMAGES row's"
+        assert every[i].bytes.tobytes() == data.tobytes()
+    else:
+        pytest.fail(f"unknown verb {v}")
 
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda r: f"{r.line}-{r.verb}")
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
     path = CONFORMANCE / row.file
-    if v in ("eager", "render_after_eager") or RENDER_OPTIONS & row.opts.keys():
-        pytest.skip("4c.1 render config row: Python binds it in 4c.3")
-    if v == "encoded" or "keep_image_bytes" in row.opts:
-        pytest.skip("4c.2 encoded image row: Python binds it in 4c.3")
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return
@@ -569,6 +707,9 @@ def test_conformance_row(row: Row) -> None:
             row.exp[0]
         )
         return
+    if v in ("eager", "render_after_eager"):
+        _render_row(row)
+        return
     if v == "source_bytes":
         data = path.read_bytes()
         source = dp.Source.from_bytes(data)
@@ -577,12 +718,13 @@ def test_conformance_row(row: Row) -> None:
         assert parser.page_count(parser.load(source)) == int(row.exp[0])
         return
 
-    # the verbs below read a fully parsed document
+    # the verbs below read a fully parsed document; view_after_release's is rendered eagerly
     d = _doc(
         path,
         int(row.args[0]) if v == "run_order" else 2,
         v != "render_unrenderable",
         row.opts,
+        dp.RenderConfig(scale=1.0) if v == "view_after_release" else None,
     )
     page = d.pages.get(int(row.args[0])) if v != "run_order" and row.args else None
 
@@ -604,39 +746,37 @@ def test_conformance_row(row: Row) -> None:
         assert page is not None
         table = _table(page, row.args[1])
         assert _status(lambda: table.column(row.args[2])) == want
-    elif v in ("render", "pixel"):
+    elif v in ("render", "pixel", "encoded"):
         assert page is not None
-        image = page.render(row.argn[1])
-        px = image.pixels
-        assert image.format == dp.PixelFormat.rgba8
-        assert px.shape == (image.height, image.width, 4)
-        assert (
-            px.strides == (image.stride, 4, 1)
-            and px.readonly
-            and px.nbytes == image.stride * image.height
-        )
-        if v == "render":
-            assert [image.width, image.height, image.stride] == [
-                int(e) for e in row.exp
-            ]
-        else:
-            x, y = int(row.args[2]), int(row.args[3])
-            assert [px[y, x, c] for c in range(4)] == [int(e) for e in row.exp]
+        _image_row(row, page)
     elif v == "render_unrenderable":
         assert page is not None
         assert not page.is_renderable
         assert _status(lambda: page.render(row.argn[1])) == want
     elif v == "view_after_release":
+        # the column and text, the eager image, a crop of it and (with keep_image_bytes)
+        # an encoded image's bytes, read after page, run, parser and source are gone
         assert page is not None
         cells = page.cells(KINDS[row.args[1]])
         col = getattr(cells, row.args[2])
         cell0 = cells[0]
-        del page, cells
+        image = page.render(1.0)
+        assert _address(image) == _address(page.render(1.0)), "not the eager image"
+        crop = dp.RenderConfig(scale=1.0, crop=dp.Rect(0, 0, 100, 100))
+        px, cut = image.pixels, page.render(crop).pixels
+        keep = row.opts.get("keep_image_bytes") == "1"
+        data = page.encoded_images()[0].bytes if keep else memoryview(b"")
+        before = (px.tobytes(), cut.tobytes(), data.tobytes())
+        cells.close()
+        del page, cells, image
         d.pages.clear()
         del d
         gc.collect()
         assert col[0] == pytest.approx(row.expn[0], abs=row.tol)
         assert cell0.text == row.exp[1]
+        del col, cell0  # they co-own the page content: the images must not need it
+        gc.collect()
+        assert (px.tobytes(), cut.tobytes(), data.tobytes()) == before
     else:
         pytest.fail(f"unknown verb {v}")
 
@@ -831,6 +971,44 @@ def test_content_views_keep_their_owner_alive() -> None:
     )  # owned by the table, not strided
 
 
+def test_image_views_keep_their_owner_alive() -> None:
+    # 4c.3: an encoded image's bytes, the eager image and a crop of it, by the pattern
+    # above: read with tobytes() once the page, its tables and every handle are gone.
+    d = _doc(
+        CONFORMANCE / "images.pdf",
+        opts={"keep_image_bytes": "1"},
+        eager=dp.RenderConfig(scale=1.0),
+    )
+    page = d.pages[2]
+    encoded = page.encoded_images()
+    views = [e.bytes for e in encoded]
+    ccitt = page.encoded_image(2)
+    eager = page.render(1.0).pixels
+    cut = page.render(dp.RenderConfig(crop=dp.Rect(0, 0, 50, 50))).pixels
+    for e in encoded:
+        e.close()
+    with pytest.raises(dp.ClosedError):
+        _ = encoded[0].bytes
+    page.close()
+    del page, d, encoded, e
+    gc.collect()
+
+    assert [v.tobytes()[:4].hex() for v in views] == [
+        "ffd8ffe0",
+        "00102030",
+        "ff001001",
+        "00010100",
+    ]
+    assert ccitt.format == dp.ImageFormat.ccitt
+    assert ccitt.color_model == dp.ColorModel.bilevel
+    data = ccitt.bytes
+    del views, ccitt
+    gc.collect()
+    assert data.tobytes() == bytes.fromhex("ff001001")
+    assert len(eager.tobytes()) == 200 * 200 * 4 and eager.shape == (200, 200, 4)
+    assert len(cut.tobytes()) == 50 * 50 * 4 and cut.shape == (50, 50, 4)
+
+
 def _heap_in_use() -> int | None:
     """Bytes the C heap has handed out (macOS, glibc >= 2.33), else None."""
     import ctypes
@@ -908,6 +1086,11 @@ def test_copy_rules() -> None:
     words = page.cells(dp.CellKind.word_cells)
     image = page.render(1.0)
     shapes = page.shapes()
+    encoded = (
+        _doc(CONFORMANCE / "images.pdf", opts={"keep_image_bytes": "1"})
+        .pages[1]
+        .encoded_image(0)
+    )
     for obj in (
         d.source,
         page,
@@ -922,6 +1105,7 @@ def test_copy_rules() -> None:
         page.timings(),
         page.timings()[0],
         page.shape_lines(),
+        encoded,
     ):
         for twin in (copy.copy(obj), copy.deepcopy(obj)):
             assert type(twin) is type(obj) and twin is not obj
@@ -934,7 +1118,7 @@ def test_copy_rules() -> None:
             copy.copy(move_only)
         with pytest.raises(TypeError):
             copy.deepcopy(move_only)
-    for unpicklable in (d.source, page, words, image, d.parser):
+    for unpicklable in (d.source, page, words, image, encoded, d.parser):
         with pytest.raises(TypeError):
             pickle.dumps(unpicklable)
     with pytest.raises(TypeError):
