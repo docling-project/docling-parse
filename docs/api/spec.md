@@ -6,7 +6,7 @@ The C header (`include/docling_pdf.h`), the C++ SDK (`include/docling_pdf.hpp`),
 are checked against it in review. Steps 3b and 4a cover the vertical slice and the parser slice of plan §14,
 4b.1 the page content tables and geometry in C and C++, 4b.2 the page text, the shape queries and the decode
 options in C and C++, 4b.3 all of it in Python, 4b.4 in Rust, 4c.1 the render config, the native crop and the
-eager render in C and C++, 4c.2 the encoded images in C and C++, 4c.3 both in Python; §11 lists what is not
+eager render in C and C++, 4c.2 the encoded images in C and C++, 4c.3 both in Python, 4c.4 both in Rust; §11 lists what is not
 specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
@@ -113,7 +113,13 @@ and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; pla
   finer render decodes an image again into its own copy); the process-wide caches it uses (the system font
   resolver and FreeType's system-font cache) take their locks; the eager image is shared read-only. Certified under
   TSan by `tests/cpp/test_run_lifecycle.cpp` (four threads on one page, after four workers rendered eagerly).
-  Python follows it (4c.3, §1.9); Rust's `Page: Clone + Sync` comes in 4c.4.
+  Python follows it (4c.3, §1.9), and Rust's `Page` is `Clone + Send + Sync` (4c.4, §1.10).
+- One page's encoded images may be built by several threads at once (`dpdf_page_encoded_image`): the call reads the
+  finished page's image item (its stream buffers are shared read-only) and builds the bytes into its own handle, a
+  copy or a JPEG encode with its own encoder state. Certified under TSan in 4c.4 (a scratch case: four threads
+  build every encoded image of one page while two of them also render it and read its text, 200 iterations over
+  `images.pdf`, `content.pdf` and `slice.pdf`; a shared write on that path is caught). Python still keeps the GIL
+  there (4c.3 D3).
 - Tables and images are read-only; any number of threads may read one concurrently.
 - `dpdf_page_text` may be called concurrently on one page: the text of each mode is built once, under
   `std::call_once` (b2).
@@ -288,8 +294,9 @@ published until 5c). `docling-pdf-sys` holds the committed bindgen output of `do
 set (a build error names it); it exports the directory through `links`, and the safe crate adds it as an rpath for
 its own tests (macOS, Linux). `docling-pdf` is the safe crate:
 
-- **Handles.** `Clone` = retain, `Drop` = release, on `Source`, the tables and `Image`. `Parser`, `Run` and `Page`
-  are not `Clone`. There is no `close()`: ownership makes a closed handle unrepresentable, so `CLOSED` never occurs.
+- **Handles.** `Clone` = retain, `Drop` = release, on `Source`, `Page`, the tables, `Image` and `EncodedImage`
+  (a clone of a page is the same page). `Parser` and `Run` are not `Clone`. There is no `close()`: ownership
+  makes a closed handle unrepresentable, so `CLOSED` never occurs.
 - **Errors.** Every fallible call returns `Result<T, Error>`; `Error { kind: ErrorKind, message: String,
   page_number: Option<i32>, password_supplied: Option<bool> }` implements `std::error::Error`. One type with a `kind`
   enum stands for C++'s and Python's per-category types (the Rust idiom). `password_supplied` is set on `Password`
@@ -298,7 +305,8 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   `SpanColumn` (rows `&[f64]`) **retain their table**, so a column stays valid after every other handle is gone. A
   scalar column has `len()`, `stride()` (bytes), `get(i) -> Option<T>` (a copy), `iter()` (stride-aware) and
   `as_slice() -> Option<&[T]>`, which is `Some` only when the column is contiguous (the cell columns are strided).
-  Image pixels are `&[u8]`. A slice, a `&str` row and the pixels borrow from the column or image, so
+  Image pixels and encoded-image bytes are `&[u8]`. A slice, a `&str` row, the pixels and the bytes borrow from
+  the column or image, so
   `page.cells(CellKind::WordCells)?.r_x0()?.as_slice()` kept beyond its statement does not compile (`compile_fail`
   doctests): keep the column first.
 - **Run.** `impl Iterator for Run` by `&mut` (one consumer, L62 (b)) with `Item = Result<PageResult, Error>`: a
@@ -307,9 +315,10 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   `run.canceller()` returns a `Canceller` (`Clone + Send + Sync`, it retains the run) whose `cancel()` and
   `cancel_document()` may be called from any thread, also while another thread waits in `next`. Dropping a `Run`
   cancels it, so a run ends with its consumer even when a `Canceller` outlives it.
-- **Threads.** `Source`, the tables (`CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`,
-  `TimingTable`, `BoxTable`), the columns, `Image` and `Canceller` are `Send + Sync`;
-  `Parser`, `Run` and `Page` are `Send` only (one page is used by one thread at a time until 4c certifies more). A
+- **Threads.** `Source`, `Page`, the tables (`CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`,
+  `TimingTable`, `BoxTable`), the columns, `Image`, `EncodedImage` and `Canceller` are `Send + Sync`; `Page` is
+  `Sync` because every page call reads the finished page and builds its result in a new handle (§1.4: renders,
+  text, tables and queries certified in 4c.1, encoded images in 4c.4). `Parser` and `Run` are `Send` only. A
   parser and its runs share one lock around their C calls, so the rule of §1.4 holds even when a run is consumed on
   another thread than its parser; `cancel` and `cancel_document` do not take it. The lock is not fair: a parser call
   from another thread can wait until the run is consumed.
@@ -379,7 +388,7 @@ the caller (no retain, like `dpdf_error_t`); `dpdf_run_create` copies it. In C++
 | `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | `PageRequest.pages(doc, pages: Sequence[int], renderable=False)` | `PageRequest::pages(doc, &[i32])` | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
 | `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false; …}` | `renderable=` of the factories; `request.document` | `.renderable(bool)` (a builder; C++ `DecodeOptions`); `request.document()` | keep what `dpdf_page_render` needs (embedded font programs, image samples) for this request's pages; a parse-only page does not defilter the samples of image XObjects (b8); inline images, which come inside the content stream, are still defiltered (B34) | `INVALID_ARGUMENT` (NULL; at `dpdf_run_create`: `renderable` with `keep_shapes` or `keep_bitmaps` off, a render draws both, or with `keep_char_cells`, `create_word_cells` and `create_line_cells` all off, the text is drawn only when a cell table is built, L77) |
 | `dpdf_request_set_<option>(dpdf_request_t*, value, err)`, one per decode option below | the `DecodeOptions` field of the same name | the keyword argument of the same name of the factories, keyword-only (`keep_shapes=True`, …; `page_boundary: PageBoundary`) | the `DecodeOptions` field of the same name (public fields, `Default` = the defaults below, `renderable` included; `page_boundary: PageBoundary::Crop`, `Media`), set by `.options(DecodeOptions)`; `.renderable(bool)` sets that one field | the decode options of this request's pages; a request that sets none decodes as before 4b.2 | `INVALID_ARGUMENT` (NULL; a value outside its range) |
-| `dpdf_request_set_eager_render(dpdf_request_t*, const dpdf_render_config_t* config_or_null, err)` | `DecodeOptions::eager` (`std::optional<RenderConfig>`) | `eager: RenderConfig \| None = None` of the factories, keyword-only (copied into the request) | 4c.4 | the request's pages are rendered with `config` (copied; NULL clears it) in the worker after decoding, from the finished page, before the page is queued (4c.1, b2); the page keeps that image (§7). Images are decoded for the eager scale: an oversampled JPEG or JPEG 2000 decodes at a reduced resolution, and a finer render later decodes it again (plan §14 4c, D-N7: derived, not an option); a config without a scale (a canvas size, or neither) decodes at full resolution, as the renderer engine does. The eager render's timings are in `TIMINGS` (§8.6) | `INVALID_ARGUMENT` (NULL request; `config` with a crop, the eager image is the page image; both a scale and a canvas size; at `dpdf_run_create`: an eager render without `renderable`, b3) |
+| `dpdf_request_set_eager_render(dpdf_request_t*, const dpdf_render_config_t* config_or_null, err)` | `DecodeOptions::eager` (`std::optional<RenderConfig>`) | `eager: RenderConfig \| None = None` of the factories, keyword-only (copied into the request) | `DecodeOptions::eager` (`Option<RenderConfig>`) or `.eager(RenderConfig)` (a builder) | the request's pages are rendered with `config` (copied; NULL clears it) in the worker after decoding, from the finished page, before the page is queued (4c.1, b2); the page keeps that image (§7). Images are decoded for the eager scale: an oversampled JPEG or JPEG 2000 decodes at a reduced resolution, and a finer render later decodes it again (plan §14 4c, D-N7: derived, not an option); a config without a scale (a canvas size, or neither) decodes at full resolution, as the renderer engine does. The eager render's timings are in `TIMINGS` (§8.6) | `INVALID_ARGUMENT` (NULL request; `config` with a crop, the eager image is the page image; both a scale and a canvas size; at `dpdf_run_create`: an eager render without `renderable`, b3) |
 | `dpdf_request_release(dpdf_request_t*)` | (the SDK builds and releases the C requests inside `Parser::run`) | (as C++) | (as C++) | | |
 
 **Decode options** (L69–L71; the defaults are the engine's `decode_config` defaults). Content switched off reads
@@ -446,20 +455,20 @@ There is no random access to one page of a parser: a page is read by running a r
 
 ## 7. Page
 
-| C | C++ (`Page`) | Python (`Page`) | Rust (`Page`, `Send`, not `Clone`) | Parameters | Errors |
+| C | C++ (`Page`) | Python (`Page`) | Rust (`Page`, `Clone + Send + Sync`) | Parameters | Errors |
 |---|---|---|---|---|---|
 | `dpdf_page_number(const dpdf_page_t*, int32_t*)` | `int number()` | `number: int` | `number(&self) -> i32` | 1-based | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_page_is_renderable(const dpdf_page_t*, bool*)` | `bool is_renderable()` | `is_renderable: bool` | `is_renderable(&self) -> bool` | the `renderable` of the request that selected the page | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_page_box(const dpdf_page_t*, int32_t box, double* x0, double* y0, double* x1, double* y1, err)`; `dpdf_page_size(const dpdf_page_t*, double* width, double* height)`; `dpdf_page_rotation(const dpdf_page_t*, int32_t* degrees)`; `dpdf_page_user_unit(const dpdf_page_t*, double*)` | `Geometry geometry()`: `Rect media, crop, bleed, trim, art`; `double width, height`; `int rotation`; `double user_unit` | `geometry: Geometry`, with the same read-only attributes | `geometry(&self) -> Geometry`: `media`, `crop`, `bleed`, `trim`, `art: Rect`; `width`, `height: f64`; `rotation: i32`; `user_unit: f64` (public fields, `Copy`) | `DPDF_BOX_MEDIA 1`, `_CROP 2`, `_BLEED 3`, `_TRIM 4`, `_ART 5`. The boxes are in the frame they are stored in, after `/Rotate` (`slice.pdf` page 2, `/Rotate 90` on a 612 × 792 media box: crop box `0 0 792 612`); a missing box is the crop box (bleed, trim, art) or the media box (crop). `size` is the cell frame's (the `page_boundary` box, the crop box by default, after `/Rotate`). `rotation` is the `/Rotate` the decoder applied, normalised to 0, 90, 180 or 270; it is not the legacy `PdfPageGeometry.angle`, which is the residual after normalisation (0 for that page; b11). `user_unit` is `/UserUnit`, 1 when absent; nothing else is scaled by it | `INVALID_ARGUMENT` (NULL; unknown `box`) |
 | `dpdf_page_table(const dpdf_page_t*, int32_t kind, dpdf_table_t** out, err)` | `CellTable cells(CellKind)` (`char_cells`, `word_cells`, `line_cells`); `ShapeTable shapes()`; `ImageTable images()`; `WidgetTable widgets()`; `LinkTable hyperlinks()`; `TimingTable timings()` | `cells(kind: CellKind) -> CellTable`; `shapes() -> ShapeTable`; `images() -> ImageTable`; `widgets() -> WidgetTable`; `hyperlinks() -> LinkTable`; `timings() -> TimingTable` | `cells(&self, CellKind) -> Result<CellTable>` (`CharCells`, `WordCells`, `LineCells`); `shapes(&self) -> Result<ShapeTable>`; `images()`, `widgets()`, `hyperlinks()`, `timings()` `-> Result<ImageTable>`, `Result<WidgetTable>`, `Result<LinkTable>`, `Result<TimingTable>` | `DPDF_TABLE_CHAR_CELLS 1`, `_WORD_CELLS 2`, `_LINE_CELLS 3`, `_SHAPES 4`, `_IMAGES 5`, `_WIDGETS 6`, `_HYPERLINKS 7`, `_TIMINGS 8` | `INVALID_ARGUMENT` (unknown kind), `MISSING_CONTENT` (the table's content was switched off, §6.1) |
 | `dpdf_page_render(const dpdf_page_t*, double scale, dpdf_image_t** out, err)` | `Image render(double scale)` | `render(scale: float) -> Image` | `render(&self, scale: f64) -> Result<Image>` | `scale` in multiples of 72 ppi; `dpdf_page_render_with_config` with only the scale set | `INVALID_ARGUMENT` (`scale` not finite or ≤ 0), `MISSING_CONTENT` (not renderable) |
-| `dpdf_page_render_with_config(const dpdf_page_t*, const dpdf_render_config_t*, dpdf_image_t** out, err)` | `Image render(const RenderConfig&)` | `render(config: RenderConfig) -> Image` (GIL released; the config is copied first) | 4c.4 | a render config (below). When the page was rendered eagerly and `config` resolves to the same canvas size and has every other option equal, the result is the eager image (the same buffer, no render; b4), cut when `config` has a crop; otherwise the page is rendered now from its instructions with fresh caches. A crop is a box in the cell frame (§7 `intersects`); it is mapped onto the canvas, which is always the page's crop box after `/Rotate`, each edge rounded to the nearest pixel (half to even, as the legacy `round`) and clamped to the image; that region is copied into the new image (b8) | `INVALID_ARGUMENT` (NULL; both a scale and a canvas size; a crop empty on the image), `MISSING_CONTENT` (not renderable) |
+| `dpdf_page_render_with_config(const dpdf_page_t*, const dpdf_render_config_t*, dpdf_image_t** out, err)` | `Image render(const RenderConfig&)` | `render(config: RenderConfig) -> Image` (GIL released; the config is copied first) | `render_with(&self, &RenderConfig) -> Result<Image>` | a render config (below). When the page was rendered eagerly and `config` resolves to the same canvas size and has every other option equal, the result is the eager image (the same buffer, no render; b4), cut when `config` has a crop; otherwise the page is rendered now from its instructions with fresh caches. A crop is a box in the cell frame (§7 `intersects`); it is mapped onto the canvas, which is always the page's crop box after `/Rotate`, each edge rounded to the nearest pixel (half to even, as the legacy `round`) and clamped to the image; that region is copied into the new image (b8) | `INVALID_ARGUMENT` (NULL; both a scale and a canvas size; a crop empty on the image), `MISSING_CONTENT` (not renderable) |
 | `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | `bool intersects(const Rect&, ContentMask)`; `Rect{x0, y0, x1, y1}`; `ContentMask::chars`, `shapes`, `bitmaps`, combined with `\|` | `intersects(box: Rect, mask: ContentMask) -> bool`; `Rect(x0, y0, x1, y1)`; `ContentMask` is a flag enum (`\|`) | `intersects(&self, Rect, ContentMask) -> Result<bool>`; `Rect { x0, y0, x1, y1 }`; `ContentMask::CHARS`, `SHAPES`, `BITMAPS`, combined with `\|` | a box in the cell frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits), `MISSING_CONTENT` (a masked content switched off, §6.1) |
 | `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | `text(mode: TextMode = TextMode.plain) -> str` (GIL released) | `text(&self, TextMode) -> Result<String>` (one copy); `TextMode::Plain`, `Layout`; a mode outside the enum cannot be expressed | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (the algorithm of the editor's `extract_text`, one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
 | `dpdf_page_shape_lines(const dpdf_page_t*, bool horizontal, bool vertical, double tolerance, dpdf_table_t** out, err)` | `BoxTable shape_lines(const ShapeLineOptions& = {})`; `ShapeLineOptions{bool horizontal = true; bool vertical = true; double tolerance = 1e-3;}` | `shape_lines(horizontal=True, vertical=True, tolerance=0.001) -> BoxTable` (GIL released) | `shape_lines(&self, ShapeLineOptions) -> Result<BoxTable>`; `ShapeLineOptions { horizontal, vertical, tolerance }`, `Default` as C++ | the visible stroked segments within `tolerance` of horizontal or vertical (in the cell frame, after `/Rotate`), clipped, as a **box table**: one row per segment, fields `x0`, `y0`, `x1`, `y1` (F64, contiguous, owned by the table; b9) | `INVALID_ARGUMENT` (NULL; `tolerance` not finite or `< 0`; neither direction), `MISSING_CONTENT` (`keep_shapes` off) |
 | `dpdf_page_connected_shape_bounds(const dpdf_page_t*, double tolerance, dpdf_table_t** out, err)` | `BoxTable connected_shape_bounds(double tolerance = 0)` | `connected_shape_bounds(tolerance=0.0) -> BoxTable` (GIL released) | `connected_shape_bounds(&self, tolerance: f64) -> Result<BoxTable>`; `BoxTable`: `x0()` … `y1() -> Result<Column<f64>>`, contiguous (`as_slice()` is `Some`) | the bounds of each group of visible shapes whose boxes touch within `tolerance`, as a box table | as `shape_lines`, without the direction case |
-| `dpdf_page_encoded_image_count(const dpdf_page_t*, size_t* count, err)`; `dpdf_page_encoded_image(const dpdf_page_t*, size_t index, dpdf_encoded_image_t** out, err)` | `std::vector<EncodedImage> encoded_images()`; `EncodedImage encoded_image(std::size_t index)` | `encoded_images() -> list[EncodedImage]`; `encoded_image(index: int) -> EncodedImage` (GIL kept, §1.9) | 4c.4 | one encoded image per `IMAGES` row (§8.3), in its order, visible or not; `count` is that table's row count. Each call builds a new handle with its own copy of the bytes (§9), which outlives the page | `INVALID_ARGUMENT` (NULL; `index >= count`), `MISSING_CONTENT` (decoded without `keep_image_bytes`, or with `keep_bitmaps` off) |
-| `dpdf_page_retain` / `dpdf_page_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Drop` (no `Clone` until 4c, L62 (b)) | | |
+| `dpdf_page_encoded_image_count(const dpdf_page_t*, size_t* count, err)`; `dpdf_page_encoded_image(const dpdf_page_t*, size_t index, dpdf_encoded_image_t** out, err)` | `std::vector<EncodedImage> encoded_images()`; `EncodedImage encoded_image(std::size_t index)` | `encoded_images() -> list[EncodedImage]`; `encoded_image(index: int) -> EncodedImage` (GIL kept, §1.9) | `encoded_images(&self) -> Result<Vec<EncodedImage>>`; `encoded_image(&self, usize) -> Result<EncodedImage>` | one encoded image per `IMAGES` row (§8.3), in its order, visible or not; `count` is that table's row count. Each call builds a new handle with its own copy of the bytes (§9), which outlives the page | `INVALID_ARGUMENT` (NULL; `index >= count`), `MISSING_CONTENT` (decoded without `keep_image_bytes`, or with `keep_bitmaps` off) |
+| `dpdf_page_retain` / `dpdf_page_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` | | |
 
 **Render config** (4c.1; L79 A1, L80 A3). C: a caller-owned builder like `dpdf_request_t` (no retain):
 `dpdf_render_config_create(dpdf_render_config_t** out, err)`, one `dpdf_render_config_set_<option>(config, value,
@@ -468,7 +477,10 @@ call. C++: `struct RenderConfig` with public fields, the defaults below. Python:
 canvas_width=0, canvas_height=0, crop=None, format=PixelFormat.rgba8, …)`, keyword-only, with read-write attributes of
 the same names and defaults; they are values (`crop: Rect | None` and `color_widgets: list[int]` of three
 are copies: assign a new one to change it); as in C++, the values are
-checked when the config is used (a render, or `Parser.run` for `eager`). Rust: 4c.4. A setter refuses
+checked when the config is used (a render, or `Parser.run` for `eager`). Rust: `struct RenderConfig` (`Copy`) with
+public fields as C++ (`scale: Option<f64>`, `canvas_width`, `canvas_height: i32`, `crop: Option<Rect>`,
+`format: PixelFormat`, `color_widgets: [i32; 3]`, …), `Default` = the defaults below, checked when used (a render,
+or `Parser::run` for `eager`); a format outside `PixelFormat` cannot be expressed. A setter refuses
 a value outside its range with `INVALID_ARGUMENT`; a NULL config is `INVALID_ARGUMENT`.
 
 | Option (C setter `dpdf_render_config_set_…`, C++ `RenderConfig::…`) | Type, default | Effect |
@@ -614,13 +626,13 @@ break.
 **Encoded image** (4c.2; L79 A2, b13). One image placement's bytes as the legacy `get_image_as_bytes()` builds
 them, with native enums that say what those bytes are (no PIL mode strings, plan §4).
 
-| C | C++ (`EncodedImage`) | Python (`EncodedImage`) | Rust | Parameters | Errors |
+| C | C++ (`EncodedImage`) | Python (`EncodedImage`) | Rust (`EncodedImage`, `Clone + Send + Sync`) | Parameters | Errors |
 |---|---|---|---|---|---|
-| `dpdf_encoded_image_info(const dpdf_encoded_image_t*, int32_t* format, int32_t* color_model, int32_t* width, int32_t* height, int32_t* bits_per_component, double* x0, double* y0, double* x1, double* y1)` | `ImageFormat format()`, `ColorModel color_model()`, `int width()`, `int height()`, `int bits_per_component()`, `Rect box()` | `format: ImageFormat`, `color_model: ColorModel`, `width`, `height`, `bits_per_component: int`, `box: Rect` | 4c.4 | the format and colour model below; the size in samples and the bits per component (`/Width`, `/Height`, `/BitsPerComponent`); the placement box, the `IMAGES` row's `x0` … `y1` | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_encoded_image_bytes(const dpdf_encoded_image_t*, const uint8_t** data, size_t* size)` | `Column<std::uint8_t> bytes()` (contiguous: `as_span()`) | `bytes: memoryview` (1-D, `B`, contiguous, read-only; it retains the encoded image) | 4c.4 | owned by the handle; `size` 0 (`data` NULL) when no bytes could be made (an empty Flate re-encode, no stream data) | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_encoded_image_retain` / `dpdf_encoded_image_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | 4c.4 | | |
+| `dpdf_encoded_image_info(const dpdf_encoded_image_t*, int32_t* format, int32_t* color_model, int32_t* width, int32_t* height, int32_t* bits_per_component, double* x0, double* y0, double* x1, double* y1)` | `ImageFormat format()`, `ColorModel color_model()`, `int width()`, `int height()`, `int bits_per_component()`, `Rect box()` | `format: ImageFormat`, `color_model: ColorModel`, `width`, `height`, `bits_per_component: int`, `box: Rect` | `format() -> ImageFormat`, `color_model() -> ColorModel`, `width()`, `height()`, `bits_per_component() -> i32`, `bbox() -> Rect` (`box` is a Rust keyword) | the format and colour model below; the size in samples and the bits per component (`/Width`, `/Height`, `/BitsPerComponent`); the placement box, the `IMAGES` row's `x0` … `y1` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_encoded_image_bytes(const dpdf_encoded_image_t*, const uint8_t** data, size_t* size)` | `Column<std::uint8_t> bytes()` (contiguous: `as_span()`) | `bytes: memoryview` (1-D, `B`, contiguous, read-only; it retains the encoded image) | `bytes(&self) -> &[u8]` (borrowed from the image) | owned by the handle; `size` 0 (`data` NULL) when no bytes could be made (an empty Flate re-encode, no stream data) | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_encoded_image_retain` / `dpdf_encoded_image_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` | | |
 
-| Format (`DPDF_IMAGE_FORMAT_…`, C++ `ImageFormat::…`, Python `ImageFormat.…`) | Code | The bytes |
+| Format (`DPDF_IMAGE_FORMAT_…`, C++ `ImageFormat::…`, Python `ImageFormat.…`, Rust `ImageFormat::Jpeg` …) | Code | The bytes |
 |---|---:|---|
 | `JPEG` (`jpeg`) | 1 | a `/DCTDecode` stream as stored (any transport filter before it undone), or corrected (re-encoded) when its `/Decode`, bits per component, colour space or image mask needs it; also a Flate-only image, whose defiltered samples are encoded as JPEG (legacy's `"jpeg"`) |
 | `JPX` (`jpx`) | 2 | a `/JPXDecode` stream as stored |
@@ -628,7 +640,7 @@ them, with native enums that say what those bytes are (no PIL mode strings, plan
 | `CCITT` (`ccitt`) | 4 | the `/CCITTFaxDecode` codec bytes (QPDF does not decode CCITT; legacy calls them `"raw"`); the parameters are in the PDF's `/DecodeParms`, not here |
 | `RAW` (`raw`) | 5 | the samples, defiltered by QPDF (RunLength, LZW, ASCII filters, no filter), `width × height` rows of `components × bits_per_component` bits, each row padded to a byte; also the stored stream of an image QPDF could not defilter (no other enum fits it) |
 
-| Colour model (`DPDF_COLOR_MODEL_…`, C++ `ColorModel::…`, Python `ColorModel.…`) | Code | Colour space |
+| Colour model (`DPDF_COLOR_MODEL_…`, C++ `ColorModel::…`, Python `ColorModel.…`, Rust `ColorModel::Gray` …) | Code | Colour space |
 |---|---:|---|
 | `GRAY` (`gray`) | 1 | `/DeviceGray`; an `/ICCBased` or `/DeviceN` space of 1 component |
 | `RGB` (`rgb`) | 2 | `/DeviceRGB`; `/ICCBased` or `/DeviceN` of 3 |
@@ -713,9 +725,10 @@ delivery, its bounded queue and a deadlock test, and cancel and close from a sec
 waits, as tests beside the rows. C++ also checks every typed accessor's dtype and that the shape bounds are contiguous (no row), and runs `closed` (no row): calls on a closed or moved-from wrapper throw `closed`, while copies and
 views stay valid; every expected error is checked to be thrown as its category's type. C also checks the default
 log level before any `dpdf_set_log_level` (an INFO record is not delivered, an ERROR record is).
-Rust does not run `log_level 9`, `page_text … bad` or `page_boundary=trim` (its enums cannot hold the value) and has no `closed`; beside the rows it checks the
+Rust does not run `log_level 9`, `page_text … bad`, `page_boundary=trim` or `format=2` (its enums cannot hold the value) and has no `closed`; beside the rows it checks the
 thread markers (positive in `tests/threads.rs`, negative as `compile_fail` doctests), a run consumed on one thread
-and cancelled through its `Canceller` from two others, and in `tests/log_callback.rs` a panicking callback and the
+and cancelled through its `Canceller` from two others, one page rendered (the eager image, scale 2, a crop) and its
+encoded images built from four threads and a clone on a fifth, all equal to the serial results (4c.4), and in `tests/log_callback.rs` a panicking callback and the
 setter racing threads that log (the bite, a lock in the trampoline, hangs).
 `tests/cpp/test_run_lifecycle.cpp` (not a row) cancels and destroys runs from other threads through the SDK, has
 four threads make the first reads of one page's text and one table's span columns and shape bounds at once, and
@@ -723,9 +736,7 @@ four threads make the first reads of one page's text and one table's span column
 decodes its JPEG again, a crop) and read its text, a table and a query at once; it is the TSan proof of §1.4.
 
 Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, `timings`. Tolerances are
-absolute. Python runs every row (4c.3); Rust runs every row but 4c.1's (the verbs `eager` and `render_after_eager`,
-and rows with a render option) and 4c.2's (the verb `encoded`, and rows with `keep_image_bytes`), which it skips until
-4c.4; as for `log_level 9`, a value outside a Python or Rust enum cannot
+absolute. Python and Rust run every row (4c.3, 4c.4); as for `log_level 9`, a value outside a Python or Rust enum cannot
 reach the library, so for `page_boundary=trim`, `page_text … bad` and `format=2` Python checks that the binding refuses it
 (`TypeError`) and Rust only that the row expects `invalid_argument`. Python also reads each field through its typed property and its row view, and checks beside the
 rows that the new views keep their page alive (`test_content_views_keep_their_owner_alive`; 4c.3:
@@ -737,6 +748,6 @@ scale 2 after it, a crop and every encoded image with the legacy pipeline's `get
 ## 11. Not yet specified
 
 Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
-`RenderConfig`, eager render and `EncodedImage` in Rust (4c.4); no `RenderContext` (L62 (4))
+no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned; `DocumentInfo` and
 `document_info` (4d); the editor (4e, 4f).
