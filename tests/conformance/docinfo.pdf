@@ -1,0 +1,112 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Lang (en-US) /Metadata 8 0 R /MarkInfo << /Marked true >> /StructTreeRoot 17 0 R /Names << /Dests 20 0 R >> /Dests 21 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /StructParents 0 >>
+endobj
+5 0 obj
+<<  /Length 70 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (Document info) Tj ET EMC
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Rotate 90 /Contents 7 0 R >>
+endobj
+7 0 obj
+<<  /Length 39 >>
+stream
+BT /F1 12 Tf 72 700 Td (Rotated) Tj ET
+
+endstream
+endobj
+8 0 obj
+<< /Type /Metadata /Subtype /XML /Length 342 >>
+stream
+<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title>Two  spaces</dc:title>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="r"?>
+endstream
+endobj
+9 0 obj
+<< /Type /Outlines /First 10 0 R /Last 16 0 R /Count 6 >>
+endobj
+10 0 obj
+<< /Title (Rotated) /Parent 9 0 R /Next 12 0 R /First 11 0 R /Last 11 0 R /Count 1 /Dest [6 0 R /XYZ 100 500 0] >>
+endobj
+11 0 obj
+<< /Title (Fit child) /Parent 10 0 R /Dest [4 0 R /Fit] >>
+endobj
+12 0 obj
+<< /Title (Link) /Parent 9 0 R /Prev 10 0 R /Next 13 0 R /A << /S /URI /URI (https://example.com/docinfo) >> >>
+endobj
+13 0 obj
+<< /Title (Closed) /Parent 9 0 R /Prev 12 0 R /Next 15 0 R /First 14 0 R /Last 14 0 R /Count -1 >>
+endobj
+14 0 obj
+<< /Title (Named) /Parent 13 0 R /A << /S /GoTo /D (chapter) >> >>
+endobj
+15 0 obj
+<< /Title (Index) /Parent 9 0 R /Prev 13 0 R /Next 16 0 R /Dest [1 /XYZ null 700 null] >>
+endobj
+16 0 obj
+<< /Title (Legacy) /Parent 9 0 R /Prev 15 0 R /Dest /legacy >>
+endobj
+17 0 obj
+<< /Type /StructTreeRoot /K 18 0 R /ParentTree 19 0 R >>
+endobj
+18 0 obj
+<< /Type /StructElem /S /P /P 17 0 R /Pg 4 0 R /K 0 >>
+endobj
+19 0 obj
+<< /Nums [0 [18 0 R]] >>
+endobj
+20 0 obj
+<< /Names [(chapter) [4 0 R /FitH 600]] >>
+endobj
+21 0 obj
+<< /legacy [4 0 R /FitR 10 20 30 40] >>
+endobj
+xref
+0 22
+0000000000 65535 f 
+0000000009 00000 n 
+0000000197 00000 n 
+0000000260 00000 n 
+0000000330 00000 n 
+0000000473 00000 n 
+0000000594 00000 n 
+0000000731 00000 n 
+0000000821 00000 n 
+0000001244 00000 n 
+0000001317 00000 n 
+0000001448 00000 n 
+0000001523 00000 n 
+0000001651 00000 n 
+0000001766 00000 n 
+0000001849 00000 n 
+0000001955 00000 n 
+0000002034 00000 n 
+0000002107 00000 n 
+0000002178 00000 n 
+0000002219 00000 n 
+0000002278 00000 n 
+trailer
+<< /Size 22 /Root 1 0 R >>
+startxref
+2334
+%%EOF

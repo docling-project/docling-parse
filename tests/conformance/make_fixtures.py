@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, content.pdf, images.pdf, not_a_pdf.bin).
+encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -204,6 +204,57 @@ def images_pdf() -> bytes:
     )
 
 
+# docinfo.pdf (4d.1): an XMP packet with line breaks and runs of spaces (the raw bytes differ
+# from the legacy normalized text).
+XMP = (
+    '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+    '  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+    '    <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
+    "      <dc:title>Two  spaces</dc:title>\n"
+    "    </rdf:Description>\n"
+    "  </rdf:RDF>\n"
+    "</x:xmpmeta>\n"
+    '<?xpacket end="r"?>'
+)
+
+
+def docinfo_pdf() -> bytes:
+    """Two pages (page 2 /Rotate 90) with /Lang, XMP, /MarkInfo and a one-element structure tree,
+    and an outline: an /XYZ item on the rotated page with a /Fit child, a URI item, a closed item
+    whose child is a named GoTo (the /Names /Dests tree), an integer page index with null
+    arguments, and a name resolved through the catalog's /Dests."""
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >>"
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Lang (en-US) /Metadata 8 0 R"
+            " /MarkInfo << /Marked true >> /StructTreeRoot 17 0 R /Names << /Dests 20 0 R >> /Dests 21 0 R >>",
+            "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>",
+            FONT,
+            page + " /Contents 5 0 R /StructParents 0 >>",
+            content_stream("/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (Document info) Tj ET EMC\n"),
+            page + " /Rotate 90 /Contents 7 0 R >>",
+            content_stream(PAGE_2),
+            stream_object("/Type /Metadata /Subtype /XML", XMP.encode("latin-1")),
+            "<< /Type /Outlines /First 10 0 R /Last 16 0 R /Count 6 >>",
+            "<< /Title (Rotated) /Parent 9 0 R /Next 12 0 R /First 11 0 R /Last 11 0 R /Count 1"
+            " /Dest [6 0 R /XYZ 100 500 0] >>",
+            "<< /Title (Fit child) /Parent 10 0 R /Dest [4 0 R /Fit] >>",
+            "<< /Title (Link) /Parent 9 0 R /Prev 10 0 R /Next 13 0 R"
+            " /A << /S /URI /URI (https://example.com/docinfo) >> >>",
+            "<< /Title (Closed) /Parent 9 0 R /Prev 12 0 R /Next 15 0 R /First 14 0 R /Last 14 0 R /Count -1 >>",
+            "<< /Title (Named) /Parent 13 0 R /A << /S /GoTo /D (chapter) >> >>",
+            "<< /Title (Index) /Parent 9 0 R /Prev 13 0 R /Next 16 0 R /Dest [1 /XYZ null 700 null] >>",
+            "<< /Title (Legacy) /Parent 9 0 R /Prev 15 0 R /Dest /legacy >>",
+            "<< /Type /StructTreeRoot /K 18 0 R /ParentTree 19 0 R >>",
+            "<< /Type /StructElem /S /P /P 17 0 R /Pg 4 0 R /K 0 >>",
+            "<< /Nums [0 [18 0 R]] >>",
+            "<< /Names [(chapter) [4 0 R /FitH 600]] >>",
+            "<< /legacy [4 0 R /FitR 10 20 30 40] >>",
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -211,4 +262,5 @@ if __name__ == "__main__":
     (HERE / "encrypted.pdf").write_bytes(encrypted_pdf())
     (HERE / "content.pdf").write_bytes(content_pdf())
     (HERE / "images.pdf").write_bytes(images_pdf())
+    (HERE / "docinfo.pdf").write_bytes(docinfo_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

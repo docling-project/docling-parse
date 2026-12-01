@@ -236,6 +236,7 @@ namespace docling_pdf
   using TableHandle = detail::handle<dpdf_table_t, dpdf_table_retain, dpdf_table_release>;
   using ImageHandle = detail::handle<dpdf_image_t, dpdf_image_retain, dpdf_image_release>;
   using EncodedImageHandle = detail::handle<dpdf_encoded_image_t, dpdf_encoded_image_retain, dpdf_encoded_image_release>;
+  using DocumentInfoHandle = detail::handle<dpdf_document_info_t, dpdf_document_info_retain, dpdf_document_info_release>;
 
   // ---- library -------------------------------------------------------------
 
@@ -543,6 +544,44 @@ namespace docling_pdf
     DOCLING_PDF_BOX_FIELDS
   };
 
+  // How a destination positions its page; `none`: no destination resolved to a page (spec §8.7).
+  enum class DestinationKind : std::int32_t
+  {
+    none = DPDF_DESTINATION_NONE,
+    xyz = DPDF_DESTINATION_XYZ,
+    fit = DPDF_DESTINATION_FIT,
+    fit_h = DPDF_DESTINATION_FIT_H,
+    fit_v = DPDF_DESTINATION_FIT_V,
+    fit_r = DPDF_DESTINATION_FIT_R,
+    fit_b = DPDF_DESTINATION_FIT_B,
+    fit_bh = DPDF_DESTINATION_FIT_BH,
+    fit_bv = DPDF_DESTINATION_FIT_BV,
+    unknown = DPDF_DESTINATION_UNKNOWN,
+  };
+
+  // The destination record's fields (b6); `kind` holds DestinationKind values.
+#define DOCLING_PDF_DESTINATION_FIELDS                                                             \
+  DOCLING_PDF_FIELD(Column<std::uint8_t>, has_page) DOCLING_PDF_FIELD(Column<std::int32_t>, page)    \
+  DOCLING_PDF_FIELD(Column<std::int32_t>, kind) DOCLING_PDF_FIELD(Column<std::uint8_t>, has_point)   \
+  DOCLING_PDF_FIELD(Column<double>, x) DOCLING_PDF_FIELD(Column<double>, y)                          \
+  DOCLING_PDF_FIELD(Column<double>, page_width) DOCLING_PDF_FIELD(Column<double>, page_height)       \
+  DOCLING_PDF_FIELD(SpanColumn<double>, arguments)
+
+  // DocumentInfo::outline(): one row per item, depth-first.
+  class OutlineTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(TextColumn, title)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, level)
+    DOCLING_PDF_DESTINATION_FIELDS
+    DOCLING_PDF_FIELD(TextColumn, url)
+    DOCLING_PDF_FIELD(Column<std::uint8_t>, open)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, object)
+  };
+
+#undef DOCLING_PDF_DESTINATION_FIELDS
 #undef DOCLING_PDF_BOX_FIELDS
 #undef DOCLING_PDF_FIELD
 
@@ -878,6 +917,51 @@ namespace docling_pdf
     }
   };
 
+  // ---- document info -------------------------------------------------------
+
+  // Parser::document_info(): a snapshot built on the call; it outlives the document and parser.
+  class DocumentInfo : public DocumentInfoHandle
+  {
+  public:
+    using DocumentInfoHandle::DocumentInfoHandle;
+
+    // The catalog's /Lang (a copy), or none.
+    std::optional<std::string> language() const
+    {
+      bool has = false;
+      dpdf_span_t span{};
+      detail::check(dpdf_document_info_language(get(), &has, &span));
+      if(not has) { return std::nullopt; }
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
+    }
+
+    // The raw XMP packet as an owning, contiguous view, or none.
+    std::optional<Column<std::uint8_t>> xmp() const
+    {
+      bool has = false;
+      const std::uint8_t* data = nullptr;
+      std::size_t size = 0;
+      detail::check(dpdf_document_info_xmp(get(), &has, &data, &size));
+      if(not has) { return std::nullopt; }
+      return Column<std::uint8_t>(share(), {data, static_cast<std::int64_t>(size), 1, DPDF_DTYPE_U8, 0});
+    }
+
+    bool marked() const
+    {
+      bool marked = false;
+      detail::check(dpdf_document_info_marked(get(), &marked));
+      return marked;
+    }
+
+    OutlineTable outline() const
+    {
+      dpdf_table_t* t = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_document_info_table(get(), DPDF_TABLE_OUTLINE, &t, &err), err);
+      return OutlineTable(t);
+    }
+  };
+
   // ---- source --------------------------------------------------------------
 
   class Source : public SourceHandle
@@ -1150,6 +1234,15 @@ namespace docling_pdf
       dpdf_error_t* err = nullptr;
       detail::check(dpdf_parser_page_count(get(), static_cast<std::uint64_t>(doc), &n, &err), err);
       return n;
+    }
+
+    // Built now, also during a run; no page is decoded (spec §5.1).
+    DocumentInfo document_info(DocumentId doc) const
+    {
+      dpdf_document_info_t* info = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_parser_document_info(get(), static_cast<std::uint64_t>(doc), &info, &err), err);
+      return DocumentInfo(info);
     }
 
     // One running run at a time; a new run detaches the previous, finished one.

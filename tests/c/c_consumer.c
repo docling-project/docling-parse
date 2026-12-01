@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 
 /* Plain-C consumer of the C ABI (plan §9.1): C99, include/ only, linked
- * against the shared library. Runs every row of <conformance>/slice.tsv.
+ * against the shared library. Runs every row of <conformance>/slice.tsv and docinfo.tsv.
  *
  *   c_consumer <conformance dir> <asset dir> [locale]
  *
@@ -212,7 +212,7 @@ static int ok(const row_t* r, dpdf_status s, dpdf_error_t** errp, const char* ca
 static void expect_near(const row_t* r, double got, double want, double tol)
 {
     char msg[256];
-    if (!(fabs(got - want) <= tol)) {
+    if (isnan(want) ? !isnan(got) : !(fabs(got - want) <= tol)) { /* an expected nan matches a NaN */
         snprintf(msg, sizeof msg, "%.6f, expected %.6f +- %g", got, want, tol);
         row_fail(r, msg);
     }
@@ -228,6 +228,7 @@ static int32_t table_kind(const char* name)
     if (strcmp(name, "widgets") == 0) return DPDF_TABLE_WIDGETS;
     if (strcmp(name, "hyperlinks") == 0) return DPDF_TABLE_HYPERLINKS;
     if (strcmp(name, "timings") == 0) return DPDF_TABLE_TIMINGS;
+    if (strcmp(name, "outline") == 0) return DPDF_TABLE_OUTLINE;
     return -1;
 }
 
@@ -479,11 +480,33 @@ static dpdf_page_t* page_of(const row_t* r, doc_t* d, int index)
     return d->pages[n];
 }
 
+/* "doc" in the page column: the table is the document's DocumentInfo table (4d.1). */
+static int is_doc(const row_t* r)
+{
+    return r->nargs > 0 && strcmp(r->args[0], "doc") == 0;
+}
+
+/* A table of a new DocumentInfo, which is released at once: the table retains it. */
+static dpdf_status info_table(const doc_t* d, const char* name, dpdf_table_t** table, dpdf_error_t** err)
+{
+    dpdf_document_info_t* info = NULL;
+    dpdf_status s = dpdf_parser_document_info(d->parser, d->doc, &info, err);
+    if (s == DPDF_OK) {
+        s = dpdf_document_info_table(info, table_kind(name), table, err);
+    }
+    dpdf_document_info_release(info);
+    return s;
+}
+
 static dpdf_table_t* table_of(const row_t* r, doc_t* d)
 {
     dpdf_error_t* err = NULL;
     dpdf_table_t* table = NULL;
-    dpdf_page_t* page = page_of(r, d, 0);
+    dpdf_page_t* page;
+    if (is_doc(r)) {
+        return ok(r, info_table(d, r->args[1], &table, &err), &err, "document_info_table") ? table : NULL;
+    }
+    page = page_of(r, d, 0);
     if (page == NULL || !ok(r, dpdf_page_table(page, table_kind(r->args[1]), &table, &err), &err, "page_table")) {
         return NULL;
     }
@@ -719,7 +742,7 @@ static int run_contract_row(const row_t* r)
         strcmp(v, "request_renderable") != 0 && strcmp(v, "second_run") != 0 &&
         strcmp(v, "load_during_run") != 0 && strcmp(v, "detached") != 0 && strcmp(v, "cancel_document") != 0 &&
         strcmp(v, "cancel_run") != 0 && strcmp(v, "unload") != 0 && strcmp(v, "view_after_unload") != 0 &&
-        strcmp(v, "page_error") != 0) {
+        strcmp(v, "page_error") != 0 && strcmp(v, "info_after_unload") != 0) {
         return 0;
     }
     /* one worker and one pending result keep a run running until the rows consume it */
@@ -906,6 +929,51 @@ static int run_contract_row(const row_t* r)
         }
         dpdf_page_release(page);
         dpdf_request_release(q);
+    } else if (strcmp(v, "info_after_unload") == 0) {
+        /* document_info while a run is running (4d.1, b2); its table outlives the info, the unload,
+           the run, the parser and the source. Expected: row 0's title and page, the language. */
+        dpdf_document_info_t* info = NULL;
+        dpdf_document_info_t* gone = NULL;
+        dpdf_table_t* table = NULL;
+        dpdf_column_t title, page;
+        dpdf_span_t language = {NULL, 0};
+        bool has = false;
+        if (start_all(r, parser, doc, false, NULL, &run) &&
+            ok(r, dpdf_parser_document_info(parser, doc, &info, &err), &err, "document_info") &&
+            ok(r, dpdf_document_info_language(info, &has, &language), NULL, "language") &&
+            ok(r, dpdf_document_info_table(info, DPDF_TABLE_OUTLINE, &table, &err), &err, "document_info_table")) {
+            if (!has || language.length != (int64_t)strlen(r->exp[2]) ||
+                memcmp(language.data, r->exp[2], (size_t)language.length) != 0) {
+                row_fail(r, "language during the run");
+            }
+            dpdf_document_info_release(info);
+            info = NULL;
+            expect_state(r, drain(r, run, doc, pages, &n), "done");
+            if (ok(r, dpdf_parser_unload(parser, doc, &err), &err, "unload")) {
+                if (dpdf_parser_document_info(parser, doc, &gone, &err) != DPDF_ERR_INVALID_ARGUMENT) {
+                    row_fail(r, "document_info after unload");
+                }
+                dpdf_error_release(err);
+                err = NULL;
+            }
+            dpdf_run_release(run);
+            dpdf_parser_release(parser);
+            dpdf_source_release(source);
+            run = NULL;
+            parser = NULL;
+            source = NULL;
+            if (column_of(r, table, "title", &title) && column_of(r, table, "page", &page)) {
+                const dpdf_span_t* span = (const dpdf_span_t*)row_at(&title, 0);
+                if (span->length != (int64_t)strlen(r->exp[0]) ||
+                    memcmp(span->data, r->exp[0], (size_t)span->length) != 0) {
+                    row_fail(r, "title after unload");
+                }
+                expect_near(r, *(const int32_t*)row_at(&page, 0), r->expn[1], 0);
+            }
+        }
+        dpdf_document_info_release(gone);
+        dpdf_document_info_release(info);
+        dpdf_table_release(table);
     } else if (strcmp(v, "page_error") == 0) {
         /* the run goes on past a failed page; its error names the 1-based page. The failing
            (last) page's request comes first, then pages 1..n-1, which must all arrive (L67 (3)). */
@@ -1323,10 +1391,12 @@ static void run_row(const row_t* r)
             expect_near(r, d.order[i], r->expn[i], 0);
         }
     } else if (strcmp(v, "rows") == 0 && is_status_name(r->exp[0])) {
-        /* the table cannot be opened: content switched off (4b.2) */
-        dpdf_page_t* page = page_of(r, &d, 0);
+        /* the table cannot be opened: content switched off (4b.2), a kind of the other owner (4d.1) */
+        dpdf_page_t* page = is_doc(r) ? NULL : page_of(r, &d, 0);
         dpdf_table_t* table = NULL;
-        if (page) {
+        if (is_doc(r)) {
+            expect_status(r, info_table(&d, r->args[1], &table, &err), &err);
+        } else if (page) {
             expect_status(r, dpdf_page_table(page, table_kind(r->args[1]), &table, &err), &err);
         }
         dpdf_table_release(table);
@@ -1359,6 +1429,40 @@ static void run_row(const row_t* r)
             }
         }
         dpdf_table_release(table);
+    } else if (strcmp(v, "info") == 0) {
+        /* a DocumentInfo scalar (4d.1): language (the text | absent), xmp (the byte count and the first
+           four bytes in hex | absent), marked (0 | 1); unknown_doc: the status of document_info */
+        dpdf_document_info_t* info = NULL;
+        if (strcmp(r->args[0], "unknown_doc") == 0) {
+            expect_status(r, dpdf_parser_document_info(d.parser, d.doc + 1, &info, &err), &err);
+        } else if (ok(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err, "document_info")) {
+            char got[TOKEN_LEN] = "absent";
+            bool has = false;
+            if (strcmp(r->args[0], "language") == 0) {
+                dpdf_span_t span = {NULL, 0};
+                if (ok(r, dpdf_document_info_language(info, &has, &span), NULL, "language") && has) {
+                    snprintf(got, sizeof got, "%.*s", (int)span.length, (const char*)span.data);
+                }
+            } else if (strcmp(r->args[0], "xmp") == 0) {
+                const uint8_t* b = NULL;
+                size_t size = 0;
+                if (ok(r, dpdf_document_info_xmp(info, &has, &b, &size), NULL, "xmp") && has) {
+                    if (size < 4) {
+                        snprintf(got, sizeof got, "%u", (unsigned)size);
+                    } else {
+                        snprintf(got, sizeof got, "%u %02x%02x%02x%02x", (unsigned)size, b[0], b[1], b[2], b[3]);
+                    }
+                }
+            } else if (strcmp(r->args[0], "marked") == 0) {
+                if (ok(r, dpdf_document_info_marked(info, &has), NULL, "marked")) {
+                    snprintf(got, sizeof got, "%d", has ? 1 : 0);
+                }
+            }
+            if (strcmp(got, r->exp_raw) != 0) {
+                row_fail(r, got);
+            }
+        }
+        dpdf_document_info_release(info);
     } else if (strcmp(v, "geometry") == 0) {
         dpdf_page_t* page = page_of(r, &d, 0);
         const char* what = r->args[1];
@@ -1730,6 +1834,11 @@ int main(int argc, char** argv)
     snprintf(conformance_dir, sizeof conformance_dir, "%s", argv[1]);
     snprintf(asset_dir, sizeof asset_dir, "%s", argv[2]);
     snprintf(fixture, sizeof fixture, "%s/slice.tsv", conformance_dir);
+    if (!read_fixture(fixture)) {
+        return 1;
+    }
+    /* the DocumentInfo rows (4d.1): C and C++ only, until Python and Rust run them (4d.3, 4d.4) */
+    snprintf(fixture, sizeof fixture, "%s/docinfo.tsv", conformance_dir);
     if (!read_fixture(fixture)) {
         return 1;
     }

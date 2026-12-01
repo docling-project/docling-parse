@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// C++ SDK conformance (plan §15.1): every row of <conformance>/slice.tsv through
+// C++ SDK conformance (plan §15.1): every row of <conformance>/slice.tsv and docinfo.tsv through
 // include/docling_pdf.hpp, plus the C++-only `closed` case. Compiled against
 // include/ only, linked against the shared library.
 //
@@ -138,7 +138,7 @@ namespace
 
   void expect_near(const row_t& r, double got, double want, double tol)
   {
-    if(not(std::fabs(got - want) <= tol))
+    if(std::isnan(want) ? not std::isnan(got) : not(std::fabs(got - want) <= tol)) // an expected nan matches NaN
       {
         fail(r, std::to_string(got) + ", expected " + std::to_string(want) + " +- " + std::to_string(tol));
       }
@@ -413,6 +413,19 @@ namespace
     return page.cells(cell_kind(name));
   }
 
+  // "doc" in the page column: a DocumentInfo table (4d.1). A table kind of the other owner cannot
+  // be asked for through the SDK's typed calls; such a row must expect invalid_argument.
+  dp::Table table_of(const doc_t& d, const row_t& r)
+  {
+    const bool doc = r.args.at(0) == "doc", outline = r.args.at(1) == "outline";
+    if(doc != outline)
+      {
+        if(r.exp.empty() or r.exp[0] != "invalid_argument") { fail(r, "a table of the other owner"); }
+        throw dp::InvalidArgumentError("not expressible in the SDK");
+      }
+    return doc ? dp::Table(d.parser.document_info(d.id).outline()) : table_of(d.page(r, 0), r.args.at(1));
+  }
+
   std::uint64_t checksum(const dp::Column<std::uint8_t>& px)
   {
     return std::accumulate(px.begin(), px.end(), std::uint64_t(0),
@@ -528,6 +541,27 @@ namespace
         expect_near(r, table.column<double>(r.args[2]).at(0), r.expn[0], r.tol);
         auto text = table.text();
         expect(r, text.at(0) == r.exp[1], "text after unload");
+      }
+    else if(v == "info_after_unload")
+      {
+        // document_info while a run is running (b2); its columns outlive the info, the unload, the run,
+        // the parser and the source. Expected: row 0's title and page, the language.
+        auto run = parser.run({dp::PageRequest::all(doc)});
+        auto info = parser.document_info(doc);
+        expect(r, info.language() == r.exp.at(2), "language during the run");
+        auto outline = info.outline();
+        auto title = outline.title();
+        auto page = outline.page();
+        info.close();
+        outline.close();
+        drain(r, run, doc);
+        parser.unload(doc);
+        expect_status(r, "invalid_argument", [&] { (void)parser.document_info(doc); });
+        { auto gone = std::move(run); }
+        { auto gone = std::move(parser); }
+        source.close();
+        expect(r, title.at(0) == r.exp[0], "title after unload");
+        expect_near(r, page.at(0), r.expn.at(1), 0);
       }
     else if(v == "page_error")
       {
@@ -688,7 +722,7 @@ namespace
 
     if(v == "select" or v == "select_error" or v == "overlap" or v == "request_renderable" or v == "second_run"
        or v == "load_during_run" or v == "detached" or v == "cancel_document" or v == "cancel_run" or v == "unload"
-       or v == "view_after_unload" or v == "page_error")
+       or v == "view_after_unload" or v == "page_error" or v == "info_after_unload")
       {
         run_contract_row(r);
         return;
@@ -732,17 +766,37 @@ namespace
         expect(r, d.order.size() == r.expn.size(), "page count of the run");
         for(std::size_t i = 0; i < d.order.size() and i < r.expn.size(); ++i) { expect_near(r, d.order[i], r.expn[i], 0); }
       }
-    else if(v == "rows" and is_status_name(want)) { expect_status(r, want, [&] { (void)table_of(d.page(r, 0), r.args[1]); }); }
-    else if(v == "rows") { expect_near(r, double(table_of(d.page(r, 0), r.args[1]).size()), r.expn[0], 0); }
+    else if(v == "rows" and is_status_name(want)) { expect_status(r, want, [&] { (void)table_of(d, r); }); }
+    else if(v == "rows") { expect_near(r, double(table_of(d, r).size()), r.expn[0], 0); }
     else if(v == "text")
       {
         // field `text` unless args[3] names one; row `*` is any row; `-` expects ""
-        auto table = table_of(d.page(r, 0), r.args[1]);
+        auto table = table_of(d, r);
         auto text = table.column<std::string_view>(r.args.size() > 3 ? r.args[3] : "text");
         const std::string want = r.exp_raw == "-" ? "" : r.exp_raw;
         expect(r, r.args[2] == "*" ? std::find(text.begin(), text.end(), want) != text.end()
                                    : text.at(std::int64_t(r.argn[2])) == want,
                "text");
+      }
+    else if(v == "info" and r.args[0] == "unknown_doc")
+      {
+        expect_status(r, want, [&] { (void)d.parser.document_info(dp::DocumentId(std::uint64_t(d.id) + 1)); });
+      }
+    else if(v == "info")
+      {
+        // language: the text | absent; xmp: the byte count and the first four bytes in hex | absent; marked
+        const auto info = d.parser.document_info(d.id);
+        std::string got = "absent";
+        if(r.args[0] == "language" and info.language()) { got = *info.language(); }
+        if(r.args[0] == "marked") { got = info.marked() ? "1" : "0"; }
+        if(const auto xmp = info.xmp(); r.args[0] == "xmp" and xmp)
+          {
+            const auto b = xmp->as_span();
+            char hex[16] = "";
+            if(b.size() >= 4) { std::snprintf(hex, sizeof hex, " %02x%02x%02x%02x", b[0], b[1], b[2], b[3]); }
+            got = std::to_string(b.size()) + hex;
+          }
+        expect(r, got == r.exp_raw, "got " + got);
       }
     else if(v == "geometry")
       {
@@ -760,7 +814,7 @@ namespace
       }
     else if(v == "f64" or v == "i32" or v == "u8")
       {
-        auto table = table_of(d.page(r, 0), r.args[1]);
+        auto table = table_of(d, r);
         auto i = std::int64_t(r.argn[2]);
         const auto& field = r.args[3];
         double got = v == "f64"   ? table.column<double>(field).at(i)
@@ -788,15 +842,16 @@ namespace
       }
     else if(v == "points")
       {
-        auto shapes = d.page(r, 0).shapes();
-        auto col = r.args[3] == "x" ? shapes.x() : shapes.column<std::span<const double>>(r.args[3]);
+        auto table = table_of(d, r);
+        auto col = r.args[0] != "doc" and r.args[3] == "x" ? d.page(r, 0).shapes().x()
+                                                          : table.column<std::span<const double>>(r.args[3]);
         auto points = col.at(std::int64_t(r.argn[2]));
         expect(r, points.size() == r.expn.size(), "point count");
         for(std::size_t k = 0; k < points.size() and k < r.expn.size(); ++k) { expect_near(r, points[k], r.expn[k], r.tol); }
       }
     else if(v == "bad_field")
       {
-        auto table = table_of(d.page(r, 0), r.args[1]);
+        auto table = table_of(d, r);
         expect_status(r, want, [&] { (void)table.column<double>(r.args[2]); });
       }
     else if(v == "intersects")
@@ -1040,6 +1095,17 @@ namespace
     (void)l.x0(), (void)l.y0(), (void)l.x1(), (void)l.y1(), (void)l.uri();
     const auto t = page.timings();
     (void)t.key(), (void)t.seconds();
+    // 4d.1: the DocumentInfo outline (docinfo.pdf: seven items)
+    r.file = "docinfo.pdf";
+    doc_t di(r, 1, false);
+    const auto o = di.parser.document_info(di.id).outline();
+    const auto counts = {o.title().size(), o.level().size(), o.has_page().size(), o.page().size(), o.kind().size(),
+                         o.has_point().size(), o.x().size(), o.y().size(), o.page_width().size(),
+                         o.page_height().size(), o.arguments().size(), o.url().size(), o.open().size(),
+                         o.object().size()};
+    expect(r, o.size() == 7 and std::all_of(counts.begin(), counts.end(), [&](std::size_t n) { return n == o.size(); }),
+           "outline columns");
+    expect(r, dp::DestinationKind(o.kind()[0]) == dp::DestinationKind::xyz, "DestinationKind");
   }
 
   // The native message survives the SDK (a by-value `err` read before the call loses it).
@@ -1069,8 +1135,10 @@ int main(int argc, char** argv)
     }
   conformance_dir = argv[1];
   asset_dir = argv[2];
-  const auto rows = read_fixture(conformance_dir + "/slice.tsv");
-  if(rows.empty()) { return 1; }
+  auto rows = read_fixture(conformance_dir + "/slice.tsv");
+  const auto docinfo = read_fixture(conformance_dir + "/docinfo.tsv"); // 4d.1: C and C++ only until 4d.3, 4d.4
+  if(rows.empty() or docinfo.empty()) { return 1; }
+  rows.insert(rows.end(), docinfo.begin(), docinfo.end());
 
   try
     {

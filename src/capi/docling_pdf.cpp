@@ -21,6 +21,7 @@
 #include <tuple>
 #include <vector>
 
+#include <edit/document_info.h>
 #include <edit/text_layout.h>
 #include <engine/docling_threaded_parser.h>
 #include <render/blend2d_renderer.h>
@@ -208,11 +209,33 @@ namespace
     std::string key;
     double seconds;
   };
+
+  // A destination record (b6) as columns: has_page ... arguments, the same names in every table.
+  struct outline_row
+  {
+    std::string title, url;
+    std::vector<double> arguments;
+    double x = 0, y = 0, page_width = 0, page_height = 0;
+    std::int32_t level = 0, page = 0, kind = DPDF_DESTINATION_NONE, object = 0;
+    bool has_page = false, has_point = false, open = true;
+  };
 }
+
+// A detached snapshot (b2): owned rows, no QPDF reference; its tables retain it.
+struct dpdf_document_info : refcounted
+{
+  std::optional<std::string> language;
+  std::optional<std::string> xmp;
+  bool marked = false;
+  std::vector<outline_row> outline;
+};
 
 struct dpdf_table : refcounted
 {
-  std::shared_ptr<pdflib::page_storage> storage; // co-owns what the columns point into
+  ~dpdf_table();
+
+  std::shared_ptr<pdflib::page_storage> storage; // a page table: co-owns what the columns point into
+  dpdf_document_info* info = nullptr;            // a DocumentInfo table: retained, owns the rows
   int32_t kind = 0;
   const char* first = nullptr; // row 0 of the stored items; NULL when rows == 0
   int64_t rows = 0;
@@ -226,6 +249,8 @@ struct dpdf_table : refcounted
   mutable std::vector<double> bounds;
   std::vector<timing_row> timings; // TIMINGS: the rows, owned by the table
 };
+
+dpdf_table::~dpdf_table() { release(info); }
 
 namespace
 {
@@ -557,6 +582,23 @@ namespace
     DPDF_MEMBER(timing_row, DPDF_DTYPE_F64, seconds),
   };
 
+  const field_def outline_fields[] = {
+    DPDF_SPAN(outline_row, "title", DPDF_DTYPE_SPAN_UTF8, r.title),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, level),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, has_page),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, page),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, kind),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, has_point),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, x),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, y),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, page_width),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_F64, page_height),
+    DPDF_SPAN(outline_row, "arguments", DPDF_DTYPE_SPAN_F64, r.arguments),
+    DPDF_SPAN(outline_row, "url", DPDF_DTYPE_SPAN_UTF8, r.url),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, open),
+    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, object),
+  };
+
 #undef DPDF_BOX
 #undef DPDF_MEMBER
 #undef DPDF_SPAN
@@ -579,6 +621,82 @@ namespace
   void bind_container(dpdf_table& t, C& items, const auto& fields)
   {
     bind_rows(t, items.size() > 0 ? &*items.begin() : nullptr, items.size(), fields);
+  }
+
+  std::int32_t destination_code(pdflib::pdf_destination_kind kind)
+  {
+    switch(kind)
+      {
+      case pdflib::DESTINATION_XYZ: return DPDF_DESTINATION_XYZ;
+      case pdflib::DESTINATION_FIT: return DPDF_DESTINATION_FIT;
+      case pdflib::DESTINATION_FIT_H: return DPDF_DESTINATION_FIT_H;
+      case pdflib::DESTINATION_FIT_V: return DPDF_DESTINATION_FIT_V;
+      case pdflib::DESTINATION_FIT_R: return DPDF_DESTINATION_FIT_R;
+      case pdflib::DESTINATION_FIT_B: return DPDF_DESTINATION_FIT_B;
+      case pdflib::DESTINATION_FIT_BH: return DPDF_DESTINATION_FIT_BH;
+      case pdflib::DESTINATION_FIT_BV: return DPDF_DESTINATION_FIT_BV;
+      default: return DPDF_DESTINATION_UNKNOWN;
+      }
+  }
+
+  // A section whose reader throws stays empty, with a warning, as legacy get_annotations() leaves it.
+  template<typename F>
+  void read_section(const char* name, F&& read)
+  {
+    try
+      {
+        read();
+      }
+    catch(const std::exception& exc)
+      {
+        LOG_S(WARNING) << "document info: cannot read the " << name << ": " << exc.what();
+      }
+  }
+
+  // The DocumentInfo of `qpdf` (b3): the existing readers, their output copied into rows. The
+  // document mutex is held. Only page dictionaries are read (destination geometry), no content.
+  std::unique_ptr<dpdf_document_info> build_document_info(QPDF& qpdf)
+  {
+    auto info = std::make_unique<dpdf_document_info>();
+    std::vector<QPDFObjectHandle> pages = qpdf.getAllPages(); // the readers take a mutable list
+    QPDFObjectHandle root = qpdf.getRoot();
+
+    read_section("language", [&] {
+      const auto language = pdflib::extract_language_in_json(qpdf, root);
+      if(language.is_string()) { info->language = language.get<std::string>(); }
+    });
+    read_section("XMP", [&] { info->xmp = pdflib::pdf_document_info::read(qpdf).get_xmp(); }); // raw bytes (L87)
+    read_section("structure", [&] {
+      const auto structure = pdflib::pdf_structure(qpdf, pages).get();
+      info->marked = structure.is_object() and structure.value("marked", false);
+    });
+    read_section("outline", [&] {
+      auto items = pdflib::pdf_outline(qpdf, pages).get_items();
+      if(not items) { return; }
+      for(auto& item : *items)
+        {
+          outline_row row;
+          row.title = std::move(item.title);
+          row.url = std::move(item.url);
+          row.level = item.level;
+          row.open = item.open;
+          row.object = item.object;
+          row.has_page = item.has_page;
+          if(item.has_page)
+            {
+              row.page = item.page_number; // already 1-based: nothing adds 1 (plan §10)
+              row.kind = destination_code(item.kind);
+              row.has_point = item.has_point;
+              row.x = item.x;
+              row.y = item.y;
+              row.page_width = item.page_width;
+              row.page_height = item.page_height;
+              row.arguments = std::move(item.arguments);
+            }
+          info->outline.push_back(std::move(row));
+        }
+    });
+    return info;
   }
 
   // The parser's mutex is held. Detaches a terminal attached run: it keeps its terminal state,
@@ -911,6 +1029,25 @@ DPDF_API dpdf_status dpdf_parser_unload(dpdf_parser_t* parser, uint64_t doc, dpd
     }
     // Outside the bookkeeping lock: the decoder's destruction logs. Pages already returned survive.
     p.engine.unload_document(doc_key(doc));
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_parser_document_info(const dpdf_parser_t* parser, uint64_t doc,
+                                               dpdf_document_info_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& p = require(parser, "parser");
+    require_out(out, "out");
+    *out = nullptr;
+    decltype(p.engine.find_document("")) decoder;
+    {
+      std::lock_guard<std::mutex> guard(p.mutex);
+      if(not has_doc(p, doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(doc)); }
+      decoder = p.engine.find_document(doc_key(doc)); // shared: a later unload cannot free it under us
+    }
+    // under the document mutex, which the workers take to copy a page out
+    *out = decoder->with_qpdf([](QPDF& qpdf) { return build_document_info(qpdf); }).release();
     return DPDF_OK;
   });
 }
@@ -1769,5 +1906,57 @@ DPDF_API dpdf_status dpdf_encoded_image_bytes(const dpdf_encoded_image_t* image,
 
 DPDF_API void dpdf_encoded_image_retain(dpdf_encoded_image_t* image) { retain(image); }
 DPDF_API void dpdf_encoded_image_release(dpdf_encoded_image_t* image) { release(image); }
+
+// ---- document info ---------------------------------------------------------
+
+DPDF_API dpdf_status dpdf_document_info_language(const dpdf_document_info_t* info, bool* has_language,
+                                                 dpdf_span_t* language)
+{
+  if(info == nullptr or has_language == nullptr or language == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *has_language = info->language.has_value();
+  *language = info->language ? span_of(*info->language) : dpdf_span_t{nullptr, 0};
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_document_info_xmp(const dpdf_document_info_t* info, bool* has_xmp,
+                                            const uint8_t** data, size_t* size)
+{
+  if(info == nullptr or has_xmp == nullptr or data == nullptr or size == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *has_xmp = info->xmp.has_value();
+  *data = info->xmp and not info->xmp->empty() ? reinterpret_cast<const uint8_t*>(info->xmp->data()) : nullptr;
+  *size = info->xmp ? info->xmp->size() : 0;
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_document_info_marked(const dpdf_document_info_t* info, bool* marked)
+{
+  if(info == nullptr or marked == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *marked = info->marked;
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, int32_t kind,
+                                              dpdf_table_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& di = require(info, "info");
+    require_out(out, "out");
+    *out = nullptr;
+    if(kind != DPDF_TABLE_OUTLINE)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document info table kind " + std::to_string(kind));
+      }
+    auto table = std::make_unique<dpdf_table>();
+    table->info = const_cast<dpdf_document_info*>(&di); // the refcount is the only thing written
+    retain(table->info);
+    table->kind = kind;
+    bind_container(*table, di.outline, outline_fields);
+    *out = table.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API void dpdf_document_info_retain(dpdf_document_info_t* info) { retain(info); }
+DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info) { release(info); }
 
 } // extern "C"

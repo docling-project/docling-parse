@@ -74,6 +74,8 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_WIDGETS    6
 #define DPDF_TABLE_HYPERLINKS 7
 #define DPDF_TABLE_TIMINGS    8
+/* DocumentInfo tables (dpdf_document_info_table; spec §8.7) */
+#define DPDF_TABLE_OUTLINE    9
 
 #define DPDF_BOX_MEDIA 1
 #define DPDF_BOX_CROP  2
@@ -109,6 +111,18 @@ typedef int32_t dpdf_status;
 #define DPDF_COLOR_MODEL_BILEVEL 4
 #define DPDF_COLOR_MODEL_OTHER   5
 
+/* How a destination positions its page (the /Kind of [page /Kind args], spec §8.7). */
+#define DPDF_DESTINATION_NONE    0 /* no destination resolved to a page (has_page = 0) */
+#define DPDF_DESTINATION_XYZ     1
+#define DPDF_DESTINATION_FIT     2
+#define DPDF_DESTINATION_FIT_H   3
+#define DPDF_DESTINATION_FIT_V   4
+#define DPDF_DESTINATION_FIT_R   5
+#define DPDF_DESTINATION_FIT_B   6
+#define DPDF_DESTINATION_FIT_BH  7
+#define DPDF_DESTINATION_FIT_BV  8
+#define DPDF_DESTINATION_UNKNOWN 9 /* a page, but a kind name the reader does not know */
+
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 
 typedef struct dpdf_error  dpdf_error_t;
@@ -121,6 +135,7 @@ typedef struct dpdf_table  dpdf_table_t;
 typedef struct dpdf_image  dpdf_image_t;
 typedef struct dpdf_render_config dpdf_render_config_t; /* caller-owned, no retain */
 typedef struct dpdf_encoded_image dpdf_encoded_image_t;
+typedef struct dpdf_document_info dpdf_document_info_t;
 
 /* ---- descriptors (the only public structs) -------------------------------- */
 
@@ -187,6 +202,10 @@ DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t
 DPDF_API dpdf_status dpdf_parser_page_count(const dpdf_parser_t* parser, uint64_t doc,
                                             int32_t* count, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_parser_unload(dpdf_parser_t* parser, uint64_t doc, dpdf_error_t** err);
+/* A snapshot of the document's document-level data, built now (no page is decoded); also
+ * during a run and from another thread than the run's. It outlives the document, run and parser. */
+DPDF_API dpdf_status dpdf_parser_document_info(const dpdf_parser_t* parser, uint64_t doc,
+                                               dpdf_document_info_t** out, dpdf_error_t** err);
 DPDF_API void dpdf_parser_retain(dpdf_parser_t* parser);
 DPDF_API void dpdf_parser_release(dpdf_parser_t* parser);
 
@@ -400,6 +419,22 @@ DPDF_API dpdf_status dpdf_encoded_image_bytes(const dpdf_encoded_image_t* image,
                                               const uint8_t** data, size_t* size);
 DPDF_API void dpdf_encoded_image_retain(dpdf_encoded_image_t* image);
 DPDF_API void dpdf_encoded_image_release(dpdf_encoded_image_t* image);
+
+/* ---- document info (spec §5.1) ------------------------------------------------ */
+
+/* The catalog's /Lang; has_language false (span NULL, 0) when there is none. Owned by the info. */
+DPDF_API dpdf_status dpdf_document_info_language(const dpdf_document_info_t* info, bool* has_language,
+                                                 dpdf_span_t* language);
+/* The /Metadata stream's bytes, the raw XMP packet (L87); has_xmp false (NULL, 0) when there is none. */
+DPDF_API dpdf_status dpdf_document_info_xmp(const dpdf_document_info_t* info, bool* has_xmp,
+                                            const uint8_t** data, size_t* size);
+/* /MarkInfo /Marked of a document with a structure tree; false without one. */
+DPDF_API dpdf_status dpdf_document_info_marked(const dpdf_document_info_t* info, bool* marked);
+/* A DPDF_TABLE_* DocumentInfo kind (OUTLINE); a page table kind is refused. The table retains the info. */
+DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, int32_t kind,
+                                              dpdf_table_t** out, dpdf_error_t** err);
+DPDF_API void dpdf_document_info_retain(dpdf_document_info_t* info);
+DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info);
 
 #ifdef __cplusplus
 }
