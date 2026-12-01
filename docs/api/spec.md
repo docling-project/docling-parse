@@ -170,6 +170,8 @@ UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data,
 - The log level, the log callback and the asset folder are process-global. Set them at **startup**, before the
   first parser.
 - No call changes the process locale. No call changes the log level except `dpdf_set_log_level`.
+- Calls assume the default floating-point rounding mode (round to nearest) on the calling thread; under another
+  mode render sizes and pixels can differ (B38).
 - Until it is set, the log level is `ERROR` (L60 A2): failures are reported on stderr, load chatter is not.
 - Records at or above the level go to stderr, or to the log callback while one is set (§2). The callback is
   called on the thread that logs, often a worker, one call at a time. It must not call any `dpdf_` function and
