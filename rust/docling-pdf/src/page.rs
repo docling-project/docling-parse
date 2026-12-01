@@ -89,12 +89,18 @@ impl BitOr for ContentMask {
     }
 }
 
-/// A parsed page (spec §7). `Send` but neither `Sync` nor `Clone`: one page is used by one thread
-/// at a time until the closure audit (4c) certifies more (L62 (b)). Its tables and images are
-/// independent of it.
+/// A parsed page (spec §7). `Clone + Send + Sync`: any number of threads may use one page at once
+/// (spec §1.4, 4c). Clone = retain. Its tables and images are independent of it.
+#[derive(Clone)]
 pub struct Page(pub(crate) Handle<sys::dpdf_page_t>);
 
+// The C page is immutable once published: every page call reads the finished page and builds its
+// result in a new handle (a render its own renderer and caches, an encoded image its own bytes);
+// the lazy text and column indices are built once under `call_once`, and the process font caches
+// are locked. Certified under TSan for renders, text, tables and queries (4c.1) and encoded images
+// (4c.4) on one page from four threads.
 unsafe impl Send for Page {}
+unsafe impl Sync for Page {}
 
 impl fmt::Debug for Page {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -213,12 +219,40 @@ impl Page {
         Handle::create(|out, err| unsafe { sys::dpdf_page_table(self.0.as_ptr(), kind, out, err) })
     }
 
-    /// Renders now, `scale` in multiples of 72 ppi; needs a renderable page.
+    /// [`Page::render_with`] with only the scale set (multiples of 72 ppi); needs a renderable
+    /// page.
     pub fn render(&self, scale: f64) -> Result<Image> {
         Handle::create(|out, err| unsafe {
             sys::dpdf_page_render(self.0.as_ptr(), scale, out, err)
         })
         .map(Image)
+    }
+
+    /// The eager image when `config` gives the same canvas size and every other option is equal
+    /// (no render), else a render now; with a crop, a copy of that region. Needs a renderable page.
+    pub fn render_with(&self, config: &RenderConfig) -> Result<Image> {
+        let c = config.to_c()?;
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_render_with_config(self.0.as_ptr(), c.0, out, err)
+        })
+        .map(Image)
+    }
+
+    /// One encoded image per `IMAGES` row, in its order; each call builds the bytes anew.
+    /// `MissingContent` without [`DecodeOptions::keep_image_bytes`](crate::DecodeOptions) or
+    /// with `keep_bitmaps` off.
+    pub fn encoded_images(&self) -> Result<Vec<EncodedImage>> {
+        let mut n = 0;
+        call(|err| unsafe { sys::dpdf_page_encoded_image_count(self.0.as_ptr(), &mut n, err) })?;
+        (0..n).map(|i| self.encoded_image(i)).collect()
+    }
+
+    /// The image of `IMAGES` row `index`; `InvalidArgument` past the end.
+    pub fn encoded_image(&self, index: usize) -> Result<EncodedImage> {
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_encoded_image(self.0.as_ptr(), index, out, err)
+        })
+        .map(EncodedImage)
     }
 
     pub fn intersects(&self, rect: Rect, mask: ContentMask) -> Result<bool> {
@@ -604,9 +638,161 @@ table! {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[repr(i32)]
 pub enum PixelFormat {
     /// 8-bit RGBA, straight alpha, rows top to bottom, `stride = width * 4`.
-    Rgba8,
+    Rgba8 = sys::DPDF_PIXEL_RGBA8,
+}
+
+/// How [`Page::render_with`] and an eager render ([`DecodeOptions::eager`](crate::DecodeOptions))
+/// render (spec §7); `Default` is the C defaults, and unset geometry renders at scale 1. The
+/// values are checked when the config is used.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderConfig {
+    /// Multiples of 72 ppi, finite and `> 0`; not with a canvas size.
+    pub scale: Option<f64>,
+    /// The canvas in pixels; 0 derives that side from the other and the page's aspect.
+    pub canvas_width: i32,
+    pub canvas_height: i32,
+    /// The region to keep, a box in the cell frame: the whole page is rendered, then cut.
+    pub crop: Option<Rect>,
+    pub format: PixelFormat,
+    pub render_text: bool,
+    pub render_shapes: bool,
+    pub render_shadings: bool,
+    pub render_non_rect_clip_masks: bool,
+    pub render_soft_masks: bool,
+    /// Device pixels, finite, `>= 0`.
+    pub min_stroke_width: f64,
+    pub resolve_fonts: bool,
+    pub use_embedded_fonts: bool,
+    /// In `[0, 1]`.
+    pub font_similarity_cutoff: f64,
+    pub fit_glyph_bbox_to_target: bool,
+    pub draw_text_bbox: bool,
+    pub draw_text_basepoint: bool,
+    pub display_widgets: bool,
+    /// Each channel in `[0, 255]`.
+    pub color_widgets: [i32; 3],
+}
+
+impl Default for RenderConfig {
+    fn default() -> Self {
+        RenderConfig {
+            scale: None,
+            canvas_width: 0,
+            canvas_height: 0,
+            crop: None,
+            format: PixelFormat::Rgba8,
+            render_text: true,
+            render_shapes: true,
+            render_shadings: true,
+            render_non_rect_clip_masks: true,
+            render_soft_masks: true,
+            min_stroke_width: 1.0,
+            resolve_fonts: true,
+            use_embedded_fonts: true,
+            font_similarity_cutoff: 0.75,
+            fit_glyph_bbox_to_target: false,
+            draw_text_bbox: false,
+            draw_text_basepoint: false,
+            display_widgets: false,
+            color_widgets: [0x00, 0x99, 0xFF],
+        }
+    }
+}
+
+pub(crate) struct CRenderConfig(pub(crate) *mut sys::dpdf_render_config_t);
+
+impl Drop for CRenderConfig {
+    fn drop(&mut self) {
+        unsafe { sys::dpdf_render_config_release(self.0) }
+    }
+}
+
+impl RenderConfig {
+    /// The C config with every setter called.
+    pub(crate) fn to_c(self) -> Result<CRenderConfig> {
+        let mut out = std::ptr::null_mut();
+        call(|err| unsafe { sys::dpdf_render_config_create(&mut out, err) })?;
+        let c = CRenderConfig(out);
+        if let Some(scale) = self.scale {
+            call(|err| unsafe { sys::dpdf_render_config_set_scale(c.0, scale, err) })?;
+        }
+        call(|err| unsafe {
+            sys::dpdf_render_config_set_canvas_size(c.0, self.canvas_width, self.canvas_height, err)
+        })?;
+        if let Some(r) = self.crop {
+            call(|err| unsafe {
+                sys::dpdf_render_config_set_crop(c.0, r.x0, r.y0, r.x1, r.y1, err)
+            })?;
+        }
+        call(|err| unsafe { sys::dpdf_render_config_set_format(c.0, self.format as i32, err) })?;
+        type SetBool = unsafe extern "C" fn(
+            *mut sys::dpdf_render_config_t,
+            bool,
+            *mut *mut sys::dpdf_error_t,
+        ) -> sys::dpdf_status;
+        let flags: [(SetBool, bool); 11] = [
+            (sys::dpdf_render_config_set_render_text, self.render_text),
+            (
+                sys::dpdf_render_config_set_render_shapes,
+                self.render_shapes,
+            ),
+            (
+                sys::dpdf_render_config_set_render_shadings,
+                self.render_shadings,
+            ),
+            (
+                sys::dpdf_render_config_set_render_non_rect_clip_masks,
+                self.render_non_rect_clip_masks,
+            ),
+            (
+                sys::dpdf_render_config_set_render_soft_masks,
+                self.render_soft_masks,
+            ),
+            (
+                sys::dpdf_render_config_set_resolve_fonts,
+                self.resolve_fonts,
+            ),
+            (
+                sys::dpdf_render_config_set_use_embedded_fonts,
+                self.use_embedded_fonts,
+            ),
+            (
+                sys::dpdf_render_config_set_fit_glyph_bbox_to_target,
+                self.fit_glyph_bbox_to_target,
+            ),
+            (
+                sys::dpdf_render_config_set_draw_text_bbox,
+                self.draw_text_bbox,
+            ),
+            (
+                sys::dpdf_render_config_set_draw_text_basepoint,
+                self.draw_text_basepoint,
+            ),
+            (
+                sys::dpdf_render_config_set_display_widgets,
+                self.display_widgets,
+            ),
+        ];
+        for (set, value) in flags {
+            call(|err| unsafe { set(c.0, value, err) })?;
+        }
+        call(|err| unsafe {
+            sys::dpdf_render_config_set_min_stroke_width(c.0, self.min_stroke_width, err)
+        })?;
+        call(|err| unsafe {
+            sys::dpdf_render_config_set_font_similarity_cutoff(
+                c.0,
+                self.font_similarity_cutoff,
+                err,
+            )
+        })?;
+        let [r, g, b] = self.color_widgets;
+        call(|err| unsafe { sys::dpdf_render_config_set_color_widgets(c.0, r, g, b, err) })?;
+        Ok(c)
+    }
 }
 
 /// A rendered page, independent of its page (spec §9). `Send + Sync`; clone = retain.
@@ -654,6 +840,138 @@ impl Image {
     pub fn pixels(&self) -> &[u8] {
         let (mut data, mut size) = (std::ptr::null(), 0);
         unsafe { sys::dpdf_image_pixels(self.0.as_ptr(), &mut data, &mut size) };
+        if size == 0 {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(data, size) }
+        }
+    }
+}
+
+// ---- encoded image ------------------------------------------------------------------
+
+/// What [`EncodedImage::bytes`] are (spec §9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum ImageFormat {
+    Jpeg = sys::DPDF_IMAGE_FORMAT_JPEG,
+    Jpx = sys::DPDF_IMAGE_FORMAT_JPX,
+    Jbig2 = sys::DPDF_IMAGE_FORMAT_JBIG2,
+    Ccitt = sys::DPDF_IMAGE_FORMAT_CCITT,
+    /// The defiltered samples.
+    Raw = sys::DPDF_IMAGE_FORMAT_RAW,
+}
+
+/// The colour space of an [`EncodedImage`] (spec §9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum ColorModel {
+    Gray = sys::DPDF_COLOR_MODEL_GRAY,
+    Rgb = sys::DPDF_COLOR_MODEL_RGB,
+    Cmyk = sys::DPDF_COLOR_MODEL_CMYK,
+    /// An image mask.
+    Bilevel = sys::DPDF_COLOR_MODEL_BILEVEL,
+    /// `/Indexed`, `/Lab`, `/Separation`, ...
+    Other = sys::DPDF_COLOR_MODEL_OTHER,
+}
+
+/// One image placement's bytes ([`Page::encoded_image`]), owned by the image, so independent of
+/// its page. `Send + Sync`; clone = retain.
+#[derive(Clone)]
+pub struct EncodedImage(Handle<sys::dpdf_encoded_image_t>);
+
+// Immutable once built (spec §1.4).
+unsafe impl Send for EncodedImage {}
+unsafe impl Sync for EncodedImage {}
+
+struct EncodedInfo {
+    format: i32,
+    color_model: i32,
+    width: i32,
+    height: i32,
+    bits_per_component: i32,
+    bbox: Rect,
+}
+
+impl EncodedImage {
+    fn info(&self) -> EncodedInfo {
+        let mut i = EncodedInfo {
+            format: 0,
+            color_model: 0,
+            width: 0,
+            height: 0,
+            bits_per_component: 0,
+            bbox: Rect::default(),
+        };
+        let b = &mut i.bbox;
+        unsafe {
+            sys::dpdf_encoded_image_info(
+                self.0.as_ptr(),
+                &mut i.format,
+                &mut i.color_model,
+                &mut i.width,
+                &mut i.height,
+                &mut i.bits_per_component,
+                &mut b.x0,
+                &mut b.y0,
+                &mut b.x1,
+                &mut b.y1,
+            )
+        };
+        i
+    }
+
+    pub fn format(&self) -> ImageFormat {
+        match self.info().format {
+            sys::DPDF_IMAGE_FORMAT_JPEG => ImageFormat::Jpeg,
+            sys::DPDF_IMAGE_FORMAT_JPX => ImageFormat::Jpx,
+            sys::DPDF_IMAGE_FORMAT_JBIG2 => ImageFormat::Jbig2,
+            sys::DPDF_IMAGE_FORMAT_CCITT => ImageFormat::Ccitt,
+            sys::DPDF_IMAGE_FORMAT_RAW => ImageFormat::Raw,
+            other => panic!("image format {other} is newer than this crate"), // ABI 0 cannot tell
+        }
+    }
+
+    pub fn color_model(&self) -> ColorModel {
+        match self.info().color_model {
+            sys::DPDF_COLOR_MODEL_GRAY => ColorModel::Gray,
+            sys::DPDF_COLOR_MODEL_RGB => ColorModel::Rgb,
+            sys::DPDF_COLOR_MODEL_CMYK => ColorModel::Cmyk,
+            sys::DPDF_COLOR_MODEL_BILEVEL => ColorModel::Bilevel,
+            sys::DPDF_COLOR_MODEL_OTHER => ColorModel::Other,
+            other => panic!("colour model {other} is newer than this crate"),
+        }
+    }
+
+    /// The size in samples (`/Width`).
+    pub fn width(&self) -> i32 {
+        self.info().width
+    }
+
+    pub fn height(&self) -> i32 {
+        self.info().height
+    }
+
+    pub fn bits_per_component(&self) -> i32 {
+        self.info().bits_per_component
+    }
+
+    /// The placement, the `IMAGES` row's `x0` ... `y1` (C++ and Python `box`, a Rust keyword).
+    pub fn bbox(&self) -> Rect {
+        self.info().bbox
+    }
+
+    /// The bytes, borrowed from the image; empty when no bytes could be made.
+    ///
+    /// ```compile_fail,E0716
+    /// # fn f(page: &docling_pdf::Page) -> docling_pdf::Result<()> {
+    /// let bytes = page.encoded_image(0)?.bytes(); // borrowed from a temporary image
+    /// println!("{}", bytes.len());
+    /// # Ok(()) }
+    /// ```
+    pub fn bytes(&self) -> &[u8] {
+        let (mut data, mut size) = (std::ptr::null(), 0);
+        unsafe { sys::dpdf_encoded_image_bytes(self.0.as_ptr(), &mut data, &mut size) };
         if size == 0 {
             &[]
         } else {

@@ -22,25 +22,15 @@
 //!
 //! # Threads (spec §1.4, L62 (b))
 //!
-//! [`Source`], the tables, the columns and [`Image`] are `Send + Sync`. [`Parser`], [`Run`] and
-//! [`Page`] are `Send` only; another thread cancels a run through its [`Canceller`]
-//! (`Clone + Send + Sync`). A run iterates by `&mut`, so it has one consumer:
+//! [`Source`], [`Page`], the tables, the columns, [`Image`] and [`EncodedImage`] are
+//! `Send + Sync`; any number of threads may use one page at once (4c), and a clone of a page
+//! retains the same page. [`Parser`] and [`Run`] are `Send` only; another thread cancels a run
+//! through its [`Canceller`] (`Clone + Send + Sync`). A run iterates by `&mut`, so it has one
+//! consumer:
 //!
 //! ```compile_fail,E0277
 //! fn sync<T: Sync>() {}
 //! sync::<docling_pdf::Run>();
-//! ```
-//!
-//! One page is used by one thread at a time until the closure audit (4c), and it is not `Clone`:
-//!
-//! ```compile_fail,E0277
-//! fn sync<T: Sync>() {}
-//! sync::<docling_pdf::Page>();
-//! ```
-//!
-//! ```compile_fail,E0277
-//! fn clone<T: Clone>() {}
-//! clone::<docling_pdf::Page>();
 //! ```
 //!
 //! ```compile_fail,E0277
@@ -53,7 +43,7 @@
 //! Handles retain what they need: a column retains its table, so it stays valid after every
 //! other handle is gone. A slice, a `&str` row or image pixels borrow from the column or image
 //! and cannot be taken from a temporary (see [`Column::as_slice`], [`TextColumn::get`],
-//! [`Image::pixels`]).
+//! [`Image::pixels`], [`EncodedImage::bytes`]).
 //!
 //! # Process state (spec §1.7)
 //!
@@ -67,9 +57,9 @@ mod run;
 
 pub use error::{Error, ErrorKind, Result};
 pub use page::{
-    BoxTable, CellKind, CellTable, Column, ContentMask, Element, Geometry, Image, ImageTable,
-    LinkTable, Page, PixelFormat, Rect, ShapeLineOptions, ShapeTable, SpanColumn, TextColumn,
-    TextMode, TimingTable, WidgetTable,
+    BoxTable, CellKind, CellTable, ColorModel, Column, ContentMask, Element, EncodedImage,
+    Geometry, Image, ImageFormat, ImageTable, LinkTable, Page, PixelFormat, Rect, RenderConfig,
+    ShapeLineOptions, ShapeTable, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
 };
 pub use run::{
     Canceller, DecodeOptions, DocumentId, PageBoundary, PageRequest, PageResult, Parser,

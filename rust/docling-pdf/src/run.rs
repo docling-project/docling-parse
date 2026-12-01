@@ -1,6 +1,6 @@
 use crate::error::{call, Error, ErrorKind, Result};
 use crate::handle::Handle;
-use crate::page::Page;
+use crate::page::{Page, RenderConfig};
 use crate::{c_path, c_string, require_abi};
 use docling_pdf_sys as sys;
 use std::path::Path;
@@ -195,6 +195,12 @@ pub struct DecodeOptions {
     pub page_boundary: PageBoundary,
     /// A narrower clip path does not clip an image; finite, `>= 0`.
     pub min_visible_clip_extent: f64,
+    /// Keep the image bytes for [`Page::encoded_images`].
+    pub keep_image_bytes: bool,
+    /// Render the pages with this config in the worker, after decoding; a later
+    /// [`Page::render_with`] that matches it returns that image. Needs `renderable`; refused with
+    /// a crop. Images are decoded for its scale (a finer render decodes them again).
+    pub eager: Option<RenderConfig>,
 }
 
 impl Default for DecodeOptions {
@@ -213,6 +219,8 @@ impl Default for DecodeOptions {
             remove_duplicate_cells: true,
             page_boundary: PageBoundary::Crop,
             min_visible_clip_extent: 1e-3,
+            keep_image_bytes: false,
+            eager: None,
         }
     }
 }
@@ -267,6 +275,12 @@ impl PageRequest {
         self
     }
 
+    /// Render the pages eagerly with `config` ([`DecodeOptions::eager`]).
+    pub fn eager(mut self, config: RenderConfig) -> PageRequest {
+        self.options.eager = Some(config);
+        self
+    }
+
     /// All decode options at once, `renderable` included.
     pub fn options(mut self, options: DecodeOptions) -> PageRequest {
         self.options = options;
@@ -296,7 +310,7 @@ impl PageRequest {
             bool,
             *mut *mut sys::dpdf_error_t,
         ) -> sys::dpdf_status;
-        let flags: [(SetBool, bool); 11] = [
+        let flags: [(SetBool, bool); 12] = [
             (sys::dpdf_request_set_renderable, o.renderable),
             (sys::dpdf_request_set_keep_shapes, o.keep_shapes),
             (sys::dpdf_request_set_keep_bitmaps, o.keep_bitmaps),
@@ -314,6 +328,7 @@ impl PageRequest {
                 sys::dpdf_request_set_remove_duplicate_cells,
                 o.remove_duplicate_cells,
             ),
+            (sys::dpdf_request_set_keep_image_bytes, o.keep_image_bytes),
         ];
         for (set, value) in flags {
             call(|err| unsafe { set(q.0, value, err) })?;
@@ -324,6 +339,10 @@ impl PageRequest {
         call(|err| unsafe {
             sys::dpdf_request_set_min_visible_clip_extent(q.0, o.min_visible_clip_extent, err)
         })?;
+        if let Some(eager) = &o.eager {
+            let c = eager.to_c()?;
+            call(|err| unsafe { sys::dpdf_request_set_eager_render(q.0, c.0, err) })?;
+        }
         Ok(q)
     }
 }

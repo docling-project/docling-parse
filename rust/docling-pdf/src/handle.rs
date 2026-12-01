@@ -24,6 +24,7 @@ refs! {
     sys::dpdf_page_t: dpdf_page_retain, dpdf_page_release;
     sys::dpdf_table_t: dpdf_table_retain, dpdf_table_release;
     sys::dpdf_image_t: dpdf_image_retain, dpdf_image_release;
+    sys::dpdf_encoded_image_t: dpdf_encoded_image_retain, dpdf_encoded_image_release;
 }
 
 /// One reference: clone = retain, drop = release. Neither `Send` nor `Sync`; each wrapper

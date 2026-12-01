@@ -1,13 +1,13 @@
 //! The thread markers of L62 (b) and spec §1.4, beside the conformance rows: a run is consumed on
 //! one thread (one worker, so it mostly waits in `next`) and cancelled from others through its
-//! `Canceller`; pages move to another thread;
-//! tables and columns are read from several. The negative markers (`Run`, `Page`, `Parser` are not
-//! `Sync`; `Page` is not `Clone`) are `compile_fail` doctests in `src/lib.rs`.
+//! `Canceller`; pages move to another thread; tables and columns are read from several, and one
+//! page is rendered and its images built from several at once (4c). The negative markers (`Run`
+//! and `Parser` are not `Sync`) are `compile_fail` doctests in `src/lib.rs`.
 
 use docling_pdf::{
-    set_log_level, set_resources_dir, Canceller, CellKind, CellTable, Column, Image, LogLevel,
-    Page, PageRequest, PageResult, Parser, ParserOptions, Run, ShapeTable, Source, SpanColumn,
-    TextColumn,
+    set_log_level, set_resources_dir, Canceller, CellKind, CellTable, Column, DecodeOptions,
+    EncodedImage, Image, LogLevel, Page, PageRequest, PageResult, Parser, ParserOptions, Rect,
+    RenderConfig, Run, ShapeTable, Source, SpanColumn, TextColumn,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -40,7 +40,6 @@ fn markers() {
     fn clone_send_sync<T: Clone + Send + Sync>() {}
     send::<Parser>();
     send::<Run>();
-    send::<Page>();
     send::<PageResult>();
     clone_send_sync::<Canceller>();
     clone_send_sync::<Source>();
@@ -55,6 +54,9 @@ fn markers() {
     clone_send_sync::<TextColumn>();
     clone_send_sync::<SpanColumn>();
     clone_send_sync::<Image>();
+    clone_send_sync::<Page>();
+    clone_send_sync::<EncodedImage>();
+    clone_send_sync::<RenderConfig>();
     send_sync::<docling_pdf::Error>();
 }
 
@@ -133,4 +135,61 @@ fn pages_tables_and_columns_cross_threads() {
             });
         }
     });
+}
+
+#[test]
+fn one_page_from_several_threads() {
+    setup();
+    let parser = Parser::new(ParserOptions::default()).unwrap();
+    let doc = parser
+        .load(&Source::from_file(fixture("images.pdf"), None).unwrap())
+        .unwrap();
+    let options = DecodeOptions {
+        renderable: true,
+        keep_image_bytes: true,
+        ..DecodeOptions::default()
+    };
+    let eager = RenderConfig {
+        scale: Some(1.0),
+        ..RenderConfig::default()
+    };
+    let pages: Vec<Page> = parser
+        .run(&[PageRequest::all(doc).options(options).eager(eager)])
+        .unwrap()
+        .map(|r| r.unwrap().into_page().unwrap())
+        .collect();
+    drop(parser);
+    let crop = RenderConfig {
+        scale: Some(2.0),
+        crop: Some(Rect {
+            x0: 10.0,
+            y0: 10.0,
+            x1: 150.0,
+            y1: 120.0,
+        }),
+        ..RenderConfig::default()
+    };
+    // the eager image, a render that decodes again (scale 2), a crop and the encoded images
+    let work = move |page: &Page| -> Vec<Vec<u8>> {
+        let mut out = vec![
+            page.render(1.0).unwrap().pixels().to_vec(),
+            page.render(2.0).unwrap().pixels().to_vec(),
+            page.render_with(&crop).unwrap().pixels().to_vec(),
+        ];
+        let images = page.encoded_images().unwrap();
+        out.extend(images.iter().map(|i| i.bytes().to_vec()));
+        out
+    };
+    for page in &pages {
+        let serial = work(page);
+        let clone = page.clone(); // the same page, retained, on another thread
+        let moved = thread::spawn(move || work(&clone));
+        thread::scope(|s| {
+            let threads: Vec<_> = (0..4).map(|_| s.spawn(|| work(page))).collect();
+            for t in threads {
+                assert!(t.join().unwrap() == serial, "page {}", page.number());
+            }
+        });
+        assert!(moved.join().unwrap() == serial);
+    }
 }
