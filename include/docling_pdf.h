@@ -257,7 +257,8 @@ DPDF_API void dpdf_request_release(dpdf_request_t* request);
 
 /* Scale 1, the whole page, RGBA8 and the defaults in brackets, until a setter changes it. */
 DPDF_API dpdf_status dpdf_render_config_create(dpdf_render_config_t** out, dpdf_error_t** err);
-/* [unset] multiples of 72 ppi, finite and > 0; a render refuses it with a canvas size. */
+/* [unset] multiples of 72 ppi, finite and > 0 as a 32-bit float; a render refuses it with a
+ * canvas size. */
 DPDF_API dpdf_status dpdf_render_config_set_scale(dpdf_render_config_t* config, double scale,
                                                  dpdf_error_t** err);
 /* [unset] the canvas in pixels (>= 0); 0 derives that side from the other and the page's
@@ -279,8 +280,9 @@ DPDF_API dpdf_status dpdf_render_config_set_render_shapes(dpdf_render_config_t* 
 DPDF_API dpdf_status dpdf_render_config_set_render_shadings(dpdf_render_config_t* config, bool on,
                                                            dpdf_error_t** err);
 /* Fidelity: [true] non-rectangular clips, [true] soft masks, [1] the minimum stroke width in
- * pixels (finite, >= 0), [true] system fonts by name, [true] embedded font programs, [0.75] the
- * font-name match cutoff (in [0, 1]), [false] glyph outlines fitted to the glyph box. */
+ * pixels (finite, >= 0 as a 32-bit float), [true] system fonts by name, [true] embedded font
+ * programs, [0.75] the font-name match cutoff (in [0, 1]), [false] glyph outlines fitted to the
+ * glyph box. */
 DPDF_API dpdf_status dpdf_render_config_set_render_non_rect_clip_masks(dpdf_render_config_t* config,
                                                                       bool on, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_render_config_set_render_soft_masks(dpdf_render_config_t* config, bool on,
