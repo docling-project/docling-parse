@@ -43,7 +43,7 @@ stream
 endstream
 endobj
 9 0 obj
-<< /Type /Outlines /First 10 0 R /Last 16 0 R /Count 6 >>
+<< /Type /Outlines /First 10 0 R /Last 22 0 R /Count 7 >>
 endobj
 10 0 obj
 << /Title (Rotated) /Parent 9 0 R /Next 12 0 R /First 11 0 R /Last 11 0 R /Count 1 /Dest [6 0 R /XYZ 100 500 0] >>
@@ -64,7 +64,7 @@ endobj
 << /Title (Index) /Parent 9 0 R /Prev 13 0 R /Next 16 0 R /Dest [1 /XYZ null 700 null] >>
 endobj
 16 0 obj
-<< /Title (Legacy) /Parent 9 0 R /Prev 15 0 R /Dest /legacy >>
+<< /Title (Legacy) /Parent 9 0 R /Prev 15 0 R /Next 22 0 R /Dest /legacy >>
 endobj
 17 0 obj
 << /Type /StructTreeRoot /K 18 0 R /ParentTree 19 0 R >>
@@ -81,8 +81,11 @@ endobj
 21 0 obj
 << /legacy [4 0 R /FitR 10 20 30 40] >>
 endobj
+22 0 obj
+<< /Title (Missing) /Parent 9 0 R /Prev 16 0 R /Dest [9 /FitH 100] >>
+endobj
 xref
-0 22
+0 23
 0000000000 65535 f 
 0000000009 00000 n 
 0000000197 00000 n 
@@ -100,13 +103,14 @@ xref
 0000001766 00000 n 
 0000001849 00000 n 
 0000001955 00000 n 
-0000002034 00000 n 
-0000002107 00000 n 
-0000002178 00000 n 
-0000002219 00000 n 
-0000002278 00000 n 
+0000002047 00000 n 
+0000002120 00000 n 
+0000002191 00000 n 
+0000002232 00000 n 
+0000002291 00000 n 
+0000002347 00000 n 
 trailer
-<< /Size 22 /Root 1 0 R >>
+<< /Size 23 /Root 1 0 R >>
 startxref
-2334
+2433
 %%EOF

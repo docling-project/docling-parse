@@ -681,17 +681,20 @@ namespace
           row.level = item.level;
           row.open = item.open;
           row.object = item.object;
+          if(item.has_destination)
+            {
+              row.kind = destination_code(item.kind);
+              row.arguments = std::move(item.arguments);
+            }
           row.has_page = item.has_page;
           if(item.has_page)
             {
               row.page = item.page_number; // already 1-based: nothing adds 1 (plan §10)
-              row.kind = destination_code(item.kind);
               row.has_point = item.has_point;
               row.x = item.x;
               row.y = item.y;
               row.page_width = item.page_width;
               row.page_height = item.page_height;
-              row.arguments = std::move(item.arguments);
             }
           info->outline.push_back(std::move(row));
         }

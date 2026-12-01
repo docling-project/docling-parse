@@ -1095,7 +1095,7 @@ namespace
     (void)l.x0(), (void)l.y0(), (void)l.x1(), (void)l.y1(), (void)l.uri();
     const auto t = page.timings();
     (void)t.key(), (void)t.seconds();
-    // 4d.1: the DocumentInfo outline (docinfo.pdf: seven items)
+    // 4d.1: the DocumentInfo outline (docinfo.pdf: eight items)
     r.file = "docinfo.pdf";
     doc_t di(r, 1, false);
     const auto o = di.parser.document_info(di.id).outline();
@@ -1103,7 +1103,7 @@ namespace
                          o.has_point().size(), o.x().size(), o.y().size(), o.page_width().size(),
                          o.page_height().size(), o.arguments().size(), o.url().size(), o.open().size(),
                          o.object().size()};
-    expect(r, o.size() == 7 and std::all_of(counts.begin(), counts.end(), [&](std::size_t n) { return n == o.size(); }),
+    expect(r, o.size() == 8 and std::all_of(counts.begin(), counts.end(), [&](std::size_t n) { return n == o.size(); }),
            "outline columns");
     expect(r, dp::DestinationKind(o.kind()[0]) == dp::DestinationKind::xyz, "DestinationKind");
   }

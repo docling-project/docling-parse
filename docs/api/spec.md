@@ -6,8 +6,9 @@ The C header (`include/docling_pdf.h`), the C++ SDK (`include/docling_pdf.hpp`),
 are checked against it in review. Steps 3b and 4a cover the vertical slice and the parser slice of plan §14,
 4b.1 the page content tables and geometry in C and C++, 4b.2 the page text, the shape queries and the decode
 options in C and C++, 4b.3 all of it in Python, 4b.4 in Rust, 4c.1 the render config, the native crop and the
-eager render in C and C++, 4c.2 the encoded images in C and C++, 4c.3 both in Python, 4c.4 both in Rust; §11 lists what is not
-specified yet.
+eager render in C and C++, 4c.2 the encoded images in C and C++, 4c.3 both in Python, 4c.4 both in Rust, 4d.1 the
+`DocumentInfo` handle with its parser sections (language, XMP, `marked`, outline) in C and C++ (§5.1, §8.7); §11 lists
+what is not specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
 (5c) a wrapper ships with, and is tested against, the library it was built with (the wheel bundles both).
@@ -39,7 +40,9 @@ Each entry has one row per language. Columns not yet built say so.
   | `dpdf_image_pixels` | the `dpdf_image_t` |
   | `dpdf_encoded_image_bytes` | the `dpdf_encoded_image_t` (it owns a copy of the bytes) |
   | `dpdf_error_message` | the `dpdf_error_t` |
+  | `dpdf_document_info_language`, `dpdf_document_info_xmp` | the `dpdf_document_info_t` (a snapshot that owns its strings and rows; a table of it retains it) |
 
+- A document info outlives the document (`dpdf_parser_unload`), the run, parser and source it came from (4d.1).
 - A page, table, image or encoded image outlives the run, parser and source it came from; an encoded image also
   outlives its page.
 - A binding that exports a view retains its owner for the view's lifetime. `close()` on a wrapper releases
@@ -121,6 +124,10 @@ and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; pla
   `images.pdf`, `content.pdf` and `slice.pdf`; a shared write on that path is caught). Python still keeps the GIL
   there (4c.3 D3).
 - Tables and images are read-only; any number of threads may read one concurrently.
+- `dpdf_parser_document_info` may also be called from another thread than the one using the parser, including while
+  that thread is inside `dpdf_run_next` (b2): it checks the document under the parser's bookkeeping lock and builds
+  under the document's lock, which the workers take to copy a page out. A document info is read-only and may be read
+  by any number of threads. (The TSan case for a call during a consumed run is 4d.2's, b16.)
 - `dpdf_page_text` may be called concurrently on one page: the text of each mode is built once, under
   `std::call_once` (b2).
 
@@ -141,6 +148,11 @@ the stored or defiltered bytes, or a JPEG encode for a Flate image and for a JPE
 space needs correcting, §9). An eager render runs in the worker, before the page is queued. A run's last release, a parser's
 last release, a new run or a load after a finished run, and `dpdf_parser_unload` wait for the worker threads to
 finish the pages they are decoding. `dpdf_run_create` starts the workers and returns; `cancel` returns at once.
+`dpdf_parser_document_info` builds the whole snapshot now (b2: no laziness, no cache, nothing at load): it reads the
+catalog, the `/Metadata` stream, the outline with each target page's dictionary (for the destination geometry) and the
+structure tree (for `/MarkInfo /Marked`), but decodes no page; it waits while a worker copies a page out of the same
+document. Its cost is the legacy `get_annotations()`'s: on the regression corpus at most about 0.9 s, on
+`PDF32000_2008.pdf`, nearly all of it the structure tree (scoping F5).
 Every other call is O(1) or O(rows of one column).
 
 **When memory is released.** Page content (cells, shapes, render instructions) lives while a page, table or
@@ -191,7 +203,7 @@ UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data,
 library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
 
 - **Wrappers.** `Source`, `Page`, `CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`,
-  `TimingTable`, `BoxTable` (each a `Table`), `Image` and `EncodedImage`: copy = retain,
+  `TimingTable`, `BoxTable`, `OutlineTable` (each a `Table`), `Image`, `EncodedImage` and `DocumentInfo`: copy = retain,
   destructor = release. `Parser` and `Run` are move-only. Every wrapper has `close()` and `is_closed()`
   (§1.2).
 - **Views.** `Column<T>` (`T` = `double`, `std::int32_t`, `std::uint8_t`), `TextColumn` (rows are
@@ -201,8 +213,8 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
   advances by `stride` bytes. `as_span()` exists only for scalar columns and only when `is_contiguous()`
   (`stride == sizeof(T)`); on a strided column it throws `invalid_argument`. `data()` (scalar columns only)
   is the address of row 0 as `const std::byte*`, NULL when empty, for building a strided array view
-  (row `i` is `i * stride()` bytes further). Image pixels and encoded-image bytes are a contiguous
-  `Column<std::uint8_t>`.
+  (row `i` is `i * stride()` bytes further). Image pixels, encoded-image bytes and the XMP
+  packet are a contiguous `Column<std::uint8_t>`.
 - **Borrows.** A `std::string_view` or `std::span` row, `as_span()`, `data()` and a column's iterators borrow from
   the column object and are valid while it lives (plan §3 rule 2); a `Run` iterator borrows from its run.
   None of them can be taken from a temporary (the `&&` overloads are deleted), so
@@ -374,7 +386,28 @@ The password is passed to the PDF reader unchanged.
 | `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | `DocumentId load(const Source&)` (a password error is a `PasswordError` with `password_supplied()`) | `load(source: Source) -> int` | `load(&self, &Source) -> Result<DocumentId>`; `DocumentId(pub u64)` | returns the document id; allowed before and between runs | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (while a run is running) |
 | `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | `int page_count(DocumentId)` | `page_count(doc: int) -> int` | `page_count(&self, DocumentId) -> Result<i32>` | | `INVALID_ARGUMENT` (unknown doc) |
 | `dpdf_parser_unload(dpdf_parser_t*, uint64_t doc, err)` | `void unload(DocumentId)` | `unload(doc: int)` | `unload(&self, DocumentId) -> Result<()>` | frees the document's parsed structure; pages already returned stay valid | `INVALID_ARGUMENT` (unknown doc; while pages of a run are outstanding: cancel first, or read the run to its end) |
+| `dpdf_parser_document_info(const dpdf_parser_t*, uint64_t doc, dpdf_document_info_t** out, err)` | `DocumentInfo document_info(DocumentId) const` | 4d.3 | 4d.4 | a snapshot of the document's document-level data (§5.1), built now; allowed whenever the document is loaded: before, between and during runs, from any thread (§1.4) | `INVALID_ARGUMENT` (NULL; unknown doc) |
 | `dpdf_parser_retain` / `dpdf_parser_release` | destructor, `close()` | `close()`, `with`; `copy` raises `TypeError` | `Drop` | | The last release stops and joins the workers. A run retains its parser, so a parser released while its run lives goes with the run's last release. |
+
+### 5.1 Document info
+
+A **detached snapshot** of one loaded document's document-level data (plan §4, b2): it owns its strings and rows and
+holds no reference to the PDF reader, so it outlives `dpdf_parser_unload`, the run, the parser and the source. It is
+built at the `dpdf_parser_document_info` call from the readers the legacy path uses, unchanged (b3): the catalog's
+`/Lang` (the legacy `language`), the `/Metadata` stream as the legacy editor reads it, the structure tree reader's
+`marked` and the parser's outline reader (§8.7). A section whose reader fails is left empty and a WARNING is logged, as
+the legacy `get_annotations()` leaves it. Each call builds a new snapshot; nothing is cached. 4d.1 has the parser
+sections below; the editor's reads (info dictionary, encryption, page labels, named and open destinations, viewer
+settings, attachments, scripts) follow in 4d.2, the structure tree in 4d.S (Q18), Python and Rust in 4d.3 and 4d.4.
+There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` table (§8.4).
+
+| C | C++ (`DocumentInfo`) | Python | Rust | Returns | Errors |
+|---|---|---|---|---|---|
+| `dpdf_document_info_language(const dpdf_document_info_t*, bool* has_language, dpdf_span_t* language)` | `std::optional<std::string> language()` (a copy) | 4d.3 | 4d.4 | the catalog's `/Lang` as UTF-8 (fixed into valid UTF-8, as legacy); `has_language` false and `{NULL, 0}` when there is none (an empty `/Lang ()` is present and empty) | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_xmp(const dpdf_document_info_t*, bool* has_xmp, const uint8_t** data, size_t* size)` | `std::optional<Column<std::uint8_t>> xmp()` (contiguous, retains the info) | 4d.3 | 4d.4 | the XMP packet: the `/Metadata` stream's bytes with its filters undone, otherwise as stored (L87; not the legacy `meta_xml`, which deletes line breaks and collapses spaces, B41); no text decoding (4f); `has_xmp` false and `NULL, 0` when the catalog has no `/Metadata` stream | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_marked(const dpdf_document_info_t*, bool* marked)` | `bool marked()` | 4d.3 | 4d.4 | `/MarkInfo /Marked` of a document that has a structure tree (`/StructTreeRoot`), as the legacy `structure.marked`; false without a structure tree | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_table(const dpdf_document_info_t*, int32_t kind, dpdf_table_t** out, err)` | `OutlineTable outline()` | 4d.3 | 4d.4 | a DocumentInfo table (§8.7): `DPDF_TABLE_OUTLINE 9`; the table retains the info | `INVALID_ARGUMENT` (NULL; a page table kind 1–8 or an unknown kind). `dpdf_page_table` refuses the DocumentInfo kinds in the same way |
+| `dpdf_document_info_retain` / `dpdf_document_info_release` | copy / destructor, `close()` | 4d.3 | 4d.4 | | |
 
 ## 6. Run
 
@@ -613,6 +646,46 @@ renderer engine reports them (b6); a caller-side render does not change the page
 | `key` | SPAN_UTF8 | `TextColumn key()` | `key() -> list[str]`; row `str` | `key() -> Result<TextColumn>` | the step (`decode_page`, …) | 4b.1 |
 | `seconds` | F64 | `Column<double> seconds()` | `memoryview` (`d`); row `float` | `seconds() -> Result<Column<f64>>` | the summed time in seconds | 4b.1 |
 
+### 8.7 Outline (`OUTLINE`, a DocumentInfo table)
+
+One row per outline item (the bookmarks, 12.3.3), depth-first, as the legacy parser's `table_of_contents` visits them;
+a document without `/Outlines` has no rows. The walk is the legacy parser's reader, whose JSON (`get_annotations()`) is
+now formatted from the same items (4d.1, b4); the editor's legacy `outline_tree` is a separate reader until 4e/4f.
+
+The **destination record** (b6) is the same group of fields in every table that has a destination: `has_page` …
+`arguments`. A destination is resolved as the legacy parser does: `/Dest` or a GoTo action, explicit or named (the
+`/Names /Dests` tree or the catalog's `/Dests`); a destination whose page is an integer is a **0-based page index**
+(b5: the parser's documented deviation from the specification; the legacy editor gives no page there, B42). `kind`
+and `arguments` come from the destination array whenever the item has one (`NONE` and empty otherwise: no
+destination, a URI or remote action). The other fields need a page: when the array names no page of this document
+(an object outside the page tree, an index past the last page), `has_page` is 0 and they are 0.
+
+| Field | dtype | C++ (`OutlineTable`) | Python | Rust | Meaning | Since |
+|---|---|---|---|---|---|---|
+| `title` | SPAN_UTF8 | `TextColumn title()` | 4d.3 | 4d.4 | `/Title`, fixed into valid UTF-8 | 4d.1 |
+| `level` | I32 | `Column<std::int32_t> level()` | 4d.3 | 4d.4 | the depth: 0 for a top-level item | 4d.1 |
+| `has_page`, `page` | U8, I32 | `Column<std::uint8_t> has_page()`, `Column<std::int32_t> page()` | 4d.3 | 4d.4 | 1 and the **1-based** target page when the destination resolves to a page of this document (0 and 0 otherwise) | 4d.1 |
+| `kind` | I32 | `Column<std::int32_t> kind()` (values of `DestinationKind`) | 4d.3 | 4d.4 | how the destination positions the page, below; `NONE` without a destination array | 4d.1 |
+| `has_point`, `x`, `y` | U8, F64 | `Column<std::uint8_t> has_point()`, `Column<double> x()`, `y()` | 4d.3 | 4d.4 | 1 when the destination gives a vertical position (`XYZ`, `FIT_H`, `FIT_BH`, `FIT_R` with a number there); then its point as the legacy parser's `destination.point`: PDF user space turned by the target page's `/Rotate` as its cells are (bottom-left origin); a missing left is the media box's left edge. 0 otherwise. Docling's top-left `y` is `page_height − y` | 4d.1 |
+| `page_width`, `page_height` | F64 | `Column<double> page_width()`, `page_height()` | 4d.3 | 4d.4 | the target page's crop box size after `/Rotate` (the legacy `page_size`) | 4d.1 |
+| `arguments` | SPAN_F64 | `SpanColumn<double> arguments()` | 4d.3 | 4d.4 | the destination array after the kind, as stored (`[page /XYZ left top zoom]`: left, top, zoom), in PDF user space; NaN for `null` or another non-number | 4d.1 |
+| `url` | SPAN_UTF8 | `TextColumn url()` | 4d.3 | 4d.4 | the `/URI` of the item's URI action; empty when none | 4d.1 |
+| `open` | U8 | `Column<std::uint8_t> open()` | 4d.3 | 4d.4 | 1 when the item shows its children (`/Count` > 0, or no `/Count`), 0 when closed (`/Count` < 0), as the legacy editor reads it | 4d.1 |
+| `object` | I32 | `Column<std::int32_t> object()` | 4d.3 | 4d.4 | the item dictionary's object number (the legacy editor's `id`) | 4d.1 |
+
+| Kind (`DPDF_DESTINATION_…`, C++ `DestinationKind::…`) | Code | Destination |
+|---|---:|---|
+| `NONE` (`none`) | 0 | no destination array |
+| `XYZ` (`xyz`) | 1 | `[page /XYZ left top zoom]` |
+| `FIT` (`fit`) | 2 | `[page /Fit]` |
+| `FIT_H` (`fit_h`) | 3 | `[page /FitH top]` |
+| `FIT_V` (`fit_v`) | 4 | `[page /FitV left]` |
+| `FIT_R` (`fit_r`) | 5 | `[page /FitR left bottom right top]` |
+| `FIT_B` (`fit_b`) | 6 | `[page /FitB]` |
+| `FIT_BH` (`fit_bh`) | 7 | `[page /FitBH top]` |
+| `FIT_BV` (`fit_bv`) | 8 | `[page /FitBV left]` |
+| `UNKNOWN` (`unknown`) | 9 | a destination array whose kind name this reader does not know, or that has none |
+
 ## 9. Image
 
 | C | C++ (`Image`) | Python (`Image`) | Rust (`Image`) | Parameters | Errors |
@@ -666,7 +739,11 @@ link and a text widget with an appearance; page 2 five distinct page boxes and `
 drawn twice over itself, a word under `/ActualText` and a glyph without a Unicode mapping), `images.pdf` (4c.1;
 page 1 256 × 256 grey noise as `/DCTDecode` drawn into 32 × 32 pt of a 200 × 200 pt page, written with the dev-only
 Pillow; page 2 (4c.2) a `/FlateDecode` RGB image, a `/RunLengthDecode` CMYK image, a `/CCITTFaxDecode` image mask
-and an unfiltered `/Indexed` image) and `not_a_pdf.bin`,
+and an unfiltered `/Indexed` image), `docinfo.pdf` (4d.1; two pages, page 2 `/Rotate 90`; `/Lang`, an XMP packet with
+line breaks and runs of spaces, `/MarkInfo /Marked` with a one-element structure tree, and an outline of eight items:
+an `/XYZ` destination on the rotated page with a `/Fit` child, a URI item, a closed item whose child is a named GoTo
+resolved through the `/Names /Dests` tree, an integer page index with `null` arguments, and a name resolved through the
+catalog's `/Dests`, and a page index past the last page) and `not_a_pdf.bin`,
 written by `make_fixtures.py`. A verb
 enters this file only if it checks API behaviour (L63); results are compared sorted (L62).
 
@@ -721,6 +798,8 @@ row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`
 | `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws `UnknownError`) |
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
+| `info` | `language` \| `xmp` \| `marked` \| `unknown_doc` | the text \| the byte count and the first four bytes in hex \| 0 or 1; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know |
+| `info_after_unload` | — | row 0's `title` and `page`, the language | `document_info` while a run is running (b2), then its outline columns after the info and table wrappers are released, the document is unloaded (a later `document_info` of it is `invalid_argument`) and the run, parser and source are gone (4d.1) |
 
 Python checks the class of every expected error and `password_supplied` (no row), and runs the deferred log
 delivery, its bounded queue and a deadlock test, and cancel and close from a second thread while `next()`
@@ -737,8 +816,13 @@ four threads make the first reads of one page's text and one table's span column
 (4c.1) runs four eager-render workers, then has four threads render one page (the eager image, a finer render that
 decodes its JPEG again, a crop) and read its text, a table and a query at once; it is the TSan proof of §1.4.
 
-Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, `timings`. Tolerances are
-absolute. Python and Rust run every row (4c.3, 4c.4); as for `log_level 9`, a value outside a Python or Rust enum cannot
+Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, `timings`, and `outline` with `doc`
+in the page column (4d.1): `rows`, `text`, `f64`, `i32`, `u8`, `points` and `bad_field` then read the loaded document's
+`DocumentInfo` table through the generic column path; a page table kind with `doc` and `outline` with a page number are
+`invalid_argument` (the C++ SDK cannot ask for either, so C++ checks only that the row expects it). An expected `nan`
+matches a NaN. The DocumentInfo rows are in `tests/conformance/docinfo.tsv`, run by C and C++ after `slice.tsv`;
+Python and Rust run them from 4d.3 and 4d.4. C++ also checks the `OutlineTable` accessors' dtypes (no row).
+Tolerances are absolute. Python and Rust run every row (4c.3, 4c.4); as for `log_level 9`, a value outside a Python or Rust enum cannot
 reach the library, so for `page_boundary=trim`, `page_text … bad` and `format=2` Python checks that the binding refuses it
 (`TypeError`) and Rust only that the row expects `invalid_argument`. Python also reads each field through its typed property and its row view, and checks beside the
 rows that the new views keep their page alive (`test_content_views_keep_their_owner_alive`; 4c.3:
@@ -751,5 +835,5 @@ scale 2 after it, a crop and every encoded image with the legacy pipeline's `get
 
 Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
-and no other pixel format (L80 A3) are planned; `DocumentInfo` and
-`document_info` (4d); the editor (4e, 4f).
+and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the editor-read sections (4d.2), the structure
+tree (4d.S, after Q18), Python (4d.3) and Rust (4d.4); `PdfEditor.info()` (4e). The editor (4e, 4f).

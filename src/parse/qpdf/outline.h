@@ -38,16 +38,19 @@ namespace pdflib
     std::string title;
     int level = 0;
 
-    // The destination, when it resolves to a page of this document (get()'s "destination").
+    // The destination array, when the item has one: its kind and the arguments after it.
+    bool has_destination = false;
+    pdf_destination_kind kind = DESTINATION_UNKNOWN;
+    std::vector<double> arguments;    // as stored; NaN for a non-number
+
+    // When it resolves to a page of this document (get()'s "destination", only then).
     bool has_page = false;
     int page_number = 0;              // 1-based
-    pdf_destination_kind kind = DESTINATION_UNKNOWN;
     double page_width = 0.0;          // the target page's cell frame
     double page_height = 0.0;
     bool has_point = false;           // the destination gives a vertical position
     double x = 0.0;                   // in the cell frame
     double y = 0.0;
-    std::vector<double> arguments;    // the array after the kind, as stored; NaN for a non-number
 
     // Read from the item dictionary as the editor reads them (outline_ops.h), not in get().
     std::string url;                  // the /URI of a URI action, empty when none
@@ -282,12 +285,6 @@ namespace pdflib
         return;
       }
 
-    int page_number = get_destination_page(dest.getArrayItem(0));
-    if(page_number<1)
-      {
-        return;
-      }
-
     pdf_destination_kind kind = DESTINATION_UNKNOWN;
 
     if(dest.getArrayNItems()>1)
@@ -299,14 +296,8 @@ namespace pdflib
           }
       }
 
-    const page_frame& frame = get_page_frame(page_number);
-
-    result.has_page = true;
-    result.page_number = page_number;
+    result.has_destination = true;
     result.kind = kind;
-
-    result.page_width = frame.crop_bbox[2]-frame.crop_bbox[0];
-    result.page_height = frame.crop_bbox[3]-frame.crop_bbox[1];
 
     for(int index=2; index<dest.getArrayNItems(); index++)
       {
@@ -314,6 +305,20 @@ namespace pdflib
         result.arguments.push_back(arg.isNumber() ? utils::numeric::locale_safe_numeric_value(arg)
                                                   : std::nan(""));
       }
+
+    int page_number = get_destination_page(dest.getArrayItem(0));
+    if(page_number<1)
+      {
+        return;
+      }
+
+    const page_frame& frame = get_page_frame(page_number);
+
+    result.has_page = true;
+    result.page_number = page_number;
+
+    result.page_width = frame.crop_bbox[2]-frame.crop_bbox[0];
+    result.page_height = frame.crop_bbox[3]-frame.crop_bbox[1];
 
     double x = frame.default_x;
     double y = frame.default_y;

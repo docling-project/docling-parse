@@ -544,7 +544,7 @@ namespace docling_pdf
     DOCLING_PDF_BOX_FIELDS
   };
 
-  // How a destination positions its page; `none`: no destination resolved to a page (spec §8.7).
+  // How a destination positions its page; `none`: no destination array (spec §8.7).
   enum class DestinationKind : std::int32_t
   {
     none = DPDF_DESTINATION_NONE,

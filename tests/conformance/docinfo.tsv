@@ -3,11 +3,12 @@
 # loaded document. Expected values were cross-checked against the legacy get_annotations() and the
 # legacy editor outline on the same file (review/step4d1-implementation-report.md).
 # docinfo.pdf (make_fixtures.py docinfo_pdf): /Lang (en-US), a 342-byte XMP packet with line breaks,
-# /MarkInfo /Marked with a structure tree, and seven outline items, depth-first: 0 Rotated (/XYZ 100 500
+# /MarkInfo /Marked with a structure tree, and eight outline items, depth-first: 0 Rotated (/XYZ 100 500
 # on page 2, /Rotate 90), 1 its child Fit child (/Fit, page 1), 2 Link (a URI action), 3 Closed
 # (/Count -1), 4 its child Named (GoTo (chapter) in the /Names /Dests tree: /FitH 600), 5 Index
 # ([1 /XYZ null 700 null]: an integer page is a 0-based index, page 2, b5), 6 Legacy (/legacy in the
-# catalog /Dests: /FitR 10 20 30 40). Kinds: 0 none, 1 XYZ, 2 FIT, 3 FIT_H, 5 FIT_R.
+# catalog /Dests: /FitR 10 20 30 40), 7 Missing ([9 /FitH 100]: past the last page, no page; the kind and
+# arguments stay). Kinds: 0 none, 1 XYZ, 2 FIT, 3 FIT_H, 5 FIT_R.
 # scalars: absent is not empty; the XMP is the raw packet (legacy meta_xml drops its line breaks)
 docinfo.pdf	info	language	en-US	-
 docinfo.pdf	info	xmp	342 3c3f7870	-
@@ -18,7 +19,7 @@ slice.pdf	info	marked	0	-
 docinfo.pdf	info	unknown_doc	invalid_argument	-
 # the outline: one row per item, depth-first; the destination record (b6), 1-based pages
 slice.pdf	rows	doc outline	0	-
-docinfo.pdf	rows	doc outline	7	-
+docinfo.pdf	rows	doc outline	8	-
 docinfo.pdf	text	doc outline 0 title	Rotated	-
 docinfo.pdf	text	doc outline 4 title	Named	-
 docinfo.pdf	i32	doc outline 0 level	0	-
@@ -58,6 +59,11 @@ docinfo.pdf	i32	doc outline 6 page	1	-
 docinfo.pdf	i32	doc outline 6 kind	5	-
 docinfo.pdf	f64	doc outline 6 y	40	0
 docinfo.pdf	points	doc outline 6 arguments	10,20,30,40	0
+docinfo.pdf	u8	doc outline 7 has_page	0	-
+docinfo.pdf	i32	doc outline 7 page	0	-
+docinfo.pdf	i32	doc outline 7 kind	3	-
+docinfo.pdf	points	doc outline 7 arguments	100	0
+docinfo.pdf	u8	doc outline 7 has_point	0	-
 # a table kind of the other owner is refused, and so is a field of the other owner
 # (C++ cannot ask for the kind: its typed calls rule it out, so it checks the expectation only)
 docinfo.pdf	rows	doc char	invalid_argument	-

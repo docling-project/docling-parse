@@ -112,7 +112,7 @@ typedef int32_t dpdf_status;
 #define DPDF_COLOR_MODEL_OTHER   5
 
 /* How a destination positions its page (the /Kind of [page /Kind args], spec §8.7). */
-#define DPDF_DESTINATION_NONE    0 /* no destination resolved to a page (has_page = 0) */
+#define DPDF_DESTINATION_NONE    0 /* no destination array */
 #define DPDF_DESTINATION_XYZ     1
 #define DPDF_DESTINATION_FIT     2
 #define DPDF_DESTINATION_FIT_H   3
@@ -121,7 +121,7 @@ typedef int32_t dpdf_status;
 #define DPDF_DESTINATION_FIT_B   6
 #define DPDF_DESTINATION_FIT_BH  7
 #define DPDF_DESTINATION_FIT_BV  8
-#define DPDF_DESTINATION_UNKNOWN 9 /* a page, but a kind name the reader does not know */
+#define DPDF_DESTINATION_UNKNOWN 9 /* a kind name the reader does not know, or none */
 
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 

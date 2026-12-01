@@ -223,7 +223,7 @@ def docinfo_pdf() -> bytes:
     """Two pages (page 2 /Rotate 90) with /Lang, XMP, /MarkInfo and a one-element structure tree,
     and an outline: an /XYZ item on the rotated page with a /Fit child, a URI item, a closed item
     whose child is a named GoTo (the /Names /Dests tree), an integer page index with null
-    arguments, and a name resolved through the catalog's /Dests."""
+    arguments, a name resolved through the catalog's /Dests, and a page index past the end."""
     page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >>"
     return build_pdf(
         [
@@ -232,11 +232,13 @@ def docinfo_pdf() -> bytes:
             "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>",
             FONT,
             page + " /Contents 5 0 R /StructParents 0 >>",
-            content_stream("/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (Document info) Tj ET EMC\n"),
+            content_stream(
+                "/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (Document info) Tj ET EMC\n"
+            ),
             page + " /Rotate 90 /Contents 7 0 R >>",
             content_stream(PAGE_2),
             stream_object("/Type /Metadata /Subtype /XML", XMP.encode("latin-1")),
-            "<< /Type /Outlines /First 10 0 R /Last 16 0 R /Count 6 >>",
+            "<< /Type /Outlines /First 10 0 R /Last 22 0 R /Count 7 >>",
             "<< /Title (Rotated) /Parent 9 0 R /Next 12 0 R /First 11 0 R /Last 11 0 R /Count 1"
             " /Dest [6 0 R /XYZ 100 500 0] >>",
             "<< /Title (Fit child) /Parent 10 0 R /Dest [4 0 R /Fit] >>",
@@ -245,12 +247,13 @@ def docinfo_pdf() -> bytes:
             "<< /Title (Closed) /Parent 9 0 R /Prev 12 0 R /Next 15 0 R /First 14 0 R /Last 14 0 R /Count -1 >>",
             "<< /Title (Named) /Parent 13 0 R /A << /S /GoTo /D (chapter) >> >>",
             "<< /Title (Index) /Parent 9 0 R /Prev 13 0 R /Next 16 0 R /Dest [1 /XYZ null 700 null] >>",
-            "<< /Title (Legacy) /Parent 9 0 R /Prev 15 0 R /Dest /legacy >>",
+            "<< /Title (Legacy) /Parent 9 0 R /Prev 15 0 R /Next 22 0 R /Dest /legacy >>",
             "<< /Type /StructTreeRoot /K 18 0 R /ParentTree 19 0 R >>",
             "<< /Type /StructElem /S /P /P 17 0 R /Pg 4 0 R /K 0 >>",
             "<< /Nums [0 [18 0 R]] >>",
             "<< /Names [(chapter) [4 0 R /FitH 600]] >>",
             "<< /legacy [4 0 R /FitR 10 20 30 40] >>",
+            "<< /Title (Missing) /Parent 9 0 R /Prev 16 0 R /Dest [9 /FitH 100] >>",
         ]
     )
 
