@@ -96,6 +96,19 @@ typedef int32_t dpdf_status;
 
 #define DPDF_PIXEL_RGBA8 1
 
+/* What the bytes of an encoded image are (spec §9). */
+#define DPDF_IMAGE_FORMAT_JPEG  1
+#define DPDF_IMAGE_FORMAT_JPX   2
+#define DPDF_IMAGE_FORMAT_JBIG2 3
+#define DPDF_IMAGE_FORMAT_CCITT 4
+#define DPDF_IMAGE_FORMAT_RAW   5
+
+#define DPDF_COLOR_MODEL_GRAY    1
+#define DPDF_COLOR_MODEL_RGB     2
+#define DPDF_COLOR_MODEL_CMYK    3
+#define DPDF_COLOR_MODEL_BILEVEL 4
+#define DPDF_COLOR_MODEL_OTHER   5
+
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 
 typedef struct dpdf_error  dpdf_error_t;
@@ -107,6 +120,7 @@ typedef struct dpdf_page   dpdf_page_t;
 typedef struct dpdf_table  dpdf_table_t;
 typedef struct dpdf_image  dpdf_image_t;
 typedef struct dpdf_render_config dpdf_render_config_t; /* caller-owned, no retain */
+typedef struct dpdf_encoded_image dpdf_encoded_image_t;
 
 /* ---- descriptors (the only public structs) -------------------------------- */
 
@@ -228,6 +242,9 @@ DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int
 /* [1e-3] a clip path at most this wide or high (finite, >= 0) does not clip an image. */
 DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* request,
                                                               double extent, dpdf_error_t** err);
+/* [false] keep the image bytes for dpdf_page_encoded_image (also on a renderable request). */
+DPDF_API dpdf_status dpdf_request_set_keep_image_bytes(dpdf_request_t* request, bool keep,
+                                                       dpdf_error_t** err);
 /* [none] Render the request's pages in the worker with `config` (copied; NULL clears it); a later
  * dpdf_page_render_with_config whose canvas size and options match returns that image. A crop is
  * refused here; dpdf_run_create refuses an eager render without renderable. */
@@ -342,6 +359,12 @@ DPDF_API dpdf_status dpdf_page_shape_lines(const dpdf_page_t* page, bool horizon
 /* The bounds of groups of visible shapes that touch within tolerance, as a box table. */
 DPDF_API dpdf_status dpdf_page_connected_shape_bounds(const dpdf_page_t* page, double tolerance,
                                                       dpdf_table_t** out, dpdf_error_t** err);
+/* The number of encoded images: the IMAGES row count. Needs keep_image_bytes. */
+DPDF_API dpdf_status dpdf_page_encoded_image_count(const dpdf_page_t* page, size_t* count,
+                                                   dpdf_error_t** err);
+/* The image of IMAGES row `index`, its bytes built now and owned by the new handle. */
+DPDF_API dpdf_status dpdf_page_encoded_image(const dpdf_page_t* page, size_t index,
+                                             dpdf_encoded_image_t** out, dpdf_error_t** err);
 DPDF_API void dpdf_page_retain(dpdf_page_t* page);
 DPDF_API void dpdf_page_release(dpdf_page_t* page);
 
@@ -361,6 +384,20 @@ DPDF_API dpdf_status dpdf_image_pixels(const dpdf_image_t* image, const uint8_t*
                                        size_t* size);
 DPDF_API void dpdf_image_retain(dpdf_image_t* image);
 DPDF_API void dpdf_image_release(dpdf_image_t* image);
+
+/* ---- encoded image ------------------------------------------------------- */
+
+/* DPDF_IMAGE_FORMAT_*, DPDF_COLOR_MODEL_*, the size in samples, the bits per component and
+ * the placement box (the IMAGES row's x0, y0, x1, y1). */
+DPDF_API dpdf_status dpdf_encoded_image_info(const dpdf_encoded_image_t* image, int32_t* format,
+                                             int32_t* color_model, int32_t* width, int32_t* height,
+                                             int32_t* bits_per_component, double* x0, double* y0,
+                                             double* x1, double* y1);
+/* Valid while the image is retained; size 0 (data NULL) when no bytes could be made. */
+DPDF_API dpdf_status dpdf_encoded_image_bytes(const dpdf_encoded_image_t* image,
+                                              const uint8_t** data, size_t* size);
+DPDF_API void dpdf_encoded_image_retain(dpdf_encoded_image_t* image);
+DPDF_API void dpdf_encoded_image_release(dpdf_encoded_image_t* image);
 
 #ifdef __cplusplus
 }

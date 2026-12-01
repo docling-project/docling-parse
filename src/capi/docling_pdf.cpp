@@ -125,6 +125,7 @@ struct dpdf_request
   std::int32_t first = 0, last = 0;
   std::vector<std::int32_t> pages;
   bool renderable = false;
+  bool keep_image_bytes = false; // 4c.2, b12
   pdflib::decode_config config; // the decode options; the defaults are decode_config's
   std::shared_ptr<const pdflib::render_config> eager; // the eager render, or null (4c.1)
 };
@@ -141,6 +142,7 @@ struct dpdf_run : refcounted
   std::int64_t total = 0;
   std::vector<std::uint64_t> docs; // the documents its requests name
   std::vector<bool> renderable;    // by request index (the engine result's `request`)
+  std::vector<bool> keep_image_bytes; // by request index
   std::vector<std::shared_ptr<const pdflib::decode_config>> configs; // by request index
   std::vector<std::shared_ptr<const pdflib::render_config>> eagers;   // by request index; null: none
   // Set when a later run or a load detached this one: what next() keeps returning.
@@ -171,6 +173,7 @@ struct dpdf_page : refcounted
 {
   std::shared_ptr<pdflib::page_storage> storage;
   bool renderable = false;
+  bool keep_image_bytes = false;
   std::shared_ptr<const pdflib::decode_config> config; // what the page was decoded with
   // The eager render (4c.1): its config, or null, and its image, shared with every Image of it.
   std::shared_ptr<const pdflib::render_config> eager;
@@ -270,6 +273,63 @@ struct dpdf_image : refcounted
   std::int32_t width = 0;
   std::int32_t height = 0;
 };
+
+struct dpdf_encoded_image : refcounted
+{
+  std::vector<std::uint8_t> bytes; // owned: it outlives the page (b13)
+  std::int32_t format = 0, color_model = 0, width = 0, height = 0, bits_per_component = 0;
+  std::array<double, 4> box{};
+};
+
+namespace
+{
+  bool has_filter(const pdflib::page_item<pdflib::PAGE_IMAGE>& item, const char* filter)
+  {
+    return std::find(item.filters.begin(), item.filters.end(), filter) != item.filters.end();
+  }
+
+  // What get_image_as_bytes() hands back, named after the branch it takes (L79 A2): a JPEG
+  // (passed through, corrected, or the Flate-only re-encode), a JPEG 2000, the defiltered
+  // samples, or else the codec's own bytes, which QPDF does not invert (JBIG2, CCITT).
+  std::int32_t encoded_format(const pdflib::page_item<pdflib::PAGE_IMAGE>& item)
+  {
+    const std::string legacy = item.get_image_format();
+    if(legacy == "jp2") { return DPDF_IMAGE_FORMAT_JPX; }
+    const bool decoded = item.decoded_stream_data and item.decoded_stream_data->getSize() > 0;
+    if(has_filter(item, "/DCTDecode") or (legacy == "jpeg" and decoded)) { return DPDF_IMAGE_FORMAT_JPEG; }
+    if(decoded) { return DPDF_IMAGE_FORMAT_RAW; }
+    if(has_filter(item, "/JBIG2Decode")) { return DPDF_IMAGE_FORMAT_JBIG2; }
+    if(has_filter(item, "/CCITTFaxDecode")) { return DPDF_IMAGE_FORMAT_CCITT; }
+    return DPDF_IMAGE_FORMAT_RAW; // shortcut: the raw stream of an image QPDF failed to defilter; no enum for it
+  }
+
+  // get_pil_mode()'s colour spaces, with OTHER where it falls back to "RGB" (/Indexed, /Lab, ...).
+  std::int32_t encoded_color_model(const pdflib::page_item<pdflib::PAGE_IMAGE>& item)
+  {
+    if(item.image_mask) { return DPDF_COLOR_MODEL_BILEVEL; }
+    const auto by_components = [](int n) {
+      return n == 1 ? DPDF_COLOR_MODEL_GRAY : n == 3 ? DPDF_COLOR_MODEL_RGB : n == 4 ? DPDF_COLOR_MODEL_CMYK
+                                                                                   : DPDF_COLOR_MODEL_OTHER;
+    };
+    const auto& cs = item.color_space;
+    if(cs == "/DeviceGray") { return DPDF_COLOR_MODEL_GRAY; }
+    if(cs == "/DeviceRGB") { return DPDF_COLOR_MODEL_RGB; }
+    if(cs == "/DeviceCMYK") { return DPDF_COLOR_MODEL_CMYK; }
+    if(cs.find("/ICCBased") != std::string::npos and item.icc_components > 0) { return by_components(item.icc_components); }
+    if(cs.find("/DeviceN") != std::string::npos and item.device_n_components > 0)
+      {
+        return by_components(item.device_n_components);
+      }
+    return DPDF_COLOR_MODEL_OTHER;
+  }
+
+  std::size_t encoded_image_count(const dpdf_page& pg)
+  {
+    require_bitmaps(pg);
+    if(not pg.keep_image_bytes) { fail(DPDF_ERR_MISSING_CONTENT, "the page was parsed without keep_image_bytes = true"); }
+    return pg.storage->get_page_images().size();
+  }
+}
 
 namespace
 {
@@ -937,6 +997,14 @@ DPDF_REQUEST_FLAG(apply_actual_text, bool, apply_actual_text)
 DPDF_REQUEST_FLAG(remove_duplicate_cells, bool, do_remove_duplicate_cells)
 #undef DPDF_REQUEST_FLAG
 
+DPDF_API dpdf_status dpdf_request_set_keep_image_bytes(dpdf_request_t* request, bool keep, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").keep_image_bytes = keep;
+    return DPDF_OK;
+  });
+}
+
 DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int32_t box,
                                                     dpdf_error_t** err)
 {
@@ -1158,11 +1226,14 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
         run->total += static_cast<std::int64_t>(pages.size());
         auto config = std::make_shared<pdflib::decode_config>(q.config);
         config->extract_font_programs = q.renderable;
-        config->extract_bitmap_pixels = q.renderable; // parse-only pages skip image XObject samples (b8; inline images still decode, B34)
+        // parse-only pages skip image XObject samples (b8; inline images still decode, B34) unless
+        // the image bytes are kept (b12)
+        config->extract_bitmap_pixels = q.renderable or q.keep_image_bytes;
         // decode oversampled images for the eager scale (D-N7; the canvas form keeps full resolution,
         // as the renderer engine does)
         if(q.eager and q.eager->scale > 0.0f) { config->bitmap_target_pixels_per_unit = q.eager->scale; }
         run->renderable.push_back(q.renderable);
+        run->keep_image_bytes.push_back(q.keep_image_bytes);
         run->configs.push_back(config);
         run->eagers.push_back(q.eager);
         run->docs.push_back(q.doc);
@@ -1238,6 +1309,7 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
     auto handle = std::make_unique<dpdf_page>();
     handle->storage = std::move(result.page);
     handle->renderable = r.renderable.at(result.request); // the request's, not the parser's (L62)
+    handle->keep_image_bytes = r.keep_image_bytes.at(result.request);
     handle->config = r.configs.at(result.request);
     handle->eager = r.eagers.at(result.request);
     if(handle->eager)
@@ -1519,6 +1591,42 @@ DPDF_API dpdf_status dpdf_page_connected_shape_bounds(const dpdf_page_t* page, d
   });
 }
 
+DPDF_API dpdf_status dpdf_page_encoded_image_count(const dpdf_page_t* page, size_t* count, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(count, "count");
+    *count = encoded_image_count(require(page, "page"));
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_encoded_image(const dpdf_page_t* page, size_t index, dpdf_encoded_image_t** out,
+                                             dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(out, "out");
+    *out = nullptr;
+    const std::size_t count = encoded_image_count(pg);
+    if(index >= count)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "image " + std::to_string(index) + " is out of range ("
+             + std::to_string(count) + " images)");
+      }
+    const auto& item = pg.storage->get_page_images()[index];
+    auto image = std::make_unique<dpdf_encoded_image>();
+    image->bytes = item.get_image_as_bytes(); // a copy, or a JPEG encode (spec §1.4)
+    image->format = encoded_format(item);
+    image->color_model = encoded_color_model(item);
+    image->width = item.image_width;
+    image->height = item.image_height;
+    image->bits_per_component = item.bits_per_component;
+    image->box = {item.x0, item.y0, item.x1, item.y1};
+    *out = image.release();
+    return DPDF_OK;
+  });
+}
+
 DPDF_API void dpdf_page_retain(dpdf_page_t* page) { retain(page); }
 DPDF_API void dpdf_page_release(dpdf_page_t* page) { release(page); }
 
@@ -1622,5 +1730,41 @@ DPDF_API dpdf_status dpdf_image_pixels(const dpdf_image_t* image, const uint8_t*
 
 DPDF_API void dpdf_image_retain(dpdf_image_t* image) { retain(image); }
 DPDF_API void dpdf_image_release(dpdf_image_t* image) { release(image); }
+
+// ---- encoded image -----------------------------------------------------------
+
+DPDF_API dpdf_status dpdf_encoded_image_info(const dpdf_encoded_image_t* image, int32_t* format,
+                                             int32_t* color_model, int32_t* width, int32_t* height,
+                                             int32_t* bits_per_component, double* x0, double* y0,
+                                             double* x1, double* y1)
+{
+  if(image == nullptr or format == nullptr or color_model == nullptr or width == nullptr or height == nullptr
+     or bits_per_component == nullptr or x0 == nullptr or y0 == nullptr or x1 == nullptr or y1 == nullptr)
+    {
+      return DPDF_ERR_INVALID_ARGUMENT;
+    }
+  *format = image->format;
+  *color_model = image->color_model;
+  *width = image->width;
+  *height = image->height;
+  *bits_per_component = image->bits_per_component;
+  *x0 = image->box[0];
+  *y0 = image->box[1];
+  *x1 = image->box[2];
+  *y1 = image->box[3];
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_encoded_image_bytes(const dpdf_encoded_image_t* image, const uint8_t** data,
+                                              size_t* size)
+{
+  if(image == nullptr or data == nullptr or size == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *data = image->bytes.empty() ? nullptr : image->bytes.data();
+  *size = image->bytes.size();
+  return DPDF_OK;
+}
+
+DPDF_API void dpdf_encoded_image_retain(dpdf_encoded_image_t* image) { retain(image); }
+DPDF_API void dpdf_encoded_image_release(dpdf_encoded_image_t* image) { release(image); }
 
 } // extern "C"
