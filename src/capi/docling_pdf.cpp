@@ -1072,8 +1072,9 @@ DPDF_API dpdf_status dpdf_render_config_set_scale(dpdf_render_config_t* config, 
 {
   return guarded(err, [&]() {
     auto& c = require(config, "config");
-    if(not std::isfinite(scale) or scale <= 0.0) { fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0"); }
-    c.config.scale = static_cast<float>(scale);
+    const auto s = static_cast<float>(scale); // the renderer keeps a float
+    if(not(std::isfinite(s) and s > 0.0f)) { fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0 as a float"); }
+    c.config.scale = s;
     return DPDF_OK;
   });
 }
@@ -1143,8 +1144,9 @@ DPDF_API dpdf_status dpdf_render_config_set_min_stroke_width(dpdf_render_config_
 {
   return guarded(err, [&]() {
     auto& c = require(config, "config");
-    if(not std::isfinite(width) or width < 0.0) { fail(DPDF_ERR_INVALID_ARGUMENT, "min_stroke_width must be finite and >= 0"); }
-    c.config.min_stroke_width = static_cast<float>(width);
+    const auto w = static_cast<float>(width); // the renderer keeps a float
+    if(not(std::isfinite(w) and w >= 0.0f)) { fail(DPDF_ERR_INVALID_ARGUMENT, "min_stroke_width must be finite and >= 0 as a float"); }
+    c.config.min_stroke_width = w;
     return DPDF_OK;
   });
 }
@@ -1476,12 +1478,13 @@ DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,
     const auto& pg = require(page, "page");
     require_out(out, "out");
     *out = nullptr;
-    if(not std::isfinite(scale) or scale <= 0.0)
+    const auto s = static_cast<float>(scale); // the renderer keeps a float
+    if(not(std::isfinite(s) and s > 0.0f))
       {
-        fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0");
+        fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0 as a float");
       }
     dpdf_render_config config;
-    config.config.scale = static_cast<float>(scale);
+    config.config.scale = s;
     *out = render_page_image(pg, config);
     return DPDF_OK;
   });

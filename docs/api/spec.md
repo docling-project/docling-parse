@@ -485,14 +485,14 @@ a value outside its range with `INVALID_ARGUMENT`; a NULL config is `INVALID_ARG
 
 | Option (C setter `dpdf_render_config_set_…`, C++ `RenderConfig::…`) | Type, default | Effect |
 |---|---|---|
-| `scale` | double, unset (C++ `std::optional<double>`) | multiples of 72 ppi, finite and `> 0`; with neither a scale nor a canvas size the page renders at scale 1; a scale together with a canvas size is refused at the render |
+| `scale` | double, unset (C++ `std::optional<double>`) | multiples of 72 ppi, finite and `> 0` as a 32-bit float; with neither a scale nor a canvas size the page renders at scale 1; a scale together with a canvas size is refused at the render |
 | `canvas_size` (C, `width, height`); C++ `canvas_width`, `canvas_height` | `int32_t`, 0 | the image size in pixels of the page as displayed; 0 derives that side from the other and the page's aspect; both 0: unset; `< 0` is refused |
 | `crop` (C `x0, y0, x1, y1`; C++ `std::optional<Rect>`) | none | the region of the image to keep, a box in the cell frame (finite, `x0 < x1`, `y0 < y1`); see `dpdf_page_render_with_config` |
 | `format` | `int32_t`, `DPDF_PIXEL_RGBA8` (C++ `PixelFormat::rgba8`) | the only format (L80 A3); another value is refused |
 | `render_text`, `render_shapes`, `render_shadings` | bool, true | draw the text, the vector shapes, the shadings |
 | `render_non_rect_clip_masks` | bool, true | apply non-rectangular clip paths (off: rectangular clips only) |
 | `render_soft_masks` | bool, true | composite through `/SMask` soft masks (off: such paint lands unmasked) |
-| `min_stroke_width` | double, 1 | the thinnest stroke in device pixels (finite, `>= 0`) |
+| `min_stroke_width` | double, 1 | the thinnest stroke in device pixels (finite and `>= 0` as a 32-bit float) |
 | `resolve_fonts` | bool, true | look a font name up among the system fonts (off: the built-in fallback font) |
 | `use_embedded_fonts` | bool, true | draw with an embedded font program when the text has one |
 | `font_similarity_cutoff` | double, 0.75 | the least name similarity of a system-font match, in `[0, 1]` |
