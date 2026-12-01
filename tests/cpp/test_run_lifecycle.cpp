@@ -4,7 +4,8 @@
 // cancel from another thread with an empty and a full queue, cancel of one of two documents,
 // destruction with blocked producers, the parser released before its run, and a run released
 // on another thread while the owner loads (the parser's bookkeeping mutex); and (4b.2) four threads
-// making the first reads of one page's text and one table's built columns at once. Each case loops
+// making the first reads of one page's text and one table's built columns at once; and (4c.1, b9) four
+// eager-render workers, then four threads rendering, reading and querying one page at once. Each case loops
 // at random cancel points; the TSan proof runs it with about 200 iterations (L40).
 //
 //   run_lifecycle <conformance dir> <asset dir> [iterations]
@@ -24,7 +25,7 @@ namespace dp = docling_pdf;
 
 namespace
 {
-  std::string pages_pdf, content_pdf;
+  std::string pages_pdf, content_pdf, images_pdf;
   int failures = 0;
   std::mt19937 rng(4242);
 
@@ -186,6 +187,65 @@ namespace
         expect(fonts[t] == "/Helvetica1-2" and bounds[t] == 300, "first column reads", iteration);
       }
   }
+
+  std::uint64_t checksum(const dp::Image& image)
+  {
+    const auto px = image.pixels();
+    std::uint64_t h = 1469598103934665603ull;
+    for(auto b : px.as_span()) { h = (h ^ b) * 1099511628211ull; }
+    return h ^ std::uint64_t(image.width()) << 32 ^ std::uint64_t(image.height());
+  }
+
+  // Eager render in four workers at once (the shared embedded-font cache, the process font resolver,
+  // per-worker caches), then four threads use one finished page at once: renders at the eager scale
+  // (the eager image), at a finer scale (images.pdf decodes its JPEG again) and with a crop, the text,
+  // a table and a query. Every thread must see the same results (spec §1.4, b9).
+  void same_page_concurrency(int iteration)
+  {
+    dp::Parser parser({.threads = 4, .max_pending_results = 8});
+    const dp::DecodeOptions eager{.renderable = true, .eager = dp::RenderConfig{.scale = 1.0}};
+    std::vector<dp::PageRequest> requests;
+    for(const auto* path : {&images_pdf, &content_pdf, &images_pdf, &content_pdf})
+      {
+        requests.push_back(dp::PageRequest::all(parser.load(dp::Source::from_file(*path)), eager));
+      }
+    auto run = parser.run(requests);
+    std::vector<dp::Page> shared; // images.pdf page 1 and content.pdf page 1, first of each
+    while(auto result = run.next())
+      {
+        expect(bool(*result), "a page error", iteration);
+        const auto doc = result->document();
+        if(result->page_number() == 1 and (doc == requests[0].document() or doc == requests[1].document()))
+          {
+            shared.push_back(result->page());
+          }
+      }
+    expect(shared.size() == 2, "the shared pages", iteration);
+    for(const auto& page : shared)
+      {
+        std::atomic<int> waiting{4};
+        std::uint64_t sums[4] = {};
+        std::vector<std::thread> threads;
+        for(int t = 0; t < 4; ++t)
+          {
+            threads.emplace_back([&, t] {
+              waiting.fetch_sub(1);
+              while(waiting.load() > 0) {} // start together
+              dp::RenderConfig cropped{.scale = 2.0};
+              cropped.crop = dp::Rect{50, 50, 150, 150};
+              std::uint64_t h = checksum(page.render(1.0)) ^ checksum(page.render(2.0)) * 3
+                                ^ checksum(page.render(cropped)) * 5;
+              h ^= std::hash<std::string>{}(page.text(dp::TextMode::plain));
+              const auto words = page.cells(dp::CellKind::word_cells);
+              h ^= std::uint64_t(words.size()) * 7 ^ std::uint64_t(page.images().size()) * 11;
+              h ^= std::uint64_t(page.intersects({0, 0, 1000, 1000}, dp::ContentMask::bitmaps)) * 13;
+              sums[t] = h;
+            });
+          }
+        for(auto& thread : threads) { thread.join(); }
+        expect(sums[0] == sums[1] and sums[0] == sums[2] and sums[0] == sums[3], "same-page results", iteration);
+      }
+  }
 }
 
 int main(int argc, char** argv)
@@ -197,6 +257,7 @@ int main(int argc, char** argv)
     }
   pages_pdf = std::string(argv[1]) + "/pages.pdf";
   content_pdf = std::string(argv[1]) + "/content.pdf";
+  images_pdf = std::string(argv[1]) + "/images.pdf";
   const int iterations = argc > 3 ? std::atoi(argv[3]) : 20;
   try
     {
@@ -210,6 +271,7 @@ int main(int argc, char** argv)
           destroy(i);
           release_races_load(i);
           first_reads_race(i);
+          same_page_concurrency(i);
         }
     }
   catch(const dp::Error& e)
