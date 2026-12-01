@@ -1,4 +1,4 @@
-"""Corpus parity of docling_pdf._native against the legacy pipeline (steps 4b.3, 4c.3).
+"""Corpus parity of docling_pdf._native against the legacy pipeline (steps 4b.3, 4c.3, 4d.3).
 
 Opt-in: set DOCLING_PDF_TEST_NATIVE_PARITY=1. The corpus runs once per slice through the
 common engine (L62 (3)), so the whole suite does not repeat it.
@@ -28,11 +28,24 @@ EncodedImage against the legacy PdfImage of its IMAGES row: bytes, size, box, an
 and colour model against the mapped legacy strings. Two labels differ by design (L82 D4/D5)
 and are counted, not compared: CCITT codec bytes (legacy "raw", or "jpeg" behind Flate) and
 OTHER colour spaces (legacy falls back to "RGB").
+
+4d.3 (step4d-scoping.md §5, b15): every regression PDF's Parser.document_info() against the
+legacy parser's get_annotations() JSON (language, marked, the XMP after the parser's
+normalization, the outline's title, level, page, kind, point and page size) and the legacy
+editor's reads on the same file, with its 0-based pages + 1 (version, info, the raw XMP
+bytes, encryption, page labels, layout, mode, viewer preferences, the open and named
+destinations, attachments, scripts, the outline's title, URL, open state and object). By
+design and counted, not hidden: the raw XMP differs from meta_xml (L87, B41), and an integer
+page in a destination has a page here and none in the editor (b5, B42). The 4b function calls
+document_info before each document's run, so its page comparison also shows that building the
+snapshot changes no page.
 """
 
 import glob
+import json
 import math
 import os
+import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -87,6 +100,8 @@ KINDS = {
 
 
 def _same(a: Any, b: Any) -> bool:
+    if isinstance(a, list) and isinstance(b, list):  # nested lists with NaN (4d.3)
+        return len(a) == len(b) and all(map(_same, a, b))
     return a == b or (
         isinstance(a, float)
         and isinstance(b, float)
@@ -297,6 +312,7 @@ def test_native_matches_legacy_on_the_corpus() -> None:
         legacy.unload(key)
 
         doc = native.load(dp.Source.from_file(path))
+        native.document_info(doc)  # b15: building it must not change the pages below
         request = (
             dp.PageRequest.all(doc)
             if selection is None
@@ -509,6 +525,313 @@ def test_native_render_and_images_match_legacy_on_the_corpus() -> None:
 
     print(
         f"\nrender parity: {time.monotonic() - start:.0f} s, "
+        f"{sum(t.values.values())} values compared"
+    )
+    for key_, count in sorted(t.counts.items()):
+        print(f"  {key_}: {count}")
+    for key_, count in sorted(t.values.items()):
+        print(f"  {key_}: {count} values")
+    for m in t.mismatches:
+        print(f"  MISMATCH {m}")
+    assert not t.mismatches, f"{len(t.mismatches)} mismatches"
+
+
+# ---- 4d: DocumentInfo ----------------------------------------------------------
+
+EDITOR_KINDS = {  # the legacy editor's destination kind names -> DestinationKind
+    "/XYZ": dp.DestinationKind.xyz,
+    "/Fit": dp.DestinationKind.fit,
+    "/FitH": dp.DestinationKind.fit_h,
+    "/FitV": dp.DestinationKind.fit_v,
+    "/FitR": dp.DestinationKind.fit_r,
+    "/FitB": dp.DestinationKind.fit_b,
+    "/FitBH": dp.DestinationKind.fit_bh,
+    "/FitBV": dp.DestinationKind.fit_bv,
+}
+METHODS = {m.name: m for m in dp.EncryptionMethod}  # the editor's method names
+
+
+def _flatten(items: list[dict], key: str = "children") -> list[dict]:
+    """A legacy outline tree, depth-first, as the OUTLINE rows."""
+    out: list[dict] = []
+    for item in items or []:
+        out.append(item)
+        out += _flatten(item.get(key) or [], key)
+    return out
+
+
+def _meta_xml(raw: bytes) -> str:
+    """The legacy parser's meta_xml of the raw packet (annots.h:93-97, B41): every CR/LF
+    run deleted, then every run of two or more ASCII spaces made one space."""
+    text = re.sub(rb"\s{2,}", b" ", re.sub(rb"[\r\n]+", b"", raw))
+    return text.decode("utf-8", errors="replace")
+
+
+def _rows(table: Any, fields: list[str]) -> list[list]:
+    """A DocumentInfo table as rows of the fields (a text field is a method)."""
+    columns = [
+        getattr(table, f)() if callable(getattr(table, f)) else getattr(table, f)
+        for f in fields
+    ]
+    return [
+        [v.tolist() if isinstance(v, memoryview) else v for v in row]
+        for row in zip(*columns)
+    ]
+
+
+def _editor_destination(d: dict | None) -> list:
+    """The legacy editor's {page (0-based), kind, arguments} as has_page, page, kind, arguments."""
+    if d is None:
+        return []
+    page = d.get("page")
+    return [
+        page is not None,
+        0 if page is None else page + 1,
+        EDITOR_KINDS.get(d.get("kind") or "", dp.DestinationKind.unknown).value,
+        [math.nan if a is None else float(a) for a in d.get("arguments") or []],
+    ]
+
+
+DESTINATION = ["has_page", "page", "kind", "arguments"]
+
+
+def _compare_destinations(
+    t: Tally, where: str, name: str, new: list, old: list
+) -> None:
+    """Destination records; an integer page (b5) has a page here and none in the editor
+    (B42): counted, and the rest of the record compared."""
+    for n, o in zip(new, old):
+        if not o[0] and n[0]:
+            t.counts[f"{name}: integer page, no editor page (B42, counted)"] += 1
+            n[:2] = o[:2]
+    t.check(where, name, new, old)
+
+
+def _compare_info(
+    t: Tally, name: str, info: dp.DocumentInfo, annots: dict, editor: Any
+) -> None:
+    """One document's DocumentInfo against the legacy parser's get_annotations() and the
+    legacy editor's reads (0-based pages + 1)."""
+    # the parser's sections
+    t.check(name, "language", [info.language], [annots.get("language")])
+    structure = annots.get("structure")
+    marked = bool(structure.get("marked")) if isinstance(structure, dict) else False
+    t.check(name, "marked", [info.marked], [marked])
+    xmp = None if info.xmp is None else info.xmp.tobytes()
+    meta_xml = annots.get("meta_xml")
+    t.check(
+        name, "xmp (normalized)", [None if xmp is None else _meta_xml(xmp)], [meta_xml]
+    )
+    if xmp is not None and xmp.decode("utf-8", errors="replace") != meta_xml:
+        t.counts["xmp: raw packet != legacy meta_xml (L87, B41, counted)"] += 1
+
+    outline = info.outline()
+    parser_items = _flatten(annots.get("table_of_contents") or [])
+    t.check(name, "outline.title", outline.title(), [i["title"] for i in parser_items])
+    t.check(
+        name,
+        "outline.level",
+        outline.level.tolist(),
+        [i["level"] for i in parser_items],
+    )
+    for row, item in zip(outline, parser_items):
+        d = item.get("destination")
+        if d is None:  # the legacy JSON has a destination only with a page (4d.1 F3)
+            t.check(
+                name,
+                "outline.has_page (no legacy destination)",
+                [row.has_page],
+                [False],
+            )
+            t.counts["outline items without a page"] += 1
+            continue
+        size = d["page_size"]
+        point = d.get("point")
+        t.check(
+            name,
+            "outline destination (parser)",
+            [
+                row.has_page,
+                row.page,
+                dp.DestinationKind(row.kind).name.upper(),
+                row.page_width,
+                row.page_height,
+                row.has_point,
+                [row.x, row.y] if row.has_point else None,
+            ],
+            [
+                True,
+                d["page_no"],
+                d["kind"],
+                size["width"],
+                size["height"],
+                point is not None,
+                None if point is None else list(point),
+            ],
+        )
+    editor_items = _flatten(editor.outline_tree())
+    t.check(
+        name,
+        "outline title, url, open, object (editor)",
+        [[r.title, r.url, r.open, r.object] for r in outline],
+        [[i["title"], i["url"] or "", i["open"], i["id"]] for i in editor_items],
+    )
+    _compare_destinations(
+        t,
+        name,
+        "outline page (editor)",
+        [[r.has_page, r.page] for r in outline],
+        [
+            [i["page"] is not None, 0 if i["page"] is None else i["page"] + 1]
+            for i in editor_items
+        ],
+    )
+
+    # the editor's sections
+    doc = editor.document_info()
+    t.check(
+        name,
+        "version",
+        [info.pdf_version, info.extension_level],
+        [doc["pdf_version"], doc["extension_level"]],
+    )
+    t.check(name, "xmp (editor bytes)", [xmp], [doc["xmp"]])
+    t.check(
+        name,
+        "info",
+        _rows(info.info(), ["key", "value"]),
+        sorted(map(list, doc["info"].items())),
+    )
+    e, old = info.encryption, doc["encryption"]
+    t.check(
+        name,
+        "encryption",
+        [
+            e.encrypted,
+            e.revision,
+            e.version,
+            e.permissions,
+            e.stream_method,
+            e.string_method,
+            e.file_method,
+        ],
+        [False, 0, 0, 0, *[dp.EncryptionMethod.none] * 3]
+        if old is None
+        else [
+            True,
+            old["revision"],
+            old["version"],
+            old["permissions"],
+            *(METHODS[old[f"{m}_method"]] for m in ("stream", "string", "file")),
+        ],
+    )
+    t.counts["encrypted documents"] += old is not None
+    labels = editor.page_labels()
+    t.check(
+        name,
+        "page_label",
+        [info.page_label(n) for n in range(1, len(labels) + 1)],
+        labels,
+    )
+    settings = editor.document_settings()
+    t.check(
+        name,
+        "page_layout, page_mode",
+        [info.page_layout, info.page_mode],
+        [settings["page_layout"], settings["page_mode"]],
+    )
+    prefs = info.viewer_preferences
+    t.check(
+        name,
+        "viewer_preferences",
+        [None if prefs is None else json.loads(prefs)],
+        [settings["viewer_preferences"]],
+    )
+    _compare_destinations(
+        t,
+        name,
+        "open_destination",
+        _rows(info.open_destination(), DESTINATION),
+        []
+        if settings["open_destination"] is None
+        else [_editor_destination(settings["open_destination"])],
+    )
+    named = info.named_destinations()
+    old_named = editor.named_destinations()
+    t.check(name, "named_destinations.name", named.name(), sorted(old_named))
+    _compare_destinations(
+        t,
+        name,
+        "named_destinations",
+        _rows(named, DESTINATION),
+        [_editor_destination(old_named[k]) for k in sorted(old_named)],
+    )
+    text_fields = [
+        "name",
+        "filename",
+        "description",
+        "mime_type",
+        "creation_date",
+        "modification_date",
+    ]
+    t.check(
+        name,
+        "attachments",
+        _rows(info.attachments(), [*text_fields, "file_size"]),
+        [
+            [a[f] or "" for f in text_fields] + [a["size"] or 0]
+            for a in editor.attachments()
+        ],
+    )
+    scripts = editor.javascript()
+    t.check(
+        name,
+        "scripts",
+        _rows(info.scripts(), ["name", "script"]),
+        sorted(map(list, scripts.items())),
+    )
+    for section, rows in (
+        ("outline", len(outline)),
+        ("named destinations", len(named)),
+        ("attachments", len(editor.attachments())),
+        ("scripts", len(scripts)),
+    ):
+        t.counts[f"documents with {section}"] += rows > 0
+        t.counts[f"{section} rows"] += rows
+
+
+def test_native_document_info_matches_legacy_on_the_corpus() -> None:
+    pdfs = sorted(glob.glob(REGRESSION_FOLDER))
+    assert pdfs, "no regression corpus"
+    dp.set_log_level(dp.LogLevel.fatal)
+    native = dp.Parser(threads=4, max_pending_results=32)
+    legacy = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=4)
+    )
+    t = Tally()
+    start = time.monotonic()
+    for path in pdfs:
+        name = os.path.basename(path)
+        try:
+            key = legacy.load(path)
+        except Exception:  # the legacy load error; the native load must fail too
+            with pytest.raises(dp.Error):
+                native.load(dp.Source.from_file(path))
+            t.counts["documents that fail to load in both"] += 1
+            continue
+        annots = legacy._parser.get_annotations(
+            key=key
+        )  # the raw JSON, not the pydantic model
+        legacy.unload(key)
+        doc = native.load(dp.Source.from_file(path))
+        info = native.document_info(doc)
+        native.unload(doc)
+        t.counts["documents"] += 1
+        _compare_info(t, name, info, annots or {}, PdfEditor(source=path)._native)
+    native.close()
+
+    print(
+        f"\ndocument info parity: {time.monotonic() - start:.0f} s, "
         f"{sum(t.values.values())} values compared"
     )
     for key_, count in sorted(t.counts.items()):
