@@ -33,6 +33,12 @@ pub const DPDF_TABLE_IMAGES: i32 = 5;
 pub const DPDF_TABLE_WIDGETS: i32 = 6;
 pub const DPDF_TABLE_HYPERLINKS: i32 = 7;
 pub const DPDF_TABLE_TIMINGS: i32 = 8;
+pub const DPDF_TABLE_OUTLINE: i32 = 9;
+pub const DPDF_TABLE_INFO: i32 = 10;
+pub const DPDF_TABLE_NAMED_DESTINATIONS: i32 = 11;
+pub const DPDF_TABLE_OPEN_DESTINATION: i32 = 12;
+pub const DPDF_TABLE_ATTACHMENTS: i32 = 13;
+pub const DPDF_TABLE_SCRIPTS: i32 = 14;
 pub const DPDF_BOX_MEDIA: i32 = 1;
 pub const DPDF_BOX_CROP: i32 = 2;
 pub const DPDF_BOX_BLEED: i32 = 3;
@@ -45,6 +51,7 @@ pub const DPDF_DTYPE_I32: i32 = 2;
 pub const DPDF_DTYPE_U8: i32 = 3;
 pub const DPDF_DTYPE_SPAN_UTF8: i32 = 4;
 pub const DPDF_DTYPE_SPAN_F64: i32 = 5;
+pub const DPDF_DTYPE_I64: i32 = 6;
 pub const DPDF_CONTENT_CHARS: i32 = 1;
 pub const DPDF_CONTENT_SHAPES: i32 = 2;
 pub const DPDF_CONTENT_BITMAPS: i32 = 4;
@@ -59,6 +66,21 @@ pub const DPDF_COLOR_MODEL_RGB: i32 = 2;
 pub const DPDF_COLOR_MODEL_CMYK: i32 = 3;
 pub const DPDF_COLOR_MODEL_BILEVEL: i32 = 4;
 pub const DPDF_COLOR_MODEL_OTHER: i32 = 5;
+pub const DPDF_DESTINATION_NONE: i32 = 0;
+pub const DPDF_DESTINATION_XYZ: i32 = 1;
+pub const DPDF_DESTINATION_FIT: i32 = 2;
+pub const DPDF_DESTINATION_FIT_H: i32 = 3;
+pub const DPDF_DESTINATION_FIT_V: i32 = 4;
+pub const DPDF_DESTINATION_FIT_R: i32 = 5;
+pub const DPDF_DESTINATION_FIT_B: i32 = 6;
+pub const DPDF_DESTINATION_FIT_BH: i32 = 7;
+pub const DPDF_DESTINATION_FIT_BV: i32 = 8;
+pub const DPDF_DESTINATION_UNKNOWN: i32 = 9;
+pub const DPDF_CRYPT_NONE: i32 = 0;
+pub const DPDF_CRYPT_RC4: i32 = 1;
+pub const DPDF_CRYPT_AES: i32 = 2;
+pub const DPDF_CRYPT_AESV3: i32 = 3;
+pub const DPDF_CRYPT_UNKNOWN: i32 = 4;
 pub type dpdf_status = i32;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -120,6 +142,12 @@ pub struct dpdf_encoded_image {
     _unused: [u8; 0],
 }
 pub type dpdf_encoded_image_t = dpdf_encoded_image;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct dpdf_document_info {
+    _unused: [u8; 0],
+}
+pub type dpdf_document_info_t = dpdf_document_info;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct dpdf_column_t {
@@ -341,6 +369,14 @@ extern "C" {
     pub fn dpdf_parser_unload(
         parser: *mut dpdf_parser_t,
         doc: u64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_parser_document_info(
+        parser: *const dpdf_parser_t,
+        doc: u64,
+        out: *mut *mut dpdf_document_info_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
@@ -838,4 +874,87 @@ extern "C" {
 }
 extern "C" {
     pub fn dpdf_encoded_image_release(image: *mut dpdf_encoded_image_t);
+}
+extern "C" {
+    pub fn dpdf_document_info_language(
+        info: *const dpdf_document_info_t,
+        has_language: *mut bool,
+        language: *mut dpdf_span_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_xmp(
+        info: *const dpdf_document_info_t,
+        has_xmp: *mut bool,
+        data: *mut *const u8,
+        size: *mut usize,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_marked(
+        info: *const dpdf_document_info_t,
+        marked: *mut bool,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_version(
+        info: *const dpdf_document_info_t,
+        pdf_version: *mut dpdf_span_t,
+        extension_level: *mut i32,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_encryption(
+        info: *const dpdf_document_info_t,
+        encrypted: *mut bool,
+        revision: *mut i32,
+        version: *mut i32,
+        permissions: *mut i32,
+        stream_method: *mut i32,
+        string_method: *mut i32,
+        file_method: *mut i32,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_page_label(
+        info: *const dpdf_document_info_t,
+        page: i32,
+        label: *mut dpdf_span_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_page_layout(
+        info: *const dpdf_document_info_t,
+        has_layout: *mut bool,
+        layout: *mut dpdf_span_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_page_mode(
+        info: *const dpdf_document_info_t,
+        has_mode: *mut bool,
+        mode: *mut dpdf_span_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_viewer_preferences(
+        info: *const dpdf_document_info_t,
+        has_preferences: *mut bool,
+        json: *mut dpdf_span_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_table(
+        info: *const dpdf_document_info_t,
+        kind: i32,
+        out: *mut *mut dpdf_table_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_retain(info: *mut dpdf_document_info_t);
+}
+extern "C" {
+    pub fn dpdf_document_info_release(info: *mut dpdf_document_info_t);
 }
