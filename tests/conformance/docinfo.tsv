@@ -9,6 +9,13 @@
 # ([1 /XYZ null 700 null]: an integer page is a 0-based index, page 2, b5), 6 Legacy (/legacy in the
 # catalog /Dests: /FitR 10 20 30 40), 7 Missing ([9 /FitH 100]: past the last page, no page; the kind and
 # arguments stay). Kinds: 0 none, 1 XYZ, 2 FIT, 3 FIT_H, 5 FIT_R.
+# 4d.2 adds to docinfo.pdf the editor-read sections: /Info (Author <FEFF00C40073> = "Äs", Title, a
+# non-string /Trapped), /PageLabels (page 1 /r, page 2 /D with prefix "p-"), /PageLayout /TwoColumnLeft,
+# /PageMode /UseOutlines, /ViewerPreferences, an /OpenAction GoTo [page 2 /XYZ 10 300 null], two more named
+# destinations ("index" [1 /Fit] in the tree, "wrapped" << /D [page 2 /FitH 400] >> in /Dests), the
+# attachment notes.txt (11 bytes, text/plain) and the script "init". encrypted.pdf (RC4-128): R 3, V 2.
+# The expected values agree with the legacy editor reads on the same files (pdf_editor binding), with its
+# 0-based pages + 1; it gives no page for "index" (B42; b5 here).
 # scalars: absent is not empty; the XMP is the raw packet (legacy meta_xml drops its line breaks)
 docinfo.pdf	info	language	en-US	-
 docinfo.pdf	info	xmp	342 3c3f7870	-
@@ -72,3 +79,79 @@ docinfo.pdf	bad_field	doc outline r_x0	invalid_argument	-
 docinfo.pdf	bad_field	1 word title	invalid_argument	-
 # document_info during a run (b2); its table outlives the info, the unload, the run, parser and source
 docinfo.pdf	info_after_unload	-	Rotated 2 en-US	-
+# 4d.2 scalars: version and extension level; encryption: encrypted, R, V, the raw /P and the three
+# DPDF_CRYPT_* methods (qpdf reports none below V 4); page_label n by 1-based page number (b7)
+docinfo.pdf	info	version	1.7 0	-
+docinfo.pdf	info	encryption -	0 0 0 0 0 0 0	-
+encrypted.pdf	info	encryption secret	1 3 2 -4 0 0 0	-
+docinfo.pdf	info	page_label 1	i	-
+docinfo.pdf	info	page_label 2	p-1	-
+slice.pdf	info	page_label 2	2	-
+docinfo.pdf	info	page_label 0	invalid_argument	-
+docinfo.pdf	info	page_label 3	invalid_argument	-
+docinfo.pdf	info	page_layout	/TwoColumnLeft	-
+docinfo.pdf	info	page_mode	/UseOutlines	-
+docinfo.pdf	info	viewer_preferences	{"/Direction":"/R2L","/HideToolbar":true}	-
+slice.pdf	info	page_layout	absent	-
+slice.pdf	info	page_mode	absent	-
+slice.pdf	info	viewer_preferences	absent	-
+# the /Info string entries, sorted by key, UTF-8
+docinfo.pdf	rows	doc info	2	-
+slice.pdf	rows	doc info	0	-
+docinfo.pdf	text	doc info 0 key	Author	-
+docinfo.pdf	text	doc info 0 value	Äs	-
+docinfo.pdf	text	doc info 1 key	Title	-
+docinfo.pdf	text	doc info 1 value	Document info	-
+# named destinations, sorted by name: 0 chapter, 1 index, 2 legacy, 3 wrapped; the destination record
+docinfo.pdf	rows	doc named_destinations	4	-
+slice.pdf	rows	doc named_destinations	0	-
+docinfo.pdf	text	doc named_destinations 0 name	chapter	-
+docinfo.pdf	i32	doc named_destinations 0 page	1	-
+docinfo.pdf	i32	doc named_destinations 0 kind	3	-
+docinfo.pdf	f64	doc named_destinations 0 y	600	0
+docinfo.pdf	points	doc named_destinations 0 arguments	600	0
+docinfo.pdf	text	doc named_destinations 1 name	index	-
+docinfo.pdf	u8	doc named_destinations 1 has_page	1	-
+docinfo.pdf	i32	doc named_destinations 1 page	2	-
+docinfo.pdf	i32	doc named_destinations 1 kind	2	-
+docinfo.pdf	u8	doc named_destinations 1 has_point	0	-
+docinfo.pdf	f64	doc named_destinations 1 page_width	792	0
+docinfo.pdf	points	doc named_destinations 1 arguments	-	0
+docinfo.pdf	text	doc named_destinations 2 name	legacy	-
+docinfo.pdf	i32	doc named_destinations 2 kind	5	-
+docinfo.pdf	points	doc named_destinations 2 arguments	10,20,30,40	0
+docinfo.pdf	text	doc named_destinations 3 name	wrapped	-
+docinfo.pdf	i32	doc named_destinations 3 page	2	-
+docinfo.pdf	i32	doc named_destinations 3 kind	3	-
+docinfo.pdf	u8	doc named_destinations 3 has_point	1	-
+docinfo.pdf	f64	doc named_destinations 3 x	400	0
+docinfo.pdf	f64	doc named_destinations 3 y	612	0
+# the open destination: no row, or one
+docinfo.pdf	rows	doc open_destination	1	-
+slice.pdf	rows	doc open_destination	0	-
+docinfo.pdf	u8	doc open_destination 0 has_page	1	-
+docinfo.pdf	i32	doc open_destination 0 page	2	-
+docinfo.pdf	i32	doc open_destination 0 kind	1	-
+docinfo.pdf	u8	doc open_destination 0 has_point	1	-
+docinfo.pdf	f64	doc open_destination 0 x	300	0
+docinfo.pdf	f64	doc open_destination 0 y	602	0
+docinfo.pdf	f64	doc open_destination 0 page_height	612	0
+docinfo.pdf	points	doc open_destination 0 arguments	10,300,nan	0
+# attachment metadata (no bytes: 4e); file_size is I64 (b11)
+docinfo.pdf	rows	doc attachments	1	-
+slice.pdf	rows	doc attachments	0	-
+docinfo.pdf	text	doc attachments 0 name	notes.txt	-
+docinfo.pdf	text	doc attachments 0 filename	notes.txt	-
+docinfo.pdf	text	doc attachments 0 description	Some notes	-
+docinfo.pdf	text	doc attachments 0 mime_type	text/plain	-
+docinfo.pdf	text	doc attachments 0 creation_date	D:20260101120000Z	-
+docinfo.pdf	text	doc attachments 0 modification_date	D:20260102120000Z	-
+docinfo.pdf	i64	doc attachments 0 file_size	11	-
+# document-level scripts with their text (b12)
+docinfo.pdf	rows	doc scripts	1	-
+slice.pdf	rows	doc scripts	0	-
+docinfo.pdf	text	doc scripts 0 name	init	-
+docinfo.pdf	text	doc scripts 0 script	var x = 1;	-
+# the other owner's kinds and fields, as for the outline
+docinfo.pdf	rows	1 scripts	invalid_argument	-
+docinfo.pdf	bad_field	doc attachments size	invalid_argument	-

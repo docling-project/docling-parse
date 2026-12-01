@@ -17,7 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 400
+#define MAX_ROWS 512
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define MAX_PAGES 8
@@ -229,6 +229,11 @@ static int32_t table_kind(const char* name)
     if (strcmp(name, "hyperlinks") == 0) return DPDF_TABLE_HYPERLINKS;
     if (strcmp(name, "timings") == 0) return DPDF_TABLE_TIMINGS;
     if (strcmp(name, "outline") == 0) return DPDF_TABLE_OUTLINE;
+    if (strcmp(name, "info") == 0) return DPDF_TABLE_INFO;
+    if (strcmp(name, "named_destinations") == 0) return DPDF_TABLE_NAMED_DESTINATIONS;
+    if (strcmp(name, "open_destination") == 0) return DPDF_TABLE_OPEN_DESTINATION;
+    if (strcmp(name, "attachments") == 0) return DPDF_TABLE_ATTACHMENTS;
+    if (strcmp(name, "scripts") == 0) return DPDF_TABLE_SCRIPTS;
     return -1;
 }
 
@@ -437,8 +442,13 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, const dpdf
     char path[2048];
     dpdf_error_t* err = NULL;
     memset(d, 0, sizeof *d);
+    /* `info encryption <password | ->` (4d.2) reads an encrypted document */
+    const char* password = strcmp(r->verb, "info") == 0 && r->nargs > 1 && strcmp(r->args[0], "encryption") == 0 &&
+                                   strcmp(r->args[1], "-") != 0
+                               ? r->args[1]
+                               : NULL;
     fixture_path(r, path, sizeof path);
-    if (!ok(r, dpdf_source_from_file(path, NULL, &d->source, &err), &err, "source_from_file") ||
+    if (!ok(r, dpdf_source_from_file(path, password, &d->source, &err), &err, "source_from_file") ||
         !ok(r, dpdf_parser_create(threads, 4, &d->parser, &err), &err, "parser_create") ||
         !ok(r, dpdf_parser_load(d->parser, d->source, &d->doc, &err), &err, "parser_load") ||
         !start_all(r, d->parser, d->doc, renderable, eager, &d->run) ||
@@ -1431,15 +1441,47 @@ static void run_row(const row_t* r)
         dpdf_table_release(table);
     } else if (strcmp(v, "info") == 0) {
         /* a DocumentInfo scalar (4d.1): language (the text | absent), xmp (the byte count and the first
-           four bytes in hex | absent), marked (0 | 1); unknown_doc: the status of document_info */
+           four bytes in hex | absent), marked (0 | 1); unknown_doc: the status of document_info. 4d.2:
+           version (version, extension level), encryption (encrypted, R, V, P, the three methods),
+           page_label n (the label | status), page_layout, page_mode, viewer_preferences (text | absent) */
         dpdf_document_info_t* info = NULL;
         if (strcmp(r->args[0], "unknown_doc") == 0) {
             expect_status(r, dpdf_parser_document_info(d.parser, d.doc + 1, &info, &err), &err);
+        } else if (strcmp(r->args[0], "page_label") == 0 && is_status_name(r->exp[0])) {
+            dpdf_span_t span = {NULL, 0};
+            if (ok(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err, "document_info")) {
+                expect_status(r, dpdf_document_info_page_label(info, (int32_t)r->argn[1], &span, &err), &err);
+            }
         } else if (ok(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err, "document_info")) {
             char got[TOKEN_LEN] = "absent";
             bool has = false;
-            if (strcmp(r->args[0], "language") == 0) {
-                dpdf_span_t span = {NULL, 0};
+            dpdf_span_t span = {NULL, 0};
+            dpdf_status (*optional_text)(const dpdf_document_info_t*, bool*, dpdf_span_t*) =
+                strcmp(r->args[0], "page_layout") == 0          ? dpdf_document_info_page_layout
+                : strcmp(r->args[0], "page_mode") == 0          ? dpdf_document_info_page_mode
+                : strcmp(r->args[0], "viewer_preferences") == 0 ? dpdf_document_info_viewer_preferences
+                                                                : NULL;
+            if (optional_text) {
+                if (ok(r, optional_text(info, &has, &span), NULL, r->args[0]) && has) {
+                    snprintf(got, sizeof got, "%.*s", (int)span.length, (const char*)span.data);
+                }
+            } else if (strcmp(r->args[0], "version") == 0) {
+                int32_t level = -1;
+                if (ok(r, dpdf_document_info_version(info, &span, &level), NULL, "version")) {
+                    snprintf(got, sizeof got, "%.*s %d", (int)span.length, (const char*)span.data, (int)level);
+                }
+            } else if (strcmp(r->args[0], "encryption") == 0) {
+                int32_t v[7] = {-1, -1, -1, -1, -1, -1, -1};
+                if (ok(r, dpdf_document_info_encryption(info, &has, &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]), NULL,
+                       "encryption")) {
+                    snprintf(got, sizeof got, "%d %d %d %d %d %d %d", has ? 1 : 0, (int)v[1], (int)v[2], (int)v[3],
+                             (int)v[4], (int)v[5], (int)v[6]);
+                }
+            } else if (strcmp(r->args[0], "page_label") == 0) {
+                if (ok(r, dpdf_document_info_page_label(info, (int32_t)r->argn[1], &span, &err), &err, "page_label")) {
+                    snprintf(got, sizeof got, "%.*s", (int)span.length, (const char*)span.data);
+                }
+            } else if (strcmp(r->args[0], "language") == 0) {
                 if (ok(r, dpdf_document_info_language(info, &has, &span), NULL, "language") && has) {
                     snprintf(got, sizeof got, "%.*s", (int)span.length, (const char*)span.data);
                 }
@@ -1493,7 +1535,7 @@ static void run_row(const row_t* r)
                 expect_near(r, got[b], r->expn[b], r->tol);
             }
         }
-    } else if (strcmp(v, "f64") == 0 || strcmp(v, "i32") == 0 || strcmp(v, "u8") == 0) {
+    } else if (strcmp(v, "f64") == 0 || strcmp(v, "i32") == 0 || strcmp(v, "u8") == 0 || strcmp(v, "i64") == 0) {
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;
         int64_t i = (int64_t)r->argn[2];
@@ -1506,6 +1548,8 @@ static void run_row(const row_t* r)
                 expect_near(r, *(const int32_t*)row_at(&col, i), r->expn[0], 0);
             } else if (strcmp(v, "u8") == 0 && col.dtype == DPDF_DTYPE_U8) {
                 expect_near(r, *(const uint8_t*)row_at(&col, i), r->expn[0], 0);
+            } else if (strcmp(v, "i64") == 0 && col.dtype == DPDF_DTYPE_I64) {
+                expect_near(r, (double)*(const int64_t*)row_at(&col, i), r->expn[0], 0);
             } else {
                 row_fail(r, "dtype");
             }

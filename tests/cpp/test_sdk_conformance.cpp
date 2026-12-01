@@ -23,6 +23,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <sstream>
 #include <string>
@@ -358,10 +359,17 @@ namespace
   std::string path_of(const row_t& r) { return conformance_dir + "/" + r.file; }
 
   // One document, run to the end.
+  // `info encryption <password | ->` (4d.2) reads an encrypted document.
+  std::optional<std::string> password_of(const row_t& r)
+  {
+    if(r.verb == "info" and r.args.size() > 1 and r.args[0] == "encryption" and r.args[1] != "-") { return r.args[1]; }
+    return std::nullopt;
+  }
+
   struct doc_t
   {
     explicit doc_t(const row_t& r, int threads, bool renderable, std::optional<dp::RenderConfig> eager = std::nullopt):
-      source(dp::Source::from_file(path_of(r))), parser({.threads = threads, .max_pending_results = 4})
+      source(dp::Source::from_file(path_of(r), password_of(r))), parser({.threads = threads, .max_pending_results = 4})
     {
       id = parser.load(source);
       auto options = options_of(r, renderable);
@@ -417,13 +425,23 @@ namespace
   // be asked for through the SDK's typed calls; such a row must expect invalid_argument.
   dp::Table table_of(const doc_t& d, const row_t& r)
   {
-    const bool doc = r.args.at(0) == "doc", outline = r.args.at(1) == "outline";
-    if(doc != outline)
+    static const std::set<std::string> info_tables = {"outline", "info", "named_destinations", "open_destination",
+                                                      "attachments", "scripts"};
+    const auto& name = r.args.at(1);
+    const bool doc = r.args.at(0) == "doc";
+    if(doc != (info_tables.count(name) > 0))
       {
         if(r.exp.empty() or r.exp[0] != "invalid_argument") { fail(r, "a table of the other owner"); }
         throw dp::InvalidArgumentError("not expressible in the SDK");
       }
-    return doc ? dp::Table(d.parser.document_info(d.id).outline()) : table_of(d.page(r, 0), r.args.at(1));
+    if(not doc) { return table_of(d.page(r, 0), name); }
+    const auto info = d.parser.document_info(d.id);
+    if(name == "info") { return info.info(); }
+    if(name == "named_destinations") { return info.named_destinations(); }
+    if(name == "open_destination") { return info.open_destination(); }
+    if(name == "attachments") { return info.attachments(); }
+    if(name == "scripts") { return info.scripts(); }
+    return info.outline();
   }
 
   std::uint64_t checksum(const dp::Column<std::uint8_t>& px)
@@ -782,13 +800,35 @@ namespace
       {
         expect_status(r, want, [&] { (void)d.parser.document_info(dp::DocumentId(std::uint64_t(d.id) + 1)); });
       }
+    else if(v == "info" and r.args[0] == "page_label" and is_status_name(want))
+      {
+        expect_status(r, want, [&] { (void)d.parser.document_info(d.id).page_label(int(r.argn[1])); });
+      }
     else if(v == "info")
       {
-        // language: the text | absent; xmp: the byte count and the first four bytes in hex | absent; marked
+        // language: the text | absent; xmp: the byte count and the first four bytes in hex | absent; marked;
+        // 4d.2: version, encryption, page_label n, page_layout, page_mode, viewer_preferences
         const auto info = d.parser.document_info(d.id);
+        const auto& what = r.args[0];
         std::string got = "absent";
-        if(r.args[0] == "language" and info.language()) { got = *info.language(); }
-        if(r.args[0] == "marked") { got = info.marked() ? "1" : "0"; }
+        if(what == "language" and info.language()) { got = *info.language(); }
+        if(what == "marked") { got = info.marked() ? "1" : "0"; }
+        if(what == "version") { got = info.pdf_version() + " " + std::to_string(info.extension_level()); }
+        if(what == "encryption")
+          {
+            const auto e = info.encryption();
+            got = std::to_string(int(e.encrypted));
+            for(int x : {e.revision, e.version, e.permissions, int(e.stream_method), int(e.string_method),
+                         int(e.file_method)})
+              {
+                got += " " + std::to_string(x);
+              }
+          }
+        if(what == "page_label") { got = info.page_label(int(r.argn[1])); }
+        const auto text = what == "page_layout" ? info.page_layout()
+                          : what == "page_mode" ? info.page_mode()
+                          : what == "viewer_preferences" ? info.viewer_preferences() : std::nullopt;
+        if(text) { got = *text; }
         if(const auto xmp = info.xmp(); r.args[0] == "xmp" and xmp)
           {
             const auto b = xmp->as_span();
@@ -812,13 +852,14 @@ namespace
         expect(r, got.size() == r.expn.size(), "geometry");
         for(std::size_t i = 0; i < got.size() and i < r.expn.size(); ++i) { expect_near(r, got[i], r.expn[i], r.tol); }
       }
-    else if(v == "f64" or v == "i32" or v == "u8")
+    else if(v == "f64" or v == "i32" or v == "u8" or v == "i64")
       {
         auto table = table_of(d, r);
         auto i = std::int64_t(r.argn[2]);
         const auto& field = r.args[3];
         double got = v == "f64"   ? table.column<double>(field).at(i)
                      : v == "i32" ? table.column<std::int32_t>(field).at(i)
+                     : v == "i64" ? double(table.column<std::int64_t>(field).at(i))
                                   : table.column<std::uint8_t>(field).at(i);
         expect_near(r, got, r.expn[0], v == "f64" ? r.tol : 0);
       }
@@ -1106,6 +1147,23 @@ namespace
     expect(r, o.size() == 8 and std::all_of(counts.begin(), counts.end(), [&](std::size_t n) { return n == o.size(); }),
            "outline columns");
     expect(r, dp::DestinationKind(o.kind()[0]) == dp::DestinationKind::xyz, "DestinationKind");
+    // 4d.2: the editor-read tables' accessors (docinfo.pdf)
+    const auto info = di.parser.document_info(di.id);
+    const auto m = info.info();
+    (void)m.key(), (void)m.value();
+    const auto n = info.named_destinations();
+    (void)n.name(), (void)n.has_page(), (void)n.page(), (void)n.kind(), (void)n.has_point(), (void)n.x(), (void)n.y();
+    (void)n.page_width(), (void)n.page_height(), (void)n.arguments();
+    const auto od = info.open_destination();
+    (void)od.has_page(), (void)od.page(), (void)od.kind(), (void)od.has_point(), (void)od.x(), (void)od.y();
+    (void)od.page_width(), (void)od.page_height(), (void)od.arguments();
+    const auto a = info.attachments();
+    (void)a.name(), (void)a.filename(), (void)a.description(), (void)a.mime_type(), (void)a.creation_date();
+    (void)a.modification_date();
+    expect(r, a.size() == 1 and a.file_size()[0] == 11, "AttachmentTable::file_size");
+    const auto sc = info.scripts();
+    (void)sc.name(), (void)sc.script();
+    expect(r, info.encryption().stream_method == dp::EncryptionMethod::none, "EncryptionMethod");
   }
 
   // The native message survives the SDK (a by-value `err` read before the call loses it).

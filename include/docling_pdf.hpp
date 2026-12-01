@@ -204,6 +204,11 @@ namespace docling_pdf
       static constexpr std::int32_t dtype = DPDF_DTYPE_I32;
       static std::int32_t read(const void* at) { return *static_cast<const std::int32_t*>(at); }
     };
+    template<> struct column_traits<std::int64_t>
+    {
+      static constexpr std::int32_t dtype = DPDF_DTYPE_I64;
+      static std::int64_t read(const void* at) { return *static_cast<const std::int64_t*>(at); }
+    };
     template<> struct column_traits<std::uint8_t>
     {
       static constexpr std::int32_t dtype = DPDF_DTYPE_U8;
@@ -581,6 +586,60 @@ namespace docling_pdf
     DOCLING_PDF_FIELD(Column<std::int32_t>, object)
   };
 
+  // DocumentInfo::named_destinations(): one row per name, sorted by name.
+  class NamedDestinationTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(TextColumn, name)
+    DOCLING_PDF_DESTINATION_FIELDS
+  };
+
+  // DocumentInfo::open_destination(): no row, or one.
+  class OpenDestinationTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_DESTINATION_FIELDS
+  };
+
+  // DocumentInfo::info(): the /Info string entries, sorted by key.
+  class InfoTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(TextColumn, key)
+    DOCLING_PDF_FIELD(TextColumn, value)
+  };
+
+  // DocumentInfo::attachments(): one row per embedded file, sorted by name.
+  class AttachmentTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(TextColumn, name)
+    DOCLING_PDF_FIELD(TextColumn, filename)
+    DOCLING_PDF_FIELD(TextColumn, description)
+    DOCLING_PDF_FIELD(TextColumn, mime_type)
+    DOCLING_PDF_FIELD(TextColumn, creation_date)
+    DOCLING_PDF_FIELD(TextColumn, modification_date)
+    DOCLING_PDF_FIELD(Column<std::int64_t>, file_size) // not `size`: Table::size() is the row count
+  };
+
+  // DocumentInfo::scripts(): the document-level JavaScript, sorted by name.
+  class ScriptTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(TextColumn, name)
+    DOCLING_PDF_FIELD(TextColumn, script)
+  };
+
 #undef DOCLING_PDF_DESTINATION_FIELDS
 #undef DOCLING_PDF_BOX_FIELDS
 #undef DOCLING_PDF_FIELD
@@ -919,6 +978,28 @@ namespace docling_pdf
 
   // ---- document info -------------------------------------------------------
 
+  // How an encrypted document's streams, strings and embedded files are encrypted.
+  enum class EncryptionMethod : std::int32_t
+  {
+    none = DPDF_CRYPT_NONE,
+    rc4 = DPDF_CRYPT_RC4,
+    aes = DPDF_CRYPT_AES,
+    aesv3 = DPDF_CRYPT_AESV3,
+    unknown = DPDF_CRYPT_UNKNOWN,
+  };
+
+  // The /Encrypt parameters as stored (b9); all zero and `none` when not encrypted.
+  struct Encryption
+  {
+    bool encrypted = false;
+    std::int32_t revision = 0;    // /R
+    std::int32_t version = 0;     // /V
+    std::int32_t permissions = 0; // /P, the raw signed flag word
+    EncryptionMethod stream_method = EncryptionMethod::none;
+    EncryptionMethod string_method = EncryptionMethod::none;
+    EncryptionMethod file_method = EncryptionMethod::none;
+  };
+
   // Parser::document_info(): a snapshot built on the call; it outlives the document and parser.
   class DocumentInfo : public DocumentInfoHandle
   {
@@ -953,12 +1034,76 @@ namespace docling_pdf
       return marked;
     }
 
-    OutlineTable outline() const
+    // The header's version ("1.7").
+    std::string pdf_version() const
+    {
+      dpdf_span_t span{};
+      std::int32_t level = 0;
+      detail::check(dpdf_document_info_version(get(), &span, &level));
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
+    }
+
+    int extension_level() const
+    {
+      dpdf_span_t span{};
+      std::int32_t level = 0;
+      detail::check(dpdf_document_info_version(get(), &span, &level));
+      return level;
+    }
+
+    Encryption encryption() const
+    {
+      Encryption e;
+      std::int32_t methods[3] = {};
+      detail::check(dpdf_document_info_encryption(get(), &e.encrypted, &e.revision, &e.version, &e.permissions,
+                                                  &methods[0], &methods[1], &methods[2]));
+      e.stream_method = EncryptionMethod(methods[0]);
+      e.string_method = EncryptionMethod(methods[1]);
+      e.file_method = EncryptionMethod(methods[2]);
+      return e;
+    }
+
+    // The label of 1-based page `page` (a copy); InvalidArgumentError outside 1..page count.
+    std::string page_label(int page) const
+    {
+      dpdf_span_t span{};
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_document_info_page_label(get(), page, &span, &err), err);
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
+    }
+
+    // The catalog's /PageLayout and /PageMode names ("/OneColumn"), or none.
+    std::optional<std::string> page_layout() const { return text(dpdf_document_info_page_layout); }
+    std::optional<std::string> page_mode() const { return text(dpdf_document_info_page_mode); }
+    // /ViewerPreferences as JSON text, or none.
+    std::optional<std::string> viewer_preferences() const { return text(dpdf_document_info_viewer_preferences); }
+
+    OutlineTable outline() const { return OutlineTable(table(DPDF_TABLE_OUTLINE)); }
+    InfoTable info() const { return InfoTable(table(DPDF_TABLE_INFO)); }
+    NamedDestinationTable named_destinations() const
+    {
+      return NamedDestinationTable(table(DPDF_TABLE_NAMED_DESTINATIONS));
+    }
+    OpenDestinationTable open_destination() const { return OpenDestinationTable(table(DPDF_TABLE_OPEN_DESTINATION)); }
+    AttachmentTable attachments() const { return AttachmentTable(table(DPDF_TABLE_ATTACHMENTS)); }
+    ScriptTable scripts() const { return ScriptTable(table(DPDF_TABLE_SCRIPTS)); }
+
+  private:
+    dpdf_table_t* table(std::int32_t kind) const
     {
       dpdf_table_t* t = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_document_info_table(get(), DPDF_TABLE_OUTLINE, &t, &err), err);
-      return OutlineTable(t);
+      detail::check(dpdf_document_info_table(get(), kind, &t, &err), err);
+      return t;
+    }
+
+    std::optional<std::string> text(dpdf_status (*read)(const dpdf_document_info_t*, bool*, dpdf_span_t*)) const
+    {
+      bool has = false;
+      dpdf_span_t span{};
+      detail::check(read(get(), &has, &span));
+      if(not has) { return std::nullopt; }
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
     }
   };
 

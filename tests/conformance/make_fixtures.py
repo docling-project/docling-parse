@@ -223,12 +223,21 @@ def docinfo_pdf() -> bytes:
     """Two pages (page 2 /Rotate 90) with /Lang, XMP, /MarkInfo and a one-element structure tree,
     and an outline: an /XYZ item on the rotated page with a /Fit child, a URI item, a closed item
     whose child is a named GoTo (the /Names /Dests tree), an integer page index with null
-    arguments, a name resolved through the catalog's /Dests, and a page index past the end."""
+    arguments, a name resolved through the catalog's /Dests, and a page index past the end.
+    4d.2: an /Info dictionary (a UTF-16 value, a non-string entry), page labels (roman, then
+    decimal with a prefix), page layout and mode, viewer preferences, a GoTo open action on the
+    rotated page, two more named destinations (an integer page in the tree, a << /D >> entry in
+    /Dests), one attachment and one document-level script."""
     page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >>"
-    return build_pdf(
+    pdf = build_pdf(
         [
             "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Lang (en-US) /Metadata 8 0 R"
-            " /MarkInfo << /Marked true >> /StructTreeRoot 17 0 R /Names << /Dests 20 0 R >> /Dests 21 0 R >>",
+            " /MarkInfo << /Marked true >> /StructTreeRoot 17 0 R"
+            " /Names << /Dests 20 0 R /EmbeddedFiles 23 0 R /JavaScript 26 0 R >> /Dests 21 0 R"
+            " /PageLabels << /Nums [0 << /S /r >> 1 << /S /D /P (p-) >>] >>"
+            " /PageLayout /TwoColumnLeft /PageMode /UseOutlines"
+            " /ViewerPreferences << /HideToolbar true /Direction /R2L >>"
+            " /OpenAction << /S /GoTo /D [6 0 R /XYZ 10 300 null] >> >>",
             "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>",
             FONT,
             page + " /Contents 5 0 R /StructParents 0 >>",
@@ -251,11 +260,22 @@ def docinfo_pdf() -> bytes:
             "<< /Type /StructTreeRoot /K 18 0 R /ParentTree 19 0 R >>",
             "<< /Type /StructElem /S /P /P 17 0 R /Pg 4 0 R /K 0 >>",
             "<< /Nums [0 [18 0 R]] >>",
-            "<< /Names [(chapter) [4 0 R /FitH 600]] >>",
-            "<< /legacy [4 0 R /FitR 10 20 30 40] >>",
+            "<< /Names [(chapter) [4 0 R /FitH 600] (index) [1 /Fit]] >>",
+            "<< /legacy [4 0 R /FitR 10 20 30 40] /wrapped << /D [6 0 R /FitH 400] >> >>",
             "<< /Title (Missing) /Parent 9 0 R /Prev 16 0 R /Dest [9 /FitH 100] >>",
+            "<< /Names [(notes.txt) 24 0 R] >>",
+            "<< /Type /Filespec /F (notes.txt) /UF (notes.txt) /Desc (Some notes) /EF << /F 25 0 R >> >>",
+            stream_object(
+                "/Type /EmbeddedFile /Subtype /text#2Fplain"
+                " /Params << /Size 11 /CreationDate (D:20260101120000Z) /ModDate (D:20260102120000Z) >>",
+                b"hello notes",
+            ),
+            "<< /Names [(init) 27 0 R] >>",
+            "<< /S /JavaScript /JS (var x = 1;) >>",
+            "<< /Title (Document info) /Author <FEFF00C40073> /Trapped /False >>",
         ]
     )
+    return pdf.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Info 28 0 R >>")  # build_pdf writes no /Info
 
 
 if __name__ == "__main__":

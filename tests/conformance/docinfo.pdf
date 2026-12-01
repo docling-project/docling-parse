@@ -1,6 +1,6 @@
 %PDF-1.7
 1 0 obj
-<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Lang (en-US) /Metadata 8 0 R /MarkInfo << /Marked true >> /StructTreeRoot 17 0 R /Names << /Dests 20 0 R >> /Dests 21 0 R >>
+<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R /Lang (en-US) /Metadata 8 0 R /MarkInfo << /Marked true >> /StructTreeRoot 17 0 R /Names << /Dests 20 0 R /EmbeddedFiles 23 0 R /JavaScript 26 0 R >> /Dests 21 0 R /PageLabels << /Nums [0 << /S /r >> 1 << /S /D /P (p-) >>] >> /PageLayout /TwoColumnLeft /PageMode /UseOutlines /ViewerPreferences << /HideToolbar true /Direction /R2L >> /OpenAction << /S /GoTo /D [6 0 R /XYZ 10 300 null] >> >>
 endobj
 2 0 obj
 << /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
@@ -76,41 +76,68 @@ endobj
 << /Nums [0 [18 0 R]] >>
 endobj
 20 0 obj
-<< /Names [(chapter) [4 0 R /FitH 600]] >>
+<< /Names [(chapter) [4 0 R /FitH 600] (index) [1 /Fit]] >>
 endobj
 21 0 obj
-<< /legacy [4 0 R /FitR 10 20 30 40] >>
+<< /legacy [4 0 R /FitR 10 20 30 40] /wrapped << /D [6 0 R /FitH 400] >> >>
 endobj
 22 0 obj
 << /Title (Missing) /Parent 9 0 R /Prev 16 0 R /Dest [9 /FitH 100] >>
 endobj
+23 0 obj
+<< /Names [(notes.txt) 24 0 R] >>
+endobj
+24 0 obj
+<< /Type /Filespec /F (notes.txt) /UF (notes.txt) /Desc (Some notes) /EF << /F 25 0 R >> >>
+endobj
+25 0 obj
+<< /Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size 11 /CreationDate (D:20260101120000Z) /ModDate (D:20260102120000Z) >> /Length 11 >>
+stream
+hello notes
+endstream
+endobj
+26 0 obj
+<< /Names [(init) 27 0 R] >>
+endobj
+27 0 obj
+<< /S /JavaScript /JS (var x = 1;) >>
+endobj
+28 0 obj
+<< /Title (Document info) /Author <FEFF00C40073> /Trapped /False >>
+endobj
 xref
-0 23
+0 29
 0000000000 65535 f 
 0000000009 00000 n 
-0000000197 00000 n 
-0000000260 00000 n 
-0000000330 00000 n 
-0000000473 00000 n 
-0000000594 00000 n 
-0000000731 00000 n 
-0000000821 00000 n 
-0000001244 00000 n 
-0000001317 00000 n 
-0000001448 00000 n 
-0000001523 00000 n 
-0000001651 00000 n 
-0000001766 00000 n 
-0000001849 00000 n 
-0000001955 00000 n 
-0000002047 00000 n 
-0000002120 00000 n 
-0000002191 00000 n 
-0000002232 00000 n 
-0000002291 00000 n 
-0000002347 00000 n 
+0000000464 00000 n 
+0000000527 00000 n 
+0000000597 00000 n 
+0000000740 00000 n 
+0000000861 00000 n 
+0000000998 00000 n 
+0000001088 00000 n 
+0000001511 00000 n 
+0000001584 00000 n 
+0000001715 00000 n 
+0000001790 00000 n 
+0000001918 00000 n 
+0000002033 00000 n 
+0000002116 00000 n 
+0000002222 00000 n 
+0000002314 00000 n 
+0000002387 00000 n 
+0000002458 00000 n 
+0000002499 00000 n 
+0000002575 00000 n 
+0000002667 00000 n 
+0000002753 00000 n 
+0000002803 00000 n 
+0000002911 00000 n 
+0000003102 00000 n 
+0000003147 00000 n 
+0000003201 00000 n 
 trailer
-<< /Size 23 /Root 1 0 R >>
+<< /Size 29 /Root 1 0 R /Info 28 0 R >>
 startxref
-2433
+3285
 %%EOF

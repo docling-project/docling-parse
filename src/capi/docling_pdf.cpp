@@ -242,7 +242,7 @@ namespace
   struct attachment_row
   {
     std::string name, filename, description, mime_type, creation_date, modification_date;
-    std::int64_t size = 0;
+    std::int64_t file_size = 0; // the attachment's `size` in the editor's JSON
   };
 }
 
@@ -660,7 +660,7 @@ namespace
     DPDF_SPAN(attachment_row, "mime_type", DPDF_DTYPE_SPAN_UTF8, r.mime_type),
     DPDF_SPAN(attachment_row, "creation_date", DPDF_DTYPE_SPAN_UTF8, r.creation_date),
     DPDF_SPAN(attachment_row, "modification_date", DPDF_DTYPE_SPAN_UTF8, r.modification_date),
-    DPDF_MEMBER(attachment_row, DPDF_DTYPE_I64, size),
+    DPDF_MEMBER(attachment_row, DPDF_DTYPE_I64, file_size),
   };
 
 #undef DPDF_DESTINATION
@@ -864,12 +864,13 @@ namespace
           row.mime_type = utf8(entry.value("mime_type", ""));
           row.creation_date = utf8(entry.value("creation_date", ""));
           row.modification_date = utf8(entry.value("modification_date", ""));
-          row.size = entry.value("size", std::int64_t(0)); // b11: 0 when unknown, as the editor
+          row.file_size = entry.value("size", std::int64_t(0)); // b11: 0 when unknown, as the editor
           info->attachments.push_back(std::move(row));
         }
     });
     read_section("scripts", [&] {
-      for(const auto& [name, script] : pdflib::pdf_attachment_ops::javascript(qpdf).items())
+      const auto scripts = pdflib::pdf_attachment_ops::javascript(qpdf); // items() does not own it
+      for(const auto& [name, script] : scripts.items())
         {
           info->scripts.push_back({utf8(name), utf8(script.get<std::string>())});
         }
