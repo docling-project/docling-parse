@@ -1,4 +1,4 @@
-"""Corpus parity of docling_pdf._native against the legacy decoder (step 4b.3, scoping §5).
+"""Corpus parity of docling_pdf._native against the legacy pipeline (steps 4b.3, 4c.3).
 
 Opt-in: set DOCLING_PDF_TEST_NATIVE_PARITY=1. The corpus runs once per slice through the
 common engine (L62 (3)), so the whole suite does not repeat it.
@@ -17,6 +17,17 @@ the legacy PdfPageDimension.get_angle() is the residual after normalisation (0 f
 page). They are not meant to be equal: rotation and user_unit are compared with the editor's
 page (PdfEditorPage.rotation, .user_unit), which reads the page dictionary, and the pages
 where the legacy angle differs from rotation are only counted.
+
+4c.3 (step4c-scoping.md §5): every regression PDF is also run with an eager render at scale 1
+on both sides (_native: renderable, keep_image_bytes, eager=RenderConfig(scale=1); legacy:
+DoclingThreadedPdfParser with render_config scale 1, the renderer engine). Per page, exactly:
+the eager image against legacy get_image(); render(2) after it against get_image(scale=2) (the
+reduced-resolution contract on the corpus); a crop against get_image(cropbox=...), with the
+default page boundary (the legacy crop is wrong with the media box, B37); and every
+EncodedImage against the legacy PdfImage of its IMAGES row: bytes, size, box, and the format
+and colour model against the mapped legacy strings. Two labels differ by design (L82 D4/D5)
+and are counted, not compared: CCITT codec bytes (legacy "raw", or "jpeg" behind Flate) and
+OTHER colour spaces (legacy falls back to "RGB").
 """
 
 import glob
@@ -28,10 +39,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+from docling_core.types.doc.base import BoundingBox, CoordOrigin
 
 from docling_pdf import _native as dp
 from docling_pdf.pdf_editor import PdfEditor, PdfExtractionMode
-from docling_pdf.pdf_parser import DoclingThreadedPdfParser, ThreadedPdfParserConfig
+from docling_pdf.pdf_parser import (
+    DoclingThreadedPdfParser,
+    RenderConfig,
+    ThreadedPdfParserConfig,
+)
 from tests.constants import PARSER_PAGE_RESTRICTIONS
 from tests.test_regression_parse import REGRESSION_FOLDER
 
@@ -326,6 +342,174 @@ def test_native_matches_legacy_on_the_corpus() -> None:
 
     print(
         f"\nparity: {time.monotonic() - start:.0f} s, {sum(t.values.values())} values compared"
+    )
+    for key_, count in sorted(t.counts.items()):
+        print(f"  {key_}: {count}")
+    for key_, count in sorted(t.values.items()):
+        print(f"  {key_}: {count} values")
+    for m in t.mismatches:
+        print(f"  MISMATCH {m}")
+    assert not t.mismatches, f"{len(t.mismatches)} mismatches"
+
+
+# ---- 4c: render and encoded images -------------------------------------------
+
+# A box in the cell frame, as fractions of the page size: fractional edges round both ways.
+CROP = (0.13, 0.21, 0.77, 0.64)
+FORMATS = {  # legacy get_image_format() -> ImageFormat
+    "jpeg": dp.ImageFormat.jpeg,
+    "jp2": dp.ImageFormat.jpx,
+    "jbig2": dp.ImageFormat.jbig2,
+    "raw": dp.ImageFormat.raw,
+}
+COLOR_MODELS = {  # legacy get_pil_mode() -> ColorModel
+    "L": dp.ColorModel.gray,
+    "RGB": dp.ColorModel.rgb,
+    "CMYK": dp.ColorModel.cmyk,
+    "1": dp.ColorModel.bilevel,
+}
+
+
+def _attempt(call: Any) -> Any:
+    """The call's value, or the name of the exception it raised."""
+    try:
+        return call()
+    except Exception as e:
+        return f"raises {type(e).__name__}"
+
+
+def _check_pixels(t: Tally, where: str, name: str, new: Any, old: Any) -> None:
+    """A native Image against a legacy PIL image, byte for byte."""
+    if isinstance(new, str) or isinstance(old, str):
+        t.counts[f"{name}: both raise"] += isinstance(new, str) and isinstance(old, str)
+        if not (isinstance(new, str) and isinstance(old, str)):
+            t.mismatches.append(f"{where} {name}: {new!r}, legacy {old!r}")
+        return
+    a, b = bytes(new.pixels), old.tobytes()
+    t.values[f"{name} (bytes)"] += len(b)
+    if (new.width, new.height) != old.size or old.mode != "RGBA":
+        t.mismatches.append(
+            f"{where} {name}: {new.width}x{new.height}, legacy {old.size} {old.mode}"
+        )
+    elif a != b:
+        diff = [abs(x - y) for x, y in zip(a, b) if x != y]
+        t.mismatches.append(
+            f"{where} {name}: {len(diff)} bytes differ, max {max(diff)}"
+        )
+
+
+def _check_encoded(t: Tally, where: str, page: dp.Page, decoder: Any) -> None:
+    """Every EncodedImage against the legacy PdfImage of its IMAGES row."""
+    new, old = page.encoded_images(), list(decoder.get_page_images())
+    t.check(where, "encoded.count", [len(new)], [len(old)])
+    for e, o in zip(new, old):
+        t.values["encoded.bytes (bytes)"] += len(e.bytes)
+        if e.bytes.tobytes() != o.get_image_as_bytes():
+            t.mismatches.append(f"{where} encoded bytes: {len(e.bytes)} bytes differ")
+        b = e.box
+        t.check(
+            where,
+            "encoded.size, box",
+            [e.width, e.height, b.x0, b.y0, b.x1, b.y1],
+            [o.image_width, o.image_height, o.x0, o.y0, o.x1, o.y1],
+        )
+        fmt, mode = o.get_image_format(), o.get_pil_mode()
+        t.counts[f"encoded format {e.format.name} (legacy {fmt!r})"] += 1
+        t.counts[f"encoded colour model {e.color_model.name} (legacy {mode!r})"] += 1
+        t.counts["encoded images without bytes"] += len(e.bytes) == 0
+        if e.format != dp.ImageFormat.ccitt:  # by design (L82 D5): legacy says raw/jpeg
+            t.check(where, "encoded.format", [e.format], [FORMATS.get(fmt)])
+        if e.color_model != dp.ColorModel.other:  # by design (L82 D5): legacy says RGB
+            t.check(
+                where, "encoded.color_model", [e.color_model], [COLOR_MODELS.get(mode)]
+            )
+
+
+def _compare_render(t: Tally, where: str, page: dp.Page, old: Any) -> None:
+    eager = dp.RenderConfig(scale=1.0)
+    _check_pixels(
+        t, where, "eager", _attempt(lambda: page.render(eager)), _attempt(old.get_image)
+    )
+    _check_pixels(
+        t,
+        where,
+        "render(2) after eager 1",
+        _attempt(lambda: page.render(2.0)),
+        _attempt(lambda: old.get_image(scale=2.0)),
+    )
+    g = page.geometry
+    x0, y0, x1, y1 = (f * s for f, s in zip(CROP, (g.width, g.height) * 2))
+    crop = dp.RenderConfig(scale=1.0, crop=dp.Rect(x0, y0, x1, y1))
+    box = BoundingBox(l=x0, b=y0, r=x1, t=y1, coord_origin=CoordOrigin.BOTTOMLEFT)
+    _check_pixels(
+        t,
+        where,
+        "crop",
+        _attempt(lambda: page.render(crop)),
+        _attempt(lambda: old.get_image(cropbox=box)),
+    )
+    _check_encoded(t, where, page, old._require_page_decoder())
+
+
+def test_native_render_and_images_match_legacy_on_the_corpus() -> None:
+    pdfs = sorted(glob.glob(REGRESSION_FOLDER))
+    assert pdfs, "no regression corpus"
+    dp.set_log_level(dp.LogLevel.fatal)
+    native = dp.Parser(threads=4, max_pending_results=32)
+    legacy_render = RenderConfig()  # the defaults are the native ones (spec §7)
+    legacy_render.scale = 1.0
+    legacy = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(
+            loglevel="fatal", threads=4, render_config=legacy_render
+        )
+    )
+    t = Tally()
+    start = time.monotonic()
+    for path in pdfs:
+        name = os.path.basename(path)
+        selection = PARSER_PAGE_RESTRICTIONS.get(name)
+        try:
+            key = legacy.load(path, page_numbers=selection)
+        except Exception:  # the legacy load error; the native load must fail too
+            with pytest.raises(dp.Error):
+                native.load(dp.Source.from_file(path))
+            t.counts["documents that fail to load in both"] += 1
+            continue
+        old = {r.page_number: r for r in legacy.iterate_results()}
+        legacy.unload(key)
+
+        doc = native.load(dp.Source.from_file(path))
+        options: dict[str, Any] = {
+            "renderable": True,
+            "keep_image_bytes": True,
+            "eager": dp.RenderConfig(scale=1.0),
+        }
+        request = (
+            dp.PageRequest.all(doc, **options)
+            if selection is None
+            else dp.PageRequest.pages(doc, selection, **options)
+        )
+        new = {r.page_number: r for r in native.run([request])}
+        native.unload(doc)
+
+        t.counts["documents"] += 1
+        t.check(name, "pages", sorted(new), sorted(old))
+        t.check(
+            name,
+            "failed pages",
+            sorted(n for n, r in new.items() if not r),
+            sorted(n for n, r in old.items() if not r.success),
+        )
+        for n in sorted(set(new) & set(old)):
+            if new[n] and old[n].success:
+                t.counts["pages"] += 1
+                _compare_render(t, f"{name} p{n}", new[n].page, old[n])
+        del new, old
+    native.close()
+
+    print(
+        f"\nrender parity: {time.monotonic() - start:.0f} s, "
+        f"{sum(t.values.values())} values compared"
     )
     for key_, count in sorted(t.counts.items()):
         print(f"  {key_}: {count}")
