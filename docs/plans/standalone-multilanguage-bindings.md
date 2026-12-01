@@ -81,8 +81,8 @@ The rename is Step 2a (§14). Until the C ABI slice exists, the old pybind11 mod
 | `Page` | Immutable result of one page decode; content tables, queries, render (below). |
 | `DocumentInfo` | Document-level data: the union of the parser's annotations (form, language, XMP, outline, structure) and the editor's reads (info dict, encryption, permissions, page labels, named and open destinations, viewer settings, attachment metadata, script names) — rev 2 D-R3. One native implementation; the two outline readers (`src/parse/qpdf/outline.h`, `src/edit/outline_ops.h`) merge. Exposed through typed accessors and the same table descriptors as page content. |
 | `Image` | Rendered pixels: width, height, stride, pixel-format enum, owned buffer. |
-| `EncodedImage` | An image as the PDF stores it: format enum, color-model enum, size, placement box, bytes (D-N8). No PIL mode strings in native types (rev 2 C17; also `page_image.h:40,400`). |
-| `RenderContext` | Render caches (D-N6). |
+| `EncodedImage` | An image as the PDF stores it: format enum, color-model enum, size, placement box, bytes (D-N8). No PIL mode strings in native types (rev 2 C17; also `page_image.h:40,400`). _(L79 A2: the bytes are the legacy `get_image_as_bytes` bytes, honestly labelled; a Flate-only image comes back as a JPEG re-encode, CCITT and JBIG2 as their codec bytes; spec §9.)_ |
+| `RenderContext` | Render caches (D-N6). _(L80: withdrawn by L62 (4); no public `RenderContext`, render caches are per call or per worker, §8.)_ |
 
 ### `Page`
 
@@ -102,8 +102,8 @@ public:
     std::vector<EncodedImage> encoded_images() const;   // needs keep_image_bytes, else missing_content
     WidgetTable widgets() const;  LinkTable hyperlinks() const;  AnnotationTable annotations() const;
 
-    Image render(const RenderConfig&) const;     // process-default RenderContext
-    Image render(const RenderConfig&, RenderContext&) const;
+    Image render(const RenderConfig&) const;     // per-call caches (L80)
+    // Image render(const RenderConfig&, RenderContext&) const;  // withdrawn (L80, L62 (4))
     std::string text(TextMode) const;            // PLAIN | LAYOUT (landed pdf_text_layout algorithm)
     bool intersects(Rect, ContentMask) const;
     Lines shape_lines(const ShapeLineOptions& = {}) const;
@@ -125,7 +125,7 @@ public:
 ```cpp
 struct DecodeOptions {
     bool renderable = false;                     // keep the render closure
-    std::optional<double> render_target_ppu;     // D-N7; derived from an eager RenderConfig
+    // std::optional<double> render_target_ppu;  // withdrawn (L80): derived from the eager RenderConfig (D-N7), not a public option
     bool keep_image_bytes = false;               // D-R5
     // bool keep_shapes = true;                  // only if O1 justifies it
     DecodeTuning tuning;                         // sanitization, duplicate removal, ActualText, normalization, clips, page boundary
@@ -217,7 +217,7 @@ One boundary for both page sources (rev 2 §6, kept):
 
 ```text
 page source (isolated one-page document | live editor document under its lock)
-  -> decode -> derive word/line cells -> optional eager render (worker RenderContext)
+  -> decode -> derive word/line cells -> optional eager render (worker render caches; L80)
   -> move post-decode state into Page storage            <- finalization
   -> destroy decoder, resources, QPDF handles, one-page QPDF and buffer
   -> publish Page (enqueue | return, then release the lock)
@@ -226,6 +226,16 @@ page source (isolated one-page document | live editor document under its lock)
 Page storage reuses the page-item and render-instruction containers. It must not hold page shapes and render geometry as independent full copies (rev 2 C7; today `pdf_decoder<PAGE>` holds `page_cells`, `char_cells`, `cells`, `word_cells`, `line_cells`, `page_shapes`, `shapes`, `page_images`, `images` and `instructions`, A C7); O5 decides how.
 
 **Closure audit** (gate on Steps 3a and 4c): (1) every retained buffer is heap-owned and detached from QPDF — still to certify: `page_image` stream buffers, soft masks, palettes, `tint_colorspace`, the bitmap redecoder's captures, Type3 programs, patterns, shadings, `marked_content_artifact`; (2) nothing a finished `Page` reads is parser-, editor- or `thread_local`-scoped — including the two caches rev 2 missed: the process-wide mutable `freetype_font_cache::default_cache()` (`freetype_font_cache.h:67-72,209`) and the `thread_local` CMYK memo (`blend2d_renderer.h:1656-1672`) (A C8) _(L62: both are certified in place with a written reason, not moved: the memo is pure and page-independent, the font cache is process-wide behind one mutex)_; (3) no lazy QPDF access from `render`, `text`, tables or queries; (4) worker containment (D-R7); (5) proof under ASan/UBSan: decode → finalize → destroy everything else → render and query; for the editor path, decode → finalize → edit the same page → results equal those taken before the edit.
+
+**Item 2, certified in place (4c.2; L62 (4), L80, `review/step4c-scoping.md` §3.7, `review/step4c1-implementation-report.md` §6).** Neither cache is moved and no code changed:
+
+- *CMYK memo* (`blend2d_renderer.h:1656-1715`, `cmyk_bytes_to_rgb`): two plain, zero-initialised `thread_local` arrays with no destructor. It memoises a pure function of the four sample bytes and the convention and stores only results that survive the 3-byte round trip, so a hit returns exactly what recomputing returns and cannot change a pixel. It holds no page data and no pointer (a key is the sample bytes) and has no lifetime or teardown order (the MinGW TLS reason for moving it went with MinGW in 2e). A finished page rendered on any thread, at any time, after every other object is gone, reads correct values. Cost: a fixed 48 KB per rendering thread, caller threads and eager workers included.
+- *System-font cache and resolver* (`freetype_font_cache::default_cache()`, `freetype_font_cache.h:209`, every mutation under `mutex_`; `blend2d_font_resolver::default_resolver()`, `blend2d_font_resolver.h:307-316`, its index built once under `std::call_once`, its caches under `std::shared_mutex`): function-local statics with thread-safe initialisation that live until process exit. They hold system font files only, never page data, so no page dangles into them and they outlive every page; a caller-side render and the eager worker render read the same resolver. Caveat, pre-existing (B36): the FreeType cache opens at most 24 system files and then refuses new ones without evicting, so a render can depend on what the process rendered before.
+- *Not owned by the page*: the embedded-font, FreeType and glyph-box caches and the canvas pool are created per renderer (caller-side) or per worker (eager render); the eager workers' engine-level embedded-font cache is keyed by a content hash of the font bytes and locked, as the renderer engine's.
+- *No public `RenderContext`*: per-call caches cost what the eager worker's warm caches save after the first render of the process (63–64 ms against 64 ms, scoping probe 3).
+- *Same-page concurrency*: a render builds its own renderer and only reads the page; certified under TSan in 4c.1 (four threads on one page after four eager-render workers), so one page may be used from any number of threads (spec §1.4).
+
+Item (5) for the parser path gained 4c.2's ASan/UBSan run: the eager image shared by page and `Image`, a crop's copy and an `EncodedImage`'s bytes read after the page, run, parser and source are gone (spec §10 `view_after_release`). With 3a.3's certifications (items (1)–(5), parser path, `review/step3a3-implementation-report.md` §5) and 4b.2's page text (item (3)), the parser-path audit is complete; the editor path (items (1), (3) and (5)) is 4e's.
 
 ---
 
@@ -248,6 +258,8 @@ editor     open / create_empty / page / page_handle / <edit operations> / info /
            object_json / trailer / root_object / is_modified /
            write_to_buffer / write_to_sink / write_to_path / retain / release
 ```
+
+_(L80: `render_with_context` and `render_ctx` are withdrawn by L62 (4); `render` takes a render config (4c.1); `encoded_images` is `encoded_image_count` / `encoded_image(index)` (4c.2).)_
 
 Column and table descriptors are plain fixed-width structs filled by the call; the owner is the page (or `DocumentInfo`) handle, under §3 rule 2. Editor mutation specs that are large and still evolving cross as versioned JSON validated against a published schema at the ABI (D-N5); the SDK and bindings expose typed builders, never raw JSON, as their input shape (B I18).
 
@@ -446,7 +458,7 @@ Serial, on `main`, one reviewable commit series per step, at most two subagents,
 
 **4b — Page content and queries.** *Scope:* every table and field of §4, `shapes()`, `text(mode)` against the landed layout algorithm, `shape_lines`, `connected_shape_bounds`; decide O1; page-number rows of §10 that belong to pages. *Exit:* conformance on the regression corpus in all four languages. _(L62: the corpus runs once through the common engine; every language runs the shared TSV fixture.)_
 
-**4c — Render, RenderContext, images.** *Scope:* render closure, eager render, native crop, reduced-resolution contract, `RenderContext` with the cache ownership fixes of §8 item 2 _(L62: the caches are certified in place; `Page.render(cfg)` stays, a public `RenderContext` comes only for a measured need)_, `Image`, `EncodedImage` (including how filter-only encodings such as RunLength, Flate and CCITT are reported, A §5). *Exit:* closure audit complete; a finer render after an eager coarse render equals a render decoded at the finer target; render regression green. _(L62: a Windows VM session only if 4c changes MSVC-specific code or packaging; otherwise Windows is verified at 5c.)_
+**4c — Render, RenderContext, images.** *Scope:* render closure, eager render, native crop, reduced-resolution contract, `RenderContext` with the cache ownership fixes of §8 item 2 _(L62: the caches are certified in place; `Page.render(cfg)` stays, a public `RenderContext` comes only for a measured need)_, `Image`, `EncodedImage` (including how filter-only encodings such as RunLength, Flate and CCITT are reported, A §5). *Exit:* closure audit complete; a finer render after an eager coarse render equals a render decoded at the finer target _(L80: "equals a render whose eager decode was at the finer target"; a full-resolution decode differs by design)_; render regression green. _(L62: a Windows VM session only if 4c changes MSVC-specific code or packaging; otherwise Windows is verified at 5c.)_
 
 **4d — DocumentInfo.** *Scope:* the union model, one outline reader, destination and label rows of §10, parser and editor readers behind one implementation. *Exit:* `get_annotations`/editor-read equivalence on the corpus.
 
@@ -488,7 +500,7 @@ _Superseded by L45/L46: no thresholds; RSS and retained memory are reported; the
 | O7 | Which editor specs graduate from JSON to typed ABI functions | 4f |
 | O8 | Strided columns over today's cells versus contiguous columns and a text arena (L9 leaves it to measurement) | 3b–3c |
 | O9 | Column array type in Python: `nb::array_api` (no numpy dependency) or `nb::numpy` | 3c |
-| O10 | Pillow as an optional extra (`docling-pdf[pil]`) once `Image` is a buffer | 4c |
+| O10 | Pillow as an optional extra (`docling-pdf[pil]`) once `Image` is a buffer | 4c _(L80: moved to 5b; the legacy parser and the editor import Pillow until then)_ |
 | O11 | Which upstream governance workflows the fork keeps (`cd.yml`, `release.yml`, `mergify.yml`, `dco-advisor.yml`), and the 146 MB of quality-benchmark PNGs (recommended: keep working CI, publish only to a configured destination, keep the PNGs, drop governance workflows with no fork service; user confirms) | 2a |
 
 ### Deferred (not in v1)
