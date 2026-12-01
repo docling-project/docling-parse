@@ -2,16 +2,18 @@
 //! tests/c/c_consumer.c runs them through C. One test: the rows share process state (log level,
 //! log callback, asset folder) and run in file order.
 //!
-//! Rows that do not apply to Rust: `log_level 9`, `page_text … bad` and `page_boundary=trim` (a
-//! `LogLevel`, `TextMode` or `PageBoundary` cannot hold the value: the C error cannot be reached).
+//! Rows that do not apply to Rust: `log_level 9`, `page_text … bad`, `page_boundary=trim` and
+//! `format=2` (a `LogLevel`, `TextMode`, `PageBoundary` or `PixelFormat` cannot hold the value: the
+//! C error cannot be reached).
 //! C++'s `closed` check (no row) does not apply either: ownership makes a closed handle
 //! unrepresentable.
 
 use docling_pdf::{
-    page_count, set_log_callback, set_log_level, set_resources_dir, CellKind, CellTable, Column,
-    ContentMask, DecodeOptions, DocumentId, Element, Error, ErrorKind, ImageTable, LinkTable,
-    LogLevel, Page, PageBoundary, PageRequest, Parser, ParserOptions, Rect, Run, ShapeLineOptions,
-    ShapeTable, Source, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
+    page_count, set_log_callback, set_log_level, set_resources_dir, CellKind, CellTable,
+    ColorModel, Column, ContentMask, DecodeOptions, DocumentId, Element, Error, ErrorKind, Image,
+    ImageFormat, ImageTable, LinkTable, LogLevel, Page, PageBoundary, PageRequest, Parser,
+    ParserOptions, PixelFormat, Rect, RenderConfig, Run, ShapeLineOptions, ShapeTable, Source,
+    SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +25,7 @@ struct Row {
     file: String,
     verb: String,
     args: Vec<String>,
-    opts: Vec<(String, String)>, // decode options: the name=value args
+    opts: Vec<(String, String)>, // decode and render options: the name=value args
     exp: Vec<String>,
     exp_raw: String,
     tol: f64,
@@ -190,6 +192,80 @@ fn table_kind(name: &str) -> CellKind {
     }
 }
 
+/// The render options (4c.1): name=value args that go to a `RenderConfig`, not to the request.
+const RENDER_OPTIONS: [&str; 18] = [
+    "canvas_width",
+    "canvas_height",
+    "crop",
+    "format",
+    "render_text",
+    "render_shapes",
+    "render_shadings",
+    "render_non_rect_clip_masks",
+    "render_soft_masks",
+    "min_stroke_width",
+    "resolve_fonts",
+    "use_embedded_fonts",
+    "font_similarity_cutoff",
+    "fit_glyph_bbox_to_target",
+    "draw_text_bbox",
+    "draw_text_basepoint",
+    "display_widgets",
+    "color_widgets",
+];
+
+fn has_render_options(row: &Row) -> bool {
+    row.opts
+        .iter()
+        .any(|(name, _)| RENDER_OPTIONS.contains(&name.as_str()))
+}
+
+/// The row's render options, scale `args[scale_arg]` unless it is `-`; `None` for a value the
+/// Rust types cannot hold. `crop` and `color_widgets` take `a:b:c:d`.
+fn render_config(row: &Row, scale_arg: usize) -> Option<RenderConfig> {
+    let mut c = RenderConfig::default();
+    if row.args.get(scale_arg).is_some_and(|s| s != "-") {
+        c.scale = Some(row.argn(scale_arg));
+    }
+    for (name, value) in &row.opts {
+        if !RENDER_OPTIONS.contains(&name.as_str()) {
+            continue;
+        }
+        let v: Vec<f64> = value.split(':').map(|x| x.parse().unwrap()).collect();
+        let on = v[0] != 0.0;
+        match name.as_str() {
+            "canvas_width" => c.canvas_width = v[0] as i32,
+            "canvas_height" => c.canvas_height = v[0] as i32,
+            "crop" => {
+                c.crop = Some(Rect {
+                    x0: v[0],
+                    y0: v[1],
+                    x1: v[2],
+                    y1: v[3],
+                })
+            }
+            "format" if value == "1" => c.format = PixelFormat::Rgba8,
+            "format" => return None,
+            "render_text" => c.render_text = on,
+            "render_shapes" => c.render_shapes = on,
+            "render_shadings" => c.render_shadings = on,
+            "render_non_rect_clip_masks" => c.render_non_rect_clip_masks = on,
+            "render_soft_masks" => c.render_soft_masks = on,
+            "min_stroke_width" => c.min_stroke_width = v[0],
+            "resolve_fonts" => c.resolve_fonts = on,
+            "use_embedded_fonts" => c.use_embedded_fonts = on,
+            "font_similarity_cutoff" => c.font_similarity_cutoff = v[0],
+            "fit_glyph_bbox_to_target" => c.fit_glyph_bbox_to_target = on,
+            "draw_text_bbox" => c.draw_text_bbox = on,
+            "draw_text_basepoint" => c.draw_text_basepoint = on,
+            "display_widgets" => c.display_widgets = on,
+            "color_widgets" => c.color_widgets = [v[0] as i32, v[1] as i32, v[2] as i32],
+            _ => unreachable!("a render option without a field"),
+        }
+    }
+    Some(c)
+}
+
 /// The row's decode options over `renderable`; `None` for a value the Rust types cannot hold.
 fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
     let mut o = DecodeOptions {
@@ -199,6 +275,8 @@ fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
     for (name, value) in &row.opts {
         let on = value != "0";
         match name.as_str() {
+            _ if RENDER_OPTIONS.contains(&name.as_str()) => {}
+            "keep_image_bytes" => o.keep_image_bytes = on,
             "renderable" => o.renderable = on,
             "keep_shapes" => o.keep_shapes = on,
             "keep_bitmaps" => o.keep_bitmaps = on,
@@ -287,13 +365,21 @@ struct Doc {
     pages: BTreeMap<i32, Page>,
 }
 
-fn open_doc(row: &Row, threads: i32, renderable: bool) -> Result<Doc, Fail> {
+fn open_doc(
+    row: &Row,
+    threads: i32,
+    renderable: bool,
+    eager: Option<RenderConfig>,
+) -> Result<Doc, Fail> {
     let parser = Parser::new(ParserOptions {
         threads,
         max_pending_results: 4,
     })?;
     let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
-    let options = options(row, renderable).unwrap();
+    let options = DecodeOptions {
+        eager,
+        ..options(row, renderable).unwrap()
+    };
     let mut run = parser.run(&[PageRequest::all(doc).options(options)])?;
     let total = run.total();
     let mut d = Doc {
@@ -592,6 +678,7 @@ const CONTRACT_VERBS: &[&str] = &[
 fn run_row(row: &Row) -> Check {
     let v = row.verb.as_str();
     let unrepresentable = options(row, false).is_none()
+        || render_config(row, 1).is_none()
         || (v == "page_text" && !matches!(row.args[1].as_str(), "plain" | "layout"));
     if unrepresentable {
         // does not apply: the Rust type cannot hold the value, so the C error cannot be reached
@@ -714,9 +801,17 @@ fn run_row(row: &Row) -> Check {
         _ => {}
     }
 
-    // the verbs below read a fully parsed document
+    if v == "eager" || v == "render_after_eager" {
+        return render_row(row);
+    }
+
+    // the verbs below read a fully parsed document; view_after_release's is rendered eagerly
     let threads = if v == "run_order" { row.argi(0) } else { 2 };
-    let d = open_doc(row, threads, v != "render_unrenderable")?;
+    let eager = (v == "view_after_release").then_some(RenderConfig {
+        scale: Some(1.0),
+        ..RenderConfig::default()
+    });
+    let d = open_doc(row, threads, v != "render_unrenderable", eager)?;
     match v {
         "run_total" => near(d.total as f64, row.expn(0), 0.0)?,
         "run_order" => {
@@ -840,10 +935,23 @@ fn run_row(row: &Row) -> Check {
             }
         }
         "render" | "pixel" => {
-            let image = page(row, &d)?.render(row.argn(1))?;
+            // with render options through a RenderConfig (4c.1), else render(scale)
+            let page = page(row, &d)?;
+            let image = if has_render_options(row) {
+                page.render_with(&render_config(row, 1).unwrap())
+            } else {
+                page.render(row.argn(1))
+            };
+            if is_status_name(row.want()) {
+                return expect_status(row, &image);
+            }
+            let image = image?;
             let (w, h, stride) = (image.width(), image.height(), image.stride());
             let px = image.pixels();
-            ensure!(px.len() as i64 == stride * i64::from(h), "image layout");
+            ensure!(
+                image.format() == PixelFormat::Rgba8 && px.len() as i64 == stride * i64::from(h),
+                "image layout"
+            );
             if v == "render" {
                 near(f64::from(w), row.expn(0), 0.0)?;
                 near(f64::from(h), row.expn(1), 0.0)?;
@@ -862,50 +970,200 @@ fn run_row(row: &Row) -> Check {
             ensure!(!page.is_renderable(), "is_renderable");
             expect_status(row, &page.render(row.argn(1)))?;
         }
+        "encoded" if is_status_name(row.want()) => {
+            let page = page(row, &d)?;
+            let r = page
+                .encoded_images()
+                .and_then(|_| page.encoded_image(row.argi(1) as usize));
+            expect_status(row, &r)?;
+        }
+        "encoded" => {
+            // the C runner says what the expected tokens are (4c.2)
+            let page = page(row, &d)?;
+            let i = row.argi(1) as usize;
+            let (all, image, rows) = (
+                page.encoded_images()?,
+                page.encoded_image(i)?,
+                page.images()?,
+            );
+            ensure!(all.len() == rows.len(), "count is not the IMAGES row count");
+            let format = match image.format() {
+                ImageFormat::Jpeg => "jpeg",
+                ImageFormat::Jpx => "jpx",
+                ImageFormat::Jbig2 => "jbig2",
+                ImageFormat::Ccitt => "ccitt",
+                ImageFormat::Raw => "raw",
+            };
+            let model = match image.color_model() {
+                ColorModel::Gray => "gray",
+                ColorModel::Rgb => "rgb",
+                ColorModel::Cmyk => "cmyk",
+                ColorModel::Bilevel => "bilevel",
+                ColorModel::Other => "other",
+            };
+            ensure!(
+                format == row.exp[0] && model == row.exp[1],
+                "format or colour model {format} {model}"
+            );
+            near(f64::from(image.width()), row.expn(2), 0.0)?;
+            near(f64::from(image.height()), row.expn(3), 0.0)?;
+            near(f64::from(image.bits_per_component()), row.expn(4), 0.0)?;
+            let bytes = image.bytes();
+            near(bytes.len() as f64, row.expn(5), row.tol)?;
+            let hex: String = bytes.iter().take(4).map(|b| format!("{b:02x}")).collect();
+            ensure!(hex == row.exp[6], "first bytes {hex}");
+            let at = |c: Result<Column<f64>, Error>| c.ok().and_then(|c| c.get(i));
+            let bbox = image.bbox();
+            ensure!(
+                [bbox.x0, bbox.y0, bbox.x1, bbox.y1].map(Some)
+                    == [at(rows.x0()), at(rows.y0()), at(rows.x1()), at(rows.y1())],
+                "box is not the IMAGES row's"
+            );
+            ensure!(all[i].bytes() == bytes, "encoded_images() differs");
+        }
         "view_after_release" => {
-            // the columns stay valid after their table, page, run, parser and source are gone
+            // the columns, the eager image, a crop of it and (with keep_image_bytes) an encoded
+            // image's bytes stay valid after their table, page, run, parser and source are gone
+            let page = page(row, &d)?;
             let table = cells(row, &d)?;
             let (col, text) = (table.column::<f64>(&row.args[2])?, table.text()?);
+            let image = page.render(1.0)?;
+            ensure!(
+                page.render(1.0)?.pixels().as_ptr() == image.pixels().as_ptr(),
+                "not the eager image"
+            );
+            let crop = page.render_with(&RenderConfig {
+                scale: Some(1.0),
+                crop: Some(Rect {
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: 100.0,
+                    y1: 100.0,
+                }),
+                ..RenderConfig::default()
+            })?;
+            let keep = options(row, true).unwrap().keep_image_bytes;
+            let encoded = if keep {
+                Some(page.encoded_image(0)?)
+            } else {
+                None
+            };
+            let copies = (
+                image.pixels().to_vec(),
+                crop.pixels().to_vec(),
+                encoded.as_ref().map(|e| e.bytes().to_vec()),
+            );
             drop(table);
             drop(d);
             near(col.get(0).ok_or(Fail("row".into()))?, row.expn(0), row.tol)?;
             ensure!(text.get(0)? == row.exp[1], "text after release");
+            drop((col, text)); // they co-own the page content: the images must not need it
+            ensure!(image.pixels() == copies.0, "pixels after release");
+            ensure!(crop.pixels() == copies.1, "crop after release");
+            ensure!(
+                encoded.as_ref().map(|e| e.bytes().to_vec()) == copies.2,
+                "encoded bytes after release"
+            );
         }
         other => return Err(Fail(format!("unknown verb {other}"))),
     }
     Ok(())
 }
 
-/// 4c.1's render config rows and 4c.2's encoded image rows (spec §10); the crate binds them in 4c.4.
-fn is_render_config_row(row: &Row) -> bool {
-    const RENDER_OPTIONS: [&str; 18] = [
-        "canvas_width",
-        "canvas_height",
-        "crop",
-        "format",
-        "render_text",
-        "render_shapes",
-        "render_shadings",
-        "render_non_rect_clip_masks",
-        "render_soft_masks",
-        "min_stroke_width",
-        "resolve_fonts",
-        "use_embedded_fonts",
-        "font_similarity_cutoff",
-        "fit_glyph_bbox_to_target",
-        "draw_text_bbox",
-        "draw_text_basepoint",
-        "display_widgets",
-        "color_widgets",
-    ];
-    matches!(
-        row.verb.as_str(),
-        "eager" | "render_after_eager" | "encoded"
-    ) || row.opts.iter().any(|(name, _)| name == "keep_image_bytes")
-        || row
-            .opts
-            .iter()
-            .any(|(name, _)| RENDER_OPTIONS.contains(&name.as_str()))
+fn same_pixels(a: &Image, b: &Image) -> bool {
+    (a.width(), a.height(), a.stride()) == (b.width(), b.height(), b.stride())
+        && a.pixels() == b.pixels()
+}
+
+fn has_timing(page: &Page, key: &str) -> Result<bool, Fail> {
+    let keys = page.timings()?.key()?;
+    let found = keys.iter().any(|k| k.as_deref() == Ok(key));
+    Ok(found)
+}
+
+/// `eager` and `render_after_eager` (spec §10; the C runner's render_row says what they check).
+fn render_row(row: &Row) -> Check {
+    let config = render_config(row, 1).unwrap();
+    if row.verb == "eager" && is_status_name(row.want()) {
+        // refused when the run is created
+        let parser = Parser::new(one_thread())?;
+        let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
+        let request = PageRequest::all(doc)
+            .options(options(row, true).unwrap())
+            .eager(config);
+        return expect_status(row, &parser.run(&[request]).map(drop));
+    }
+    if row.verb == "eager" {
+        let other = RenderConfig {
+            min_stroke_width: 7.0,
+            ..config
+        };
+        let (a, b) = (
+            open_doc(row, 2, true, Some(config))?,
+            open_doc(row, 2, true, None)?,
+        );
+        let (pa, pb) = (page(row, &a)?, page(row, &b)?);
+        let g = pa.geometry();
+        let cropped = RenderConfig {
+            crop: Some(Rect {
+                x0: g.width / 4.0,
+                y0: g.height / 4.0,
+                x1: 3.0 * g.width / 4.0,
+                y1: 3.0 * g.height / 4.0,
+            }),
+            ..config
+        };
+        let (first, second, plain) = (
+            pa.render_with(&config)?,
+            pa.render_with(&config)?,
+            pb.render_with(&config)?,
+        );
+        near(f64::from(first.width()), row.expn(0), 0.0)?;
+        near(f64::from(first.height()), row.expn(1), 0.0)?;
+        near(first.stride() as f64, row.expn(2), 0.0)?;
+        ensure!(
+            first.pixels().as_ptr() == second.pixels().as_ptr(),
+            "render_with(cfg) is not the eager image"
+        );
+        ensure!(
+            same_pixels(&first, &plain),
+            "the eager image differs from a render without eager render"
+        );
+        ensure!(
+            pa.render_with(&other)?.pixels().as_ptr() != first.pixels().as_ptr(),
+            "another option returned the eager image"
+        );
+        ensure!(
+            same_pixels(&pa.render_with(&cropped)?, &pb.render_with(&cropped)?),
+            "a crop of the eager image differs"
+        );
+        ensure!(
+            has_timing(pa, "render_page")? && !has_timing(pb, "render_page")?,
+            "render_page timing"
+        );
+        return Ok(());
+    }
+    let scale = |s| RenderConfig {
+        scale: Some(s),
+        ..RenderConfig::default()
+    };
+    let (coarse, fine) = (scale(row.argn(1)), scale(row.argn(2)));
+    let (a, b, c) = (
+        open_doc(row, 2, true, Some(coarse))?,
+        open_doc(row, 2, true, Some(fine))?,
+        open_doc(row, 2, true, None)?,
+    );
+    let ib = page(row, &b)?.render_with(&fine)?;
+    let token = |same| if same { "equal" } else { "unequal" };
+    ensure!(
+        token(same_pixels(&page(row, &a)?.render_with(&fine)?, &ib)) == row.exp[0],
+        "eager coarse then fine against eager fine"
+    );
+    ensure!(
+        token(same_pixels(&page(row, &c)?.render_with(&fine)?, &ib)) == row.exp[1],
+        "a full-resolution render against eager fine"
+    );
+    Ok(())
 }
 
 #[test]
@@ -914,12 +1172,7 @@ fn conformance_rows() {
     set_resources_dir(asset_dir()).unwrap();
     let rows = rows();
     let mut failures = Vec::new();
-    let mut skipped = 0;
     for row in &rows {
-        if is_render_config_row(row) {
-            skipped += 1;
-            continue;
-        }
         if let Err(Fail(why)) = run_row(row) {
             failures.push(format!(
                 "line {} ({} {}): {why}",
@@ -927,10 +1180,6 @@ fn conformance_rows() {
             ));
         }
     }
-    println!(
-        "{} rows, {skipped} skipped, {} failures",
-        rows.len(),
-        failures.len()
-    );
+    println!("{} rows, {} failures", rows.len(), failures.len());
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
