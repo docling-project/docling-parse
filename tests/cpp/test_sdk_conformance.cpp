@@ -239,7 +239,7 @@ namespace
   // An expected status name rather than a value.
   bool is_status_name(const std::string& s)
   {
-    return s == "ok" or s == "invalid_argument" or s == "missing_content";
+    return s == "ok" or s == "invalid_argument" or s == "missing_content" or s == "stale_handle";
   }
 
   // The render options (4c.1): name=value args that go to a RenderConfig, not to the request.
@@ -259,7 +259,7 @@ namespace
   bool is_editor_option(const std::string& name)
   {
     return name == "strict" or name == "read_only" or name == "preserve_page_labels" or name == "edited"
-           or name == "password" or name == "do";
+           or name == "password" or name == "do" or name == "then";
   }
 
   std::optional<std::string> editor_option(const row_t& r, const std::string& name)
@@ -398,7 +398,7 @@ namespace
   }
 
   // Applies the edit tokens `e` (4e.2), as tests/c/c_consumer.c apply_edit (the ops and their args);
-  // returns duplicate_page's and insert_blank_page's page number, else 0.
+  // returns the number the edit returns (a page number, a count, remove_attachment 1 or 0), else 0.
   int apply_edit(dp::PdfEditor& ed, const std::vector<std::string>& e)
   {
     std::vector<double> a;
@@ -407,6 +407,14 @@ namespace
     const int p = e.size() > 1 ? int(a[1]) : 0;
     const auto source = [&](std::size_t i) { return dp::Source::from_file(conformance_dir + "/" + e.at(i)); };
     const auto at = [&](std::size_t i) { return e.at(i) == "-" ? std::nullopt : std::optional<int>(int(a[i])); };
+    // token i, nullopt for "-" (Python's None); _ is a space
+    const auto text = [&](std::size_t i) -> std::optional<std::string> {
+      if(i >= e.size() or e[i] == "-") { return std::nullopt; }
+      std::string t = e[i];
+      std::replace(t.begin(), t.end(), '_', ' ');
+      return t;
+    };
+    const auto bytes = [](const std::string& t) { return std::as_bytes(std::span(t.data(), t.size())); };
     if(op == "remove_page") { ed.remove_page(p, a.at(2) != 0, a.at(3) != 0); }
     else if(op == "move_page") { ed.move_page(p, int(a.at(2))); }
     else if(op == "rotate_page") { ed.rotate_page(p, int(a.at(2))); }
@@ -442,6 +450,50 @@ namespace
         ed.overlay_page(p, source(2), int(a.at(3)), o);
       }
     else if(op == "set_output_options") { ed.set_output_options(a.at(1) != 0, e.at(2), a.at(3) != 0); }
+    else if(op == "add_metadata")
+      {
+        std::map<std::string, std::optional<std::string>> infos;
+        for(std::size_t i = 1; i + 1 < e.size(); i += 2) { infos[*text(i)] = text(i + 1); }
+        ed.add_metadata(infos);
+      }
+    else if(op == "update_form_field_values")
+      {
+        std::map<std::string, std::string> fields;
+        for(std::size_t i = 2; i + 1 < e.size(); i += 2) { fields[*text(i)] = *text(i + 1); }
+        return ed.update_form_field_values(fields, a.at(1) != 0);
+      }
+    else if(op == "set_xmp_metadata")
+      {
+        const auto packet = text(1);
+        if(packet) { ed.set_xmp_metadata(bytes(*packet)); }
+        else { ed.set_xmp_metadata(std::nullopt); }
+      }
+    else if(op == "set_page_layout") { ed.set_page_layout(text(1)); }
+    else if(op == "set_page_mode") { ed.set_page_mode(text(1)); }
+    else if(op == "set_open_destination") { ed.set_open_destination(at(1)); }
+    else if(op == "set_page_label") { ed.set_page_label(p, int(a.at(2)), text(3), text(4), at(5)); }
+    else if(op == "add_named_destination") { ed.add_named_destination(*text(1), int(a.at(2))); }
+    else if(op == "remove_outline_item") { ed.remove_outline_item(p); }
+    else if(op == "move_outline_item") { ed.move_outline_item(p, at(2), at(3)); }
+    else if(op == "clear_outline") { ed.clear_outline(); }
+    else if(op == "set_need_appearances_writer") { ed.set_need_appearances_writer(a.at(1) != 0); }
+    else if(op == "flatten_annotations") { ed.flatten_annotations(); }
+    else if(op == "remove_form_field") { ed.remove_form_field(*text(1)); }
+    else if(op == "add_link") { ed.add_link(p, {a.at(2), a.at(3), a.at(4), a.at(5)}, int(a.at(6))); }
+    else if(op == "remove_annotations")
+      {
+        std::vector<std::string> subtypes;
+        for(std::size_t i = 1; i < e.size(); ++i) { subtypes.push_back(*text(i)); }
+        return ed.remove_annotations(subtypes);
+      }
+    else if(op == "add_attachment")
+      {
+        const std::string data = text(2).value_or("");
+        ed.add_attachment(*text(1), bytes(data), text(3), text(4));
+      }
+    else if(op == "remove_attachment") { return ed.remove_attachment(*text(1)) ? 1 : 0; }
+    else if(op == "add_js") { ed.add_js(*text(1), text(2)); }
+    else if(op == "remove_javascript") { return ed.remove_javascript(); }
     else { throw std::logic_error("unknown edit " + op); }
     return 0;
   }
@@ -827,6 +879,87 @@ namespace
                    "a refused edit changed the document");
           }
         else if(r.exp.size() > 2) { expect_near(r, page_no, r.expn[2], 0); }
+      }
+    else if(v == "read")
+      {
+        // as the C runner: a substring of the text, 0 or 1, or a status
+        auto editor = open_editor(r, source_of(r));
+        const std::string& what = r.args[0];
+        std::string got;
+        const auto call = [&] {
+          if(what == "get_fields") { got = editor.get_fields(); }
+          else if(what == "get_attachment")
+            {
+              const auto data = editor.get_attachment(r.args[1]);
+              got.assign(data.begin(), data.end());
+            }
+          else if(what == "has_form") { got = editor.has_form() ? "1" : "0"; }
+          else if(what == "has_xfa") { got = editor.has_xfa() ? "1" : "0"; }
+          else { got = editor.has_form_on_page(int(r.argn[1])) ? "1" : "0"; }
+        };
+        if(is_status_name(want)) { expect_status(r, want, call); }
+        else
+          {
+            call();
+            const bool flag = what.starts_with("has_");
+            expect(r, flag ? got == r.exp_raw : got.find(r.exp_raw) != std::string::npos, got);
+          }
+      }
+    else if(v == "view")
+      {
+        // get_page(p), then the then= edit, then (except for get_page_no) the editor goes and the view is read
+        std::optional<dp::PdfEditor> editor(open_editor(r, source_of(r)));
+        const std::string& what = r.args[1];
+        std::optional<dp::PdfEditorPage> taken;
+        try
+          {
+            taken.emplace(editor->get_page(int(r.argn[0])));
+          }
+        catch(const dp::Error&) // get_page itself refused: its status
+          {
+            expect_status(r, want, [&] { (void)editor->get_page(int(r.argn[0])); });
+            return true;
+          }
+        const auto& view = *taken;
+        if(const auto then = editor_option(r, "then"))
+          {
+            std::vector<std::string> e;
+            std::stringstream ss(*then);
+            for(std::string part; std::getline(ss, part, ':');) { e.push_back(part); }
+            apply_edit(*editor, e);
+          }
+        if(what != "get_page_no" and what != "get_page_no_other") { editor.reset(); } // the view retains it
+        std::vector<double> got;
+        std::string json;
+        const auto call = [&] {
+          if(what == "get_page_no") { got = {double(editor->get_page_no(view))}; }
+          else if(what == "get_page_no_other") { got = {double(open_editor(r, source_of(r)).get_page_no(view))}; }
+          else if(what == "page_no") { got = {double(view.page_no())}; }
+          else if(what == "rotation") { got = {double(view.rotation())}; }
+          else if(what == "user_unit") { got = {view.user_unit()}; }
+          else if(what == "annotations") { json = view.annotations(); }
+          else
+            {
+              const std::map<std::string, dp::Rect (dp::PdfEditorPage::*)() const> boxes = {
+                {"media", &dp::PdfEditorPage::mediabox}, {"crop", &dp::PdfEditorPage::cropbox},
+                {"bleed", &dp::PdfEditorPage::bleedbox}, {"trim", &dp::PdfEditorPage::trimbox},
+                {"art", &dp::PdfEditorPage::artbox}};
+              const auto box = boxes.find(r.args.at(2));
+              if(box == boxes.end()) // the typed calls cannot ask for another kind: C's invalid_argument
+                {
+                  throw dp::InvalidArgumentError("unknown box " + r.args[2]);
+                }
+              const dp::Rect b = (view.*box->second)();
+              got = {b.x0, b.y0, b.x1, b.y1};
+            }
+        };
+        if(is_status_name(want)) { expect_status(r, want, call); }
+        else
+          {
+            call();
+            if(what == "annotations") { expect(r, json.find(r.exp_raw) != std::string::npos, json); }
+            for(std::size_t k = 0; k < got.size(); ++k) { expect_near(r, got[k], r.expn.at(k), r.tol); }
+          }
       }
     else if(v == "is_modified") { expect_near(r, open_editor(r, source_of(r)).is_modified() ? 1 : 0, r.expn[0], 0); }
     else if(v == "output")

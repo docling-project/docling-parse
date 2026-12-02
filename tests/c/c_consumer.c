@@ -52,6 +52,8 @@ typedef struct {
     int editor; /* a row of editor.tsv (4e.1): the document is read through a dpdf_editor_t */
     int nedits; /* the do= options (4e.2): edits applied after the open, in order */
     edit_t edits[MAX_EDITS];
+    int has_then; /* the then= option (4e.2b, the view verb): an edit after the view is taken */
+    edit_t then;
 } row_t;
 
 static row_t rows[MAX_ROWS];
@@ -94,8 +96,10 @@ static void take_options(row_t* r)
     int i, n = 0;
     for (i = 0; i < r->nargs; ++i) {
         const char* eq = strchr(r->args[i], '=');
-        if (eq != NULL && strncmp(r->args[i], "do=", 3) == 0 && r->nedits < MAX_EDITS) {
-            edit_t* e = &r->edits[r->nedits++];
+        int is_then = strncmp(r->args[i], "then=", 5) == 0;
+        if (eq != NULL && (is_then || (strncmp(r->args[i], "do=", 3) == 0 && r->nedits < MAX_EDITS))) {
+            edit_t* e = is_then ? &r->then : &r->edits[r->nedits++];
+            r->has_then |= is_then;
             char value[TOKEN_LEN];
             char* tok;
             copy_token(value, eq + 1);
@@ -266,7 +270,7 @@ static int32_t table_kind(const char* name)
 /* Is `s` a status name (an expected outcome rather than a value)? */
 static int is_status_name(const char* s)
 {
-    dpdf_status codes[] = {DPDF_OK, DPDF_ERR_INVALID_ARGUMENT, DPDF_ERR_MISSING_CONTENT};
+    dpdf_status codes[] = {DPDF_OK, DPDF_ERR_INVALID_ARGUMENT, DPDF_ERR_MISSING_CONTENT, DPDF_ERR_STALE_HANDLE};
     size_t i;
     for (i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
         if (strcmp(s, status_name(codes[i])) == 0) {
@@ -498,23 +502,52 @@ static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool r
     return started;
 }
 
-/* Applies edit `e` (4e.2); *new_page_no: duplicate_page's and insert_blank_page's result. "-" is the
-   default: before_page_no after the last page, no outline_item, no ctm. The ops and their args:
+/* Token i of `e`, NULL for "-" (Python's None); _ in it is a space. */
+static const char* edit_text(const edit_t* e, int i, char* buf, size_t size)
+{
+    char* c;
+    if (i >= e->n || strcmp(e->tok[i], "-") == 0) {
+        return NULL;
+    }
+    snprintf(buf, size, "%s", e->tok[i]);
+    for (c = buf; *c; ++c) {
+        *c = *c == '_' ? ' ' : *c;
+    }
+    return buf;
+}
+
+/* Applies edit `e` (4e.2); *result: the number an edit returns (duplicate_page's and insert_blank_page's
+   page, the count of update_form_field_values, remove_annotations and remove_javascript, remove_attachment
+   1 or 0). "-" is the default: Python's None, before_page_no after the last page (C's 0, L102 D9). The ops:
      remove_page p clean detach_references | move_page p to | rotate_page p angle | set_page_rotation p angle
      set_page_box p box l b r t | scale_page p sx sy | scale_page_to p w h | transform_page p a b c d e f
      transfer_page_rotation_to_content p | duplicate_page p before | insert_blank_page before w h
-     draw_text p text x y size font r g b (text: _ is a space)
+     draw_text p text x y size font r g b (text: _ is a space, as in every text token)
      append file before import_outline outline_item [page ... | none]: no pages is every page, none is empty
      overlay_page p file source_page over fit crop expand [a b c d e f]
-     set_output_options compress object_streams linearize */
-static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* new_page_no, dpdf_error_t** err)
+     set_output_options compress object_streams linearize
+   4e.2b: add_metadata key value [key value ...] | set_xmp_metadata packet | set_page_layout name
+     set_page_mode name | set_open_destination p | set_page_label first last style prefix start
+     add_named_destination title p | remove_outline_item id | move_outline_item id parent index | clear_outline
+     update_form_field_values flatten name value [name value ...] | set_need_appearances_writer state
+     flatten_annotations | remove_form_field name | add_link p l b r t target | remove_annotations [subtype ...]
+     add_attachment filename data description mime_type | remove_attachment name | add_js javascript name
+     remove_javascript */
+static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* result, dpdf_error_t** err)
 {
     const char* op = e->tok[0];
     const double* a = e->num;
     int32_t p = (int32_t)a[1], end = 0;
     dpdf_status s = DPDF_OK;
     dpdf_source_t* other = NULL;
-    if (strcmp(op, "duplicate_page") == 0 || strcmp(op, "insert_blank_page") == 0 || strcmp(op, "append") == 0) {
+    const char* texts[MAX_TOKENS];
+    char bufs[MAX_TOKENS][EDIT_TOKEN_LEN];
+    int i, n = 0;
+    bool flag = false;
+    for (i = 0; i < e->n; ++i) {
+        texts[i] = edit_text(e, i, bufs[i], sizeof bufs[i]);
+    }
+    if (strcmp(op, "insert_blank_page") == 0) {
         s = dpdf_editor_page_count(ed, &end, err);
         end += 1;
     }
@@ -543,31 +576,71 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* new_p
     } else if (strcmp(op, "transfer_page_rotation_to_content") == 0) {
         s = dpdf_editor_transfer_page_rotation_to_content(ed, p, err);
     } else if (strcmp(op, "duplicate_page") == 0) {
-        s = dpdf_editor_duplicate_page(ed, p, strcmp(e->tok[2], "-") == 0 ? end : (int32_t)a[2], new_page_no, err);
+        s = dpdf_editor_duplicate_page(ed, p, texts[2] ? (int32_t)a[2] : 0, result, err);
     } else if (strcmp(op, "insert_blank_page") == 0) {
-        s = dpdf_editor_insert_blank_page(ed, strcmp(e->tok[1], "-") == 0 ? end : p, a[2], a[3], new_page_no, err);
+        s = dpdf_editor_insert_blank_page(ed, strcmp(e->tok[1], "-") == 0 ? end : p, a[2], a[3], result, err);
     } else if (strcmp(op, "draw_text") == 0) {
-        char text[EDIT_TOKEN_LEN];
-        char* c;
-        snprintf(text, sizeof text, "%s", e->tok[2]);
-        for (c = text; *c; ++c) {
-            *c = *c == '_' ? ' ' : *c;
-        }
-        s = dpdf_editor_draw_text(ed, p, text, a[3], a[4], a[5], e->tok[6], a[7], a[8], a[9], err);
+        s = dpdf_editor_draw_text(ed, p, texts[2], a[3], a[4], a[5], e->tok[6], a[7], a[8], a[9], err);
     } else if (strcmp(op, "append") == 0) {
         int32_t pages[MAX_TOKENS];
-        int i, n = 0, none = e->n > 5 && strcmp(e->tok[5], "none") == 0;
+        int none = e->n > 5 && strcmp(e->tok[5], "none") == 0;
         for (i = 5; i < e->n && !none; ++i) {
             pages[n++] = (int32_t)a[i];
         }
-        s = dpdf_editor_append(ed, other, n || none ? pages : NULL, (size_t)n,
-                               strcmp(e->tok[2], "-") == 0 ? end : (int32_t)a[2], a[3] != 0,
-                               strcmp(e->tok[4], "-") == 0 ? NULL : e->tok[4], err);
+        s = dpdf_editor_append(ed, other, n || none ? pages : NULL, (size_t)n, texts[2] ? (int32_t)a[2] : 0,
+                               a[3] != 0, texts[4], err);
     } else if (strcmp(op, "overlay_page") == 0) {
         s = dpdf_editor_overlay_page(ed, p, other, (int32_t)a[3], a[4] != 0, a[5] != 0, e->n > 8 ? &a[8] : NULL,
                                      a[6] != 0, a[7] != 0, err);
     } else if (strcmp(op, "set_output_options") == 0) {
         s = dpdf_editor_set_output_options(ed, a[1] != 0, e->tok[2], a[3] != 0, err);
+    } else if (strcmp(op, "add_metadata") == 0 || strcmp(op, "update_form_field_values") == 0) {
+        const char *names[MAX_TOKENS], *values[MAX_TOKENS];
+        int first = strcmp(op, "add_metadata") == 0 ? 1 : 2;
+        for (i = first; i + 1 < e->n; i += 2, ++n) {
+            names[n] = texts[i];
+            values[n] = texts[i + 1];
+        }
+        s = first == 1 ? dpdf_editor_add_metadata(ed, names, values, (size_t)n, err)
+                       : dpdf_editor_update_form_field_values(ed, names, values, (size_t)n, a[1] != 0, result, err);
+    } else if (strcmp(op, "set_xmp_metadata") == 0) {
+        s = dpdf_editor_set_xmp_metadata(ed, (const uint8_t*)texts[1], texts[1] ? strlen(texts[1]) : 0, err);
+    } else if (strcmp(op, "set_page_layout") == 0) {
+        s = dpdf_editor_set_page_layout(ed, texts[1], err);
+    } else if (strcmp(op, "set_page_mode") == 0) {
+        s = dpdf_editor_set_page_mode(ed, texts[1], err);
+    } else if (strcmp(op, "set_open_destination") == 0) {
+        s = dpdf_editor_set_open_destination(ed, texts[1] ? p : 0, err);
+    } else if (strcmp(op, "set_page_label") == 0) {
+        s = dpdf_editor_set_page_label(ed, p, (int32_t)a[2], texts[3], texts[4], texts[5] ? (int32_t)a[5] : 1, err);
+    } else if (strcmp(op, "add_named_destination") == 0) {
+        s = dpdf_editor_add_named_destination(ed, texts[1], (int32_t)a[2], err);
+    } else if (strcmp(op, "remove_outline_item") == 0) {
+        s = dpdf_editor_remove_outline_item(ed, p, err);
+    } else if (strcmp(op, "move_outline_item") == 0) {
+        s = dpdf_editor_move_outline_item(ed, p, texts[2] ? (int32_t)a[2] : 0, texts[3] ? (int32_t)a[3] : -1, err);
+    } else if (strcmp(op, "clear_outline") == 0) {
+        s = dpdf_editor_clear_outline(ed, err);
+    } else if (strcmp(op, "set_need_appearances_writer") == 0) {
+        s = dpdf_editor_set_need_appearances_writer(ed, a[1] != 0, err);
+    } else if (strcmp(op, "flatten_annotations") == 0) {
+        s = dpdf_editor_flatten_annotations(ed, err);
+    } else if (strcmp(op, "remove_form_field") == 0) {
+        s = dpdf_editor_remove_form_field(ed, texts[1], err);
+    } else if (strcmp(op, "add_link") == 0) {
+        s = dpdf_editor_add_link(ed, p, &a[2], (int32_t)a[6], err);
+    } else if (strcmp(op, "remove_annotations") == 0) {
+        s = dpdf_editor_remove_annotations(ed, e->n > 1 ? texts + 1 : NULL, (size_t)(e->n - 1), result, err);
+    } else if (strcmp(op, "add_attachment") == 0) {
+        s = dpdf_editor_add_attachment(ed, texts[1], (const uint8_t*)texts[2], texts[2] ? strlen(texts[2]) : 0,
+                                       texts[3], texts[4], err);
+    } else if (strcmp(op, "remove_attachment") == 0) {
+        s = dpdf_editor_remove_attachment(ed, texts[1], &flag, err);
+        *result = flag ? 1 : 0;
+    } else if (strcmp(op, "add_js") == 0) {
+        s = dpdf_editor_add_js(ed, texts[1], texts[2], err);
+    } else if (strcmp(op, "remove_javascript") == 0) {
+        s = dpdf_editor_remove_javascript(ed, result, err);
     } else {
         s = DPDF_ERR_INTERNAL; /* an unknown op: no error object, the caller's ok() names it */
     }
@@ -1513,7 +1586,41 @@ static void expect_unchanged(const row_t* r, dpdf_editor_t* editor)
        fixture's bytes) | rewritten; source shares its bytes (the input's when reading, to_bytes's when editing)
      raw get_object id depth | trailer depth | root_object depth: a substring of the JSON text | a status
      editor_lifetime page table field: value and text of row 0, the page's render, the info's version and
-       the source's bytes, all unchanged after the editor and everything else is released */
+       the source's bytes, all unchanged after the editor and everything else is released
+     4e.2b: read get_fields | get_attachment name | has_form | has_xfa | has_form_on_page p: a substring of the
+       text (JSON, attachment bytes) | 0 or 1 | a status
+     view p what: get_page(p) (its status when refused), then the then= edit, then (except for get_page_no) the
+       editor is released and the view read: page_no | rotation | user_unit (a number) | box name (left bottom right top) | annotations (a
+       substring) | get_page_no (the editor's) | get_page_no_other (another editor's) | a status */
+/* DPDF_BOX_* of a box name, 0 for another name. */
+static int32_t box_kind(const char* name)
+{
+    static const char* const boxes[] = {"media", "crop", "bleed", "trim", "art"};
+    int b;
+    for (b = 0; b < 5; ++b) {
+        if (strcmp(name, boxes[b]) == 0) {
+            return b + DPDF_BOX_MEDIA;
+        }
+    }
+    return 0;
+}
+
+static void expect_text(const row_t* r, dpdf_status s, dpdf_error_t** err, const char* text, size_t size)
+{
+    char got[TOKEN_LEN];
+    if (is_status_name(r->exp[0])) {
+        expect_status(r, s, err);
+    } else if (ok(r, s, err, r->verb)) {
+        size_t n = strlen(r->exp_raw), i;
+        for (i = 0; i + n <= size && memcmp(text + i, r->exp_raw, n) != 0; ++i) {
+        }
+        if (i + n > size) {
+            snprintf(got, sizeof got, "%.*s", (int)(size < TOKEN_LEN - 1 ? size : TOKEN_LEN - 1), text);
+            row_fail(r, got);
+        }
+    }
+}
+
 static int editor_row(const row_t* r)
 {
     const char* v = r->verb;
@@ -1583,6 +1690,84 @@ static int editor_row(const row_t* r)
                 expect_near(r, page_no, r->expn[2], 0);
             }
         }
+    } else if (strcmp(v, "read") == 0) {
+        const char* what = r->args[0];
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
+            if (strcmp(what, "get_fields") == 0 || strcmp(what, "get_attachment") == 0) {
+                char* json = NULL;
+                uint8_t* data = NULL;
+                size_t size = 0;
+                dpdf_status s = strcmp(what, "get_fields") == 0
+                                    ? dpdf_editor_get_fields(editor, &json, &err)
+                                    : dpdf_editor_get_attachment(editor, r->args[1], &data, &size, &err);
+                if (json != NULL) {
+                    size = strlen(json);
+                }
+                expect_text(r, s, &err, json ? json : (const char*)data, size);
+                dpdf_text_release(json);
+                dpdf_bytes_release(data);
+            } else {
+                bool has = false;
+                dpdf_status s = strcmp(what, "has_form") == 0  ? dpdf_editor_has_form(editor, &has, &err)
+                                : strcmp(what, "has_xfa") == 0 ? dpdf_editor_has_xfa(editor, &has, &err)
+                                                               : dpdf_editor_has_form_on_page(
+                                                                     editor, (int32_t)r->argn[1], &has, &err);
+                if (is_status_name(r->exp[0])) {
+                    expect_status(r, s, &err);
+                } else if (ok(r, s, &err, what)) {
+                    expect_near(r, has ? 1 : 0, r->expn[0], 0);
+                }
+            }
+        }
+    } else if (strcmp(v, "view") == 0) {
+        const char* what = r->args[1];
+        dpdf_page_view_t* view = NULL;
+        dpdf_editor_t* another = NULL;
+        dpdf_source_t* another_source = NULL;
+        int32_t result = 0;
+        dpdf_status got = DPDF_OK;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            (got = dpdf_editor_get_page(editor, (int32_t)r->argn[0], &view, &err)) != DPDF_OK) {
+            expect_status(r, got, &err); /* get_page itself refused */
+        } else if (view != NULL && (!r->has_then || ok(r, apply_edit(editor, &r->then, &result, &err), &err, "then"))) {
+            dpdf_status s;
+            int32_t number = 0;
+            double value = 0, bounds[4] = {0, 0, 0, 0};
+            char* json = NULL;
+            if (strcmp(what, "get_page_no") == 0) {
+                s = dpdf_editor_get_page_no(editor, view, &number, &err);
+            } else if (strcmp(what, "get_page_no_other") == 0) {
+                s = open_editor(r, NULL, &another_source, &another, &err);
+                s = s == DPDF_OK ? dpdf_editor_get_page_no(another, view, &number, &err) : s;
+            } else {
+                dpdf_editor_release(editor); /* the view retains its editor */
+                editor = NULL;
+                s = strcmp(what, "page_no") == 0    ? dpdf_page_view_page_no(view, &number, &err)
+                    : strcmp(what, "rotation") == 0 ? dpdf_page_view_rotation(view, &number, &err)
+                    : strcmp(what, "user_unit") == 0 ? dpdf_page_view_user_unit(view, &value, &err)
+                    : strcmp(what, "box") == 0
+                        ? dpdf_page_view_box(view, box_kind(r->args[2]), bounds, &err)
+                        : dpdf_page_view_annotations(view, &json, &err);
+            }
+            if (strcmp(what, "annotations") == 0) {
+                expect_text(r, s, &err, json, json ? strlen(json) : 0);
+            } else if (is_status_name(r->exp[0])) {
+                expect_status(r, s, &err);
+            } else if (ok(r, s, &err, what)) {
+                int k;
+                if (strcmp(what, "box") == 0) {
+                    for (k = 0; k < 4; ++k) {
+                        expect_near(r, bounds[k], r->expn[k], r->tol);
+                    }
+                } else {
+                    expect_near(r, strcmp(what, "user_unit") == 0 ? value : number, r->expn[0], r->tol);
+                }
+            }
+            dpdf_text_release(json);
+        }
+        dpdf_page_view_release(view);
+        dpdf_editor_release(another);
+        dpdf_source_release(another_source);
     } else if (strcmp(v, "is_modified") == 0) {
         bool modified = false;
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&

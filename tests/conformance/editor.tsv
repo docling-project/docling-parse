@@ -219,3 +219,134 @@ slice.pdf	edit	overlay_page 1 pages.pdf 6 1 0 0 0	invalid_edit 1 unchanged	-
 slice.pdf	edit	overlay_page 1 pages.pdf 0 1 0 0 0	invalid_argument 0 unchanged	-
 slice.pdf	edit	overlay_page 3 pages.pdf 1 1 0 0 0	invalid_argument 0 unchanged	-
 slice.pdf	edit	overlay_page 1 pages.pdf 1 1 1 0 0 1 0 0 1 0 0	invalid_argument 0 unchanged	-
+# 4e.2b document edits, read through the existing verbs with do= (L99 Q24: plain values)
+docinfo.pdf	text	do=add_metadata:Title:New_title doc info 1 value	New title	-
+docinfo.pdf	rows	do=add_metadata:Author:- doc info	1	-
+docinfo.pdf	text	do=add_metadata:/Subject:S doc info 1 key	Subject	-
+slice.pdf	info	do=set_xmp_metadata:<x/> xmp	4 3c782f3e	-
+docinfo.pdf	info	do=set_xmp_metadata:- xmp	absent	-
+docinfo.pdf	info	do=set_page_layout:/OneColumn page_layout	/OneColumn	-
+docinfo.pdf	info	do=set_page_layout:- page_layout	absent	-
+docinfo.pdf	info	do=set_page_mode:/FullScreen page_mode	/FullScreen	-
+docinfo.pdf	info	do=set_page_mode:- page_mode	absent	-
+docinfo.pdf	rows	do=set_open_destination:- doc open_destination	0	-
+pages.pdf	i32	do=set_open_destination:3 doc open_destination 0 page	3	-
+pages.pdf	i32	do=set_open_destination:3 doc open_destination 0 kind	2	-
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 1	1	-
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 2	i	-
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 3	ii	-
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 4	4	-
+pages.pdf	info	do=set_page_label:1:5:/D:A-:10 page_label 2	A-11	-
+pages.pdf	info	do=set_page_label:1:1:-:Cover:- page_label 1	Cover	-
+docinfo.pdf	rows	do=add_named_destination:new:2 doc named_destinations	5	-
+docinfo.pdf	text	do=add_named_destination:new:2 doc named_destinations 3 name	new	-
+docinfo.pdf	i32	do=add_named_destination:new:2 doc named_destinations 3 page	2	-
+docinfo.pdf	rows	do=remove_outline_item:10 doc outline	6	-
+docinfo.pdf	text	do=remove_outline_item:10 doc outline 0 title	Link	-
+docinfo.pdf	rows	do=clear_outline doc outline	0	-
+docinfo.pdf	text	do=move_outline_item:22:-:0 doc outline 0 title	Missing	-
+docinfo.pdf	text	do=move_outline_item:11:-:- doc outline 7 title	Fit child	-
+docinfo.pdf	i32	do=move_outline_item:11:-:- doc outline 7 level	0	-
+docinfo.pdf	text	do=move_outline_item:12:13:0 doc outline 2 title	Closed	-
+docinfo.pdf	text	do=move_outline_item:12:13:0 doc outline 3 title	Link	-
+docinfo.pdf	i32	do=move_outline_item:12:13:0 doc outline 3 level	1	-
+# forms (editor.pdf: "name" on pages 1 and 2, "agree" on page 1)
+editor.pdf	read	has_form	1	-
+slice.pdf	read	has_form	0	-
+editor.pdf	read	has_xfa	0	-
+editor.pdf	read	has_form_on_page 2	1	-
+editor.pdf	read	has_form_on_page 3	invalid_argument	-
+editor.pdf	read	do=remove_form_field:name has_form_on_page 2	0	-
+editor.pdf	read	get_fields	"pages":[1,2]	-
+editor.pdf	read	get_fields	"rects":[[20.0,100.0,120.0,120.0],[20.0,100.0,120.0,120.0]],"states":[],"type":"/Tx","value":"Value"}	-
+editor.pdf	read	do=update_form_field_values:0:name:New get_fields	"value":"New"	-
+editor.pdf	read	do=update_form_field_values:0:agree:true get_fields	"value":"/Yes"	-
+editor.pdf	page_text	do=update_form_field_values:1:name:Flat 1 plain	E1\nFlat	-
+editor.pdf	read	do=update_form_field_values:1:name:Flat get_fields	{}	-
+editor.pdf	raw	do=set_need_appearances_writer:1 root_object 2	"/NeedAppearances":true	-
+editor.pdf	read	do=flatten_annotations has_form_on_page 1	0	-
+editor.pdf	view	do=flatten_annotations 2 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link"	-
+editor.pdf	page_text	do=flatten_annotations 1 plain	E1\nValue	-
+# annotations
+editor.pdf	view	2 annotations	"/Type":"/Annot","page":1}	-
+editor.pdf	view	2 annotations	"/Subtype":"/Link","/Type":"/Annot"}	-
+editor.pdf	view	do=add_link:1:10:10:50:50:2 1 annotations	"page":2	-
+content.pdf	view	1 annotations	"/URI":"https://example.com/a"	-
+# attachments, scripts
+docinfo.pdf	read	get_attachment notes.txt	hello notes	-
+docinfo.pdf	read	get_attachment nosuch	invalid_argument	-
+docinfo.pdf	rows	do=add_attachment:new.txt:new_data:-:- doc attachments	2	-
+docinfo.pdf	read	do=add_attachment:new.txt:new_data:A_file:text/plain get_attachment new.txt	new data	-
+docinfo.pdf	rows	do=remove_attachment:notes.txt doc attachments	0	-
+docinfo.pdf	rows	do=add_js:var_y_=_2;:- doc scripts	2	-
+docinfo.pdf	rows	do=remove_javascript doc scripts	0	-
+# page views
+slice.pdf	view	2 page_no	2	-
+slice.pdf	view	2 rotation	90	-
+content.pdf	view	2 box media	0 0 612 792	0
+content.pdf	view	2 box crop	10 20 600 780	0
+content.pdf	view	2 box bleed	5 10 605 785	0
+content.pdf	view	2 box trim	15 25 595 775	0
+content.pdf	view	2 box art	20 30 590 770	0
+content.pdf	view	2 user_unit	2	0
+content.pdf	view	1 user_unit	1	0
+content.pdf	view	2 box bogus	invalid_argument	-
+pages.pdf	view	6 page_no	invalid_argument	-
+pages.pdf	view	0 page_no	invalid_argument	-
+pages.pdf	view	3 get_page_no	3	-
+pages.pdf	view	3 get_page_no_other	invalid_argument	-
+pages.pdf	view	then=rotate_page:3:90 3 rotation	90	-
+pages.pdf	view	then=set_output_options:1:preserve:0 3 page_no	3	-
+pages.pdf	view	then=remove_page:1:0:1 3 page_no	stale_handle	-
+pages.pdf	view	then=move_page:1:2 3 page_no	stale_handle	-
+pages.pdf	view	then=duplicate_page:1:- 3 page_no	3	-
+pages.pdf	view	then=duplicate_page:1:1 3 page_no	stale_handle	-
+pages.pdf	view	then=insert_blank_page:1:10:10 3 page_no	stale_handle	-
+pages.pdf	view	then=append:slice.pdf:-:1:- 3 page_no	3	-
+pages.pdf	view	then=remove_page:5:0:1 3 box media	stale_handle	-
+pages.pdf	view	then=remove_page:5:0:1 3 user_unit	stale_handle	-
+pages.pdf	view	then=remove_page:5:0:1 3 annotations	stale_handle	-
+pages.pdf	view	then=remove_page:5:0:1 3 get_page_no	stale_handle	-
+# L102 D9: before_page_no "-" is C's 0 (C++ nullopt), after the last page
+pages.pdf	text	do=append:slice.pdf:-:1:-:1 6 word 0	Hello	-
+# the edit verb (status, is_modified, unchanged or the returned number)
+docinfo.pdf	edit	add_metadata / x	invalid_edit 1 unchanged	-
+docinfo.pdf	edit	read_only=1 add_metadata Title x	invalid_edit 0 unchanged	-
+docinfo.pdf	edit	set_xmp_metadata <x/>	ok 1	-
+docinfo.pdf	edit	set_page_layout /Bogus	invalid_edit 1 unchanged	-
+docinfo.pdf	edit	set_page_mode /Bogus	invalid_edit 1 unchanged	-
+pages.pdf	edit	set_open_destination 6	invalid_argument 0 unchanged	-
+pages.pdf	edit	set_open_destination -	ok 1	-
+pages.pdf	edit	set_page_label 3 2 /D - -	invalid_edit 1 unchanged	-
+pages.pdf	edit	set_page_label 1 6 /D - -	invalid_argument 0 unchanged	-
+pages.pdf	edit	set_page_label 1 1 /X - -	invalid_edit 1 unchanged	-
+pages.pdf	edit	set_page_label 1 1 /D - 0	invalid_edit 1 unchanged	-
+pages.pdf	edit	add_named_destination x 6	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	remove_outline_item 9999	invalid_edit 1 unchanged	-
+docinfo.pdf	edit	move_outline_item 10 11 0	invalid_edit 1 unchanged	-
+docinfo.pdf	edit	clear_outline	ok 1	-
+editor.pdf	edit	update_form_field_values 0 name New	ok 1 1	-
+editor.pdf	edit	update_form_field_values 0 name New nosuch x	invalid_edit 0 unchanged	-
+slice.pdf	edit	update_form_field_values 0 name New	invalid_edit 0 unchanged	-
+editor.pdf	edit	set_need_appearances_writer 1	ok 1	-
+slice.pdf	edit	set_need_appearances_writer 1	invalid_edit 1 unchanged	-
+editor.pdf	edit	flatten_annotations	ok 1	-
+editor.pdf	edit	remove_form_field nosuch	invalid_edit 1 unchanged	-
+slice.pdf	edit	remove_form_field name	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_link 1 10 10 50 50 3	invalid_argument 0 unchanged	-
+editor.pdf	edit	add_link 3 10 10 50 50 1	invalid_argument 0 unchanged	-
+editor.pdf	edit	add_link 1 50 50 10 10 2	invalid_edit 1 unchanged	-
+editor.pdf	edit	remove_annotations Link	ok 1 2	-
+editor.pdf	edit	remove_annotations /Link	ok 1 2	-
+editor.pdf	edit	remove_annotations	ok 1 2	-
+editor.pdf	edit	remove_annotations /Widget	ok 1 3	-
+content.pdf	edit	remove_annotations	ok 1 1	-
+docinfo.pdf	edit	remove_attachment notes.txt	ok 1 1	-
+docinfo.pdf	edit	remove_attachment nosuch	ok 1 0	-
+docinfo.pdf	edit	add_attachment new.txt data - -	ok 1	-
+docinfo.pdf	edit	remove_javascript	ok 1 1	-
+slice.pdf	edit	remove_javascript	ok 1 0	-
+docinfo.pdf	edit	add_js var_x -	ok 1	-
+docinfo.pdf	edit	read_only=1 remove_javascript	invalid_edit 0 unchanged	-
+editor.pdf	edit	read_only=1 remove_annotations	invalid_edit 0 unchanged	-
+editor.pdf	edit	read_only=1 update_form_field_values 0 name New	invalid_edit 0 unchanged	-

@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, not_a_pdf.bin).
+encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -294,6 +294,37 @@ def docinfo_damaged_pdf() -> bytes:
     )
 
 
+def editor_pdf() -> bytes:
+    """4e.2b: two pages (E1, E2, 200 x 200) with an AcroForm: a text field "name" whose two widgets are on
+    pages 1 and 2, a checkbox "agree" (field and widget in one) on page 1; on page 2 a link to page 1 and a
+    link whose destination page is an integer (b15: no "page" in the editor's annotations, B42)."""
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 3 0 R >> >>"
+    widget = "<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [20 100 120 120]"
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [8 0 R 11 0 R] /DA (/Helv 0 Tf 0 g)"
+            " /DR << /Font << /Helv 3 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [4 0 R 5 0 R] /Count 2 >>",
+            FONT,
+            page + " /Contents 6 0 R /Annots [9 0 R 11 0 R] >>",
+            page + " /Contents 7 0 R /Annots [10 0 R 12 0 R 13 0 R] >>",
+            content_stream("BT /F1 12 Tf 20 170 Td (E1) Tj ET"),
+            content_stream("BT /F1 12 Tf 20 170 Td (E2) Tj ET"),
+            "<< /FT /Tx /T (name) /V (Value) /DA (/Helv 10 Tf 0 g) /Kids [9 0 R 10 0 R] >>",
+            widget + " /P 4 0 R >>",
+            widget + " /P 5 0 R >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree) /V /Off /AS /Off /P 4 0 R"
+            " /Rect [20 60 40 80] /AP << /N << /Yes 14 0 R /Off 15 0 R >> >> >>",
+            "<< /Type /Annot /Subtype /Link /Rect [20 20 80 40] /Dest [4 0 R /Fit] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [100 20 180 40] /Dest [0 /Fit] >>",
+            stream_object(
+                "/Type /XObject /Subtype /Form /BBox [0 0 20 20]", b"0 0 20 20 re f"
+            ),
+            stream_object("/Type /XObject /Subtype /Form /BBox [0 0 20 20]", b""),
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -303,4 +334,5 @@ if __name__ == "__main__":
     (HERE / "images.pdf").write_bytes(images_pdf())
     (HERE / "docinfo.pdf").write_bytes(docinfo_pdf())
     (HERE / "docinfo_damaged.pdf").write_bytes(docinfo_damaged_pdf())
+    (HERE / "editor.pdf").write_bytes(editor_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")
