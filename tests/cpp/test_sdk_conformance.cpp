@@ -800,6 +800,10 @@ namespace
       {
         expect_status(r, want, [&] { (void)d.parser.document_info(dp::DocumentId(std::uint64_t(d.id) + 1)); });
       }
+    else if(v == "info" and r.args[0] == "call")
+      {
+        expect_status(r, want, [&] { (void)d.parser.document_info(d.id); }); // L97: a failing section
+      }
     else if(v == "info" and r.args[0] == "page_label" and is_status_name(want))
       {
         expect_status(r, want, [&] { (void)d.parser.document_info(d.id).page_label(int(r.argn[1])); });

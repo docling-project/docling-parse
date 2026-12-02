@@ -704,6 +704,9 @@ def _info_row(row: Row, d: Doc) -> None:
     if what == "unknown_doc":
         assert _status(lambda: d.parser.document_info(d.id + 1)) == want
         return
+    if what == "call":  # L97: a failing section fails the call
+        assert _status(lambda: d.parser.document_info(d.id)) == want
+        return
     info = d.parser.document_info(d.id)
     if what == "page_label" and want in STATUS_NAMES:
         assert _status(lambda: info.page_label(int(row.args[1]))) == want

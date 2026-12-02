@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, not_a_pdf.bin).
+encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -279,6 +279,21 @@ def docinfo_pdf() -> bytes:
     return pdf.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Info 28 0 R >>")
 
 
+def docinfo_damaged_pdf() -> bytes:
+    """One page whose /Metadata stream says /FlateDecode but holds no deflate data: the
+    document-info reader throws, so document_info fails (L97)."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+            stream_object(
+                "/Type /Metadata /Subtype /XML /Filter /FlateDecode", b"garbage"
+            ),
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -287,4 +302,5 @@ if __name__ == "__main__":
     (HERE / "content.pdf").write_bytes(content_pdf())
     (HERE / "images.pdf").write_bytes(images_pdf())
     (HERE / "docinfo.pdf").write_bytes(docinfo_pdf())
+    (HERE / "docinfo_damaged.pdf").write_bytes(docinfo_damaged_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

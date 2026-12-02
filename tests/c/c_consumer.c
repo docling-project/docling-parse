@@ -1441,12 +1441,15 @@ static void run_row(const row_t* r)
         dpdf_table_release(table);
     } else if (strcmp(v, "info") == 0) {
         /* a DocumentInfo scalar (4d.1): language (the text | absent), xmp (the byte count and the first
-           four bytes in hex | absent), marked (0 | 1); unknown_doc: the status of document_info. 4d.2:
+           four bytes in hex | absent), marked (0 | 1); unknown_doc, call: the status of document_info for
+           another document id, for this one (L97). 4d.2:
            version (version, extension level), encryption (encrypted, R, V, P, the three methods),
            page_label n (the label | status), page_layout, page_mode, viewer_preferences (text | absent) */
         dpdf_document_info_t* info = NULL;
         if (strcmp(r->args[0], "unknown_doc") == 0) {
             expect_status(r, dpdf_parser_document_info(d.parser, d.doc + 1, &info, &err), &err);
+        } else if (strcmp(r->args[0], "call") == 0) {
+            expect_status(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err);
         } else if (strcmp(r->args[0], "page_label") == 0 && is_status_name(r->exp[0])) {
             dpdf_span_t span = {NULL, 0};
             if (ok(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err, "document_info")) {

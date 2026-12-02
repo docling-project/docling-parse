@@ -548,6 +548,10 @@ fn info_row(row: &Row) -> Check {
     if what == "unknown_doc" {
         return expect_status(row, &parser.document_info(DocumentId(doc.0 + 1)));
     }
+    if what == "call" {
+        // L97: a failing section fails the call
+        return expect_status(row, &parser.document_info(doc));
+    }
     let info = parser.document_info(doc)?;
     drop((parser, source));
     if what == "page_label" && is_status_name(row.want()) {

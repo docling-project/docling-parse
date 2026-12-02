@@ -24,6 +24,8 @@ slice.pdf	info	language	absent	-
 slice.pdf	info	xmp	absent	-
 slice.pdf	info	marked	0	-
 docinfo.pdf	info	unknown_doc	invalid_argument	-
+# a section whose reader fails fails the call (L97): /Metadata says /FlateDecode, holds no deflate data
+docinfo_damaged.pdf	info	call	unsupported	-
 # the outline: one row per item, depth-first; the destination record (b6), 1-based pages
 slice.pdf	rows	doc outline	0	-
 docinfo.pdf	rows	doc outline	8	-
