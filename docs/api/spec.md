@@ -415,8 +415,9 @@ built at the `dpdf_parser_document_info` call from the readers the legacy path u
 `pdf_attachment_ops` (attachments, scripts), and for named and open destinations the editor's resolver with the outline
 walk's destination record (§8.7: 1-based pages, b5's integer-page rule). Their text is fixed into valid UTF-8 (a PDF
 name may hold any bytes); on valid input it is the editor's text unchanged. A section whose reader fails fails the
-whole call (L97): no snapshot, the reader's qpdf error category (`DAMAGED`, `UNSUPPORTED`, `UNKNOWN`), out of memory
-`INTERNAL`, and a message naming the section (one reader gives version, `/Info`, XMP and encryption). Each call builds a new snapshot; nothing is cached. The structure tree follows in
+whole call (L97): no snapshot, the reader's qpdf error category (`DAMAGED`, `UNSUPPORTED`, `UNKNOWN`), other reader errors
+`UNKNOWN`, with a message naming the section (one reader gives version, `/Info`, XMP and encryption); out of
+memory is `INTERNAL` with the allocator's message, which need not name the section. Each call builds a new snapshot; nothing is cached. The structure tree follows in
 4d.S (Q18).
 There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` table (§8.4).
 
