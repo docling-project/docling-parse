@@ -102,8 +102,8 @@ own side: no exception crosses the library boundary.
 `page_number` (`int | None`) and `str(e)` = the message. Each category raises its own subclass, with the C++
 names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `UnsupportedError`, `IoError` (not the
 builtin `IOError`, an alias of `OSError`), `UnknownError`, `InvalidArgumentError`, `MissingContentError`,
-`ClosedError`, `CancelledError`, `FatalError`, `InternalError`; the three edit categories raise `Error` until
-4e.3 (`InvalidEditError`, `StaleHandleError`, `WriteError` then). A stored page error (`PageResult.error`, raised by `PageResult.page`) is an `UnknownError`. They are not
+`ClosedError`, `CancelledError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
+`InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) is an `UnknownError`. They are not
 subclasses of the legacy `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
 the legacy classes go with the legacy parser in 5b). Argument conversion errors stay `TypeError` (for
 example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_log_level`).
@@ -261,7 +261,8 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
 
 `docling_pdf._native` (nanobind, steps 3c and 4a.3) binds the C++ SDK classes 1:1 under the names of this file.
 `docling_pdf` re-exports every public name of `_native` lazily (`import docling_pdf as dp; dp.Parser`), beside
-the legacy modules, whose names do not collide. Stubs: `docling_pdf/_native.pyi` (from `nanobind.stubgen`),
+the legacy modules, whose names do not collide; not yet `PdfEditor` and `PdfEditorPage` (4e.3), whose names the
+legacy editor holds until 4f. Stubs: `docling_pdf/_native.pyi` (from `nanobind.stubgen`),
 with `py.typed`.
 
 - **Names.** Classes, members, enums and enum values are the C++ names (`CellKind.word_cells`,
@@ -299,9 +300,22 @@ with `py.typed`.
   the string fields it reads (§1.4); a row view stays valid after the table is closed. `BoxTable` (the shape
   queries) has columns only.
 - **Wrappers.** `close()`, `is_closed` and `with` on `Source`, `Parser`, `Run`, `Page`, tables, `Image`,
-  `EncodedImage` and `DocumentInfo`; `close()` drops that wrapper's reference, later calls raise `Error(closed)`.
-  `copy.copy`/`copy.deepcopy` of `Source`, `Page`, a table, `Image`, `EncodedImage`, `DocumentInfo` or a row view return a new wrapper over the same handle with its own
-  close state; on `Parser` and `Run` they raise `TypeError` (move-only). Nothing pickles.
+  `EncodedImage`, `DocumentInfo`, `PdfEditor` and `PdfEditorPage`; `close()` drops that wrapper's reference, later
+  calls raise `Error(closed)`. `copy.copy`/`copy.deepcopy` of `Source`, `Page`, a table, `Image`, `EncodedImage`,
+  `DocumentInfo`, `PdfEditorPage` or a row view return a new wrapper over the same handle with its own close state;
+  on `Parser`, `Run` and `PdfEditor` they raise `TypeError` (move-only). Nothing pickles.
+- **Editor** (4e.3, §11). `PdfEditor(*, source=None, strict=False, read_only=False, preserve_page_labels=True)`
+  (no source: the empty document) and `PdfEditorPage` bind §11 under the C++ names, which are today's Python
+  `PdfEditor` names (L99 Q22): every parameter after `page(n)`'s first two (as the `PageRequest` factories) is
+  keyword-only, pages are 1-based, `None` is an `std::optional`'s empty value, an array is any sequence of numbers.
+  `is_modified`, `trailer` and `root_object` are properties (the last two the C++ `trailer(2)` and
+  `root_object(3)`, today's Python depths); `get_object(*, object_id, depth=3)`, `get_fields()`, the view's
+  `annotations` and the raw objects are JSON text (`json.loads`), as `viewer_preferences` (L99 Q26), not
+  dicts as today's Python. `to_bytes()` is a 1-D contiguous `memoryview` (`B`) over the written document (no
+  copy). `update_form_field_values(fields)` takes a `dict[str, bool | str]` (a `bool` is `"true"`/`"false"`);
+  `remove_annotations(subtypes)` a `str`, a list or `None`; `set_xmp_metadata` and `add_attachment` take `bytes`;
+  `get_attachment` returns `bytes`. A view's reads are properties (`page_no`, the five boxes as `Rect`,
+  `rotation`, `user_unit`, `annotations`) and raise `StaleHandleError` once the editor's page list changed.
 - **Run.** `for r in run` yields every `PageResult` once; `next()` returns `None` at `DONE` and after `cancel()`
   (`CANCELLED`, A4: iteration simply stops); a fatal run raises `FatalError`. `PageResult`: `bool(r)`, `page`
   (raises the page's `UnknownError`), `error` (`Error | None`), `document`, `page_number`. `cancel()` and
@@ -321,14 +335,17 @@ with `py.typed`.
 - **Paths.** `Source.from_file` takes a `str` or an `os.PathLike`, encoded to UTF-8.
 - **GIL.** Released around native work: `Parser(...)`, `load`, `unload`, `page_count`, `document_info`, `run`, `next`,
   `cancel`, `cancel_document`, `render`, `text`, `shape_lines`, `connected_shape_bounds`,
-  `Source.from_file`/`from_bytes`, the module's `page_count(source)`,
-  and `close()` or destruction of `Parser` and `Run` (which may join the workers); kept while Python is
+  `Source.from_file`/`from_bytes`, the module's `page_count(source)`, every `PdfEditor` call and `PdfEditorPage`
+  read (4e.3), and `close()` or destruction of `Parser`, `Run` and `PdfEditor` (which may join the workers); kept while Python is
   finalizing, for O(1) getters, tables, `intersects` and `encoded_images`/`encoded_image` (§1.4 certifies
   concurrent renders, text, tables and queries on one page, not concurrent encoded-image builds). A `Parser` and
   all its runs share one call mutex (`Run`: except `cancel*`; L67 (2)): a `close()` from one thread waits for a
   call another thread is running, and a parser call waits for a run's `next()` on another thread (so a
   `document_info` from a second thread during a run waits for that thread's `next()` to return; between
-  `next()` calls it runs at once). One page may
+  `next()` calls it runs at once). A `PdfEditor` has its own call mutex the same way (4e.3): its `close()` waits
+  for an edit, `page()` or write another thread is running. A view, and a view or source passed to an edit, is
+  copied under the GIL before the GIL is released, so a `close()` of its wrapper on another thread drops only
+  that wrapper's reference; the C layer serializes a view's read with its editor (§1.4). One page may
   be used by several threads at once (§1.4, 4c.3): the binding keeps no state of its own on a page, and a render
   copies its page and its `RenderConfig` before it releases the GIL, so a later change to the config does not
   reach a render in progress.
@@ -407,7 +424,7 @@ Immutable input bytes and an optional password.
 |---|---|---|---|---|---|---|
 | `dpdf_source_from_file(const char* utf8_path, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_file(const std::string& utf8_path, const std::optional<std::string>& password = {})` | `Source.from_file(utf8_path: str \| os.PathLike, password: str \| None = None)` | `Source::from_file(path: impl AsRef<Path>, password: Option<&str>) -> Result<Source>` (a path that is not UTF-8: `InvalidArgument`) | the file is read once, now | `IO` (missing or unreadable), `INVALID_ARGUMENT` (NULL) | — |
 | `dpdf_source_from_bytes(const void* data, size_t size, const char* password_or_null, dpdf_source_t** out, err)` | `static Source from_bytes(std::span<const std::byte>, const std::optional<std::string>& password = {})` | `Source.from_bytes(data: bytes, password: str \| None = None)` (`bytes` only in 3c; GIL released for the copy) | `Source::from_bytes(data: &[u8], password: Option<&str>) -> Result<Source>` | the bytes are copied once, now; the caller's buffer may go afterwards | `INVALID_ARGUMENT` (NULL, `size == 0`) | — |
-| `dpdf_source_bytes(const dpdf_source_t*, const uint8_t** data, size_t* size)` (4e.1) | `Column<std::uint8_t> bytes() const` (contiguous, retains the source) | not yet built (4e.3) | not yet built (4e.4) | | the source's bytes: the file's or the buffer's copy, or an editor's written document (§11) | `INVALID_ARGUMENT` (NULL) | while the source is retained |
+| `dpdf_source_bytes(const dpdf_source_t*, const uint8_t** data, size_t* size)` (4e.1) | `Column<std::uint8_t> bytes() const` (contiguous, retains the source) | `bytes` (property, 4e.3: a 1-D contiguous `memoryview`, `B`, that retains the source) | not yet built (4e.4) | | the source's bytes: the file's or the buffer's copy, or an editor's written document (§11) | `INVALID_ARGUMENT` (NULL) | while the source is retained |
 | `dpdf_source_has_password(const dpdf_source_t*, bool* has_password)` | (fills `PasswordError::password_supplied()`) | (fills `PasswordError.password_supplied`) | (fills `Error::password_supplied`) | | whether a password was given | `INVALID_ARGUMENT` (NULL) | — |
 | `dpdf_source_retain` / `dpdf_source_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` | | | Every parser that loads the source shares its bytes; the source may be released after the load. |
 
@@ -941,8 +958,8 @@ and (4e.1) `editor_page_after_release`, the proof of b5 under ASan/UBSan: every 
 2) and reads (text, a table, a query, the encoded images) as the pages of an editor still open; and
 `editor_pages_detached`, the TSan proof of §1.4's editor rule. `run_lifecycle <dirs> [iterations] [case]` runs one case.
 
-The editor rows (4e.1) are in `tests/conformance/editor.tsv`, run by C and C++ after `docinfo.tsv` (Python and Rust
-in 4e.3, 4e.4). Every row reads its document through an editor: the source is opened by `dpdf_editor_open` and the
+The editor rows (4e.1) are in `tests/conformance/editor.tsv`, run by C, C++ and Python (4e.3) after `docinfo.tsv` (Rust
+in 4e.4). Every row reads its document through an editor: the source is opened by `dpdf_editor_open` and the
 pages are `dpdf_editor_page` of every page with the row's decode options; `info` and the `doc` tables read
 `dpdf_editor_info`. Editor options are `name=value` args too: `strict`, `read_only`, `preserve_page_labels`
 (default 1), `password` (the source's), and `edited=1` (`set_output_options(1, preserve, 0)` after the open: the
@@ -979,15 +996,23 @@ rows that the new views keep their page alive (`test_content_views_keep_their_ow
 through `_native` with the legacy decoder on the regression corpus (4b.3), and (4c.3) the eager image, a render at
 scale 2 after it, a crop and every encoded image with the legacy pipeline's `get_image` and `get_image_as_bytes`;
 (4d.3) every document's `DocumentInfo` with the legacy parser's `get_annotations()` and the legacy editor's reads, and
-the 4b comparison calls `document_info` before each document's run.
+the 4b comparison calls `document_info` before each document's run; (4e.3) every page of an unedited `PdfEditor`
+with the `Parser`'s page (§11). Python runs the editor rows' lifetime and copy rules, the ported editor tests and a
+`close()` racing a `page()` on another thread in `tests/test_unit_native_editor.py` (4e.3).
 
 ## 11. PdfEditor
 
 An editor (4e.1; plan §7.1, §9) opens one document to read it as it is and, from 4e.2, to edit it. It reads the
 **current** document: the opened file until the first edit, then its own copy (the first edit copies the document;
 `is_modified` is true from then on). Its pages are the parser's `Page` (§7), decoded on the calling thread under the
-editor's lock and detached from the editor (§1.4). Python and Rust: not yet built (4e.3, 4e.4); the legacy
-`docling_pdf.PdfEditor` is unchanged.
+editor's lock and detached from the editor (§1.4). Python: `docling_pdf._native.PdfEditor` (4e.3, §1.9; not
+re-exported from `docling_pdf`, whose legacy `PdfEditor` and `PdfEditorPage` are unchanged until 4f). For an
+unedited document, `page(n)` equals the `Parser`'s page n in every public value, including a render and the
+encoded images (the corpus once, 4e.3: 4,686 pages), with two differences of the routes, which read the document's
+own page where the parser reads a one-page copy: a link whose `/Rect` is stored reversed keeps that order here
+(`y0 > y1`), where the copy (qpdf's `fixCopiedAnnotations`) normalizes it (78 links on 25 pages); and a page of a
+document with an AcroForm `/DR` font dictionary decodes those fonts here also when it has no annotations, so its
+`TIMINGS` has their keys (8 pages). Rust: not yet built (4e.4).
 
 | C | C++ (`PdfEditor`, move-only) | Parameters | Errors |
 |---|---|---|---|
@@ -1118,5 +1143,5 @@ Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
 link destinations and page-label ranges (4e); XMP text decoding and permission names (4f). The editor (§11):
-a view's `images`, Python and Rust (4e.3, 4e.4), output encryption and passwords, PDF-syntax and JSON-spec inputs,
+a view's `images`, Rust (4e.4), output encryption and passwords, PDF-syntax and JSON-spec inputs,
 the write to a path and the reopen (4f).
