@@ -1,0 +1,110 @@
+# PdfEditor rows (4e.1, docs/api/spec.md §11, §10), the format of slice.tsv. C and C++ run them; Python and
+# Rust join in 4e.3 and 4e.4. Every row reads its document through an editor: the source is opened by
+# PdfEditor (dpdf_editor_open) and the pages are page(n) of the editor, with the row's decode options.
+# Editor options (name=value, besides the decode options): strict, read_only, preserve_page_labels (default
+# 1), password (the source's), edited=1 (set_output_options(1, preserve, 0) after the open: the editor is
+# then in edit mode, it reads and writes its own copy of the document). The content and info rows repeat
+# rows of slice.tsv and docinfo.tsv with the same expected values, on the read and the edit route; in edit
+# mode, info() reports the output's encryption: none until set_encryption (4e.2) (b7).
+# editor verbs: editor_open, editor_empty, editor_page, edit, is_modified, output, raw, editor_lifetime
+# (tests/c/c_consumer.c editor_row).
+# open: strict also checks every page (damaged_page.pdf page 2, docinfo_damaged.pdf); load errors as load
+slice.pdf	editor_open	-	ok	-
+slice.pdf	editor_open	strict=1	ok	-
+slice.pdf	editor_open	read_only=1	ok	-
+damaged_page.pdf	editor_open	-	ok	-
+damaged_page.pdf	editor_open	strict=1	damaged	-
+docinfo_damaged.pdf	editor_open	strict=1	damaged	-
+not_a_pdf.bin	editor_open	-	damaged	-
+encrypted.pdf	editor_open	-	password	-
+encrypted.pdf	editor_open	password=wrong	password	-
+encrypted.pdf	editor_open	password=secret	ok	-
+encrypted.pdf	editor_open	password=secret strict=1	ok	-
+# create_empty: page count, is_modified, the page count of to_bytes
+-	editor_empty	-	0 1 0	-
+# page(n): 1-based; the options are those of a request; an eager render is refused (b3)
+slice.pdf	editor_page	1	ok	-
+slice.pdf	editor_page	2	ok	-
+slice.pdf	editor_page	0	invalid_argument	-
+slice.pdf	editor_page	3	invalid_argument	-
+slice.pdf	editor_page	edited=1 2	ok	-
+slice.pdf	editor_page	edited=1 3	invalid_argument	-
+slice.pdf	editor_page	renderable=1 1 eager	invalid_argument	-
+slice.pdf	editor_page	renderable=1 keep_shapes=0 1	invalid_argument	-
+damaged_page.pdf	editor_page	1	ok	-
+damaged_page.pdf	editor_page	2	damaged	-
+# set_output_options, the one edit of 4e.1: the status, then is_modified; a refused edit changes nothing
+slice.pdf	edit	set_output_options 1 preserve 0	ok 1	-
+slice.pdf	edit	set_output_options 0 generate 1	ok 1	-
+slice.pdf	edit	set_output_options 1 disable 0	ok 1	-
+slice.pdf	edit	set_output_options 1 bogus 0	invalid_edit 0	-
+slice.pdf	edit	read_only=1 set_output_options 1 preserve 0	invalid_edit 0	-
+slice.pdf	is_modified	-	0	-
+slice.pdf	is_modified	edited=1	1	-
+# source() and to_bytes(): pages, has_password, the fixture's bytes or rewritten; source() shares the bytes
+slice.pdf	output	source	2 0 file	-
+slice.pdf	output	to_bytes	2 0 rewritten	-
+slice.pdf	output	edited=1 source	2 0 rewritten	-
+slice.pdf	output	edited=1 to_bytes	2 0 rewritten	-
+encrypted.pdf	output	password=secret source	1 1 file	-
+encrypted.pdf	output	password=secret edited=1 source	1 0 rewritten	-
+# raw objects as JSON text (b10): a substring, or the status; depth 0..32
+slice.pdf	raw	get_object 1 1	"/Type":"/Catalog"	-
+slice.pdf	raw	get_object 1 3	"/Count":2	-
+slice.pdf	raw	get_object 9999 1	invalid_argument	-
+slice.pdf	raw	get_object 0 1	invalid_argument	-
+slice.pdf	raw	get_object 1 33	invalid_argument	-
+slice.pdf	raw	get_object 1 -1	invalid_argument	-
+slice.pdf	raw	trailer 2	"/Size":8	-
+slice.pdf	raw	root_object 1	"/Type":"/Catalog"	-
+slice.pdf	raw	edited=1 root_object 1	"/Type":"/Catalog"	-
+docinfo.pdf	raw	root_object 1	"/PageLayout":"/TwoColumnLeft"	-
+# page content through the editor (slice.tsv's values)
+slice.pdf	rows	1 word	2	-
+slice.pdf	text	1 word 0	Hello	-
+slice.pdf	text	1 line 0	Hello world	-
+slice.pdf	f64	1 word 0 r_x0	72.0	0.01
+slice.pdf	f64	edited=1 1 word 0 r_x0	72.0	0.01
+slice.pdf	rows	edited=1 2 word	1	-
+slice.pdf	f64	edited=1 2 word 0 r_y0	540.0	0.01
+slice.pdf	render	1 1.0	612 792 2448	-
+slice.pdf	render	edited=1 2 1.0	792 612 3168	-
+slice.pdf	pixel	1 1.0 200 242	0 0 0 255	0
+content.pdf	rows	1 word	6	-
+content.pdf	rows	keep_shapes=0 renderable=0 1 shapes	missing_content	-
+content.pdf	rows	create_word_cells=0 1 word	missing_content	-
+content.pdf	page_text	1 plain	Range 1-2\nClipped\nTagged\nFooter\nValue	-
+content.pdf	page_text	edited=1 1 plain	Range 1-2\nClipped\nTagged\nFooter\nValue	-
+content.pdf	text	1 widgets 0 field_name	name	-
+content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
+content.pdf	text	1 timings * key	decode_page	-
+images.pdf	encoded	1 0	missing_content	-
+images.pdf	encoded	keep_image_bytes=1 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
+images.pdf	encoded	keep_image_bytes=1 edited=1 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
+# info() through the editor (docinfo.tsv's values), read and edit mode
+docinfo.pdf	info	language	en-US	-
+docinfo.pdf	info	edited=1 language	en-US	-
+docinfo.pdf	info	xmp	342 3c3f7870	-
+docinfo.pdf	info	marked	1	-
+docinfo.pdf	info	version	1.7 0	-
+docinfo.pdf	info	page_label 1	i	-
+docinfo.pdf	info	page_label 2	p-1	-
+docinfo.pdf	info	edited=1 page_label 2	p-1	-
+docinfo.pdf	info	page_label 3	invalid_argument	-
+docinfo.pdf	info	page_layout	/TwoColumnLeft	-
+docinfo.pdf	info	edited=1 viewer_preferences	{"/Direction":"/R2L","/HideToolbar":true}	-
+docinfo.pdf	rows	doc outline	8	-
+docinfo.pdf	rows	edited=1 doc outline	8	-
+docinfo.pdf	text	doc outline 0 title	Rotated	-
+docinfo.pdf	i32	edited=1 doc outline 0 page	2	-
+docinfo.pdf	text	doc info 0 value	Äs	-
+docinfo.pdf	text	edited=1 doc info 1 value	Document info	-
+docinfo.pdf	rows	doc scripts	1	-
+docinfo.pdf	info	encryption -	0 0 0 0 0 0 0	-
+encrypted.pdf	info	encryption secret	1 3 2 -4 0 0 0	-
+encrypted.pdf	info	encryption secret edited=1	0 0 0 0 0 0 0	-
+slice.pdf	info	marked	0	-
+# the page, its tables, info() and source() outlive the editor (b5): value and text of row 0
+slice.pdf	editor_lifetime	1 word r_x0	72.0 Hello	0.01
+slice.pdf	editor_lifetime	edited=1 2 word r_x0	697.516 Rotated	0.01
+content.pdf	editor_lifetime	1 word r_x0	72.0 Range	0.01

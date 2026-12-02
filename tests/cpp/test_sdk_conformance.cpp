@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// C++ SDK conformance (plan §15.1): every row of <conformance>/slice.tsv and docinfo.tsv through
-// include/docling_pdf.hpp, plus the C++-only `closed` case. Compiled against
+// C++ SDK conformance (plan §15.1): every row of <conformance>/slice.tsv, docinfo.tsv and editor.tsv
+// (4e.1: through a PdfEditor) through include/docling_pdf.hpp, plus the C++-only `closed` case. Compiled against
 // include/ only, linked against the shared library.
 //
 //   sdk_conformance <conformance dir> <asset dir>
@@ -59,6 +59,7 @@ namespace
     std::vector<double> argn, expn;
     double tol = 0;
     std::vector<std::pair<std::string, std::string>> opts; // decode options: the name=value args
+    bool editor = false; // a row of editor.tsv (4e.1): the document is read through a PdfEditor
   };
 
   std::string conformance_dir, asset_dir;
@@ -89,7 +90,7 @@ namespace
     return out;
   }
 
-  std::vector<row_t> read_fixture(const std::string& path)
+  std::vector<row_t> read_fixture(const std::string& path, bool editor = false)
   {
     std::vector<row_t> rows;
     std::ifstream in(path);
@@ -108,6 +109,7 @@ namespace
           }
         row_t r;
         r.line = lineno;
+        r.editor = editor;
         r.file = f[0];
         r.verb = f[1];
         r.exp_raw = f[3];
@@ -154,6 +156,9 @@ namespace
       case dp::ErrorCategory::unsupported: return "unsupported";
       case dp::ErrorCategory::io: return "io";
       case dp::ErrorCategory::unknown: return "unknown";
+      case dp::ErrorCategory::invalid_edit: return "invalid_edit";
+      case dp::ErrorCategory::stale_handle: return "stale_handle";
+      case dp::ErrorCategory::write: return "write";
       case dp::ErrorCategory::invalid_argument: return "invalid_argument";
       case dp::ErrorCategory::missing_content: return "missing_content";
       case dp::ErrorCategory::closed: return "closed";
@@ -180,7 +185,10 @@ namespace
       case dp::ErrorCategory::cancelled: return dynamic_cast<const dp::CancelledError*>(&e) != nullptr;
       case dp::ErrorCategory::fatal: return dynamic_cast<const dp::FatalError*>(&e) != nullptr;
       case dp::ErrorCategory::internal: return dynamic_cast<const dp::InternalError*>(&e) != nullptr;
-      default: return true; // the edit categories (4e)
+      case dp::ErrorCategory::invalid_edit: return dynamic_cast<const dp::InvalidEditError*>(&e) != nullptr;
+      case dp::ErrorCategory::stale_handle: return dynamic_cast<const dp::StaleHandleError*>(&e) != nullptr;
+      case dp::ErrorCategory::write: return dynamic_cast<const dp::WriteError*>(&e) != nullptr;
+      default: return false;
       }
   }
 
@@ -244,6 +252,29 @@ namespace
   bool is_render_option(const std::string& name)
   {
     return std::find(render_options.begin(), render_options.end(), name) != render_options.end();
+  }
+
+  // The editor options (4e.1): name=value args of editor.tsv for the editor's open, not the request.
+  // edited=1: set_output_options() after the open, which puts the editor in edit mode.
+  bool is_editor_option(const std::string& name)
+  {
+    return name == "strict" or name == "read_only" or name == "preserve_page_labels" or name == "edited"
+           or name == "password";
+  }
+
+  std::optional<std::string> editor_option(const row_t& r, const std::string& name)
+  {
+    for(const auto& [n, value] : r.opts)
+      {
+        if(n == name) { return value; }
+      }
+    return std::nullopt;
+  }
+
+  bool editor_flag(const row_t& r, const std::string& name, bool fallback)
+  {
+    const auto value = editor_option(r, name);
+    return value ? *value != "0" : fallback;
   }
 
   bool has_render_options(const row_t& r)
@@ -315,7 +346,7 @@ namespace
       {"art", DPDF_BOX_ART}};
     for(const auto& [name, value] : r.opts)
       {
-        if(is_render_option(name)) { continue; }
+        if(is_render_option(name) or is_editor_option(name)) { continue; }
         if(auto it = flags.find(name); it != flags.end()) { o.*(it->second) = number(value) != 0; }
         else if(name == "page_boundary") { o.page_boundary = dp::PageBoundary(boxes.at(value)); }
         else if(name == "min_visible_clip_extent") { o.min_visible_clip_extent = number(value); }
@@ -366,11 +397,37 @@ namespace
     return std::nullopt;
   }
 
+  // The row's editor (4e.1) on `source`, with its editor options.
+  dp::PdfEditor open_editor(const row_t& r, const dp::Source& source)
+  {
+    dp::PdfEditor editor(source, {.strict = editor_flag(r, "strict", false),
+                                  .read_only = editor_flag(r, "read_only", false),
+                                  .preserve_page_labels = editor_flag(r, "preserve_page_labels", true)});
+    if(editor_flag(r, "edited", false)) { editor.set_output_options(true, "preserve", false); }
+    return editor;
+  }
+
+  dp::Source source_of(const row_t& r)
+  {
+    return dp::Source::from_file(path_of(r), password_of(r) ? password_of(r) : editor_option(r, "password"));
+  }
+
   struct doc_t
   {
     explicit doc_t(const row_t& r, int threads, bool renderable, std::optional<dp::RenderConfig> eager = std::nullopt):
-      source(dp::Source::from_file(path_of(r), password_of(r))), parser({.threads = threads, .max_pending_results = 4})
+      source(source_of(r)), parser({.threads = threads, .max_pending_results = 4})
     {
+      if(r.editor) // an editor row: every page by page(n); `eager` is refused on the editor route
+        {
+          editor.emplace(open_editor(r, source));
+          total = editor->page_count();
+          for(int n = 1; n <= total; ++n)
+            {
+              order.push_back(n);
+              pages.emplace(n, editor->page(n, options_of(r, renderable)));
+            }
+          return;
+        }
       id = parser.load(source);
       auto options = options_of(r, renderable);
       options.eager = std::move(eager);
@@ -394,8 +451,12 @@ namespace
       return it->second;
     }
 
+    // The document's DocumentInfo: the editor's on an editor row.
+    dp::DocumentInfo info() const { return editor ? editor->info() : parser.document_info(id); }
+
     dp::Source source;
     dp::Parser parser;
+    std::optional<dp::PdfEditor> editor;
     dp::Run run;
     dp::DocumentId id{};
     std::int64_t total = 0;
@@ -435,7 +496,7 @@ namespace
         throw dp::InvalidArgumentError("not expressible in the SDK");
       }
     if(not doc) { return table_of(d.page(r, 0), name); }
-    const auto info = d.parser.document_info(d.id);
+    const auto info = d.info();
     if(name == "info") { return info.info(); }
     if(name == "named_destinations") { return info.named_destinations(); }
     if(name == "open_destination") { return info.open_destination(); }
@@ -665,6 +726,119 @@ namespace
            "a full-resolution render against eager fine");
   }
 
+  // The verbs of editor.tsv (4e.1) that need the editor itself, as in tests/c/c_consumer.c editor_row;
+  // false when `v` is none of them.
+  bool editor_row(const row_t& r)
+  {
+    const std::string& v = r.verb;
+    const std::string want = r.exp.empty() ? "" : r.exp[0];
+    const auto bytes_of = [](const dp::Column<std::uint8_t>& c) { return c.as_span(); };
+    if(v == "editor_open")
+      {
+        expect_status(r, want, [&] { (void)open_editor(r, source_of(r)); }, editor_option(r, "password").has_value());
+      }
+    else if(v == "editor_empty")
+      {
+        dp::PdfEditor editor({.preserve_page_labels = editor_flag(r, "preserve_page_labels", true)});
+        const auto written = editor.to_bytes();
+        expect_near(r, editor.page_count(), r.expn[0], 0);
+        expect_near(r, editor.is_modified() ? 1 : 0, r.expn[1], 0);
+        expect_near(r, dp::page_count(dp::Source::from_bytes(std::as_bytes(bytes_of(written)))), r.expn[2], 0);
+        expect_status(r, "invalid_argument", [] { dp::PdfEditor refused({.strict = true}); });
+      }
+    else if(v == "editor_page")
+      {
+        auto editor = open_editor(r, source_of(r));
+        auto options = options_of(r, false);
+        if(r.args.size() > 1 and r.args[1] == "eager") { options.eager = dp::RenderConfig{.scale = 1.0}; }
+        expect_status(r, want, [&] { (void)editor.page(int(r.argn[0]), options); });
+      }
+    else if(v == "edit")
+      {
+        expect(r, r.args[0] == "set_output_options", "unknown edit");
+        auto editor = open_editor(r, source_of(r));
+        expect_status(r, want, [&] { editor.set_output_options(r.argn[1] != 0, r.args[2], r.argn[3] != 0); });
+        expect_near(r, editor.is_modified() ? 1 : 0, r.expn[1], 0);
+      }
+    else if(v == "is_modified") { expect_near(r, open_editor(r, source_of(r)).is_modified() ? 1 : 0, r.expn[0], 0); }
+    else if(v == "output")
+      {
+        // pages, has_password, file | rewritten; source() shares the bytes (the input's, or to_bytes's)
+        const auto input = source_of(r);
+        const auto editor = open_editor(r, input);
+        std::ifstream in(path_of(r), std::ios::binary);
+        const std::vector<std::uint8_t> file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::string got;
+        if(r.args[0] == "to_bytes")
+          {
+            const auto written = editor.to_bytes();
+            const auto span = bytes_of(written);
+            got = std::to_string(dp::page_count(dp::Source::from_bytes(std::as_bytes(span)))) + " 0 "
+                  + (std::equal(span.begin(), span.end(), file.begin(), file.end()) ? "file" : "rewritten");
+          }
+        else
+          {
+            const auto out = editor.source();
+            const auto column = out.bytes();
+            const auto span = bytes_of(column);
+            bool needs_password = false; // has_password is not public in the SDK: do the bytes need one?
+            try
+              {
+                (void)dp::page_count(dp::Source::from_bytes(std::as_bytes(span)));
+              }
+            catch(const dp::PasswordError&)
+              {
+                needs_password = true;
+              }
+            got = std::to_string(dp::page_count(out)) + (needs_password ? " 1 " : " 0 ")
+                  + (std::equal(span.begin(), span.end(), file.begin(), file.end()) ? "file" : "rewritten");
+            const auto shared = editor.is_modified() ? editor.to_bytes() : input.bytes();
+            expect(r, bytes_of(shared).data() == span.data() and bytes_of(shared).size() == span.size(),
+                   "source() copies the bytes");
+          }
+        expect(r, got == r.exp_raw, got);
+      }
+    else if(v == "raw")
+      {
+        const auto editor = open_editor(r, source_of(r));
+        const int depth = int(r.argn.back());
+        std::string json;
+        const auto call = [&] {
+          json = r.args[0] == "get_object" ? editor.get_object(int(r.argn[1]), depth)
+                 : r.args[0] == "trailer"  ? editor.trailer(depth)
+                                           : editor.root_object(depth);
+        };
+        if(is_status_name(want)) { expect_status(r, want, call); }
+        else
+          {
+            call();
+            expect(r, json.find(r.exp_raw) != std::string::npos, json);
+          }
+      }
+    else if(v == "editor_lifetime")
+      {
+        // the page, its table, a render, info() and source() outlive the editor and everything else (b5)
+        std::optional<doc_t> d(std::in_place, r, 1, true);
+        const dp::Page page = d->page(r, 0);
+        auto table = page.cells(cell_kind(r.args[1]));
+        auto col = table.column<double>(r.args[2]);
+        auto text = table.text();
+        const auto reference = checksum(page.render(1.0).pixels());
+        const auto info = d->editor->info();
+        const std::string version = info.pdf_version();
+        const auto bytes = d->editor->source().bytes();
+        const auto bytes_reference = checksum(bytes);
+        d.reset(); // the editor, its source, the parser and the other pages
+        expect_near(r, col[0], r.expn[0], r.tol);
+        expect(r, text[0] == r.exp[1], "text after release");
+        expect(r, checksum(page.render(1.0).pixels()) == reference, "render after release");
+        expect(r, info.pdf_version() == version, "info after release");
+        expect(r, checksum(bytes) == bytes_reference, "source bytes after release");
+      }
+    else { return false; }
+    return true;
+  }
+
   void run_row(const row_t& r)
   {
     const std::string& v = r.verb;
@@ -745,6 +919,7 @@ namespace
         run_contract_row(r);
         return;
       }
+    if(r.editor and editor_row(r)) { return; }
     if(v == "page_count")
       {
         dp::Parser parser({.threads = 1, .max_pending_results = 1});
@@ -806,13 +981,13 @@ namespace
       }
     else if(v == "info" and r.args[0] == "page_label" and is_status_name(want))
       {
-        expect_status(r, want, [&] { (void)d.parser.document_info(d.id).page_label(int(r.argn[1])); });
+        expect_status(r, want, [&] { (void)d.info().page_label(int(r.argn[1])); });
       }
     else if(v == "info")
       {
         // language: the text | absent; xmp: the byte count and the first four bytes in hex | absent; marked;
         // 4d.2: version, encryption, page_label n, page_layout, page_mode, viewer_preferences
-        const auto info = d.parser.document_info(d.id);
+        const auto info = d.info();
         const auto& what = r.args[0];
         std::string got = "absent";
         if(what == "language" and info.language()) { got = *info.language(); }
@@ -1199,8 +1374,10 @@ int main(int argc, char** argv)
   asset_dir = argv[2];
   auto rows = read_fixture(conformance_dir + "/slice.tsv");
   const auto docinfo = read_fixture(conformance_dir + "/docinfo.tsv"); // 4d.1: C and C++ only until 4d.3, 4d.4
-  if(rows.empty() or docinfo.empty()) { return 1; }
+  const auto editor = read_fixture(conformance_dir + "/editor.tsv", true); // 4e.1: C and C++ only until 4e.3, 4e.4
+  if(rows.empty() or docinfo.empty() or editor.empty()) { return 1; }
   rows.insert(rows.end(), docinfo.begin(), docinfo.end());
+  rows.insert(rows.end(), editor.begin(), editor.end());
 
   try
     {

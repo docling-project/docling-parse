@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 
 /* Plain-C consumer of the C ABI (plan §9.1): C99, include/ only, linked
- * against the shared library. Runs every row of <conformance>/slice.tsv and docinfo.tsv.
+ * against the shared library. Runs every row of <conformance>/slice.tsv, docinfo.tsv and
+ * editor.tsv (4e.1: each of its rows reads the document through a dpdf_editor_t).
  *
  *   c_consumer <conformance dir> <asset dir> [locale]
  *
@@ -39,6 +40,7 @@ typedef struct {
     char opts[MAX_TOKENS][TOKEN_LEN];
     double optn[MAX_TOKENS]; /* their values as numbers, parsed before any setlocale */
     double optv[MAX_TOKENS][4]; /* a value a:b:c:d (crop, color_widgets) as numbers */
+    int editor; /* a row of editor.tsv (4e.1): the document is read through a dpdf_editor_t */
 } row_t;
 
 static row_t rows[MAX_ROWS];
@@ -102,7 +104,7 @@ static void take_options(row_t* r)
     r->nargs = n;
 }
 
-static int read_fixture(const char* path)
+static int read_fixture(const char* path, int editor)
 {
     char line[4096];
     int lineno = 0;
@@ -140,6 +142,7 @@ static int read_fixture(const char* path)
         r = &rows[nrows++];
         memset(r, 0, sizeof *r);
         r->line = lineno;
+        r->editor = editor;
         copy_token(r->file, fields[0]);
         copy_token(r->verb, fields[1]);
         copy_token(r->exp_raw, fields[3]);
@@ -169,6 +172,9 @@ static const char* status_name(dpdf_status s)
     case DPDF_ERR_UNSUPPORTED: return "unsupported";
     case DPDF_ERR_IO: return "io";
     case DPDF_ERR_UNKNOWN: return "unknown";
+    case DPDF_ERR_INVALID_EDIT: return "invalid_edit";
+    case DPDF_ERR_STALE_HANDLE: return "stale_handle";
+    case DPDF_ERR_WRITE: return "write";
     case DPDF_ERR_INVALID_ARGUMENT: return "invalid_argument";
     case DPDF_ERR_MISSING_CONTENT: return "missing_content";
     case DPDF_ERR_CLOSED: return "closed";
@@ -286,6 +292,39 @@ static int has_render_options(const row_t* r)
     return 0;
 }
 
+/* The editor options (4e.1): name=value args of editor.tsv that go to the editor's open, not to the
+   request. edited=1: set_output_options(1, preserve, 0) after the open, which makes it edit mode. */
+static const char* const editor_options[] = {"strict", "read_only", "preserve_page_labels", "edited", "password"};
+
+static int is_editor_option(const char* opt)
+{
+    size_t i;
+    for (i = 0; i < sizeof editor_options / sizeof editor_options[0]; ++i) {
+        if (option_is(opt, editor_options[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The value of editor option `name`, NULL when the row has none. */
+static const char* editor_option(const row_t* r, const char* name)
+{
+    int i;
+    for (i = 0; i < r->nopts; ++i) {
+        if (option_is(r->opts[i], name)) {
+            return strchr(r->opts[i], '=') + 1;
+        }
+    }
+    return NULL;
+}
+
+static bool editor_flag(const row_t* r, const char* name, bool fallback)
+{
+    const char* value = editor_option(r, name);
+    return value ? strcmp(value, "0") != 0 : fallback;
+}
+
 /* A render config of the row's render options, scale args[scale_arg] unless it is "-" (or
    scale_arg < 0); the first failing status (*out NULL then). */
 static dpdf_status make_render_config(const row_t* r, int scale_arg, dpdf_render_config_t** out,
@@ -355,7 +394,7 @@ static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_e
         bool on = r->optn[i] != 0;
         copy_token(name, r->opts[i]);
         name[value - 1 - r->opts[i]] = '\0';
-        if (is_render_option(r->opts[i])) {
+        if (is_render_option(r->opts[i]) || is_editor_option(r->opts[i])) {
             continue;
         }
 #define DPDF_FLAG(option) else if (strcmp(name, #option) == 0) s = dpdf_request_set_##option(request, on, err)
@@ -401,6 +440,7 @@ typedef struct {
     dpdf_source_t* source;
     dpdf_parser_t* parser;
     dpdf_run_t* run;
+    dpdf_editor_t* editor; /* an editor row: the pages are the editor's, no parser or run */
     uint64_t doc;
     int64_t total;
     int npages;
@@ -416,6 +456,7 @@ static void close_doc(doc_t* d)
     }
     dpdf_run_release(d->run);
     dpdf_parser_release(d->parser);
+    dpdf_editor_release(d->editor);
     dpdf_source_release(d->source);
     memset(d, 0, sizeof *d);
 }
@@ -436,6 +477,53 @@ static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool r
     return started;
 }
 
+/* The row's editor on the fixture, opened with its editor options; the first failing status. */
+static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source_t** source, dpdf_editor_t** editor,
+                               dpdf_error_t** err)
+{
+    char path[2048];
+    dpdf_status s;
+    fixture_path(r, path, sizeof path);
+    s = dpdf_source_from_file(path, password ? password : editor_option(r, "password"), source, err);
+    if (s == DPDF_OK) {
+        s = dpdf_editor_open(*source, editor_flag(r, "strict", false), editor_flag(r, "read_only", false),
+                             editor_flag(r, "preserve_page_labels", true), editor, err);
+    }
+    if (s == DPDF_OK && editor_flag(r, "edited", false)) {
+        s = dpdf_editor_set_output_options(*editor, true, "preserve", false, err);
+    }
+    return s;
+}
+
+/* An editor row's document: every page by dpdf_editor_page, with the row's decode options. */
+static int open_editor_doc(const row_t* r, const char* password, bool renderable, doc_t* d)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_request_t* request = NULL;
+    int32_t count = 0, i;
+    int opened = ok(r, open_editor(r, password, &d->source, &d->editor, &err), &err, "editor_open") &&
+                 ok(r, dpdf_editor_page_count(d->editor, &count, &err), &err, "editor_page_count") &&
+                 ok(r, dpdf_request_create(0, &request, &err), &err, "request_create") &&
+                 ok(r, dpdf_request_set_renderable(request, renderable, &err), &err, "set_renderable") &&
+                 ok(r, apply_options(r, request, &err), &err, "options");
+    for (i = 1; opened && i <= count && i <= MAX_PAGES; ++i) {
+        opened = ok(r, dpdf_editor_page(d->editor, i, request, &d->pages[i], &err), &err, "editor_page");
+        d->order[d->npages++] = i;
+    }
+    d->total = count;
+    dpdf_request_release(request);
+    if (!opened) {
+        close_doc(d);
+    }
+    return opened;
+}
+
+/* The document's DocumentInfo: the editor's on an editor row. */
+static dpdf_status doc_info(const doc_t* d, dpdf_document_info_t** info, dpdf_error_t** err)
+{
+    return d->editor ? dpdf_editor_info(d->editor, info, err) : dpdf_parser_document_info(d->parser, d->doc, info, err);
+}
+
 static int open_doc(const row_t* r, int32_t threads, bool renderable, const dpdf_render_config_t* eager,
                     doc_t* d)
 {
@@ -447,6 +535,9 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, const dpdf
                                    strcmp(r->args[1], "-") != 0
                                ? r->args[1]
                                : NULL;
+    if (r->editor) {
+        return open_editor_doc(r, password, renderable, d); /* `eager` is refused on the editor route */
+    }
     fixture_path(r, path, sizeof path);
     if (!ok(r, dpdf_source_from_file(path, password, &d->source, &err), &err, "source_from_file") ||
         !ok(r, dpdf_parser_create(threads, 4, &d->parser, &err), &err, "parser_create") ||
@@ -500,7 +591,7 @@ static int is_doc(const row_t* r)
 static dpdf_status info_table(const doc_t* d, const char* name, dpdf_table_t** table, dpdf_error_t** err)
 {
     dpdf_document_info_t* info = NULL;
-    dpdf_status s = dpdf_parser_document_info(d->parser, d->doc, &info, err);
+    dpdf_status s = doc_info(d, &info, err);
     if (s == DPDF_OK) {
         s = dpdf_document_info_table(info, table_kind(name), table, err);
     }
@@ -1262,6 +1353,207 @@ static void render_row(const row_t* r)
     close_doc(&c);
 }
 
+/* The bytes of the row's fixture file into `buffer`; the size, or 0. */
+static size_t file_bytes(const row_t* r, uint8_t* buffer, size_t capacity)
+{
+    char path[2048];
+    size_t size;
+    FILE* f;
+    fixture_path(r, path, sizeof path);
+    f = fopen(path, "rb");
+    if (f == NULL) {
+        return 0;
+    }
+    size = fread(buffer, 1, capacity, f);
+    fclose(f);
+    return size;
+}
+
+/* The verbs of editor.tsv (4e.1) that need the editor itself; 0 when `v` is none of them.
+     editor_open: the status of the open with the row's editor options
+     editor_empty: create_empty; expected: page count, is_modified, the page count of to_bytes
+     editor_page n [eager]: the status of page(n) with the row's decode options (eager: an eager render)
+     edit set_output_options compress object_streams linearize: the status, then is_modified
+     is_modified: 0 | 1
+     output source|to_bytes: the pages and has_password of the source it returns, and file (the
+       fixture's bytes) | rewritten; source shares its bytes (the input's when reading, to_bytes's when editing)
+     raw get_object id depth | trailer depth | root_object depth: a substring of the JSON text | a status
+     editor_lifetime page table field: value and text of row 0, the page's render, the info's version and
+       the source's bytes, all unchanged after the editor and everything else is released */
+static int editor_row(const row_t* r)
+{
+    const char* v = r->verb;
+    dpdf_error_t* err = NULL;
+    dpdf_source_t *source = NULL, *out = NULL, *other = NULL;
+    dpdf_editor_t* editor = NULL;
+    if (strcmp(v, "editor_open") == 0) {
+        expect_status(r, open_editor(r, NULL, &source, &editor, &err), &err);
+    } else if (strcmp(v, "editor_empty") == 0) {
+        int32_t count = -1, written = -1;
+        bool modified = false;
+        if (ok(r, dpdf_editor_create_empty(editor_flag(r, "preserve_page_labels", true), &editor, &err), &err,
+               "create_empty") &&
+            ok(r, dpdf_editor_page_count(editor, &count, &err), &err, "page_count") &&
+            ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified") &&
+            ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
+            ok(r, dpdf_page_count(out, &written, &err), &err, "page_count of to_bytes")) {
+            expect_near(r, count, r->expn[0], 0);
+            expect_near(r, modified ? 1 : 0, r->expn[1], 0);
+            expect_near(r, written, r->expn[2], 0);
+        }
+    } else if (strcmp(v, "editor_page") == 0) {
+        dpdf_request_t* request = NULL;
+        dpdf_render_config_t* eager = NULL;
+        dpdf_page_t* page = NULL;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            ok(r, dpdf_request_create(0, &request, &err), &err, "request_create")) {
+            dpdf_status s = apply_options(r, request, &err);
+            if (s == DPDF_OK && r->nargs > 1 && strcmp(r->args[1], "eager") == 0 &&
+                (eager = scale_config(r, 1.0)) != NULL) {
+                s = dpdf_request_set_eager_render(request, eager, &err);
+            }
+            if (s == DPDF_OK) {
+                s = dpdf_editor_page(editor, (int32_t)r->argn[0], request, &page, &err);
+                if ((s == DPDF_OK) != (page != NULL)) {
+                    row_fail(r, "out handle does not match the status");
+                }
+            }
+            expect_status(r, s, &err);
+        }
+        dpdf_page_release(page);
+        dpdf_render_config_release(eager);
+        dpdf_request_release(request);
+    } else if (strcmp(v, "edit") == 0) {
+        bool modified = false;
+        if (strcmp(r->args[0], "set_output_options") != 0) {
+            row_fail(r, "unknown edit");
+        } else if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
+            expect_status(r,
+                          dpdf_editor_set_output_options(editor, r->argn[1] != 0, r->args[2], r->argn[3] != 0, &err),
+                          &err);
+            if (ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified")) {
+                expect_near(r, modified ? 1 : 0, r->expn[1], 0);
+            }
+        }
+    } else if (strcmp(v, "is_modified") == 0) {
+        bool modified = false;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified")) {
+            expect_near(r, modified ? 1 : 0, r->expn[0], 0);
+        }
+    } else if (strcmp(v, "output") == 0) {
+        static uint8_t file[1 << 16];
+        size_t file_size = file_bytes(r, file, sizeof file);
+        int to_bytes = strcmp(r->args[0], "to_bytes") == 0;
+        bool modified = false, has_password = false;
+        const uint8_t *data = NULL, *shared = NULL;
+        size_t size = 0, shared_size = 0;
+        int32_t pages = -1;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            ok(r, (to_bytes ? dpdf_editor_to_bytes : dpdf_editor_source)(editor, &out, &err), &err, r->args[0]) &&
+            ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes") &&
+            ok(r, dpdf_source_has_password(out, &has_password), NULL, "has_password") &&
+            ok(r, dpdf_page_count(out, &pages, &err), &err, "page_count") &&
+            ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified")) {
+            char got[TOKEN_LEN];
+            int same_file = file_size > 0 && size == file_size && memcmp(data, file, size) == 0;
+            snprintf(got, sizeof got, "%d %d %s", (int)pages, has_password ? 1 : 0, same_file ? "file" : "rewritten");
+            if (strcmp(got, r->exp_raw) != 0) {
+                row_fail(r, got);
+            }
+            if (!to_bytes) {
+                /* shared, not copied (b9) */
+                if (modified) {
+                    ok(r, dpdf_editor_to_bytes(editor, &other, &err), &err, "to_bytes");
+                }
+                if (ok(r, dpdf_source_bytes(modified ? other : source, &shared, &shared_size), NULL, "source_bytes") &&
+                    (shared != data || shared_size != size)) {
+                    row_fail(r, "source() copies the bytes");
+                }
+            }
+        }
+    } else if (strcmp(v, "raw") == 0) {
+        char* json = NULL;
+        int32_t depth = (int32_t)r->argn[r->nargs - 1];
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
+            dpdf_status s = strcmp(r->args[0], "get_object") == 0
+                                ? dpdf_editor_get_object(editor, (int32_t)r->argn[1], depth, &json, &err)
+                            : strcmp(r->args[0], "trailer") == 0 ? dpdf_editor_trailer(editor, depth, &json, &err)
+                                                                 : dpdf_editor_root_object(editor, depth, &json, &err);
+            if ((s == DPDF_OK) != (json != NULL)) {
+                row_fail(r, "out text does not match the status");
+            }
+            if (is_status_name(r->exp[0])) {
+                expect_status(r, s, &err);
+            } else if (ok(r, s, &err, r->args[0]) && strstr(json, r->exp_raw) == NULL) {
+                row_fail(r, json);
+            }
+        }
+        dpdf_text_release(json);
+    } else if (strcmp(v, "editor_lifetime") == 0) {
+        doc_t d;
+        dpdf_table_t* table = NULL;
+        dpdf_column_t col, text;
+        dpdf_render_config_t* config = scale_config(r, 1.0);
+        dpdf_page_t* page = NULL;
+        dpdf_image_t *image = NULL, *again = NULL;
+        dpdf_document_info_t* info = NULL;
+        dpdf_span_t version = {NULL, 0};
+        int32_t level = 0;
+        const uint8_t* data = NULL;
+        size_t size = 0;
+        if (config && open_doc(r, 1, true, NULL, &d)) {
+            page = page_of(r, &d, 0);
+            table = table_of(r, &d);
+            if (page && table && column_of(r, table, r->args[2], &col) && column_of(r, table, "text", &text) &&
+                (image = render_with(r, page, config)) != NULL &&
+                ok(r, doc_info(&d, &info, &err), &err, "editor_info") &&
+                ok(r, dpdf_editor_source(d.editor, &out, &err), &err, "editor_source") &&
+                ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes")) {
+                uint64_t image_sum = image_checksum(image), bytes_sum = checksum(data, size);
+                char version_text[TOKEN_LEN];
+                const dpdf_span_t* span;
+                dpdf_document_info_version(info, &version, &level);
+                snprintf(version_text, sizeof version_text, "%.*s", (int)version.length, (const char*)version.data);
+                dpdf_page_retain(page);
+                close_doc(&d); /* the editor, its source and the other pages go */
+                span = (const dpdf_span_t*)row_at(&text, 0);
+                expect_near(r, *(const double*)row_at(&col, 0), r->expn[0], r->tol);
+                if (span->length != (int64_t)strlen(r->exp[1]) ||
+                    memcmp(span->data, r->exp[1], (size_t)span->length) != 0) {
+                    row_fail(r, "text after release");
+                }
+                again = render_with(r, page, config);
+                if (again == NULL || image_checksum(again) != image_sum) {
+                    row_fail(r, "render after release");
+                }
+                if (!ok(r, dpdf_document_info_version(info, &version, &level), NULL, "version") ||
+                    version.length != (int64_t)strlen(version_text) ||
+                    memcmp(version.data, version_text, (size_t)version.length) != 0) {
+                    row_fail(r, "info after release");
+                }
+                if (checksum(data, size) != bytes_sum) {
+                    row_fail(r, "source bytes after release");
+                }
+                dpdf_page_release(page);
+            }
+            close_doc(&d);
+        }
+        dpdf_image_release(image);
+        dpdf_image_release(again);
+        dpdf_document_info_release(info);
+        dpdf_table_release(table);
+        dpdf_render_config_release(config);
+    } else {
+        return 0;
+    }
+    dpdf_source_release(other);
+    dpdf_source_release(out);
+    dpdf_editor_release(editor);
+    dpdf_source_release(source);
+    return 1;
+}
+
 static void run_row(const row_t* r)
 {
     doc_t d;
@@ -1306,6 +1598,9 @@ static void run_row(const row_t* r)
         return;
     }
     if (run_contract_row(r)) {
+        return;
+    }
+    if (r->editor && editor_row(r)) {
         return;
     }
     if (strcmp(v, "load_error") == 0) {
@@ -1449,13 +1744,13 @@ static void run_row(const row_t* r)
         if (strcmp(r->args[0], "unknown_doc") == 0) {
             expect_status(r, dpdf_parser_document_info(d.parser, d.doc + 1, &info, &err), &err);
         } else if (strcmp(r->args[0], "call") == 0) {
-            expect_status(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err);
+            expect_status(r, doc_info(&d, &info, &err), &err);
         } else if (strcmp(r->args[0], "page_label") == 0 && is_status_name(r->exp[0])) {
             dpdf_span_t span = {NULL, 0};
-            if (ok(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err, "document_info")) {
+            if (ok(r, doc_info(&d, &info, &err), &err, "document_info")) {
                 expect_status(r, dpdf_document_info_page_label(info, (int32_t)r->argn[1], &span, &err), &err);
             }
-        } else if (ok(r, dpdf_parser_document_info(d.parser, d.doc, &info, &err), &err, "document_info")) {
+        } else if (ok(r, doc_info(&d, &info, &err), &err, "document_info")) {
             char got[TOKEN_LEN] = "absent";
             bool has = false;
             dpdf_span_t span = {NULL, 0};
@@ -1881,12 +2176,17 @@ int main(int argc, char** argv)
     snprintf(conformance_dir, sizeof conformance_dir, "%s", argv[1]);
     snprintf(asset_dir, sizeof asset_dir, "%s", argv[2]);
     snprintf(fixture, sizeof fixture, "%s/slice.tsv", conformance_dir);
-    if (!read_fixture(fixture)) {
+    if (!read_fixture(fixture, 0)) {
         return 1;
     }
     /* the DocumentInfo rows (4d.1): C and C++ only, until Python and Rust run them (4d.3, 4d.4) */
     snprintf(fixture, sizeof fixture, "%s/docinfo.tsv", conformance_dir);
-    if (!read_fixture(fixture)) {
+    if (!read_fixture(fixture, 0)) {
+        return 1;
+    }
+    /* the editor rows (4e.1): C and C++ only, until Python and Rust run them (4e.3, 4e.4) */
+    snprintf(fixture, sizeof fixture, "%s/editor.tsv", conformance_dir);
+    if (!read_fixture(fixture, 1)) {
         return 1;
     }
 
