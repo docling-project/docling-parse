@@ -141,9 +141,12 @@ Python argument and stream operations can also raise `TypeError`,
 
 ## Migrate from pypdf
 
-The compatibility reference is pypdf 6.21.1. For code that uses the
-workflows below, start by switching the import and running the application's
-tests against its PDFs.
+The compatibility reference is pypdf 6.21.4. The
+`xref_stream_maximum_entries` reader option is specific to pypdf. The native
+reader delegates cross-reference parsing to qpdf.
+
+For code that uses the workflows below, start by switching the import and
+running the application's tests against its PDFs.
 
 ```python
 # Replace: from pypdf import PdfReader, PdfWriter

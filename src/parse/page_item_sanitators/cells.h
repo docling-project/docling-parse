@@ -1515,16 +1515,90 @@ namespace pdflib
       page_item<PAGE_CELL>& aggregate, text_prefixes& prefixes)
   {
     if(prefixes.empty()) { return; }
-    std::size_t size = aggregate.text.size();
-    for(const auto& [text, space] : prefixes) { size += text.size() + space; }
+
+    // The prepended cells are joined in reverse visual order, which is the
+    // logical order of right-to-left text. A number inside right-to-left
+    // text is still written left to right, so every run of digit cells,
+    // with single separators between them, goes back to visual order.
+    text_prefixes parts(prefixes.rbegin(), prefixes.rend());
+    parts.emplace_back(aggregate.text, false);
+
+    enum class part_kind { other, digits, separator };
+    std::vector<part_kind> kinds;
+    kinds.reserve(parts.size());
+    for(const auto& [text, space] : parts)
+      {
+        std::vector<uint32_t> code_points;
+        if(not text.empty() and utf8::is_valid(text.begin(), text.end()))
+          {
+            utf8::utf8to32(text.begin(), text.end(),
+                           std::back_inserter(code_points));
+          }
+        part_kind kind = code_points.empty() ? part_kind::other
+                                             : part_kind::digits;
+        if(code_points.size() == 1 and
+           utils::string::is_number_separator_char(code_points.front()))
+          {
+            kind = part_kind::separator;
+          }
+        for(uint32_t code_point : code_points)
+          {
+            if(kind == part_kind::digits and
+               not utils::string::is_digit_char(code_point))
+              {
+                kind = part_kind::other;
+              }
+          }
+        kinds.push_back(kind);
+      }
+
+    for(std::size_t begin = 0; begin < parts.size();)
+      {
+        if(kinds[begin] != part_kind::digits)
+          {
+            ++begin;
+            continue;
+          }
+        std::size_t end = begin + 1;
+        while(end < parts.size() and not parts[end - 1].second)
+          {
+            if(kinds[end] == part_kind::digits)
+              {
+                ++end;
+              }
+            else if(kinds[end] == part_kind::separator and
+                    end + 1 < parts.size() and not parts[end].second and
+                    kinds[end + 1] == part_kind::digits)
+              {
+                end += 2;
+              }
+            else
+              {
+                break;
+              }
+          }
+        if(end - begin > 1)
+          {
+            const bool trailing_space = parts[end - 1].second;
+            std::reverse(parts.begin() + begin, parts.begin() + end);
+            for(std::size_t i = begin; i < end; ++i)
+              {
+                parts[i].second = false;
+              }
+            parts[end - 1].second = trailing_space;
+          }
+        begin = end;
+      }
+
+    std::size_t size = 0;
+    for(const auto& [text, space] : parts) { size += text.size() + space; }
     std::string combined;
     combined.reserve(size);
-    for(auto part = prefixes.rbegin(); part != prefixes.rend(); ++part)
+    for(const auto& [text, space] : parts)
       {
-        combined.append(part->first);
-        if(part->second) { combined.push_back(' '); }
+        combined.append(text);
+        if(space) { combined.push_back(' '); }
       }
-    combined += aggregate.text;
     aggregate.text = std::move(combined);
     prefixes.clear();
   }
@@ -2012,6 +2086,7 @@ namespace pdflib
       }
 
     constexpr double distance_limit = 0.5;
+    constexpr double translation_slack = 0.07;
     constexpr std::size_t candidate_limit = 8;
     using bucket_key = std::tuple<std::string_view, std::string_view, int, double, double>;
     std::map<bucket_key, std::vector<std::size_t>> index;
@@ -2080,7 +2155,6 @@ namespace pdflib
             {
               return false;
             }
-          constexpr double translation_slack = 0.07;
           for(std::size_t k = 0; k < length; ++k)
             {
               const auto& lhs = glyph(span.begin + k);
@@ -2101,6 +2175,46 @@ namespace pdflib
           {
             for(std::size_t i = span.begin; i < span.end; ++i) { glyph(i).active = false; }
           }
+      }
+
+    // A producer can move back over the glyphs it has just drawn on a line,
+    // paint them again and continue with new text, e.g. LaTeX around a
+    // cross-reference number: `[(\(Exercise)-396.4(32)]TJ 18.684 0 TD [(32\)) ...]TJ`.
+    // Remove the repaint only if it repeats every glyph from the earlier copy
+    // up to itself, in order and under one translation, and that stretch lies
+    // on one line, so a copy of earlier lines keeps its glyphs.
+    for(std::size_t i = 1; i < glyphs.size(); ++i)
+      {
+        if(not glyph(i).active) { continue; }
+        std::size_t repainted = 0;
+        visit_neighbors(glyph(i), [&](std::size_t j) {
+          if(j >= i or i + (i - j) > glyphs.size() or glyphs[j].run != glyphs[i - 1].run)
+            {
+              return false;
+            }
+          const std::size_t length = i - j;
+          const double dx = glyph(i).r_x0 - glyph(j).r_x0;
+          const double dy = glyph(i).r_y0 - glyph(j).r_y0;
+          for(std::size_t k = 0; k < length; ++k)
+            {
+              const auto& lhs = glyph(i + k);
+              const auto& rhs = glyph(j + k);
+              const double offset = corner_distance(lhs, rhs);
+              if(not lhs.active or not rhs.active or rhs.omit_from_text_runs or
+                 lhs.text != rhs.text or lhs.font_name != rhs.font_name or
+                 normalization_source(lhs) != normalization_source(rhs) or
+                 lhs.rendering_mode != rhs.rendering_mode or
+                 not same_paint_context(lhs, rhs) or clips_differ(lhs, rhs) or
+                 (offset != 0.0 and not overlapping(lhs, rhs, offset)) or
+                 std::hypot(lhs.r_x0 - rhs.r_x0 - dx, lhs.r_y0 - rhs.r_y0 - dy) > translation_slack)
+                {
+                  return false;
+                }
+            }
+          repainted = length;
+          return true;
+        });
+        for(std::size_t k = 0; k < repainted; ++k) { glyph(i + k).active = false; }
       }
 
     auto has_offset_pattern = [&](const auto& first, const auto& second) {
