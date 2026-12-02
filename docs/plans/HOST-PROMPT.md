@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L101**, next question **Q27**.
+   its date, reasoning, and source. Continue the numbering: next decision **L109**, next question **Q27**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -158,12 +158,14 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to **4d are approved**, except **4d.S** (the structure tree in `DocumentInfo`), which waits for the user's
-**Q18** and gets its own review (L89, L96, L98). CI exit parts pending Q16. The user's go for 4e is **L92** ("try to
-move on with 4e unless it needs new decisions"). Next numbers: decision **L101**, question **Q27**, backlog **B47**.
+Steps 0 to **4e are approved** (L108), except **4d.S** (the structure tree in `DocumentInfo`), which waits for the
+user's **Q18** and gets its own review (L89, L96, L98). CI exit parts pending Q16. 4e's decisions L99–L108 move to
+4f: the legacy Python `PdfEditor` and compat-module rebase, encryption and passwords, PDF-syntax and JSON-spec edits,
+images/TOC, a view's `images`, F5 (L99 Q23/Q24, L104, L105). Next numbers: decision **L109**, question **Q27**,
+backlog **B47**.
 
-**Now:** step 4e. Scoping `review/step4e-scoping.md`; user decisions L99 (Q22–Q26), host decisions L100; sub-steps 4e.1–4e.4, one review after 4e.4; stop at any user decision.
-Ask Q18 when the user is back if they want to answer it.
+**Now:** ask the user for the go for **4f** (plan §14 "4f", read with L99), and Q18 if they want to answer it. With
+the go: read-only scoping first; stop at any user decision.
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
 need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
