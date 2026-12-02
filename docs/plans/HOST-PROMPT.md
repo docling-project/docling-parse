@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L99**, next question **Q22**.
+   its date, reasoning, and source. Continue the numbering: next decision **L101**, next question **Q27**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -160,9 +160,9 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 Steps 0 to **4d are approved**, except **4d.S** (the structure tree in `DocumentInfo`), which waits for the user's
 **Q18** and gets its own review (L89, L96, L98). CI exit parts pending Q16. The user's go for 4e is **L92** ("try to
-move on with 4e unless it needs new decisions"). Next numbers: decision **L99**, question **Q22**, backlog **B43**.
+move on with 4e unless it needs new decisions"). Next numbers: decision **L101**, question **Q27**, backlog **B44**.
 
-**Now:** step 4e (plan §14 "4e"), read-only scoping first (as `review/step4d-scoping.md`); stop at any user decision.
+**Now:** step 4e. Scoping `review/step4e-scoping.md`; user decisions L99 (Q22–Q26), host decisions L100; sub-steps 4e.1–4e.4, one review after 4e.4; stop at any user decision.
 Ask Q18 when the user is back if they want to answer it.
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
