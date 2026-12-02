@@ -512,6 +512,59 @@ DPDF_API dpdf_status dpdf_editor_trailer(const dpdf_editor_t* editor, int32_t de
 DPDF_API dpdf_status dpdf_editor_root_object(const dpdf_editor_t* editor, int32_t depth, char** json,
                                              dpdf_error_t** err);
 DPDF_API void dpdf_text_release(char* text);
+
+/* Page edits (4e.2; spec §11): today's Python PdfEditor names. Page numbers are 1-based and resolved at
+ * the call; one outside 1 … page_count (insertion: 1 … page_count + 1, which appends) is
+ * DPDF_ERR_INVALID_ARGUMENT. What the engine refuses is DPDF_ERR_INVALID_EDIT; a read_only editor
+ * refuses every edit. A refused edit leaves the written bytes and the page count unchanged. */
+DPDF_API dpdf_status dpdf_editor_remove_page(dpdf_editor_t* editor, int32_t page_no, bool clean,
+                                             bool detach_references, dpdf_error_t** err);
+/* to_page_no: the page's position afterwards. */
+DPDF_API dpdf_status dpdf_editor_move_page(dpdf_editor_t* editor, int32_t page_no, int32_t to_page_no,
+                                           dpdf_error_t** err);
+/* Clockwise, a multiple of 90: rotate_page adds to the page's rotation, set_page_rotation sets it. */
+DPDF_API dpdf_status dpdf_editor_rotate_page(dpdf_editor_t* editor, int32_t page_no, int32_t angle,
+                                             dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_set_page_rotation(dpdf_editor_t* editor, int32_t page_no, int32_t angle,
+                                                   dpdf_error_t** err);
+/* box: "media", "crop", "bleed", "trim" or "art". */
+DPDF_API dpdf_status dpdf_editor_set_page_box(dpdf_editor_t* editor, int32_t page_no, const char* box,
+                                              double left, double bottom, double right, double top,
+                                              dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_scale_page(dpdf_editor_t* editor, int32_t page_no, double sx, double sy,
+                                            dpdf_error_t** err);
+/* Scales the page so that its media box gets this size in points. */
+DPDF_API dpdf_status dpdf_editor_scale_page_to(dpdf_editor_t* editor, int32_t page_no, double width,
+                                               double height, dpdf_error_t** err);
+/* ctm: a b c d e f, applied to the content and annotations (the boxes stay). */
+DPDF_API dpdf_status dpdf_editor_transform_page(dpdf_editor_t* editor, int32_t page_no, const double ctm[6],
+                                                dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_transfer_page_rotation_to_content(dpdf_editor_t* editor, int32_t page_no,
+                                                                   dpdf_error_t** err);
+/* The copy goes before before_page_no; *new_page_no is its number. */
+DPDF_API dpdf_status dpdf_editor_duplicate_page(dpdf_editor_t* editor, int32_t page_no, int32_t before_page_no,
+                                                int32_t* new_page_no, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_t before_page_no, double width,
+                                                   double height, int32_t* new_page_no, dpdf_error_t** err);
+/* text: UTF-8, Latin text in one of the 14 standard fonts; baseline at (x, y); r, g, b in 0 … 1. */
+DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
+                                           double y, double size, const char* font, double r, double g,
+                                           double b, dpdf_error_t** err);
+/* Copies pages of `source` (its own password) before before_page_no: page_nos_or_null (1-based in the
+ * source, repeats allowed; NULL: every page, count ignored; count 0: nothing). import_outline: the
+ * source's bookmarks to a copied page; outline_item_or_null: a new top-level bookmark above them. */
+DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source_t* source,
+                                        const int32_t* page_nos_or_null, size_t count, int32_t before_page_no,
+                                        bool import_outline, const char* outline_item_or_null,
+                                        dpdf_error_t** err);
+/* Draws page source_page_no of `source` on page page_no as vector content, over or under it: fitted
+ * (fit), or placed with ctm_or_null (a b c d e f; NULL: identity; not with fit). crop: clipped to the
+ * source page's crop box; expand: the media box grows to hold it. */
+DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no, const dpdf_source_t* source,
+                                              int32_t source_page_no, bool over, bool fit,
+                                              const double* ctm_or_null, bool crop, bool expand,
+                                              dpdf_error_t** err);
+
 DPDF_API void dpdf_editor_retain(dpdf_editor_t* editor);
 DPDF_API void dpdf_editor_release(dpdf_editor_t* editor);
 
