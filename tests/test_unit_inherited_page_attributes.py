@@ -1,17 +1,19 @@
 #!/usr/bin/env python
-"""A page reads /Rotate and /CropBox from the page tree when it does not set them.
+"""A page reads /Rotate, /CropBox, /MediaBox and /Resources from the page tree.
 
-/MediaBox, /CropBox, /Resources and /Rotate are inheritable (ISO 32000-1,
-7.7.3.4 and Table 30): a page that does not set one takes the value of its
-nearest ancestor in the page tree. A page that inherits /Rotate or /CropBox
-must therefore come out exactly like its twin that sets the same value on the
-page itself: the same page size, the same cells and the same rendered image.
-/BleedBox, /TrimBox and /ArtBox are not inheritable and stay page-only.
+These four entries are inheritable (ISO 32000-1, 7.7.3.4 and Table 30): a page
+that does not set one takes the value of its nearest ancestor in the page tree.
+A page that inherits a value must therefore come out exactly like its twin that
+sets the same value on the page itself: the same page size, the same cells, the
+same rendered image, outline destination and structure box. /BleedBox, /TrimBox
+and /ArtBox are not inheritable and stay page-only.
 
-The cells of a document with more pages came out right before: each page is
-copied into a one-page document before decoding, and that copy carries the
-inherited values on the page. A one-page document is decoded as it is, and the
-outline reads its page frames from the document as it is, whatever its length.
+Where the page tree is read as written, an inherited value used to be missed:
+one-page documents in the parsers, every page in PdfEditor, and outline and
+structure frames read before any page was decoded. The parsers decode a page of
+a longer document from a one-page copy, and qpdf makes that copy by first
+moving every inherited value onto the pages of the source document itself. So
+once one page of such a document is decoded, the whole document reads right.
 """
 
 from io import BytesIO
@@ -19,6 +21,7 @@ from io import BytesIO
 import pytest
 from docling_core.types.doc.page import SegmentedPdfPage
 
+from docling_parse.pdf_editor import PdfEditor, PdfExtractionMode
 from docling_parse.pdf_parser import DoclingPdfParser
 from tests.pdf_builder import build_pdf, content_stream, parse_page, render_page
 
@@ -29,6 +32,7 @@ CONTENT = (
     "BT /F1 12 Tf 150 200 Td (MIDDLE) Tj ET\n"
     "BT /F1 12 Tf 200 60 Td (OMEGA) Tj ET\n"
 )
+LAYOUT_BBOX = "[35 335 90 355]"
 
 Layout = tuple[tuple[float, float], dict[str, tuple[float, ...]]]
 
@@ -39,50 +43,83 @@ def _pdf(
     parent: str = "",
     grandparent: str | None = None,
     pages: int = 1,
+    media: str = "page",
+    fonts: dict[str, str] | None = None,
     outline: bool = False,
+    tagged: bool = False,
 ) -> bytes:
     """`pages` identical pages under one /Pages node.
 
     `page` goes on every page, `parent` on the /Pages node that holds them, and
-    `grandparent`, when given, on a root /Pages node above that one. With
-    `outline`, one bookmark points at a position on the first page.
+    `grandparent`, when given, on a root /Pages node above that one. `media`
+    names the level that carries the /MediaBox, and `fonts` maps a level to the
+    /BaseFont of the /F1 in that level's /Resources. With `outline`, one
+    bookmark points at a position on the first page; with `tagged`, one
+    structure element carries a Layout /BBox on the first page.
     """
-    root = 2
-    holder = 3 if grandparent is not None else root
-    font = holder + 1
-    content = font + 1
-    kids = list(range(content + 1, content + 1 + pages))
+    fonts = {"page": "Helvetica"} if fonts is None else fonts
+    objects: list[str | bytes | None] = []
+
+    def reserve() -> int:
+        objects.append(None)
+        return len(objects)
+
+    def add(body: str | bytes) -> int:
+        objects.append(body)
+        return len(objects)
+
+    catalog = reserve()
+    root = reserve()
+    holder = reserve() if grandparent is not None else root
+    content = add(content_stream(CONTENT))
+    entries = {"page": page, "parent": parent, "grandparent": grandparent or ""}
+    entries[media] += f" /MediaBox {MEDIA_BOX}"
+    for level, base_font in fonts.items():
+        font = add(f"<< /Type /Font /Subtype /Type1 /BaseFont /{base_font} >>")
+        entries[level] += f" /Resources << /Font << /F1 {font} 0 R >> >>"
+    kids = [reserve() for _ in range(pages)]
     kids_array = " ".join(f"{kid} 0 R" for kid in kids)
 
-    outlines = content + 1 + pages
-    catalog_outline = f" /Outlines {outlines} 0 R" if outline else ""
-
-    objects: list[str | bytes] = [f"<< /Type /Catalog /Pages 2 0 R{catalog_outline} >>"]
-    if grandparent is not None:
-        objects.append(f"<< /Type /Pages /Kids [3 0 R] /Count {pages} {grandparent} >>")
-        objects.append(
-            f"<< /Type /Pages /Parent 2 0 R /Kids [{kids_array}] /Count {pages} {parent} >>"
-        )
-    else:
-        objects.append(
-            f"<< /Type /Pages /Kids [{kids_array}] /Count {pages} {parent} >>"
-        )
-    objects.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    objects.append(content_stream(CONTENT))
-    for _ in kids:
-        objects.append(
-            f"<< /Type /Page /Parent {holder} 0 R /MediaBox {MEDIA_BOX} {page} "
-            f"/Resources << /Font << /F1 {font} 0 R >> >> /Contents {content} 0 R >>"
-        )
+    catalog_extra = ""
     if outline:
-        item = outlines + 1
-        objects.append(
-            f"<< /Type /Outlines /First {item} 0 R /Last {item} 0 R /Count 1 >>"
-        )
-        objects.append(
+        outlines = reserve()
+        item = add(
             f"<< /Title (ALPHA) /Parent {outlines} 0 R /Dest [{kids[0]} 0 R /XYZ 40 352 0] >>"
         )
-    return build_pdf(objects)
+        objects[outlines - 1] = (
+            f"<< /Type /Outlines /First {item} 0 R /Last {item} 0 R /Count 1 >>"
+        )
+        catalog_extra += f" /Outlines {outlines} 0 R"
+    if tagged:
+        tree = reserve()
+        element = add(
+            f"<< /Type /StructElem /S /P /P {tree} 0 R /Pg {kids[0]} 0 R /K [0] "
+            f"/A << /O /Layout /BBox {LAYOUT_BBOX} >> >>"
+        )
+        objects[tree - 1] = f"<< /Type /StructTreeRoot /K [{element} 0 R] >>"
+        catalog_extra += f" /MarkInfo << /Marked true >> /StructTreeRoot {tree} 0 R"
+
+    objects[catalog - 1] = f"<< /Type /Catalog /Pages {root} 0 R{catalog_extra} >>"
+    if grandparent is not None:
+        objects[root - 1] = (
+            f"<< /Type /Pages /Kids [{holder} 0 R] /Count {pages} {entries['grandparent']} >>"
+        )
+        objects[holder - 1] = (
+            f"<< /Type /Pages /Parent {root} 0 R /Kids [{kids_array}] "
+            f"/Count {pages} {entries['parent']} >>"
+        )
+    else:
+        objects[root - 1] = (
+            f"<< /Type /Pages /Kids [{kids_array}] /Count {pages} {entries['parent']} >>"
+        )
+    for kid in kids:
+        objects[kid - 1] = (
+            f"<< /Type /Page /Parent {holder} 0 R {entries['page']} "
+            f"/Contents {content} 0 R >>"
+        )
+    filled = [obj for obj in objects if obj is not None]
+    assert len(filled) == len(objects)
+    return build_pdf(filled)
 
 
 def _layout(page: SegmentedPdfPage) -> Layout:
@@ -105,6 +142,15 @@ def _rendered(pdf_bytes: bytes) -> tuple[Layout, tuple[int, int]]:
     result = render_page(pdf_bytes, scale=1.0)
     image = result.get_image()
     return _layout(result.get_page()), (image.width, image.height)
+
+
+def _edited(pdf_bytes: bytes, page_no: int) -> tuple[tuple[int, int], str]:
+    with PdfEditor(source=BytesIO(pdf_bytes)) as editor:
+        image = editor.render_page(page_no=page_no, scale=1.0)
+        text = editor.extract_text(
+            page_no=page_no, extraction_mode=PdfExtractionMode.LAYOUT
+        )
+    return (image.width, image.height), text
 
 
 @pytest.mark.parametrize("angle", [90, 180, 270, -90])
@@ -184,6 +230,52 @@ def test_two_page_documents_read_inherited_attributes(attributes):
         assert inherited == own
 
 
+@pytest.mark.parametrize("pages", [1, 2])
+@pytest.mark.parametrize("level", ["parent", "grandparent"])
+def test_an_inherited_media_box_reads_like_the_page_s_own(level, pages):
+    for page_no in range(1, pages + 1):
+        inherited = _parsed(_pdf(grandparent="", media=level, pages=pages), page_no)
+        own = _parsed(_pdf(grandparent="", pages=pages), page_no)
+
+        assert inherited == own
+        assert inherited[0] == (300.0, 400.0)
+
+
+@pytest.mark.parametrize("level", ["parent", "grandparent"])
+def test_inherited_resources_read_like_the_page_s_own(level):
+    inherited = _parsed(_pdf(grandparent="", fonts={level: "Helvetica"}))
+    own = _parsed(_pdf(grandparent=""))
+
+    assert inherited == own
+    assert set(inherited[1]) == {"ALPHA", "MIDDLE", "OMEGA"}
+
+
+def test_the_page_s_own_resources_win_over_inherited_ones():
+    overridden = _parsed(_pdf(fonts={"page": "Helvetica", "parent": "Courier"}))
+    plain = _parsed(_pdf())
+
+    assert overridden == plain
+
+
+def test_the_nearest_ancestor_s_resources_win():
+    inherited = _parsed(
+        _pdf(grandparent="", fonts={"parent": "Helvetica", "grandparent": "Courier"})
+    )
+    own = _parsed(_pdf(grandparent=""))
+
+    assert inherited == own
+
+
+def test_two_page_documents_read_inherited_resources():
+    for page_no in (1, 2):
+        inherited = _parsed(
+            _pdf(grandparent="", fonts={"grandparent": "Helvetica"}, pages=2), page_no
+        )
+        own = _parsed(_pdf(grandparent="", pages=2), page_no)
+
+        assert inherited == own
+
+
 @pytest.mark.parametrize(
     "attributes, image_size",
     [("/Rotate 90", (400, 300)), (f"/CropBox {CROP_BOX}", (240, 350))],
@@ -194,6 +286,33 @@ def test_threaded_render_follows_inherited_attributes(attributes, image_size):
 
     assert inherited == own
     assert inherited_image == own_image == image_size
+
+
+@pytest.mark.parametrize("pages", [1, 2])
+@pytest.mark.parametrize(
+    "attributes, image_size",
+    [("/Rotate 90", (400, 300)), (f"/CropBox {CROP_BOX}", (240, 350))],
+)
+def test_editor_follows_inherited_attributes(attributes, image_size, pages):
+    for page_no in range(1, pages + 1):
+        inherited = _edited(_pdf(parent=attributes, pages=pages), page_no)
+        own = _edited(_pdf(page=attributes, pages=pages), page_no)
+
+        assert inherited == own
+        assert inherited[0] == image_size
+
+
+@pytest.mark.parametrize("pages", [1, 2])
+def test_editor_reads_inherited_resources(pages):
+    for page_no in range(1, pages + 1):
+        inherited = _edited(
+            _pdf(grandparent="", fonts={"grandparent": "Helvetica"}, pages=pages),
+            page_no,
+        )
+        own = _edited(_pdf(grandparent="", pages=pages), page_no)
+
+        assert inherited == own
+        assert "ALPHA" in inherited[1]
 
 
 def _first_destination(pdf_bytes: bytes) -> dict:
@@ -217,3 +336,26 @@ def test_outline_destinations_follow_inherited_attributes(pages):
 
     assert inherited == own
     assert inherited["page_size"] == {"width": 350.0, "height": 240.0}
+
+
+def _structure_bbox(pdf_bytes: bytes) -> tuple[float, float, float, float]:
+    parser = DoclingPdfParser(loglevel="fatal")
+    doc = parser.load(BytesIO(pdf_bytes))
+    try:
+        structure = doc.get_structure()
+        assert structure is not None
+        (element,) = [e for e in structure.iter_elements() if e.type == "/P"]
+        assert element.bbox is not None
+        bbox = element.bbox
+        return (bbox.l, bbox.b, bbox.r, bbox.t)
+    finally:
+        doc.unload()
+
+
+@pytest.mark.parametrize("pages", [1, 2])
+def test_structure_boxes_follow_inherited_attributes(pages):
+    attributes = f"/CropBox {CROP_BOX} /Rotate 90"
+    inherited = _structure_bbox(_pdf(parent=attributes, pages=pages, tagged=True))
+    own = _structure_bbox(_pdf(page=attributes, pages=pages, tagged=True))
+
+    assert inherited == own

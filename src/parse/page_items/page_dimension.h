@@ -377,8 +377,8 @@ namespace pdflib
 
     QPDFObjectHandle cropbox_obj = qpdf_page_helper.getAttribute("/CropBox", false);
 
-    // the bleed-, trim- and art-box are not inheritable (Table 30)
     bool has_cropbox = (not cropbox_obj.isNull());
+    // the bleed-, trim- and art-box are not inheritable (Table 30)
     bool has_bleedbox = qpdf_page.hasKey("/BleedBox");
     bool has_trimbox = qpdf_page.hasKey("/TrimBox");
     bool has_artbox = qpdf_page.hasKey("/ArtBox");
