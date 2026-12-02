@@ -3038,7 +3038,11 @@ DPDF_API dpdf_status dpdf_editor_get_fields(const dpdf_editor_t* editor, char** 
     auto fields = editor_call([&] { return ed.engine.form(); }, true).at("fields");
     one_based_pages(fields, "pages");
     nlohmann::json by_name = nlohmann::json::object(); // Python's get_fields: by fully qualified name
-    for(auto& field : fields) { by_name[field.at("name").get<std::string>()] = std::move(field); }
+    for(auto& field : fields)
+    {
+      const auto name = field.at("name").get<std::string>(); // before the move: C++17 evaluates the right side first
+      by_name[name] = std::move(field);
+    }
     *json = json_text(by_name);
     return DPDF_OK;
   });
