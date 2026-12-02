@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L97**, next question **Q22**.
+   its date, reasoning, and source. Continue the numbering: next decision **L98**, next question **Q22**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -162,9 +162,9 @@ Steps 0 to **4c are approved**; **4d.1–4d.4 are implemented** (L91, L93–L95;
 conformance rows in all four languages, corpus parity 0 mismatches). The user's go for 4e is **L92** ("try to move on
 with 4e unless it needs new decisions"). 4d's Codex review (`review/step4d-external-review-codex.md`) is **REQUEST
 CHANGES**, one finding, validated LEGITIMATE (`review/step4d-external-review-validation.md`): a failing
-`DocumentInfo` section gives a successful, silently incomplete snapshot. **The fix-up waits for the user's Q21**
-(ledger "Open questions"). Also open: **Q18** (structure tree shape; slice 4d.S after the answer, its own review, L89,
-L96). Next numbers: decision **L97**, question **Q22**, backlog **B43**.
+`DocumentInfo` section gives a successful, silently incomplete snapshot. **Q21 answered (L97: fail the whole call); the fix-up is
+running.** Also open: **Q18** (structure tree shape; slice 4d.S after the answer, its own review, L89,
+L96). Next numbers: decision **L98**, question **Q22**, backlog **B43**.
 
 **First thing to do:** ask the user Q21 (and Q18 if they want to answer it), record the answers, have the validator
 apply the fix (the validation lists the tests and the bite), run one read-only Codex check of the fix-up, record 4d
