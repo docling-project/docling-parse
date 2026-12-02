@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-// docling_pdf._native (plan §9.3, steps 3c, 4a.3 and 4d.3): nanobind over the C++ SDK
+// docling_pdf._native (plan §9.3, steps 3c, 4a.3, 4d.3 and 4e.3): nanobind over the C++ SDK
 // (include/docling_pdf.hpp) only, 1:1 under the spec names. No core header.
 //
 // - Columns and image pixels are read-only memoryviews whose owner capsule holds
 //   an SDK column, which retains its table or image (plan §3 rule 2).
 // - The GIL is released around native work (create, load, run, next, cancel, render,
-//   source reads, page_count(source), close and destruction of Parser and Run), but
+//   source reads, page_count(source), every PdfEditor call and page-view read, close and
+//   destruction of Parser, Run and PdfEditor), but
 //   not while Python is finalizing. A render copies its page and config first: one page
 //   may be rendered from several threads (spec §1.4, 4c.1), and the binding keeps no
 //   state of its own on a page.
@@ -15,6 +16,9 @@
 //   freeing under it, and a load cannot overlap a run's next(). Run's
 //   cancel() and cancel_document() do not take it, and close() cancels first, so a
 //   blocked next() returns (scoping §3.5).
+// - A PdfEditor has its own call mutex the same way (4e.3, scoping §10 risk 6): close()
+//   waits for an edit or page() running on another thread. A page view copies its
+//   handle under the GIL and reads without it; the C layer serializes it with its editor.
 // - Log records are delivered late (L60 A3, scoping §3.1): the library's callback
 //   only queues them behind a leaf mutex and never touches the GIL; they reach the
 //   Python callable on the calling thread when a call that released the GIL returns,
