@@ -1598,8 +1598,9 @@ static size_t file_bytes(const row_t* r, uint8_t* buffer, size_t capacity)
 }
 
 /* Scoping §3.6 (a): after a refused edit, the written bytes and the page count equal those of a second
-   editor opened with the row's options and edits, without the refused one (writes are deterministic). */
-static void expect_unchanged(const row_t* r, dpdf_editor_t* editor)
+   editor opened with the row's options and edits, without the refused one (writes are deterministic), and
+   `held`, a view taken before the edit (NULL without pages), is not stale: the generation is unchanged. */
+static void expect_unchanged(const row_t* r, dpdf_editor_t* editor, const dpdf_page_view_t* held)
 {
     dpdf_error_t* err = NULL;
     dpdf_source_t *source = NULL, *got = NULL, *want = NULL;
@@ -1616,6 +1617,10 @@ static void expect_unchanged(const row_t* r, dpdf_editor_t* editor)
         ok(r, dpdf_editor_page_count(fresh, &cb, &err), &err, "page_count") &&
         (na != nb || memcmp(a, b, na) != 0 || ca != cb)) {
         row_fail(r, "a refused edit changed the document");
+    }
+    if (held && dpdf_page_view_page_no(held, &ca, &err) != DPDF_OK) {
+        dpdf_error_release(err);
+        row_fail(r, "a refused edit made a view stale");
     }
     dpdf_source_release(want);
     dpdf_source_release(got);
@@ -1718,6 +1723,7 @@ static int editor_row(const row_t* r)
         edit_t e;
         int i;
         int32_t page_no = 0;
+        dpdf_page_view_t* held = NULL;
         memset(&e, 0, sizeof e);
         for (i = 0; i < r->nargs; ++i) {
             snprintf(e.tok[i], EDIT_TOKEN_LEN, "%s", r->args[i]);
@@ -1725,7 +1731,13 @@ static int editor_row(const row_t* r)
         }
         e.n = r->nargs;
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
-            dpdf_status s = apply_edit(editor, &e, &page_no, &err);
+            const bool unchanged = r->nexp > 2 && strcmp(r->exp[2], "unchanged") == 0;
+            int32_t count = 0;
+            dpdf_status s;
+            if (unchanged && ok(r, dpdf_editor_page_count(editor, &count, &err), &err, "page_count") && count > 0) {
+                ok(r, dpdf_editor_get_page(editor, 1, &held, &err), &err, "get_page");
+            }
+            s = apply_edit(editor, &e, &page_no, &err);
             if (s == DPDF_ERR_INTERNAL && err == NULL) {
                 row_fail(r, "unknown edit");
             }
@@ -1733,12 +1745,13 @@ static int editor_row(const row_t* r)
             if (ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified")) {
                 expect_near(r, modified ? 1 : 0, r->expn[1], 0);
             }
-            if (r->nexp > 2 && strcmp(r->exp[2], "unchanged") == 0) {
-                expect_unchanged(r, editor);
+            if (unchanged) {
+                expect_unchanged(r, editor, held);
             } else if (r->nexp > 2) {
                 expect_near(r, page_no, r->expn[2], 0);
             }
         }
+        dpdf_page_view_release(held);
     } else if (strcmp(v, "read") == 0) {
         const char* what = r->args[0];
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
