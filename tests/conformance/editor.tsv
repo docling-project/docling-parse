@@ -169,7 +169,7 @@ pages.pdf	output	do=append:slice.pdf:-:1:-:none to_bytes	5 0 rewritten	-
 -	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 0 page	6	-
 -	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 1 page	7	-
 -	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 1 level	1	-
-# overlay_page: p file source_page over fit crop expand [ctm] (F3)
+# overlay_page: p file source_page over fit crop expand [ctm] (F3); 4e.2c: file and source_page name a view
 slice.pdf	rows	do=overlay_page:1:pages.pdf:1:1:0:0:0 1 word	3	-
 slice.pdf	page_text	do=overlay_page:1:pages.pdf:1:1:0:0:0 1 plain	Hello world\nP1	-
 slice.pdf	page_text	do=overlay_page:1:pages.pdf:1:0:0:0:0 1 plain	P1\nHello world	-
@@ -181,7 +181,8 @@ slice.pdf	page_text	do=overlay_page:1:content.pdf:2:1:0:1:0 1 plain	Hello world\
 # the edit verb: status, is_modified, then unchanged (a refused edit: the written bytes and the page count
 # equal a second editor's without it; scoping 3.6 (a)) or the returned page number. Page numbers outside the
 # document are invalid_argument (checked first, as Python's IndexError); what the engine refuses is
-# invalid_edit. is_modified turns 1 on a refused draw_text and overlay_page (B43, documented, not fixed).
+# invalid_edit. is_modified turns 1 on a refused draw_text (B43, documented, not fixed). 4e.2c: overlay_page's
+# source page past the last is refused by get_page on the source editor, before the edit.
 pages.pdf	edit	remove_page 1 0 1	ok 1	-
 pages.pdf	edit	remove_page 6 0 1	invalid_argument 0 unchanged	-
 pages.pdf	edit	remove_page 0 0 1	invalid_argument 0 unchanged	-
@@ -215,7 +216,7 @@ pages.pdf	edit	append not_a_pdf.bin - 1 -	damaged 0 unchanged	-
 pages.pdf	edit	append encrypted.pdf - 1 -	password 0 unchanged	-
 pages.pdf	edit	read_only=1 append slice.pdf - 1 -	invalid_edit 0 unchanged	-
 slice.pdf	edit	overlay_page 1 pages.pdf 1 1 1 0 0	ok 1	-
-slice.pdf	edit	overlay_page 1 pages.pdf 6 1 0 0 0	invalid_edit 1 unchanged	-
+slice.pdf	edit	overlay_page 1 pages.pdf 6 1 0 0 0	invalid_argument 0 unchanged	-
 slice.pdf	edit	overlay_page 1 pages.pdf 0 1 0 0 0	invalid_argument 0 unchanged	-
 slice.pdf	edit	overlay_page 3 pages.pdf 1 1 0 0 0	invalid_argument 0 unchanged	-
 slice.pdf	edit	overlay_page 1 pages.pdf 1 1 1 0 0 1 0 0 1 0 0	invalid_argument 0 unchanged	-
@@ -350,3 +351,33 @@ docinfo.pdf	edit	add_js var_x -	ok 1	-
 docinfo.pdf	edit	read_only=1 remove_javascript	invalid_edit 0 unchanged	-
 editor.pdf	edit	read_only=1 remove_annotations	invalid_edit 0 unchanged	-
 editor.pdf	edit	read_only=1 update_form_field_values 0 name New	invalid_edit 0 unchanged	-
+# 4e.2c: get_pages_showing_field (the views read after the editor is released)
+editor.pdf	read	get_pages_showing_field name	1 2	-
+editor.pdf	read	get_pages_showing_field agree	1	-
+editor.pdf	read	do=remove_page:1:0:1 get_pages_showing_field name	1	-
+editor.pdf	read	get_pages_showing_field nosuch	invalid_argument	-
+slice.pdf	read	get_pages_showing_field name	invalid_argument	-
+# insert_page file source_page before ("-": add_page); file self: this editor, !file: a stale view
+pages.pdf	text	do=insert_page:slice.pdf:1:1 1 word 0	Hello	-
+pages.pdf	text	do=insert_page:slice.pdf:1:1 2 word 0	P1	-
+pages.pdf	geometry	do=insert_page:slice.pdf:2:- 6 rotation	90	0
+pages.pdf	text	do=insert_page:self:3:1 1 word 0	P3	-
+pages.pdf	text	do=insert_page:self:3:1 4 word 0	P3	-
+pages.pdf	geometry	do=rotate_page:1:90 do=insert_page:self:1:- 6 rotation	90	0
+pages.pdf	edit	insert_page slice.pdf 1 1	ok 1 1	-
+pages.pdf	edit	insert_page slice.pdf 1 -	ok 1 6	-
+pages.pdf	edit	insert_page slice.pdf 2 6	ok 1 6	-
+pages.pdf	edit	insert_page self 2 1	ok 1 1	-
+pages.pdf	edit	insert_page slice.pdf 3 1	invalid_argument 0 unchanged	-
+pages.pdf	edit	insert_page slice.pdf 1 7	invalid_argument 0 unchanged	-
+pages.pdf	edit	insert_page slice.pdf 1 0	invalid_argument 0 unchanged	-
+pages.pdf	edit	insert_page !slice.pdf 1 1	stale_handle 0 unchanged	-
+pages.pdf	edit	insert_page !slice.pdf 1 -	stale_handle 0 unchanged	-
+pages.pdf	edit	read_only=1 insert_page slice.pdf 1 -	invalid_edit 0 unchanged	-
+# overlay_page with a view of this editor, and with a stale view
+slice.pdf	page_text	do=overlay_page:1:self:2:1:0:0:0 1 plain	Hello world\nRotated	-
+slice.pdf	edit	overlay_page 1 !pages.pdf 1 1 0 0 0	stale_handle 0 unchanged	-
+slice.pdf	edit	overlay_page 1 self 2 1 0 0 0	ok 1	-
+# the views duplicate_page, insert_blank_page and insert_page return are current (their page_no reads)
+pages.pdf	edit	duplicate_page 2 3	ok 1 3	-
+pages.pdf	edit	insert_blank_page - 10 10	ok 1 6	-

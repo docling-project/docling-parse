@@ -415,6 +415,16 @@ namespace
       return t;
     };
     const auto bytes = [](const std::string& t) { return std::as_bytes(std::span(t.data(), t.size())); };
+    // a source page view (4e.2c), as c_consumer.c source_view: "self", another editor (dropped at once: the view
+    // keeps it), "!file" made stale by a blank page before page 1
+    const auto view = [&](std::size_t file, std::size_t page) {
+      if(e.at(file) == "self") { return ed.get_page(int(a.at(page))); }
+      const bool stale = e[file][0] == '!';
+      dp::PdfEditor other(dp::Source::from_file(conformance_dir + "/" + e[file].substr(stale ? 1 : 0)));
+      auto v = other.get_page(int(a.at(page)));
+      if(stale) { (void)other.insert_blank_page(1, 10, 10); }
+      return v;
+    };
     if(op == "remove_page") { ed.remove_page(p, a.at(2) != 0, a.at(3) != 0); }
     else if(op == "move_page") { ed.move_page(p, int(a.at(2))); }
     else if(op == "rotate_page") { ed.rotate_page(p, int(a.at(2))); }
@@ -424,10 +434,15 @@ namespace
     else if(op == "scale_page_to") { ed.scale_page_to(p, a.at(2), a.at(3)); }
     else if(op == "transform_page") { ed.transform_page(p, {a.at(2), a.at(3), a.at(4), a.at(5), a.at(6), a.at(7)}); }
     else if(op == "transfer_page_rotation_to_content") { ed.transfer_page_rotation_to_content(p); }
-    else if(op == "duplicate_page") { return ed.duplicate_page(p, at(2)); }
+    else if(op == "duplicate_page") { return ed.duplicate_page(p, at(2)).page_no(); }
     else if(op == "insert_blank_page")
       {
-        return ed.insert_blank_page(at(1) ? *at(1) : ed.page_count() + 1, a.at(2), a.at(3));
+        return ed.insert_blank_page(at(1) ? *at(1) : ed.page_count() + 1, a.at(2), a.at(3)).page_no();
+      }
+    else if(op == "insert_page")
+      {
+        const auto page = view(1, 2);
+        return (at(3) ? ed.insert_page(page, *at(3)) : ed.add_page(page)).page_no();
       }
     else if(op == "draw_text")
       {
@@ -447,7 +462,7 @@ namespace
       {
         dp::OverlayOptions o{.over = a.at(4) != 0, .fit = a.at(5) != 0, .crop = a.at(6) != 0, .expand = a.at(7) != 0};
         if(e.size() > 8) { o.ctm = {a.at(8), a.at(9), a.at(10), a.at(11), a.at(12), a.at(13)}; }
-        ed.overlay_page(p, source(2), int(a.at(3)), o);
+        ed.overlay_page(p, view(2, 3), o);
       }
     else if(op == "set_output_options") { ed.set_output_options(a.at(1) != 0, e.at(2), a.at(3) != 0); }
     else if(op == "add_metadata")
@@ -893,6 +908,12 @@ namespace
               const auto data = editor.get_attachment(r.args[1]);
               got.assign(data.begin(), data.end());
             }
+          else if(what == "get_pages_showing_field")
+            {
+              const auto pages = editor.get_pages_showing_field(r.args[1]);
+              editor.close(); // the views keep it
+              for(const auto& page : pages) { got += (got.empty() ? "" : " ") + std::to_string(page.page_no()); }
+            }
           else if(what == "has_form") { got = editor.has_form() ? "1" : "0"; }
           else if(what == "has_xfa") { got = editor.has_xfa() ? "1" : "0"; }
           else { got = editor.has_form_on_page(int(r.argn[1])) ? "1" : "0"; }
@@ -901,7 +922,7 @@ namespace
         else
           {
             call();
-            const bool flag = what.starts_with("has_");
+            const bool flag = what.starts_with("has_") or what == "get_pages_showing_field";
             expect(r, flag ? got == r.exp_raw : got.find(r.exp_raw) != std::string::npos, got);
           }
       }

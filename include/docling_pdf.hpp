@@ -1685,21 +1685,32 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_transfer_page_rotation_to_content(get(), page_no, err); });
     }
-    // Returns the copy's page number. before_page_no: nullopt is after the last page (C's 0, resolved under
-    // the editor's lock).
-    int duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)
+    // Returns a view of the copy. before_page_no: nullopt is after the last page (C's 0, resolved under the
+    // editor's lock).
+    PdfEditorPage duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)
     {
-      std::int32_t n = 0;
-      edit([&](dpdf_error_t** err) {
-        return dpdf_editor_duplicate_page(get(), page_no, absent(before_page_no), &n, err);
+      return new_page([&](dpdf_page_view_t** out, dpdf_error_t** err) {
+        return dpdf_editor_duplicate_page(get(), page_no, absent(before_page_no), out, err);
       });
-      return n;
     }
-    int insert_blank_page(int before_page_no, double width, double height)
+    PdfEditorPage insert_blank_page(int before_page_no, double width, double height)
     {
-      std::int32_t n = 0;
-      edit([&](dpdf_error_t** err) { return dpdf_editor_insert_blank_page(get(), before_page_no, width, height, &n, err); });
-      return n;
+      return new_page([&](dpdf_page_view_t** out, dpdf_error_t** err) {
+        return dpdf_editor_insert_blank_page(get(), before_page_no, width, height, out, err);
+      });
+    }
+    // A copy of a page of this or another editor (a stale view is StaleHandleError); returns a view of it.
+    PdfEditorPage insert_page(const PdfEditorPage& page, int before_page_no = 1)
+    {
+      return new_page([&](dpdf_page_view_t** out, dpdf_error_t** err) {
+        return dpdf_editor_insert_page(get(), page.get(), before_page_no, out, err);
+      });
+    }
+    PdfEditorPage add_page(const PdfEditorPage& page)
+    {
+      return new_page([&](dpdf_page_view_t** out, dpdf_error_t** err) {
+        return dpdf_editor_add_page(get(), page.get(), out, err);
+      });
     }
     // Latin text in one of the 14 standard fonts, baseline at (x, y); color r, g, b in 0 … 1.
     void draw_text(int page_no, const std::string& text, double x, double y, double size = 12,
@@ -1725,11 +1736,11 @@ namespace docling_pdf
       });
     }
 
-    // Draws page source_page_no of `source` on page page_no as vector content.
-    void overlay_page(int page_no, const Source& source, int source_page_no, const OverlayOptions& options = {})
+    // Draws the page of source_page (a view of this or another editor) on page page_no as vector content.
+    void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& options = {})
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_overlay_page(get(), page_no, source.c_handle(), source_page_no, options.over, options.fit,
+        return dpdf_editor_overlay_page(get(), page_no, source_page.get(), options.over, options.fit,
                                         options.ctm ? options.ctm->data() : nullptr, options.crop, options.expand, err);
       });
     }
@@ -1910,6 +1921,19 @@ namespace docling_pdf
       detail::check(dpdf_editor_get_page(get(), page_no, &view, &err), err);
       return PdfEditorPage(view);
     }
+    // Views of the pages showing the field `name` (fully qualified); no such field is InvalidArgumentError.
+    std::vector<PdfEditorPage> get_pages_showing_field(const std::string& name) const
+    {
+      dpdf_page_view_t** views = nullptr;
+      std::size_t count = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_get_pages_showing_field(get(), name.c_str(), &views, &count, &err), err);
+      std::vector<PdfEditorPage> pages;
+      pages.reserve(count);
+      for(std::size_t i = 0; i < count; ++i) { pages.emplace_back(views[i]); } // each view's reference moves
+      dpdf_page_views_release(views, 0); // the array only
+      return pages;
+    }
     // The page number of a view of this editor; a view of another editor is InvalidArgumentError.
     int get_page_no(const PdfEditorPage& page) const
     {
@@ -1940,6 +1964,15 @@ namespace docling_pdf
     {
       dpdf_error_t* err = nullptr;
       detail::check(call(&err), err);
+    }
+
+    template<typename F>
+    PdfEditorPage new_page(F&& call)
+    {
+      dpdf_page_view_t* view = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(call(&view, &err), err);
+      return PdfEditorPage(view);
     }
 
     template<typename F>

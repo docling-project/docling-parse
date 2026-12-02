@@ -2594,6 +2594,20 @@ namespace
         throw;
       }
   }
+
+  // A page view as an edit's source page (Python's page._owner._native and other_generation): the bytes its
+  // editor holds now, STALE_HANDLE once that editor's page list changed, and the page's index in them.
+  std::pair<pdflib::pdf_source, int> view_source(const dpdf_page_view_t* view, const char* what)
+  {
+    const auto& v = require(view, what);
+    return {editor_call([&] { return v.editor->engine.get_source(v.generation); }, true), v.index};
+  }
+
+  // The view of an edit's new page, from the index and generation the engine returned under its lock.
+  void new_view(dpdf_editor_t* editor, docling::docling_editor::page_handle handle, dpdf_page_view_t** out)
+  {
+    *out = new dpdf_page_view(editor, handle.first, handle.second);
+  }
 }
 
 extern "C" {
@@ -2684,27 +2698,62 @@ DPDF_API dpdf_status dpdf_editor_transfer_page_rotation_to_content(dpdf_editor_t
 }
 
 DPDF_API dpdf_status dpdf_editor_duplicate_page(dpdf_editor_t* editor, int32_t page_no, int32_t before_page_no,
-                                                int32_t* new_page_no, dpdf_error_t** err)
+                                                dpdf_page_view_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = nullptr;
     auto& ed = editable(editor);
-    require_out(new_page_no, "new_page_no");
     const int page = page_index(ed, page_no), at = position(ed, before_page_no);
-    *new_page_no = editor_call([&] { return ed.engine.duplicate_page(page, any_generation, at); }).first + 1;
+    new_view(editor, editor_call([&] { return ed.engine.duplicate_page(page, any_generation, at); }), out);
     return DPDF_OK;
   });
 }
 
 DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_t before_page_no, double width,
-                                                   double height, int32_t* new_page_no, dpdf_error_t** err)
+                                                   double height, dpdf_page_view_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = nullptr;
     auto& ed = editable(editor);
-    require_out(new_page_no, "new_page_no");
     const int at = page_index(ed, before_page_no, "before_page_no", true);
-    *new_page_no = editor_call([&] { return ed.engine.insert_blank_page(at, width, height); }).first + 1;
+    new_view(editor, editor_call([&] { return ed.engine.insert_blank_page(at, width, height); }), out);
     return DPDF_OK;
   });
+}
+
+namespace
+{
+  // Python's _insert_page: a copy of the view's page at `at` (negative: after the last, under the lock).
+  dpdf_status copy_page(dpdf_editor_t* editor, const dpdf_page_view_t* page, const int32_t* before_page_no,
+                        dpdf_page_view_t** out, dpdf_error_t** err)
+  {
+    return guarded(err, [&]() {
+      require_out(out, "out");
+      *out = nullptr;
+      auto& ed = editable(editor);
+      require(page, "page");
+      const int at = before_page_no == nullptr ? -1 : page_index(ed, *before_page_no, "before_page_no", true);
+      const auto [source, index] = view_source(page, "page");
+      new_view(editor, editor_call([&] {
+        return ed.engine.append_pages(source, std::vector<int>{index}, at, false, std::nullopt);
+      }), out);
+      return DPDF_OK;
+    });
+  }
+}
+
+DPDF_API dpdf_status dpdf_editor_insert_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
+                                             int32_t before_page_no, dpdf_page_view_t** out, dpdf_error_t** err)
+{
+  return copy_page(editor, page, &before_page_no, out, err);
+}
+
+DPDF_API dpdf_status dpdf_editor_add_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
+                                          dpdf_page_view_t** out, dpdf_error_t** err)
+{
+  return copy_page(editor, page, nullptr, out, err);
 }
 
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
@@ -2746,22 +2795,20 @@ DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source
   });
 }
 
-DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no, const dpdf_source_t* source,
-                                              int32_t source_page_no, bool over, bool fit,
+DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no,
+                                              const dpdf_page_view_t* source_page, bool over, bool fit,
                                               const double* ctm_or_null, bool crop, bool expand, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     auto& ed = editable(editor);
-    const auto other = source_arg(source);
+    require(source_page, "source_page");
     // as Python's overlay_page: a ValueError there
     if(fit and ctm_or_null != nullptr) { fail(DPDF_ERR_INVALID_ARGUMENT, "choose either fit or ctm for overlay placement"); }
-    if(source_page_no < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "source_page_no starts at 1"); }
     const int page = page_index(ed, page_no);
     std::array<double, 6> matrix{1, 0, 0, 1, 0, 0};
     if(ctm_or_null != nullptr) { std::copy(ctm_or_null, ctm_or_null + 6, matrix.begin()); }
-    other_pages_edit(source, {source_page_no}, "source_page_no", [&] {
-      ed.engine.overlay_page(page, any_generation, other, source_page_no - 1, not over, fit, matrix, crop, expand);
-    });
+    const auto [other, other_page] = view_source(source_page, "source_page");
+    editor_call([&] { ed.engine.overlay_page(page, any_generation, other, other_page, not over, fit, matrix, crop, expand); });
     return DPDF_OK;
   });
 }
@@ -3097,6 +3144,38 @@ DPDF_API dpdf_status dpdf_editor_get_page(const dpdf_editor_t* editor, int32_t p
     *out = new dpdf_page_view(const_cast<dpdf_editor_t*>(editor), page_no - 1, generation);
     return DPDF_OK;
   });
+}
+
+DPDF_API dpdf_status dpdf_editor_get_pages_showing_field(const dpdf_editor_t* editor, const char* name,
+                                                         dpdf_page_view_t*** views, size_t* count,
+                                                         dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require(name, "name");
+    require_out(views, "views");
+    require_out(count, "count");
+    *views = nullptr;
+    *count = 0;
+    // the pages and the generation under one lock, as Python's _get_pages_showing_field
+    const auto [pages, generation] = editor_call([&] { return ed.engine.field_pages(name); }, true);
+    if(not pages) { fail(DPDF_ERR_INVALID_ARGUMENT, std::string("the form has no field named '") + name + "'"); }
+    auto list = std::make_unique<dpdf_page_view_t*[]>(pages->size());
+    for(std::size_t i = 0; i < pages->size(); ++i)
+      {
+        list[i] = new dpdf_page_view(const_cast<dpdf_editor_t*>(editor), (*pages)[i], generation);
+      }
+    *count = pages->size();
+    *views = list.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API void dpdf_page_views_release(dpdf_page_view_t** views, size_t count)
+{
+  if(views == nullptr) { return; }
+  for(size_t i = 0; i < count; ++i) { release(views[i]); }
+  delete[] views;
 }
 
 DPDF_API dpdf_status dpdf_editor_get_page_no(const dpdf_editor_t* editor, const dpdf_page_view_t* view,

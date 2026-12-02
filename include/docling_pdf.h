@@ -542,11 +542,18 @@ DPDF_API dpdf_status dpdf_editor_transform_page(dpdf_editor_t* editor, int32_t p
                                                 dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_transfer_page_rotation_to_content(dpdf_editor_t* editor, int32_t page_no,
                                                                    dpdf_error_t** err);
-/* The copy goes before before_page_no (0: after the last page, under the lock); *new_page_no is its number. */
+/* The copy goes before before_page_no (0: after the last page, under the lock); *out is a view of it (4e.2c),
+ * released by dpdf_page_view_release. */
 DPDF_API dpdf_status dpdf_editor_duplicate_page(dpdf_editor_t* editor, int32_t page_no, int32_t before_page_no,
-                                                int32_t* new_page_no, dpdf_error_t** err);
+                                                dpdf_page_view_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_t before_page_no, double width,
-                                                   double height, int32_t* new_page_no, dpdf_error_t** err);
+                                                   double height, dpdf_page_view_t** out, dpdf_error_t** err);
+/* A copy of the view's page (a view of this or another editor; STALE_HANDLE once that editor's page list
+ * changed) before before_page_no, or after the last (add_page, under the lock); *out is a view of the copy. */
+DPDF_API dpdf_status dpdf_editor_insert_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
+                                             int32_t before_page_no, dpdf_page_view_t** out, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
+                                          dpdf_page_view_t** out, dpdf_error_t** err);
 /* text: UTF-8, Latin text in one of the 14 standard fonts; baseline at (x, y); r, g, b in 0 … 1. */
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
                                            double y, double size, const char* font, double r, double g,
@@ -559,11 +566,11 @@ DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source
                                         const int32_t* page_nos_or_null, size_t count, int32_t before_page_no,
                                         bool import_outline, const char* outline_item_or_null,
                                         dpdf_error_t** err);
-/* Draws page source_page_no of `source` on page page_no as vector content, over or under it: fitted
- * (fit), or placed with ctm_or_null (a b c d e f; NULL: identity; not with fit). crop: clipped to the
- * source page's crop box; expand: the media box grows to hold it. */
-DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no, const dpdf_source_t* source,
-                                              int32_t source_page_no, bool over, bool fit,
+/* Draws the page of source_page (a view of this or another editor, as insert_page) on page page_no as vector
+ * content, over or under it: fitted (fit), or placed with ctm_or_null (a b c d e f; NULL: identity; not with
+ * fit). crop: clipped to the source page's crop box; expand: the media box grows to hold it. */
+DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no,
+                                              const dpdf_page_view_t* source_page, bool over, bool fit,
                                               const double* ctm_or_null, bool crop, bool expand,
                                               dpdf_error_t** err);
 
@@ -645,6 +652,13 @@ DPDF_API dpdf_status dpdf_editor_has_form_on_page(const dpdf_editor_t* editor, i
  * read of the view is DPDF_ERR_STALE_HANDLE. */
 DPDF_API dpdf_status dpdf_editor_get_page(const dpdf_editor_t* editor, int32_t page_no, dpdf_page_view_t** out,
                                           dpdf_error_t** err);
+/* Views of the pages showing the field `name` (fully qualified), in page order: an array of *count views owned
+ * by the caller, released with dpdf_page_views_release; no such field is DPDF_ERR_INVALID_ARGUMENT. */
+DPDF_API dpdf_status dpdf_editor_get_pages_showing_field(const dpdf_editor_t* editor, const char* name,
+                                                         dpdf_page_view_t*** views, size_t* count,
+                                                         dpdf_error_t** err);
+/* Releases each view and the array. */
+DPDF_API void dpdf_page_views_release(dpdf_page_view_t** views, size_t count);
 /* The view's page number in `editor`; a view of another editor is DPDF_ERR_INVALID_ARGUMENT. */
 DPDF_API dpdf_status dpdf_editor_get_page_no(const dpdf_editor_t* editor, const dpdf_page_view_t* view,
                                              int32_t* page_no, dpdf_error_t** err);

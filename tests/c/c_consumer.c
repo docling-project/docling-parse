@@ -516,15 +516,48 @@ static const char* edit_text(const edit_t* e, int i, char* buf, size_t size)
     return buf;
 }
 
-/* Applies edit `e` (4e.2); *result: the number an edit returns (duplicate_page's and insert_blank_page's
-   page, the count of update_form_field_values, remove_annotations and remove_javascript, remove_attachment
+/* A source page view (4e.2c): file "self" is page page_no of `ed`, else of another editor on the fixture, released
+   at once (the view keeps it); "!file": that editor's page list then changes (a blank page before page 1), so
+   the view is stale. */
+static dpdf_status source_view(dpdf_editor_t* ed, const char* file, int32_t page_no, dpdf_page_view_t** view,
+                               dpdf_error_t** err)
+{
+    char path[2048];
+    dpdf_source_t* source = NULL;
+    dpdf_editor_t* other = NULL;
+    dpdf_page_view_t* blank = NULL;
+    int stale = file[0] == '!';
+    dpdf_status s;
+    if (strcmp(file, "self") == 0) {
+        return dpdf_editor_get_page(ed, page_no, view, err);
+    }
+    snprintf(path, sizeof path, "%s/%s", conformance_dir, file + stale);
+    s = dpdf_source_from_file(path, NULL, &source, err);
+    if (s == DPDF_OK) {
+        s = dpdf_editor_open(source, false, false, true, &other, err);
+    }
+    if (s == DPDF_OK) {
+        s = dpdf_editor_get_page(other, page_no, view, err);
+    }
+    if (s == DPDF_OK && stale) {
+        s = dpdf_editor_insert_blank_page(other, 1, 10, 10, &blank, err);
+    }
+    dpdf_page_view_release(blank);
+    dpdf_editor_release(other);
+    dpdf_source_release(source);
+    return s;
+}
+
+/* Applies edit `e` (4e.2); *result: the number an edit returns (the page number of the view duplicate_page,
+   insert_blank_page and insert_page return, 4e.2c; the count of update_form_field_values, remove_annotations and remove_javascript, remove_attachment
    1 or 0). "-" is the default: Python's None, before_page_no after the last page (C's 0, L102 D9). The ops:
      remove_page p clean detach_references | move_page p to | rotate_page p angle | set_page_rotation p angle
      set_page_box p box l b r t | scale_page p sx sy | scale_page_to p w h | transform_page p a b c d e f
      transfer_page_rotation_to_content p | duplicate_page p before | insert_blank_page before w h
      draw_text p text x y size font r g b (text: _ is a space, as in every text token)
      append file before import_outline outline_item [page ... | none]: no pages is every page, none is empty
-     overlay_page p file source_page over fit crop expand [a b c d e f]
+     overlay_page p file source_page over fit crop expand [a b c d e f] (4e.2c: file and source_page name a
+       view, source_view) | insert_page file source_page before ("-": add_page)
      set_output_options compress object_streams linearize
    4e.2b: add_metadata key value [key value ...] | set_xmp_metadata packet | set_page_layout name
      set_page_mode name | set_open_destination p | set_page_label first last style prefix start
@@ -540,6 +573,7 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     int32_t p = (int32_t)a[1], end = 0;
     dpdf_status s = DPDF_OK;
     dpdf_source_t* other = NULL;
+    dpdf_page_view_t *view = NULL, *made = NULL;
     const char* texts[MAX_TOKENS];
     char bufs[MAX_TOKENS][EDIT_TOKEN_LEN];
     int i, n = 0;
@@ -551,10 +585,16 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         s = dpdf_editor_page_count(ed, &end, err);
         end += 1;
     }
-    if (s == DPDF_OK && (strcmp(op, "append") == 0 || strcmp(op, "overlay_page") == 0)) {
+    if (s == DPDF_OK && strcmp(op, "append") == 0) {
         char path[2048];
-        snprintf(path, sizeof path, "%s/%s", conformance_dir, e->tok[strcmp(op, "append") == 0 ? 1 : 2]);
+        snprintf(path, sizeof path, "%s/%s", conformance_dir, e->tok[1]);
         s = dpdf_source_from_file(path, NULL, &other, err);
+    }
+    if (s == DPDF_OK && strcmp(op, "overlay_page") == 0) {
+        s = source_view(ed, e->tok[2], (int32_t)a[3], &view, err);
+    }
+    if (s == DPDF_OK && strcmp(op, "insert_page") == 0) {
+        s = source_view(ed, e->tok[1], (int32_t)a[2], &view, err);
     }
     if (s != DPDF_OK) {
     } else if (strcmp(op, "remove_page") == 0) {
@@ -576,9 +616,12 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     } else if (strcmp(op, "transfer_page_rotation_to_content") == 0) {
         s = dpdf_editor_transfer_page_rotation_to_content(ed, p, err);
     } else if (strcmp(op, "duplicate_page") == 0) {
-        s = dpdf_editor_duplicate_page(ed, p, texts[2] ? (int32_t)a[2] : 0, result, err);
+        s = dpdf_editor_duplicate_page(ed, p, texts[2] ? (int32_t)a[2] : 0, &made, err);
     } else if (strcmp(op, "insert_blank_page") == 0) {
-        s = dpdf_editor_insert_blank_page(ed, strcmp(e->tok[1], "-") == 0 ? end : p, a[2], a[3], result, err);
+        s = dpdf_editor_insert_blank_page(ed, strcmp(e->tok[1], "-") == 0 ? end : p, a[2], a[3], &made, err);
+    } else if (strcmp(op, "insert_page") == 0) {
+        s = texts[3] ? dpdf_editor_insert_page(ed, view, (int32_t)a[3], &made, err)
+                     : dpdf_editor_add_page(ed, view, &made, err);
     } else if (strcmp(op, "draw_text") == 0) {
         s = dpdf_editor_draw_text(ed, p, texts[2], a[3], a[4], a[5], e->tok[6], a[7], a[8], a[9], err);
     } else if (strcmp(op, "append") == 0) {
@@ -590,7 +633,7 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         s = dpdf_editor_append(ed, other, n || none ? pages : NULL, (size_t)n, texts[2] ? (int32_t)a[2] : 0,
                                a[3] != 0, texts[4], err);
     } else if (strcmp(op, "overlay_page") == 0) {
-        s = dpdf_editor_overlay_page(ed, p, other, (int32_t)a[3], a[4] != 0, a[5] != 0, e->n > 8 ? &a[8] : NULL,
+        s = dpdf_editor_overlay_page(ed, p, view, a[4] != 0, a[5] != 0, e->n > 8 ? &a[8] : NULL,
                                      a[6] != 0, a[7] != 0, err);
     } else if (strcmp(op, "set_output_options") == 0) {
         s = dpdf_editor_set_output_options(ed, a[1] != 0, e->tok[2], a[3] != 0, err);
@@ -644,6 +687,11 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     } else {
         s = DPDF_ERR_INTERNAL; /* an unknown op: no error object, the caller's ok() names it */
     }
+    if (s == DPDF_OK && made != NULL) {
+        s = dpdf_page_view_page_no(made, result, err);
+    }
+    dpdf_page_view_release(made);
+    dpdf_page_view_release(view);
     dpdf_source_release(other);
     return s;
 }
@@ -1588,7 +1636,8 @@ static void expect_unchanged(const row_t* r, dpdf_editor_t* editor)
      editor_lifetime page table field: value and text of row 0, the page's render, the info's version and
        the source's bytes, all unchanged after the editor and everything else is released
      4e.2b: read get_fields | get_attachment name | has_form | has_xfa | has_form_on_page p: a substring of the
-       text (JSON, attachment bytes) | 0 or 1 | a status
+       text (JSON, attachment bytes) | 0 or 1 | a status; 4e.2c: get_pages_showing_field name: the views' page
+       numbers, read after the editor is released | a status
      view p what: get_page(p) (its status when refused), then the then= edit, then (except for get_page_no) the
        editor is released and the view read: page_no | rotation | user_unit (a number) | box name (left bottom right top) | annotations (a
        substring) | get_page_no (the editor's) | get_page_no_other (another editor's) | a status */
@@ -1706,6 +1755,26 @@ static int editor_row(const row_t* r)
                 expect_text(r, s, &err, json ? json : (const char*)data, size);
                 dpdf_text_release(json);
                 dpdf_bytes_release(data);
+            } else if (strcmp(what, "get_pages_showing_field") == 0) {
+                dpdf_page_view_t** views = NULL;
+                size_t count = 0, i;
+                dpdf_status s = dpdf_editor_get_pages_showing_field(editor, r->args[1], &views, &count, &err);
+                if (is_status_name(r->exp[0])) {
+                    expect_status(r, s, &err);
+                } else if (ok(r, s, &err, what)) {
+                    dpdf_editor_release(editor); /* the views keep it */
+                    editor = NULL;
+                    if ((int)count != r->nexp) {
+                        row_fail(r, "view count");
+                    }
+                    for (i = 0; i < count && (int)i < r->nexp; ++i) {
+                        int32_t n = 0;
+                        if (ok(r, dpdf_page_view_page_no(views[i], &n, &err), &err, "page_no")) {
+                            expect_near(r, n, r->expn[i], 0);
+                        }
+                    }
+                }
+                dpdf_page_views_release(views, count);
             } else {
                 bool has = false;
                 dpdf_status s = strcmp(what, "has_form") == 0  ? dpdf_editor_has_form(editor, &has, &err)
