@@ -320,8 +320,8 @@ namespace
   const dp::DecodeOptions editor_options{.renderable = true, .keep_image_bytes = true};
 
   // b5: page(n) is decoded and finalized under the editor lock and owns its content: taken from an editor
-  // that is then released with its source (read and edit mode), every page renders and reads as the pages
-  // of an editor still open on the same file.
+  // whose page 1 is then edited (rotated, cropped, drawn on, removed) and that is released with its source
+  // (read and edit mode), every page renders and reads as the pages of an editor still open on the same file.
   void editor_page_after_release(int iteration)
   {
     if(iteration != 0) { return; } // no race: once is the proof
@@ -334,6 +334,11 @@ namespace
               dp::PdfEditor editor(dp::Source::from_file(*path));
               if(edited) { editor.set_output_options(); }
               for(int n = 1; n <= editor.page_count(); ++n) { pages.push_back(editor.page(n, editor_options)); }
+              // b5: edits of a decoded page change nothing the page shows
+              editor.rotate_page(1, 90);
+              editor.set_page_box(1, "crop", {0, 0, 100, 100});
+              editor.draw_text(1, "Zed", 10, 10);
+              if(editor.page_count() > 1) { editor.remove_page(1); }
             } // the editor and its source go before any read of the pages
             dp::PdfEditor reference(dp::Source::from_file(*path));
             for(std::size_t i = 0; i < pages.size(); ++i)
