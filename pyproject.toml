@@ -32,7 +32,7 @@ requires-python = ">=3.10"
 dependencies = [
     "pillow>=10.0.0,<14.0.0",
     "pydantic>=2.0.0",
-    "docling-core>=2.99.0,<3.0.0",
+    "docling-core>=2.109.0,<3.0.0",
     "pywin32>=305; sys_platform == 'win32'",
 ]
 [project.urls]
@@ -66,7 +66,7 @@ build = [
 dev = [
     "pytest>=9.0.3,<10.0.0",
     "pytest-xdist>=3.8.0,<4.0.0",
-    "pypdf==6.21.1",
+    "pypdf>=6.21.4",
     "pypdfium2==5.14.0",
     "ruff>=0.11,<1.0",
     "python-semantic-release>=7.32.2,<8.0.0",
