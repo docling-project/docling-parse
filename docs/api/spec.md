@@ -11,7 +11,8 @@ eager render in C and C++, 4c.2 the encoded images in C and C++, 4c.3 both in Py
 editor-read sections (version, encryption, page labels, viewer settings, the info dictionary, named and open
 destinations, attachments, scripts) in C and C++ (§5.1, §8.8–§8.12), 4d.3 all of `DocumentInfo` in Python, 4d.4 in
 Rust, 4e.1 the `PdfEditor` handle without its edits (open, `page(n)`, `info()`, `source()`, `to_bytes()`, the output
-options, raw objects) in C and C++ (§11); §12 lists what is not specified yet.
+options, raw objects) in C and C++ (§11), 4e.2a its page edits, `append` and `overlay_page` in C and C++ (§11);
+§12 lists what is not specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
 (5c) a wrapper ships with, and is tested against, the library it was built with (the wheel bundles both).
@@ -77,7 +78,7 @@ argument have no `err` parameter.
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
 | 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
 | 10 | `DPDF_ERR_INVALID_EDIT` | an edit the editor refuses: a `read_only` editor, an option value it does not know (4e.1); an edit that cannot apply (4e.2) | `invalid_edit` | `ErrorCategory.invalid_edit` | `InvalidEdit` |
-| 11 | `DPDF_ERR_STALE_HANDLE` | an editor page handle from before its page list changed (produced from 4e.2) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
+| 11 | `DPDF_ERR_STALE_HANDLE` | an editor page handle from before its page list changed (none is produced yet: the page edits of 4e.2a take page numbers resolved at the call) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
 | 12 | `DPDF_ERR_WRITE` | writing the document failed (`to_bytes`, `source()` of an edited document; 4f: to a path) | `write` | `ErrorCategory.write` | `Write` |
 | 20 | `DPDF_ERR_INVALID_ARGUMENT` | a NULL, out-of-range or ill-timed argument | `invalid_argument` | `ErrorCategory.invalid_argument` | `InvalidArgument` |
 | 21 | `DPDF_ERR_MISSING_CONTENT` | the content was not produced (e.g. render on a non-renderable page) | `missing_content` | `ErrorCategory.missing_content` | `MissingContent` |
@@ -946,14 +947,16 @@ pages are `dpdf_editor_page` of every page with the row's decode options; `info`
 `dpdf_editor_info`. Editor options are `name=value` args too: `strict`, `read_only`, `preserve_page_labels`
 (default 1), `password` (the source's), and `edited=1` (`set_output_options(1, preserve, 0)` after the open: the
 row reads the editor's copy). The content and info rows repeat rows of `slice.tsv` and `docinfo.tsv` with their
-values, on both routes. The editor verbs:
+values, on both routes. 4e.2a: `do=op:arg:…` (repeatable) applies an edit after the open, in order, so every verb
+reads the edited document (the ops and args of `edit`, `-` for a default, `tests/c/c_consumer.c` `apply_edit`); the
+file `-` is an empty document (`create_empty`). The editor verbs:
 
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
 | `editor_open` | editor options | status | the open's load errors, `strict` (C++: the category's type, `password_supplied()`) |
 | `editor_empty` | — | page count, `is_modified`, the page count of `to_bytes` | `create_empty` (C++ also: `strict` refused) |
 | `editor_page` | page [, `eager`] | status | the 1-based range, the decode options' checks, the eager refusal, a page's load error |
-| `edit` | `set_output_options`, compress, object_streams, linearize (0/1) | status, then `is_modified` | the one edit of 4e.1; a refused edit changes nothing; `read_only` |
+| `edit` | an op and its args (4e.1: `set_output_options` compress object_streams linearize; 4e.2a: every page edit, `append`, `overlay_page`) | status, then `is_modified`, then `unchanged` or the returned page number | the edit's status and category; `unchanged`: the written bytes and page count equal those of a second editor opened the same way without it (scoping §3.6 (a)); `read_only` |
 | `is_modified` | — | 0 or 1 | |
 | `output` | `source` \| `to_bytes` | page count, has_password, `file` \| `rewritten` | the returned bytes parse; `file` is byte-equal to the fixture; `source()` shares its bytes (the opened source's while unmodified, `to_bytes`'s after an edit) (C++: has_password is whether the bytes need one) |
 | `raw` | `get_object` id depth \| `trailer` depth \| `root_object` depth | a substring of the JSON text \| status | b10's views and their argument checks |
@@ -987,15 +990,54 @@ editor's lock and detached from the editor (§1.4). Python and Rust: not yet bui
 | `dpdf_editor_page_count(const dpdf_editor_t*, int32_t* count, err)` | `int page_count() const` | the current document's | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_editor_is_modified(const dpdf_editor_t*, bool* modified)` | `bool is_modified() const` | true once the editor works on its copy, also after a refused first edit that already copied it (B43) | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_editor_page(const dpdf_editor_t*, int32_t page_number, const dpdf_request_t* options_or_null, dpdf_page_t** out, err)` | `Page page(int page_no, const DecodeOptions& = {}) const` | **1-based**; decoded and finalized now, under the editor's lock (b5), with the decode options of the request (b4: its document and selection are ignored; NULL: the defaults of §6.1); the page owns its content (§7) and holds nothing of the editor | `INVALID_ARGUMENT` (NULL; a page outside `1 … page_count`; the decode options as `dpdf_run_create` checks them; an eager render, b3: render the page instead); the page's load error category (`DAMAGED`, …) with the engine's message, without a page number |
-| `dpdf_editor_info(const dpdf_editor_t*, dpdf_document_info_t** out, err)` | `DocumentInfo info() const` | the current document's snapshot (§5.1, the same builder); an edited document reports the encryption it is written with (b7: none until 4e.2's encryption) | as `dpdf_parser_document_info` (L97) |
-| `dpdf_editor_source(const dpdf_editor_t*, dpdf_source_t** out, err)` | `Source source() const` | the bytes the current document is parsed from (b8): the opened source's bytes and password while unmodified; else the written current state (the same bytes as `to_bytes`, shared, not copied; with the output password from 4e.2) | `WRITE` (the write failed), `INVALID_ARGUMENT` (NULL) |
-| `dpdf_editor_to_bytes(const dpdf_editor_t*, dpdf_source_t** out, err)` | `Column<std::uint8_t> to_bytes() const` (contiguous, retains the bytes) | the current document written as one complete PDF (b9), always a rewrite, unencrypted in 4e.1; kept until the next edit, so a second call shares the same bytes; `dpdf_source_bytes` reads them | `WRITE`, `INVALID_ARGUMENT` (NULL) |
+| `dpdf_editor_info(const dpdf_editor_t*, dpdf_document_info_t** out, err)` | `DocumentInfo info() const` | the current document's snapshot (§5.1, the same builder); an edited document reports the encryption it is written with (b7: none until the encryption of 4f) | as `dpdf_parser_document_info` (L97) |
+| `dpdf_editor_source(const dpdf_editor_t*, dpdf_source_t** out, err)` | `Source source() const` | the bytes the current document is parsed from (b8): the opened source's bytes and password while unmodified; else the written current state (the same bytes as `to_bytes`, shared, not copied; with the output password from 4f) | `WRITE` (the write failed), `INVALID_ARGUMENT` (NULL) |
+| `dpdf_editor_to_bytes(const dpdf_editor_t*, dpdf_source_t** out, err)` | `Column<std::uint8_t> to_bytes() const` (contiguous, retains the bytes) | the current document written as one complete PDF (b9), always a rewrite, unencrypted until 4f; kept until the next edit, so a second call shares the same bytes; `dpdf_source_bytes` reads them | `WRITE`, `INVALID_ARGUMENT` (NULL) |
 | `dpdf_editor_set_output_options(dpdf_editor_t*, bool compress_streams, const char* object_streams, bool linearize, err)` | `void set_output_options(bool compress_streams = true, const std::string& object_streams = "preserve", bool linearize = false)` | how `to_bytes` writes; `object_streams` is `preserve`, `generate` or `disable`. An edit: the editor copies the document (4e.1's only edit) | `INVALID_EDIT` (`read_only`; another `object_streams`: nothing changes), `INVALID_ARGUMENT` (NULL) |
 | `dpdf_editor_get_object(const dpdf_editor_t*, int32_t object_id, int32_t depth, char** json, err)`, `dpdf_editor_trailer(…, int32_t depth, char** json, err)`, `dpdf_editor_root_object(…, int32_t depth, char** json, err)`; `dpdf_text_release(char*)` | `std::string get_object(int object_id, int depth = 3) const`, `std::string trailer(int depth = 2) const`, `std::string root_object(int depth = 3) const` | compact JSON text (b10) of object `object_id` (≥ 1), the trailer, the catalog: the legacy editor's bounded view, `depth` levels (1 … 32), deeper values and cycles as `"<<...>>"`, names keep their slash, keys sorted; UTF-8, owned by the caller (§1.2) | `INVALID_ARGUMENT` (NULL; `object_id < 1`; no such object; `depth` outside 1 … 32) |
 | `dpdf_editor_retain` / `dpdf_editor_release` | destructor, `close()` | | the last release frees the document and its copy; pages, infos and sources it returned stay valid (§1.2) |
 
 A read that the engine reports as an invalid edit (an argument it refuses) is `INVALID_ARGUMENT`; only edits give
-`INVALID_EDIT`. The edits (pages, content, metadata, encryption; 4e.2) and the write to a path (4f) follow.
+`INVALID_EDIT`.
+
+**Page edits** (4e.2a; L99 Q22: today's Python `PdfEditor` names and keyword parameters, C++ defaults in their
+place). Every page number is **1-based and resolved at the call** against the current page list (no page handle,
+no generation). A page number outside `1 … page_count` (an insertion position: `1 … page_count + 1`, the last
+appends) is `INVALID_ARGUMENT`, checked first, as Python's `IndexError`; C++ `std::nullopt` for a position is
+`page_count() + 1`, read just before the edit. What the engine refuses is `INVALID_EDIT`; a `read_only` editor
+refuses every edit (F7). Every edit is serialised by the editor's lock (§1.4), and so is the page-number check, in
+a call of its own: when another thread changes the page list between the two, the engine's own range check refuses
+the edit. C: every pointer argument non-NULL (`INVALID_ARGUMENT`) except those named `_or_null`.
+
+| C | C++ (`PdfEditor`) | Parameters | Errors |
+|---|---|---|---|
+| `dpdf_editor_remove_page(dpdf_editor_t*, int32_t page_no, bool clean, bool detach_references, err)` | `void remove_page(int page_no, bool clean = false, bool detach_references = true)` | removes the page; destinations to it go (outline items keep their title, without a page); `detach_references` (plan §7.1 item 4): also its structure-tree entries and its widgets (detached from their form fields); `clean`: the page object is deleted, not left unreferenced; page labels follow with `preserve_page_labels` | `INVALID_ARGUMENT` (range) |
+| `dpdf_editor_move_page(dpdf_editor_t*, int32_t page_no, int32_t to_page_no, err)` | `void move_page(int page_no, int to_page_no)` | `to_page_no` is the page's number afterwards | `INVALID_ARGUMENT` (range) |
+| `dpdf_editor_rotate_page(…, int32_t page_no, int32_t angle, err)`, `dpdf_editor_set_page_rotation(…)` | `void rotate_page(int page_no, int angle)`, `void set_page_rotation(int page_no, int angle)` | clockwise, a multiple of 90: added to the page's `/Rotate`, or set | `INVALID_EDIT` (not a multiple of 90) |
+| `dpdf_editor_set_page_box(…, int32_t page_no, const char* box, double left, double bottom, double right, double top, err)` | `void set_page_box(int page_no, const std::string& box, const Rect& bounds)` | `box`: `media`, `crop`, `bleed`, `trim` or `art`; written on the page itself, not on an inherited node | `INVALID_EDIT` (another name; not finite or not `left < right`, `bottom < top`) |
+| `dpdf_editor_scale_page(…, int32_t page_no, double sx, double sy, err)`, `dpdf_editor_scale_page_to(…, double width, double height, err)` | `void scale_page(int page_no, double sx, double sy)`, `void scale_page_to(int page_no, double width, double height)` | scales the content, the annotations and every box; `scale_page_to`: by the factors that give the media box this size in points (read in a call of its own, as Python) | `INVALID_EDIT` (a factor not positive; an empty media box) |
+| `dpdf_editor_transform_page(…, int32_t page_no, const double ctm[6], err)` | `void transform_page(int page_no, const std::array<double, 6>& ctm)` | `a b c d e f` applied to the content and the annotations; the boxes stay | `INVALID_EDIT` (an entry not finite) |
+| `dpdf_editor_transfer_page_rotation_to_content(…, int32_t page_no, err)` | `void transfer_page_rotation_to_content(int page_no)` | the page looks the same and its rotation becomes 0 | |
+| `dpdf_editor_duplicate_page(…, int32_t page_no, int32_t before_page_no, int32_t* new_page_no, err)` | `int duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)` | a copy before `before_page_no` that can be edited on its own (its annotations and fields are its own); returns the copy's number | `INVALID_ARGUMENT` (range) |
+| `dpdf_editor_insert_blank_page(…, int32_t before_page_no, double width, double height, int32_t* new_page_no, err)` | `int insert_blank_page(int before_page_no, double width, double height)` | an empty page of this size in points; returns its number | `INVALID_EDIT` (a size not finite or not positive) |
+| `dpdf_editor_draw_text(…, int32_t page_no, const char* text, double x, double y, double size, const char* font, double r, double g, double b, err)` | `void draw_text(int page_no, const std::string& text, double x, double y, double size = 12, const std::string& font = "Helvetica", const std::array<double, 3>& color = {0, 0, 0})` | UTF-8 `text`, its first baseline at (x, y), a newline 1.2 × `size` lower; `font` one of the 14 standard fonts (nothing embedded); `color` r, g, b in 0 … 1 (Python's `"#rrggbb"` form is Python's) | `INVALID_EDIT` (font, size, color), `UNSUPPORTED` (a character outside WinAnsiEncoding) |
+| `dpdf_editor_append(…, const dpdf_source_t* source, const int32_t* page_nos_or_null, size_t count, int32_t before_page_no, bool import_outline, const char* outline_item_or_null, err)` | `void append(const Source&, const AppendOptions& = {})`; `AppendOptions{std::optional<std::vector<int>> page_nos; std::optional<int> before_page_no; bool import_outline = true; std::optional<std::string> outline_item;}` | copies pages of `source` (opened with its own password, its bytes shared) before `before_page_no`; `page_nos` 1-based in the source, in any order, repeats allowed (NULL / `nullopt`: every page; empty: nothing changes); `import_outline`: the source's bookmarks that lead to a copied page, pointing at the copy; `outline_item` (F2): a new top-level bookmark on the first copied page, the imported ones under it | `INVALID_ARGUMENT` (a page number `< 1`, the position), `INVALID_EDIT` (a page past the source's last, named 1-based), the source's load error (`PASSWORD`, `DAMAGED`, …) |
+| `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_source_t* source, int32_t source_page_no, bool over, bool fit, const double* ctm_or_null, bool crop, bool expand, err)` | `void overlay_page(int page_no, const Source&, int source_page_no, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | draws page `source_page_no` of `source` on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; `source_page_no < 1`; the page's range), `INVALID_EDIT` (a page past the source's last, named 1-based), the source's load error |
+
+Not in 4e.2a: Python's `add_blank_page`, `add_page`, `insert_page` and `merge` (`insert_blank_page` and `append`
+do what they do), the page views (`get_page`) and so `STALE_HANDLE`; the document edits, forms, annotations,
+attachments, scripts and the editor reads (4e.2b); encryption, PDF syntax, JSON specs, images and the table of
+contents (4f, L99 Q24); the write to a path (4f).
+
+**Atomicity, per failure class** (scoping §3.6, L62 (e); no rollback):
+
+- *Refused before any change* (a page number out of range, `read_only`, an argument the engine refuses, the
+  source's load error): the written bytes and the page count are unchanged (`editor.tsv`'s `unchanged` rows).
+  `is_modified` may still turn true (B43, documented, not fixed): it does for a refused `draw_text` or
+  `overlay_page`, which copy the document before they check.
+- *Failed while changing* (a qpdf error part-way through, for example while `append` copies page after page): no
+  rollback; the document may hold part of the change and stays usable and writable.
+- *Write failure* (`WRITE`): the document is unchanged.
 
 ## 12. Not yet specified
 
@@ -1003,5 +1045,5 @@ Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
 link destinations, page-label ranges and attachment bytes (4e); XMP text decoding and permission names (4f). The
-editor (§11): its edits and output encryption (4e.2), Python and Rust (4e.3, 4e.4), the write to a path and the
-reopen (4f).
+editor (§11): its document edits, forms, annotations, attachments, scripts and reads (4e.2b), Python and Rust
+(4e.3, 4e.4), output encryption and passwords, the write to a path and the reopen (4f).
