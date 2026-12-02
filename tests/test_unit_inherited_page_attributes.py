@@ -24,7 +24,13 @@ from docling_core.types.doc.page import SegmentedPdfPage
 
 from docling_parse.pdf_editor import PdfEditor, PdfExtractionMode
 from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf, content_stream, parse_page, render_page
+from tests.pdf_builder import (
+    build_pdf,
+    content_stream,
+    parse_page,
+    render_page,
+    stream_object,
+)
 from tests.rendering_regression import (
     flatten_on_white,
     image_comparison_failed,
@@ -54,6 +60,8 @@ def _pdf(
     fonts: dict[str, str] | None = None,
     outline: bool = False,
     tagged: bool = False,
+    content: str = CONTENT,
+    shared: str | bytes | None = None,
 ) -> bytes:
     """`pages` identical pages under one /Pages node.
 
@@ -62,7 +70,8 @@ def _pdf(
     names the level that carries the /MediaBox, and `fonts` maps a level to the
     /BaseFont of the /F1 in that level's /Resources. With `outline`, one
     bookmark points at a position on the first page; with `tagged`, one
-    structure element carries a Layout /BBox on the first page.
+    structure element carries a Layout /BBox on the first page. `shared` is
+    one more object, which any level refers to by writing SHARED_REF.
     """
     fonts = {"page": "Helvetica"} if fonts is None else fonts
     objects: list[str | bytes | None] = []
@@ -78,8 +87,11 @@ def _pdf(
     catalog = reserve()
     root = reserve()
     holder = reserve() if grandparent is not None else root
-    content = add(content_stream(CONTENT))
+    stream = add(content_stream(content))
     entries = {"page": page, "parent": parent, "grandparent": grandparent or ""}
+    if shared is not None:
+        reference = f"{add(shared)} 0 R"
+        entries = {k: v.replace("SHARED_REF", reference) for k, v in entries.items()}
     entries[media] += f" /MediaBox {MEDIA_BOX}"
     for level, base_font in fonts.items():
         font = add(f"<< /Type /Font /Subtype /Type1 /BaseFont /{base_font} >>")
@@ -122,7 +134,7 @@ def _pdf(
     for kid in kids:
         objects[kid - 1] = (
             f"<< /Type /Page /Parent {holder} 0 R {entries['page']} "
-            f"/Contents {content} 0 R >>"
+            f"/Contents {stream} 0 R >>"
         )
     filled = [obj for obj in objects if obj is not None]
     assert len(filled) == len(objects)
@@ -196,6 +208,14 @@ def test_attributes_are_inherited_from_the_grandparent():
 def test_the_nearest_ancestor_wins():
     inherited = _parsed(_pdf(parent="/Rotate 90", grandparent="/Rotate 180"))
     own = _parsed(_pdf(page="/Rotate 90"))
+
+    assert inherited == own
+
+
+@pytest.mark.parametrize("key, value", [("/Rotate", "90"), ("/CropBox", CROP_BOX)])
+def test_an_inherited_indirect_value_reads_like_the_page_s_own(key, value):
+    inherited = _parsed(_pdf(parent=f"{key} SHARED_REF", shared=value))
+    own = _parsed(_pdf(page=f"{key} {value}"))
 
     assert inherited == own
 
@@ -278,6 +298,50 @@ def test_the_nearest_ancestor_s_resources_win():
     own = _parsed(_pdf(grandparent=""))
 
     assert inherited == own
+
+
+def _image_counts(pdf_bytes: bytes) -> tuple[int, int]:
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as pdfium_raw
+
+    page = parse_page(pdf_bytes, page_no=1)
+    pdfium_page = pdfium.PdfDocument(pdf_bytes)[0]
+    pdfium_images = [
+        obj
+        for obj in pdfium_page.get_objects()
+        if obj.type == pdfium_raw.FPDF_PAGEOBJ_IMAGE
+    ]
+    return len(page.bitmap_resources), len(pdfium_images)
+
+
+def test_an_ancestor_above_the_parent_adds_no_image_to_a_page_with_resources():
+    image = stream_object(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 2 "
+        "/ColorSpace /DeviceGray /BitsPerComponent 8",
+        bytes(4),
+    )
+    content = CONTENT + "q 50 0 0 50 120 120 cm /Im1 Do Q\n"
+    xobjects = "/Resources << /XObject << /Im1 SHARED_REF >> >>"
+    on_the_page = _pdf(page=xobjects, fonts={}, content=content, shared=image)
+    above_the_parent = _pdf(grandparent=xobjects, content=content, shared=image)
+
+    assert _image_counts(on_the_page) == (1, 1)
+    assert _image_counts(above_the_parent) == (0, 0)
+
+
+def test_an_ancestor_above_the_parent_adds_no_font_to_a_page_with_resources():
+    content = CONTENT + "BT /F2 12 Tf 40 100 Td (TWO) Tj ET\n"
+    courier = "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"
+    inherited = _parsed(
+        _pdf(
+            grandparent="/Resources << /Font << /F2 SHARED_REF >> >>",
+            content=content,
+            shared=courier,
+        )
+    )
+    without = _parsed(_pdf(grandparent="", content=content))
+
+    assert inherited == without
 
 
 def test_two_page_documents_read_inherited_resources():
