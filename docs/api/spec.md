@@ -78,7 +78,7 @@ argument have no `err` parameter.
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
 | 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
 | 10 | `DPDF_ERR_INVALID_EDIT` | an edit the editor refuses: a `read_only` editor, an option value it does not know (4e.1); an edit that cannot apply (4e.2) | `invalid_edit` | `ErrorCategory.invalid_edit` | `InvalidEdit` |
-| 11 | `DPDF_ERR_STALE_HANDLE` | a read of an editor page view (4e.2b, §11) after its editor's page list changed (a page removed or moved, one inserted before the last) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
+| 11 | `DPDF_ERR_STALE_HANDLE` | a read of an editor page view (4e.2b, §11), or its use as an edit's source page (4e.2c), after its editor's page list changed (a page removed or moved, one inserted before the last) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
 | 12 | `DPDF_ERR_WRITE` | writing the document failed (`to_bytes`, `source()` of an edited document; 4f: to a path) | `write` | `ErrorCategory.write` | `Write` |
 | 20 | `DPDF_ERR_INVALID_ARGUMENT` | a NULL, out-of-range or ill-timed argument | `invalid_argument` | `ErrorCategory.invalid_argument` | `InvalidArgument` |
 | 21 | `DPDF_ERR_MISSING_CONTENT` | the content was not produced (e.g. render on a non-renderable page) | `missing_content` | `ErrorCategory.missing_content` | `MissingContent` |
@@ -950,7 +950,10 @@ row reads the editor's copy). The content and info rows repeat rows of `slice.ts
 values, on both routes. 4e.2a: `do=op:arg:…` (repeatable) applies an edit after the open, in order, so every verb
 reads the edited document (the ops and args of `edit`, `-` for a default, `tests/c/c_consumer.c` `apply_edit`); the
 file `-` is an empty document (`create_empty`). 4e.2b: `then=op:arg:…` (repeatable, `view` only) applies an edit after
-the view is taken; a text arg's `_` is a space. The editor verbs:
+the view is taken; a text arg's `_` is a space. 4e.2c: an op's source page is a file and a page number:
+`overlay_page p file source_page …`, `insert_page file source_page before` (`-`: `add_page`); file `self` is a view
+of the row's editor, another file a view of another editor that is released at once (the view keeps it), `!file`
+the same view made stale (a blank page inserted before its page 1); an op that returns a view gives its `page_no`. The editor verbs:
 
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
@@ -962,7 +965,7 @@ the view is taken; a text arg's `_` is a space. The editor verbs:
 | `output` | `source` \| `to_bytes` | page count, has_password, `file` \| `rewritten` | the returned bytes parse; `file` is byte-equal to the fixture; `source()` shares its bytes (the opened source's while unmodified, `to_bytes`'s after an edit) (C++: has_password is whether the bytes need one) |
 | `raw` | `get_object` id depth \| `trailer` depth \| `root_object` depth | a substring of the JSON text \| status | b10's views and their argument checks |
 | `editor_lifetime` | page, table, field | the field and text of row 0 | the column, a render, `info()` and `source()`'s bytes are unchanged after the editor, its source and its other pages are released |
-| `read` (4e.2b) | `get_fields` \| `get_attachment` name \| `has_form` \| `has_xfa` \| `has_form_on_page` page | a substring of the JSON text, the attachment's text (`_` a space), 0 or 1 \| status | the editor reads and their argument checks |
+| `read` (4e.2b) | `get_fields` \| `get_attachment` name \| `has_form` \| `has_xfa` \| `has_form_on_page` page \| (4e.2c) `get_pages_showing_field` name (the views' page numbers, read after the editor is released) | a substring of the JSON text, the attachment's text (`_` a space), 0 or 1 \| status | the editor reads and their argument checks |
 | `view` (4e.2b) | page, then `page_no` \| `rotation` \| `user_unit` \| `box` media\|crop\|bleed\|trim\|art \| `annotations` \| `get_page_no` \| `get_page_no_other` | the value(s), a substring of the JSON text \| status | `get_page`'s range; the editor is released before the read (but for `get_page_no`), so the view keeps it alive; `then=` edits that change the page list make every read `stale_handle`; `get_page_no_other`: a view of another editor is `invalid_argument`; C++: a box kind the typed calls cannot name expects `invalid_argument` |
 
 Rust's `tests/threads.rs` reads one `DocumentInfo` from four threads and a clone from a fifth (4d.4).
@@ -1023,14 +1026,15 @@ the edit. C: every pointer argument non-NULL (`INVALID_ARGUMENT`) except those n
 | `dpdf_editor_scale_page(…, int32_t page_no, double sx, double sy, err)`, `dpdf_editor_scale_page_to(…, double width, double height, err)` | `void scale_page(int page_no, double sx, double sy)`, `void scale_page_to(int page_no, double width, double height)` | scales the content, the annotations and every box; `scale_page_to`: by the factors that give the media box this size in points (read in a call of its own, as Python) | `INVALID_EDIT` (a factor not positive; an empty media box) |
 | `dpdf_editor_transform_page(…, int32_t page_no, const double ctm[6], err)` | `void transform_page(int page_no, const std::array<double, 6>& ctm)` | `a b c d e f` applied to the content and the annotations; the boxes stay | `INVALID_EDIT` (an entry not finite) |
 | `dpdf_editor_transfer_page_rotation_to_content(…, int32_t page_no, err)` | `void transfer_page_rotation_to_content(int page_no)` | the page looks the same and its rotation becomes 0 | |
-| `dpdf_editor_duplicate_page(…, int32_t page_no, int32_t before_page_no, int32_t* new_page_no, err)` | `int duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)` | a copy before `before_page_no` that can be edited on its own (its annotations and fields are its own); returns the copy's number | `INVALID_ARGUMENT` (range) |
-| `dpdf_editor_insert_blank_page(…, int32_t before_page_no, double width, double height, int32_t* new_page_no, err)` | `int insert_blank_page(int before_page_no, double width, double height)` | an empty page of this size in points; returns its number | `INVALID_EDIT` (a size not finite or not positive) |
+| `dpdf_editor_duplicate_page(…, int32_t page_no, int32_t before_page_no, dpdf_page_view_t** out, err)` | `PdfEditorPage duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)` | a copy before `before_page_no` that can be edited on its own (its annotations and fields are its own); returns a view of the copy (4e.2c; 4e.2a returned its number) | `INVALID_ARGUMENT` (range) |
+| `dpdf_editor_insert_blank_page(…, int32_t before_page_no, double width, double height, dpdf_page_view_t** out, err)` | `PdfEditorPage insert_blank_page(int before_page_no, double width, double height)` | an empty page of this size in points; returns a view of it (4e.2c) | `INVALID_EDIT` (a size not finite or not positive) |
+| `dpdf_editor_insert_page(…, const dpdf_page_view_t* page, int32_t before_page_no, dpdf_page_view_t** out, err)`, `dpdf_editor_add_page(…, const dpdf_page_view_t* page, dpdf_page_view_t** out, err)` | `PdfEditorPage insert_page(const PdfEditorPage&, int before_page_no = 1)`, `PdfEditorPage add_page(const PdfEditorPage&)` | (4e.2c) a copy of the view's page (a view of this or another editor, its current document) before `before_page_no` (`1 … page_count + 1`), or after the last (`add_page`, resolved under the lock); no outline is imported; returns a view of the copy | `INVALID_ARGUMENT` (range, also 0), `STALE_HANDLE` (the view's editor's page list changed) |
 | `dpdf_editor_draw_text(…, int32_t page_no, const char* text, double x, double y, double size, const char* font, double r, double g, double b, err)` | `void draw_text(int page_no, const std::string& text, double x, double y, double size = 12, const std::string& font = "Helvetica", const std::array<double, 3>& color = {0, 0, 0})` | UTF-8 `text`, its first baseline at (x, y), a newline 1.2 × `size` lower; `font` one of the 14 standard fonts (nothing embedded); `color` r, g, b in 0 … 1 (Python's `"#rrggbb"` form is Python's) | `INVALID_EDIT` (font, size, color), `UNSUPPORTED` (a character outside WinAnsiEncoding) |
 | `dpdf_editor_append(…, const dpdf_source_t* source, const int32_t* page_nos_or_null, size_t count, int32_t before_page_no, bool import_outline, const char* outline_item_or_null, err)` | `void append(const Source&, const AppendOptions& = {})`; `AppendOptions{std::optional<std::vector<int>> page_nos; std::optional<int> before_page_no; bool import_outline = true; std::optional<std::string> outline_item;}` | copies pages of `source` (opened with its own password, its bytes shared) before `before_page_no`; `page_nos` 1-based in the source, in any order, repeats allowed (NULL / `nullopt`: every page; empty: nothing changes); `import_outline`: the source's bookmarks that lead to a copied page, pointing at the copy; `outline_item` (F2): a new top-level bookmark on the first copied page, the imported ones under it | `INVALID_ARGUMENT` (a page number `< 1`, the position), `INVALID_EDIT` (a page past the source's last, named 1-based), the source's load error (`PASSWORD`, `DAMAGED`, …) |
-| `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_source_t* source, int32_t source_page_no, bool over, bool fit, const double* ctm_or_null, bool crop, bool expand, err)` | `void overlay_page(int page_no, const Source&, int source_page_no, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | draws page `source_page_no` of `source` on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; `source_page_no < 1`; the page's range), `INVALID_EDIT` (a page past the source's last, named 1-based), the source's load error |
+| `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_page_view_t* source_page, bool over, bool fit, const double* ctm_or_null, bool crop, bool expand, err)` | `void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | draws the view's page (4e.2c, Python's `source_page`: a view of this or another editor; 4e.2a took a source and a page number) on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3, Python's `_overlay`): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; the page's range), `STALE_HANDLE` (the view's editor's page list changed); a source page past the last is refused by `get_page` on its editor |
 
-Not in 4e.2a or 4e.2b: Python's `add_blank_page`, `add_page`, `insert_page` and `merge` (`insert_blank_page` and
-`append` do what they do); encryption, PDF syntax, JSON specs, images and the table of contents (4f, L99 Q24); the
+Not in 4e.2a, 4e.2b or 4e.2c: Python's `add_blank_page` and `merge` (`insert_blank_page` and `append` do what they
+do); encryption, PDF syntax, JSON specs, images and the table of contents (4f, L99 Q24); the
 write to a path (4f).
 
 **Document edits, forms, annotations, attachments, scripts** (4e.2b; L99 Q22, Q24: today's Python names, plain
@@ -1074,7 +1078,12 @@ page list's generation, and decodes nothing; every read is live, under the edito
 generation. A page removed or moved, or a page inserted before the last, bumps it, and every read of an older
 view is then `STALE_HANDLE` (C++: `StaleHandleError`); pages added after the last and edits within a page (rotation,
 boxes, annotations, output options) keep views valid and their reads show the change. The page edits keep taking
-page numbers resolved at the call (no view-taking edits).
+page numbers resolved at the call. 4e.2c (L103): `insert_page`, `add_page` and `overlay_page` take a view as their
+source page, as Python's `page` and `source_page`: the view's editor (this one or another) gives the bytes it holds
+now, checked against the view's generation under its own lock (Python's `other_generation`), then the edit runs
+under this editor's lock (the two locks are never held together); the edit keeps no reference to the view.
+`duplicate_page`, `insert_blank_page`, `insert_page` and `add_page` return a view of the new page, with the index
+and generation the engine returns under the edit's lock.
 
 | C | C++ (`PdfEditorPage`, copyable, retains) | Returns | Errors |
 |---|---|---|---|
@@ -1084,18 +1093,19 @@ page numbers resolved at the call (no view-taking edits).
 | `dpdf_page_view_rotation(…, int32_t*, err)`, `dpdf_page_view_user_unit(…, double*, err)` | `int rotation() const`, `double user_unit() const` | `/Rotate` (0, 90, 180, 270), `/UserUnit` (1 when absent) | `STALE_HANDLE` |
 | `dpdf_page_view_annotations(…, char** json, err)` | `std::string annotations() const` | the page's annotations, one object each keyed by PDF name; a link into the document has `"page"`, 1-based | `STALE_HANDLE` |
 | `dpdf_page_view_retain` / `dpdf_page_view_release` | copy, destructor | | the last release of the view releases its editor |
+| `dpdf_editor_get_pages_showing_field(const dpdf_editor_t*, const char* name, dpdf_page_view_t*** views, size_t* count, err)`; `dpdf_page_views_release(dpdf_page_view_t**, size_t count)` | `std::vector<PdfEditorPage> get_pages_showing_field(const std::string&) const` | (4e.2c) views of the distinct pages showing the field with this fully qualified name, in page order, the pages and the generation read under one lock; C: an array the caller owns, `dpdf_page_views_release` releases every view and the array | `INVALID_ARGUMENT` (no such field, also without a form: Python's `KeyError`) |
 
-Not in 4e.2b (open, see the 4e.2b report): Python's `get_pages_showing_field` (a list of views; the pages are in
-`get_fields`' `"pages"`), views as edit arguments (`insert_page`, `add_page`, an overlay of a view), views returned by
-`duplicate_page` and `insert_blank_page`, a view's `images`; and Python's conveniences `remove_links`,
+Not in 4e.2c: a view's `images` (Python's decodes the page and exports each image's bytes: 4f, L103 (4)); the
+views of a pypdf reader or writer (no such document in C or C++: a view is an editor's); Python's conveniences `remove_links`,
 `get_form_text_fields`, `add_uri` (on `add_annotation`, 4f), the XMP `str` form and `"#rrggbb"`.
 
 **Atomicity, per failure class** (scoping §3.6, L62 (e); no rollback):
 
 - *Refused before any change* (a page number out of range, `read_only`, an argument the engine refuses, the
   source's load error): the written bytes and the page count are unchanged (`editor.tsv`'s `unchanged` rows).
-  `is_modified` may still turn true (B43, documented, not fixed): it does for a refused `draw_text` or
-  `overlay_page`, which copy the document before they check, and (4e.2b) for most refused document edits
+  `is_modified` may still turn true (B43, documented, not fixed): it does for a refused `draw_text`,
+  which copies the document before it checks (4e.2a's `overlay_page` did too for a source page past the last; from
+  4e.2c `get_page` on the source editor refuses that before the edit), and (4e.2b) for most refused document edits
   (`add_metadata`, `set_page_layout`, `set_page_mode`, `set_page_label`, the outline, `set_need_appearances_writer`,
   `remove_form_field`, `add_link`); a refused `update_form_field_values` leaves it false.
 - *Failed while changing* (a qpdf error part-way through, for example while `append` copies page after page): no
@@ -1108,5 +1118,5 @@ Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
 link destinations and page-label ranges (4e); XMP text decoding and permission names (4f). The editor (§11):
-the view-taking calls named at the end of the page views (open, the 4e.2b report), Python and Rust (4e.3, 4e.4),
-output encryption and passwords, PDF-syntax and JSON-spec inputs, the write to a path and the reopen (4f).
+a view's `images`, Python and Rust (4e.3, 4e.4), output encryption and passwords, PDF-syntax and JSON-spec inputs,
+the write to a path and the reopen (4f).
