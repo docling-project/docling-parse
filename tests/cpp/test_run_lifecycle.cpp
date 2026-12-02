@@ -7,10 +7,13 @@
 // making the first reads of one page's text and one table's built columns at once; and (4c.1, b9) four
 // eager-render workers, then four threads rendering, reading and querying one page at once and (4c fix-up,
 // L85) building its encoded images; and (4d.2, b16) document_info from three other threads while the owner
-// consumes a run of the same documents. Each case loops at random cancel points; the TSan proof runs it with
-// about 200 iterations (L40).
+// consumes a run of the same documents; and (4e.1, b5) editor pages read after their editor is gone, and
+// an editor's detached page used while three other threads edit, decode, write and query the editor. Each
+// case loops at random cancel points; the TSan proof runs it with about 200 iterations (L40).
 //
-//   run_lifecycle <conformance dir> <asset dir> [iterations]
+//   run_lifecycle <conformance dir> <asset dir> [iterations] [case]
+//
+// With `case`, only the case of that name runs.
 
 #include <docling_pdf.hpp>
 
@@ -27,7 +30,7 @@ namespace dp = docling_pdf;
 
 namespace
 {
-  std::string pages_pdf, content_pdf, images_pdf, docinfo_pdf;
+  std::string pages_pdf, content_pdf, images_pdf, docinfo_pdf, slice_pdf;
   int failures = 0;
   std::mt19937 rng(4242);
 
@@ -295,6 +298,96 @@ namespace
   }
 }
 
+namespace
+{
+  // Everything a reader sees of one editor page: renders at two scales, the text, a table, a query and
+  // the encoded images' bytes.
+  std::uint64_t page_sum(const dp::Page& page)
+  {
+    std::uint64_t h = checksum(page.render(1.0)) ^ checksum(page.render(2.0)) * 3;
+    h ^= std::hash<std::string>{}(page.text(dp::TextMode::plain));
+    const auto words = page.cells(dp::CellKind::word_cells);
+    h ^= std::uint64_t(words.size()) * 7 ^ std::uint64_t(page.images().size()) * 11;
+    h ^= std::uint64_t(page.intersects({0, 0, 1000, 1000}, dp::ContentMask::chars)) * 13;
+    for(const auto& image : page.encoded_images())
+      {
+        const auto bytes = image.bytes();
+        for(auto b : bytes.as_span()) { h = (h ^ b) * 1099511628211ull; }
+      }
+    return h;
+  }
+
+  const dp::DecodeOptions editor_options{.renderable = true, .keep_image_bytes = true};
+
+  // b5: page(n) is decoded and finalized under the editor lock and owns its content: taken from an editor
+  // that is then released with its source (read and edit mode), every page renders and reads as the pages
+  // of an editor still open on the same file.
+  void editor_page_after_release(int iteration)
+  {
+    if(iteration != 0) { return; } // no race: once is the proof
+    for(const auto* path : {&slice_pdf, &content_pdf, &images_pdf})
+      {
+        for(bool edited : {false, true})
+          {
+            std::vector<dp::Page> pages;
+            {
+              dp::PdfEditor editor(dp::Source::from_file(*path));
+              if(edited) { editor.set_output_options(); }
+              for(int n = 1; n <= editor.page_count(); ++n) { pages.push_back(editor.page(n, editor_options)); }
+            } // the editor and its source go before any read of the pages
+            dp::PdfEditor reference(dp::Source::from_file(*path));
+            for(std::size_t i = 0; i < pages.size(); ++i)
+              {
+                expect(page_sum(pages[i]) == page_sum(reference.page(int(i) + 1, editor_options)),
+                       "an editor page read after its editor's release", iteration);
+              }
+          }
+      }
+  }
+
+  // A page taken from an editor is detached (spec §1.4): one thread renders and reads it while another
+  // edits the editor (set_output_options), decodes its pages, reads info() and writes to_bytes(), and a
+  // third asks page_count and is_modified. The page's results never change.
+  void editor_pages_detached(int iteration)
+  {
+    dp::PdfEditor editor(dp::Source::from_file(content_pdf));
+    const dp::Page page = editor.page(1, editor_options);
+    const std::uint64_t reference = page_sum(page);
+    const int count = editor.page_count();
+    std::atomic<bool> done{false};
+    std::atomic<int> wrong{0};
+    std::thread writer([&] {
+      std::this_thread::sleep_for(random_delay(300));
+      for(int k = 0; k < 3; ++k)
+        {
+          editor.set_output_options(k % 2 == 0, k == 1 ? "disable" : "preserve", false);
+          (void)editor.page(1 + k % count, editor_options).text(dp::TextMode::plain);
+          (void)editor.info().outline().size();
+          if(editor.to_bytes().size() == 0) { ++wrong; }
+        }
+      done = true;
+    });
+    std::thread reader([&] {
+      for(int k = 0; k < 2; ++k)
+        {
+          if(page_sum(page) != reference) { ++wrong; }
+        }
+    });
+    std::thread asker([&] {
+      while(not done)
+        {
+          if(editor.page_count() != count) { ++wrong; }
+          (void)editor.is_modified();
+        }
+    });
+    writer.join();
+    reader.join();
+    asker.join();
+    expect(wrong == 0, "a detached editor page changed, or an editor read failed", iteration);
+    expect(editor.is_modified(), "set_output_options did not edit", iteration);
+  }
+}
+
 int main(int argc, char** argv)
 {
   if(argc < 3)
@@ -306,21 +399,30 @@ int main(int argc, char** argv)
   content_pdf = std::string(argv[1]) + "/content.pdf";
   images_pdf = std::string(argv[1]) + "/images.pdf";
   docinfo_pdf = std::string(argv[1]) + "/docinfo.pdf";
+  slice_pdf = std::string(argv[1]) + "/slice.pdf";
   const int iterations = argc > 3 ? std::atoi(argv[3]) : 20;
+  const std::string only = argc > 4 ? argv[4] : "";
+  const std::vector<std::pair<std::string, void (*)(int)>> cases = {
+    {"cancel_while_waiting", cancel_while_waiting},
+    {"cancel_with_full_queue", cancel_with_full_queue},
+    {"cancel_one_document", cancel_one_document},
+    {"destroy", destroy},
+    {"release_races_load", release_races_load},
+    {"first_reads_race", first_reads_race},
+    {"same_page_concurrency", same_page_concurrency},
+    {"document_info_during_run", document_info_during_run},
+    {"editor_page_after_release", editor_page_after_release},
+    {"editor_pages_detached", editor_pages_detached}};
   try
     {
       dp::set_log_level(dp::LogLevel::fatal);
       dp::set_resources_dir(argv[2]);
       for(int i = 0; i < iterations; ++i)
         {
-          cancel_while_waiting(i);
-          cancel_with_full_queue(i);
-          cancel_one_document(i);
-          destroy(i);
-          release_races_load(i);
-          first_reads_race(i);
-          same_page_concurrency(i);
-          document_info_during_run(i);
+          for(const auto& [name, run_case] : cases)
+            {
+              if(only.empty() or only == name) { run_case(i); }
+            }
         }
     }
   catch(const dp::Error& e)

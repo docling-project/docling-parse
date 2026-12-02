@@ -48,13 +48,13 @@ slice.pdf	output	edited=1 source	2 0 rewritten	-
 slice.pdf	output	edited=1 to_bytes	2 0 rewritten	-
 encrypted.pdf	output	password=secret source	1 1 file	-
 encrypted.pdf	output	password=secret edited=1 source	1 0 rewritten	-
-# raw objects as JSON text (b10): a substring, or the status; depth 0..32
+# raw objects as JSON text (b10): a substring, or the status; depth 1..32, object numbers from 1
 slice.pdf	raw	get_object 1 1	"/Type":"/Catalog"	-
 slice.pdf	raw	get_object 1 3	"/Count":2	-
 slice.pdf	raw	get_object 9999 1	invalid_argument	-
 slice.pdf	raw	get_object 0 1	invalid_argument	-
 slice.pdf	raw	get_object 1 33	invalid_argument	-
-slice.pdf	raw	get_object 1 -1	invalid_argument	-
+slice.pdf	raw	get_object 1 0	invalid_argument	-
 slice.pdf	raw	trailer 2	"/Size":8	-
 slice.pdf	raw	root_object 1	"/Type":"/Catalog"	-
 slice.pdf	raw	edited=1 root_object 1	"/Type":"/Catalog"	-
