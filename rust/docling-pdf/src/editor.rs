@@ -112,11 +112,11 @@ fn json(
 ) -> Result<String> {
     let mut text = ptr::null_mut();
     call(|err| f(&mut text, err))?;
-    // SAFETY: on success the library returns a NUL-terminated UTF-8 text the caller owns; it is
-    // copied, then released once.
+    // SAFETY: on success the library returns a NUL-terminated UTF-8 text the caller owns.
     let copy = unsafe { CStr::from_ptr(text) }
         .to_string_lossy()
         .into_owned();
+    // SAFETY: the text `call` returned, released once, after the copy.
     unsafe { sys::dpdf_text_release(text) };
     Ok(copy)
 }
@@ -835,6 +835,7 @@ impl PdfEditor {
         let pages = (0..count)
             .map(|i| Handle::adopt(unsafe { *views.add(i) }).map(PdfEditorPage))
             .collect();
+        // SAFETY: the array the call returned, released once; count 0 releases no view (each moved).
         unsafe { sys::dpdf_page_views_release(views, 0) };
         pages
     }
