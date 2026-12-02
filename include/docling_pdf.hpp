@@ -85,8 +85,10 @@ namespace docling_pdf
   using CancelledError = CategoryError<ErrorCategory::cancelled>;
   using FatalError = CategoryError<ErrorCategory::fatal>;
   using InternalError = CategoryError<ErrorCategory::internal>;
+  using InvalidEditError = CategoryError<ErrorCategory::invalid_edit>;
+  using StaleHandleError = CategoryError<ErrorCategory::stale_handle>;
+  using WriteError = CategoryError<ErrorCategory::write>;
 
-  // The edit categories get their types with the editor (4e); until then they throw Error.
   class PasswordError : public Error
   {
   public:
@@ -114,6 +116,9 @@ namespace docling_pdf
         case ErrorCategory::unsupported: throw UnsupportedError(std::move(m), page);
         case ErrorCategory::io: throw IoError(std::move(m), page);
         case ErrorCategory::unknown: throw UnknownError(std::move(m), page);
+        case ErrorCategory::invalid_edit: throw InvalidEditError(std::move(m), page);
+        case ErrorCategory::stale_handle: throw StaleHandleError(std::move(m), page);
+        case ErrorCategory::write: throw WriteError(std::move(m), page);
         case ErrorCategory::invalid_argument: throw InvalidArgumentError(std::move(m), page);
         case ErrorCategory::missing_content: throw MissingContentError(std::move(m), page);
         case ErrorCategory::closed: throw ClosedError(std::move(m), page);
@@ -242,6 +247,7 @@ namespace docling_pdf
   using ImageHandle = detail::handle<dpdf_image_t, dpdf_image_retain, dpdf_image_release>;
   using EncodedImageHandle = detail::handle<dpdf_encoded_image_t, dpdf_encoded_image_retain, dpdf_encoded_image_release>;
   using DocumentInfoHandle = detail::handle<dpdf_document_info_t, dpdf_document_info_retain, dpdf_document_info_release>;
+  using EditorHandle = detail::handle<dpdf_editor_t, dpdf_editor_retain, dpdf_editor_release>;
 
   // ---- library -------------------------------------------------------------
 
@@ -1135,8 +1141,18 @@ namespace docling_pdf
       return Source(s);
     }
 
+    // The bytes, contiguous; the column retains the source.
+    Column<std::uint8_t> bytes() const
+    {
+      const std::uint8_t* data = nullptr;
+      std::size_t size = 0;
+      detail::check(dpdf_source_bytes(get(), &data, &size));
+      return Column<std::uint8_t>(share(), {data, static_cast<std::int64_t>(size), 1, DPDF_DTYPE_U8, 0});
+    }
+
   private:
     friend class Parser;
+    friend class PdfEditor;
     friend int page_count(const Source&);
     dpdf_source_t* c_handle() const { return get(); }
     bool has_password() const
@@ -1418,6 +1434,7 @@ namespace docling_pdf
     Run run(std::initializer_list<PageRequest> requests) { return run(std::span<const PageRequest>(requests.begin(), requests.size())); }
 
   private:
+    friend class PdfEditor;
     static void set_options(dpdf_request_t* c, const DecodeOptions& o)
     {
       dpdf_error_t* err = nullptr;
@@ -1445,6 +1462,139 @@ namespace docling_pdf
       dpdf_error_t* err = nullptr;
       detail::check(dpdf_parser_create(o.threads, o.max_pending_results, &p, &err), err);
       return p;
+    }
+  };
+
+  // ---- editor (spec §11) ------------------------------------------------------
+
+  struct EditorOptions
+  {
+    bool strict = false;               // a file that needed repairs is DamagedError (F1)
+    bool read_only = false;            // every edit is InvalidEditError (F7)
+    bool preserve_page_labels = true;  // F6
+  };
+
+  // Move-only (plan §9.3). Calls from any thread are serialised by the editor's lock; a page, info,
+  // source or written bytes it returned hold nothing of it.
+  class PdfEditor : public EditorHandle
+  {
+  public:
+    // An empty document (Python's PdfEditor()); strict and read_only belong to an opened one.
+    explicit PdfEditor(const EditorOptions& options = {}): EditorHandle(create_empty(options)) {}
+    explicit PdfEditor(const Source& source, const EditorOptions& options = {}): EditorHandle(open(source, options)) {}
+    PdfEditor(PdfEditor&&) noexcept = default;
+    PdfEditor& operator=(PdfEditor&&) noexcept = default;
+    PdfEditor(const PdfEditor&) = delete;
+    PdfEditor& operator=(const PdfEditor&) = delete;
+
+    int page_count() const
+    {
+      std::int32_t n = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_page_count(get(), &n, &err), err);
+      return n;
+    }
+
+    // True once the editor works on its own copy (also after a refused first edit, B43).
+    bool is_modified() const
+    {
+      bool modified = false;
+      detail::check(dpdf_editor_is_modified(get(), &modified));
+      return modified;
+    }
+
+    // Page `page_no` (1-based) decoded now, under the editor's lock; no eager render.
+    Page page(int page_no, const DecodeOptions& options = {}) const
+    {
+      dpdf_request_t* c = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_request_create(0, &c, &err), err); // the option carrier only (b4)
+      std::unique_ptr<dpdf_request_t, void (*)(dpdf_request_t*)> owned(c, &dpdf_request_release);
+      Parser::set_options(c, options);
+      dpdf_page_t* page = nullptr;
+      detail::check(dpdf_editor_page(get(), page_no, c, &page, &err), err);
+      return Page(page);
+    }
+
+    DocumentInfo info() const
+    {
+      dpdf_document_info_t* info = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_info(get(), &info, &err), err);
+      return DocumentInfo(info);
+    }
+
+    // The opened source while unmodified, else the written current state.
+    Source source() const
+    {
+      dpdf_source_t* s = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_source(get(), &s, &err), err);
+      return Source(s);
+    }
+
+    // The document written as a complete PDF, contiguous; the column retains the bytes.
+    Column<std::uint8_t> to_bytes() const
+    {
+      dpdf_source_t* s = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_to_bytes(get(), &s, &err), err);
+      return Source(s).bytes();
+    }
+
+    // object_streams: "preserve", "generate" or "disable".
+    void set_output_options(bool compress_streams = true, const std::string& object_streams = "preserve",
+                            bool linearize = false)
+    {
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_set_output_options(get(), compress_streams, object_streams.c_str(), linearize, &err),
+                    err);
+    }
+
+    // Bounded JSON views (depth 1..32) of an object (number >= 1), the trailer and the catalog.
+    std::string get_object(int object_id, int depth = 3) const
+    {
+      return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_get_object(get(), object_id, depth, json, err); });
+    }
+    std::string trailer(int depth = 2) const
+    {
+      return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_trailer(get(), depth, json, err); });
+    }
+    std::string root_object(int depth = 3) const
+    {
+      return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_root_object(get(), depth, json, err); });
+    }
+
+  private:
+    template<typename F>
+    static std::string text(F&& call)
+    {
+      char* json = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(call(&json, &err), err);
+      std::unique_ptr<char, void (*)(char*)> owned(json, &dpdf_text_release);
+      return std::string(json);
+    }
+
+    static dpdf_editor_t* open(const Source& source, const EditorOptions& o)
+    {
+      detail::require_abi();
+      dpdf_editor_t* e = nullptr;
+      dpdf_error_t* err = nullptr;
+      const dpdf_status status =
+        dpdf_editor_open(source.c_handle(), o.strict, o.read_only, o.preserve_page_labels, &e, &err);
+      if(status != DPDF_OK) { source.throw_load_error(status, err); }
+      return e;
+    }
+
+    static dpdf_editor_t* create_empty(const EditorOptions& o)
+    {
+      detail::require_abi();
+      if(o.strict or o.read_only) { throw InvalidArgumentError("an empty document is neither strict nor read-only"); }
+      dpdf_editor_t* e = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_create_empty(o.preserve_page_labels, &e, &err), err);
+      return e;
     }
   };
 }
