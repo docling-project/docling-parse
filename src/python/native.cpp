@@ -26,8 +26,10 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/make_iterator.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <nanobind/stl/filesystem.h>
@@ -57,7 +59,7 @@ namespace
   // ---- errors ----------------------------------------------------------------
 
   PyObject* error_type = nullptr;        // docling_pdf._native.Error, kept for the process
-  PyObject* category_type[32] = {};      // its subclass per category code (NULL: the edit categories, 4e)
+  PyObject* category_type[32] = {};      // its subclass per category code
 
   nb::object make_error(const dp::Error& e, std::optional<bool> password_supplied = std::nullopt)
   {
@@ -736,13 +738,16 @@ NB_MODULE(_native, m)
     m.attr("Error") = tp;
   }
   {
-    // One subclass per category (scoping b9); the edit categories raise Error until 4e.
+    // One subclass per category (scoping b9); the edit categories from 4e.3.
     const std::pair<dp::ErrorCategory, const char*> subclasses[] = {
       {dp::ErrorCategory::password, "PasswordError"},
       {dp::ErrorCategory::damaged, "DamagedError"},
       {dp::ErrorCategory::unsupported, "UnsupportedError"},
       {dp::ErrorCategory::io, "IoError"},
       {dp::ErrorCategory::unknown, "UnknownError"},
+      {dp::ErrorCategory::invalid_edit, "InvalidEditError"},
+      {dp::ErrorCategory::stale_handle, "StaleHandleError"},
+      {dp::ErrorCategory::write, "WriteError"},
       {dp::ErrorCategory::invalid_argument, "InvalidArgumentError"},
       {dp::ErrorCategory::missing_content, "MissingContentError"},
       {dp::ErrorCategory::closed, "ClosedError"},
@@ -1064,7 +1069,10 @@ NB_MODULE(_native, m)
         release_gil r;
         return dp::Source::from_bytes(bytes, password);
       },
-      nb::arg("data"), nb::arg("password") = nb::none(), "The bytes are copied once, now.");
+      nb::arg("data"), nb::arg("password") = nb::none(), "The bytes are copied once, now.")
+    .def_prop_ro(
+      "bytes", [](const dp::Source& s) { return column_view(s.bytes()); }, nb::rv_policy::automatic,
+      "The source's bytes: a read-only, contiguous memoryview (B) that retains the source.");
   handle_idioms(source);
 
   m.def(
@@ -1151,10 +1159,6 @@ NB_MODULE(_native, m)
       nb::arg("doc"), nb::arg("first"), nb::arg("last"), DOCLING_PDF_DECODE_ARGS,
       "Pages first..last inclusive (1-based); a last beyond the document is clipped.")
     .def_prop_ro("document", [](const dp::PageRequest& q) { return std::uint64_t(q.document()); });
-#undef DOCLING_PDF_DECODE_ARGS
-#undef DOCLING_PDF_DECODE_ARG
-#undef DOCLING_PDF_DECODE_OPTIONS
-#undef DOCLING_PDF_DECODE_PARAMS
 
   // ---- Parser ----------------------------------------------------------------
 
@@ -1185,4 +1189,341 @@ NB_MODULE(_native, m)
     }, nb::arg("requests"), nb::rv_policy::take_ownership,
        "Starts the workers over the requests; one running run per parser, a new run detaches a finished one.");
   move_only_idioms(parser, "Parser");
+
+  // ---- PdfEditor (spec §11, 4e.3) ----------------------------------------------
+  // L99 Q22: today's Python PdfEditor names and keyword-only parameters, 1-based page numbers. The
+  // editor is behind a call mutex (as Parser): close() from one thread waits for a call another thread
+  // runs without the GIL (scoping §10 risk 6). A view is a handle of its own: a read copies it, then
+  // releases the GIL (another editor call may hold the engine's lock for a whole page decode).
+
+  nb::class_<dp::PdfEditorPage> editor_page(m, "PdfEditorPage");
+  const auto view_read = [](auto read) {
+    return [read](const dp::PdfEditorPage& v) {
+      dp::PdfEditorPage local = v; // a concurrent close() drops only the wrapper's reference
+      release_gil r;
+      return read(local);
+    };
+  };
+  editor_page.def_prop_ro("page_no", view_read([](const dp::PdfEditorPage& v) { return v.page_no(); }),
+                          "The 1-based page number; StaleHandleError once the editor's page list changed.")
+    .def_prop_ro("mediabox", view_read([](const dp::PdfEditorPage& v) { return v.mediabox(); }))
+    .def_prop_ro("cropbox", view_read([](const dp::PdfEditorPage& v) { return v.cropbox(); }))
+    .def_prop_ro("bleedbox", view_read([](const dp::PdfEditorPage& v) { return v.bleedbox(); }))
+    .def_prop_ro("trimbox", view_read([](const dp::PdfEditorPage& v) { return v.trimbox(); }))
+    .def_prop_ro("artbox", view_read([](const dp::PdfEditorPage& v) { return v.artbox(); }))
+    .def_prop_ro("rotation", view_read([](const dp::PdfEditorPage& v) { return v.rotation(); }), "/Rotate: 0, 90, 180 or 270.")
+    .def_prop_ro("user_unit", view_read([](const dp::PdfEditorPage& v) { return v.user_unit(); }))
+    .def_prop_ro("annotations", view_read([](const dp::PdfEditorPage& v) { return v.annotations(); }),
+                 "JSON text: one object per annotation; a link into the document has \"page\" (1-based).");
+  handle_idioms(editor_page);
+
+  using py_editor = guarded<dp::PdfEditor>;
+  nb::class_<py_editor> editor(m, "PdfEditor");
+  editor
+    .def(
+      "__init__",
+      [](py_editor* self, const dp::Source* source, bool strict, bool read_only, bool preserve_page_labels) {
+        const dp::EditorOptions o{strict, read_only, preserve_page_labels};
+        std::optional<dp::Source> local;
+        if(source != nullptr) { local = *source; }
+        release_gil r; // the first editor loads the font tables
+        new(self) py_editor(local ? dp::PdfEditor(*local, o) : dp::PdfEditor(o));
+      },
+      nb::kw_only(), nb::arg("source").none() = nb::none(), nb::arg("strict") = false, nb::arg("read_only") = false,
+      nb::arg("preserve_page_labels") = true,
+      "Opens `source`, or an empty document. strict: a file that needed repairs is DamagedError; read_only:\n"
+      "every edit is InvalidEditError; preserve_page_labels: page edits keep /PageLabels.")
+    .def_prop_ro("is_modified", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.is_modified(); }); },
+                 "True once the editor works on its own copy (also after a refused first edit, B43).")
+    .def("page_count", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.page_count(); }); })
+    .def(
+      "page",
+      [](py_editor& e, int page_no, DOCLING_PDF_DECODE_PARAMS) {
+        const dp::DecodeOptions options = DOCLING_PDF_DECODE_OPTIONS;
+        return e.call([&](dp::PdfEditor& o) { return o.page(page_no, options); });
+      },
+      nb::arg("page_no"), DOCLING_PDF_DECODE_ARGS,
+      "Page `page_no` decoded now under the editor's lock, as a Parser page; no eager render.")
+    .def("info", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.info(); }); },
+         "A DocumentInfo snapshot of the current document.")
+    .def("source", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.source(); }); },
+         "The opened source while unmodified, else the written current state.")
+    .def(
+      "to_bytes",
+      [](py_editor& e) { return column_view(e.call([](dp::PdfEditor& o) { return o.to_bytes(); })); },
+      nb::rv_policy::automatic, "The document as a complete PDF: a read-only, contiguous memoryview (B).")
+    .def(
+      "set_output_options",
+      [](py_editor& e, bool compress_streams, const std::string& object_streams, bool linearize) {
+        e.call([&](dp::PdfEditor& o) { o.set_output_options(compress_streams, object_streams, linearize); });
+      },
+      nb::kw_only(), nb::arg("compress_streams") = true, nb::arg("object_streams") = "preserve",
+      nb::arg("linearize") = false, "object_streams: \"preserve\", \"generate\" or \"disable\".")
+    .def(
+      "get_object",
+      [](py_editor& e, int object_id, int depth) {
+        return e.call([&](dp::PdfEditor& o) { return o.get_object(object_id, depth); });
+      },
+      nb::kw_only(), nb::arg("object_id"), nb::arg("depth") = 3,
+      "JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32).")
+    .def_prop_ro("trailer", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.trailer(); }); },
+                 "JSON text of the trailer, 2 levels.")
+    .def_prop_ro("root_object", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.root_object(); }); },
+                 "JSON text of the catalog, 3 levels.");
+
+  // Page edits (spec §11).
+  editor
+    .def(
+      "remove_page",
+      [](py_editor& e, int page_no, bool clean, bool detach_references) {
+        e.call([&](dp::PdfEditor& o) { o.remove_page(page_no, clean, detach_references); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("clean") = false, nb::arg("detach_references") = true)
+    .def(
+      "move_page", [](py_editor& e, int page_no, int to_page_no) { e.call([&](dp::PdfEditor& o) { o.move_page(page_no, to_page_no); }); },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("to_page_no"))
+    .def(
+      "rotate_page", [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.rotate_page(page_no, angle); }); },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("angle"))
+    .def(
+      "set_page_rotation",
+      [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.set_page_rotation(page_no, angle); }); },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("angle"))
+    .def(
+      "set_page_box",
+      [](py_editor& e, int page_no, const std::string& box, const std::array<double, 4>& bounds) {
+        e.call([&](dp::PdfEditor& o) { o.set_page_box(page_no, box, {bounds[0], bounds[1], bounds[2], bounds[3]}); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("box"), nb::arg("bounds"),
+      "box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.")
+    .def(
+      "scale_page",
+      [](py_editor& e, int page_no, double sx, double sy) { e.call([&](dp::PdfEditor& o) { o.scale_page(page_no, sx, sy); }); },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("sx"), nb::arg("sy"))
+    .def(
+      "scale_page_to",
+      [](py_editor& e, int page_no, double width, double height) {
+        e.call([&](dp::PdfEditor& o) { o.scale_page_to(page_no, width, height); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("width"), nb::arg("height"))
+    .def(
+      "transform_page",
+      [](py_editor& e, int page_no, const std::array<double, 6>& ctm) {
+        e.call([&](dp::PdfEditor& o) { o.transform_page(page_no, ctm); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("ctm"))
+    .def(
+      "transfer_page_rotation_to_content",
+      [](py_editor& e, int page_no) { e.call([&](dp::PdfEditor& o) { o.transfer_page_rotation_to_content(page_no); }); },
+      nb::kw_only(), nb::arg("page_no"))
+    .def(
+      "duplicate_page",
+      [](py_editor& e, int page_no, std::optional<int> before_page_no) {
+        return e.call([&](dp::PdfEditor& o) { return o.duplicate_page(page_no, before_page_no); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("before_page_no").none() = nb::none(),
+      "A copy before before_page_no (None: after the last page); returns its view.")
+    .def(
+      "insert_blank_page",
+      [](py_editor& e, int before_page_no, double width, double height) {
+        return e.call([&](dp::PdfEditor& o) { return o.insert_blank_page(before_page_no, width, height); });
+      },
+      nb::kw_only(), nb::arg("before_page_no"), nb::arg("width"), nb::arg("height"))
+    .def(
+      "insert_page",
+      [](py_editor& e, const dp::PdfEditorPage& page, int before_page_no) {
+        const dp::PdfEditorPage local = page;
+        return e.call([&](dp::PdfEditor& o) { return o.insert_page(local, before_page_no); });
+      },
+      nb::kw_only(), nb::arg("page"), nb::arg("before_page_no") = 1,
+      "A copy of a view's page (this or another editor) before before_page_no; returns its view.")
+    .def(
+      "add_page",
+      [](py_editor& e, const dp::PdfEditorPage& page) {
+        const dp::PdfEditorPage local = page;
+        return e.call([&](dp::PdfEditor& o) { return o.add_page(local); });
+      },
+      nb::kw_only(), nb::arg("page"))
+    .def(
+      "draw_text",
+      [](py_editor& e, int page_no, const std::string& text, double x, double y, double size, const std::string& font,
+         const std::array<double, 3>& color) {
+        e.call([&](dp::PdfEditor& o) { o.draw_text(page_no, text, x, y, size, font, color); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("text"), nb::arg("x"), nb::arg("y"), nb::arg("size") = 12.0,
+      nb::arg("font") = "Helvetica", nb::arg("color") = std::array<double, 3>{0, 0, 0},
+      "Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.")
+    .def(
+      "append",
+      [](py_editor& e, const dp::Source& source, std::optional<std::vector<int>> page_nos,
+         std::optional<int> before_page_no, bool import_outline, std::optional<std::string> outline_item) {
+        const dp::Source local = source;
+        const dp::AppendOptions options{std::move(page_nos), before_page_no, import_outline, std::move(outline_item)};
+        e.call([&](dp::PdfEditor& o) { o.append(local, options); });
+      },
+      nb::kw_only(), nb::arg("source"), nb::arg("page_nos").none() = nb::none(),
+      nb::arg("before_page_no").none() = nb::none(), nb::arg("import_outline") = true,
+      nb::arg("outline_item").none() = nb::none(),
+      "Copies pages (1-based in the source; None: every page) before before_page_no (None: after the last).")
+    .def(
+      "overlay_page",
+      [](py_editor& e, int page_no, const dp::PdfEditorPage& source_page, bool over, bool fit,
+         std::optional<std::array<double, 6>> ctm, bool crop, bool expand) {
+        const dp::PdfEditorPage local = source_page;
+        const dp::OverlayOptions options{over, fit, ctm, crop, expand};
+        e.call([&](dp::PdfEditor& o) { o.overlay_page(page_no, local, options); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("source_page"), nb::arg("over") = true, nb::arg("fit") = false,
+      nb::arg("ctm").none() = nb::none(), nb::arg("crop") = false, nb::arg("expand") = false,
+      "Draws a view's page on page page_no as vector content; fit or ctm places it.");
+
+  // Document edits, forms, annotations, attachments, scripts (spec §11).
+  editor
+    .def(
+      "add_metadata",
+      [](py_editor& e, const std::map<std::string, std::optional<std::string>>& infos) {
+        e.call([&](dp::PdfEditor& o) { o.add_metadata(infos); });
+      },
+      nb::kw_only(), nb::arg("infos"), "/Info entries; None removes one.")
+    .def(
+      "set_xmp_metadata",
+      [](py_editor& e, std::optional<nb::bytes> packet) {
+        std::optional<std::span<const std::byte>> bytes; // bytes are immutable: read without the GIL
+        if(packet) { bytes.emplace(static_cast<const std::byte*>(packet->data()), packet->size()); }
+        e.call([&](dp::PdfEditor& o) { o.set_xmp_metadata(bytes); });
+      },
+      nb::kw_only(), nb::arg("packet").none(), "The XMP packet's bytes; None removes it.")
+    .def(
+      "set_page_layout",
+      [](py_editor& e, std::optional<std::string> layout) { e.call([&](dp::PdfEditor& o) { o.set_page_layout(layout); }); },
+      nb::kw_only(), nb::arg("layout").none())
+    .def(
+      "set_page_mode",
+      [](py_editor& e, std::optional<std::string> mode) { e.call([&](dp::PdfEditor& o) { o.set_page_mode(mode); }); },
+      nb::kw_only(), nb::arg("mode").none())
+    .def(
+      "set_open_destination",
+      [](py_editor& e, std::optional<int> page_no) { e.call([&](dp::PdfEditor& o) { o.set_open_destination(page_no); }); },
+      nb::kw_only(), nb::arg("page_no").none(), "None removes the open action.")
+    .def(
+      "set_page_label",
+      [](py_editor& e, int first_page_no, int last_page_no, std::optional<std::string> style,
+         std::optional<std::string> prefix, std::optional<int> start) {
+        e.call([&](dp::PdfEditor& o) { o.set_page_label(first_page_no, last_page_no, style, prefix, start); });
+      },
+      nb::kw_only(), nb::arg("first_page_no"), nb::arg("last_page_no"), nb::arg("style").none() = nb::none(),
+      nb::arg("prefix").none() = nb::none(), nb::arg("start").none() = nb::none())
+    .def(
+      "add_named_destination",
+      [](py_editor& e, const std::string& title, int page_no) {
+        e.call([&](dp::PdfEditor& o) { o.add_named_destination(title, page_no); });
+      },
+      nb::kw_only(), nb::arg("title"), nb::arg("page_no"))
+    .def(
+      "remove_outline_item", [](py_editor& e, int item_id) { e.call([&](dp::PdfEditor& o) { o.remove_outline_item(item_id); }); },
+      nb::kw_only(), nb::arg("item_id"))
+    .def(
+      "move_outline_item",
+      [](py_editor& e, int item_id, std::optional<int> parent, std::optional<int> index) {
+        e.call([&](dp::PdfEditor& o) { o.move_outline_item(item_id, parent, index); });
+      },
+      nb::kw_only(), nb::arg("item_id"), nb::arg("parent").none() = nb::none(), nb::arg("index").none() = nb::none(),
+      "Under parent (None: the top level) at the 0-based index among its new siblings (None: last).")
+    .def("clear_outline", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.clear_outline(); }); })
+    .def(
+      "update_form_field_values",
+      [](py_editor& e, const std::map<std::string, std::variant<bool, std::string>>& fields, bool flatten) {
+        std::map<std::string, std::string> values; // a checkbox's bool as "true" / "false"
+        for(const auto& [name, value] : fields)
+          {
+            values[name] = std::holds_alternative<bool>(value) ? (std::get<bool>(value) ? "true" : "false")
+                                                               : std::get<std::string>(value);
+          }
+        return e.call([&](dp::PdfEditor& o) { return o.update_form_field_values(values, flatten); });
+      },
+      nb::kw_only(), nb::arg("fields"), nb::arg("flatten") = false, "Returns the number of fields set.")
+    .def(
+      "set_need_appearances_writer",
+      [](py_editor& e, bool state) { e.call([&](dp::PdfEditor& o) { o.set_need_appearances_writer(state); }); },
+      nb::kw_only(), nb::arg("state") = true)
+    .def("flatten_annotations", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.flatten_annotations(); }); })
+    .def(
+      "remove_form_field", [](py_editor& e, const std::string& name) { e.call([&](dp::PdfEditor& o) { o.remove_form_field(name); }); },
+      nb::kw_only(), nb::arg("name"))
+    .def(
+      "add_link",
+      [](py_editor& e, int page_no, const std::array<double, 4>& rect, int target_page_no) {
+        e.call([&](dp::PdfEditor& o) { o.add_link(page_no, {rect[0], rect[1], rect[2], rect[3]}, target_page_no); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("rect"), nb::arg("target_page_no"))
+    .def(
+      "remove_annotations",
+      [](py_editor& e, std::optional<std::variant<std::string, std::vector<std::string>>> subtypes) {
+        std::vector<std::string> names;
+        if(subtypes and std::holds_alternative<std::string>(*subtypes)) { names = {std::get<std::string>(*subtypes)}; }
+        else if(subtypes) { names = std::get<std::vector<std::string>>(*subtypes); }
+        return e.call([&](dp::PdfEditor& o) { return o.remove_annotations(names); });
+      },
+      nb::kw_only(), nb::arg("subtypes").none() = nb::none(),
+      "From every page; None: all but form widgets. Returns the number removed.")
+    .def(
+      "add_attachment",
+      [](py_editor& e, const std::string& filename, nb::bytes data, std::optional<std::string> description,
+         std::optional<std::string> mime_type) {
+        const std::span<const std::byte> bytes(static_cast<const std::byte*>(data.data()), data.size());
+        e.call([&](dp::PdfEditor& o) { o.add_attachment(filename, bytes, description, mime_type); });
+      },
+      nb::kw_only(), nb::arg("filename"), nb::arg("data"), nb::arg("description").none() = nb::none(),
+      nb::arg("mime_type").none() = nb::none())
+    .def(
+      "remove_attachment",
+      [](py_editor& e, const std::string& name) { return e.call([&](dp::PdfEditor& o) { return o.remove_attachment(name); }); },
+      nb::kw_only(), nb::arg("name"), "False when there was none.")
+    .def(
+      "get_attachment",
+      [](py_editor& e, const std::string& name) {
+        const auto data = e.call([&](dp::PdfEditor& o) { return o.get_attachment(name); });
+        return nb::bytes(data.data(), data.size());
+      },
+      nb::kw_only(), nb::arg("name"))
+    .def(
+      "add_js",
+      [](py_editor& e, const std::string& javascript, std::optional<std::string> name) {
+        e.call([&](dp::PdfEditor& o) { o.add_js(javascript, name); });
+      },
+      nb::kw_only(), nb::arg("javascript"), nb::arg("name").none() = nb::none())
+    .def("remove_javascript", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.remove_javascript(); }); },
+         "Returns the number of scripts and scripted actions removed.");
+
+  // Editor reads and page views (spec §11).
+  editor
+    .def("get_fields", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.get_fields(); }); },
+         "JSON text: the form fields by fully qualified name, \"pages\" 1-based.")
+    .def("has_form", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.has_form(); }); })
+    .def("has_xfa", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.has_xfa(); }); })
+    .def(
+      "has_form_on_page",
+      [](py_editor& e, int page_no) { return e.call([&](dp::PdfEditor& o) { return o.has_form_on_page(page_no); }); },
+      nb::kw_only(), nb::arg("page_no"))
+    .def(
+      "get_page", [](py_editor& e, int page_no) { return e.call([&](dp::PdfEditor& o) { return o.get_page(page_no); }); },
+      nb::kw_only(), nb::arg("page_no"), "A view of page page_no as it is now.")
+    .def(
+      "get_page_no",
+      [](py_editor& e, const dp::PdfEditorPage& page) {
+        const dp::PdfEditorPage local = page;
+        return e.call([&](dp::PdfEditor& o) { return o.get_page_no(local); });
+      },
+      nb::kw_only(), nb::arg("page"), "The page number of a view of this editor.")
+    .def(
+      "get_pages_showing_field",
+      [](py_editor& e, const std::string& name) {
+        return e.call([&](dp::PdfEditor& o) { return o.get_pages_showing_field(name); });
+      },
+      nb::kw_only(), nb::arg("name"));
+  move_only_idioms(editor, "PdfEditor");
+#undef DOCLING_PDF_DECODE_ARGS
+#undef DOCLING_PDF_DECODE_ARG
+#undef DOCLING_PDF_DECODE_OPTIONS
+#undef DOCLING_PDF_DECODE_PARAMS
 }

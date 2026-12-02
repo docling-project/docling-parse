@@ -1,6 +1,6 @@
 """docling-pdf native API (unfrozen; docs/api/spec.md)"""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 import enum
 import os
 from typing import Annotated, overload
@@ -150,6 +150,15 @@ class IoError(Error):
     """A docling-pdf error of this category."""
 
 class UnknownError(Error):
+    """A docling-pdf error of this category."""
+
+class InvalidEditError(Error):
+    """A docling-pdf error of this category."""
+
+class StaleHandleError(Error):
+    """A docling-pdf error of this category."""
+
+class WriteError(Error):
     """A docling-pdf error of this category."""
 
 class InvalidArgumentError(Error):
@@ -1587,6 +1596,12 @@ class Source:
     def from_bytes(data: bytes, password: str | None = None) -> Source:
         """The bytes are copied once, now."""
 
+    @property
+    def bytes(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]:
+        """
+        The source's bytes: a read-only, contiguous memoryview (B) that retains the source.
+        """
+
     def close(self) -> None:
         """Releases this wrapper's reference; later calls raise Error(closed)."""
 
@@ -1704,6 +1719,235 @@ class Parser:
     def is_closed(self) -> bool: ...
 
     def __enter__(self) -> Parser: ...
+
+    def __exit__(self, *args) -> None: ...
+
+    def __copy__(self) -> None: ...
+
+    def __deepcopy__(self, memo: object) -> None: ...
+
+class PdfEditorPage:
+    @property
+    def page_no(self) -> int:
+        """
+        The 1-based page number; StaleHandleError once the editor's page list changed.
+        """
+
+    @property
+    def mediabox(self) -> Rect: ...
+
+    @property
+    def cropbox(self) -> Rect: ...
+
+    @property
+    def bleedbox(self) -> Rect: ...
+
+    @property
+    def trimbox(self) -> Rect: ...
+
+    @property
+    def artbox(self) -> Rect: ...
+
+    @property
+    def rotation(self) -> int:
+        """/Rotate: 0, 90, 180 or 270."""
+
+    @property
+    def user_unit(self) -> float: ...
+
+    @property
+    def annotations(self) -> str:
+        """
+        JSON text: one object per annotation; a link into the document has "page" (1-based).
+        """
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    @property
+    def is_closed(self) -> bool: ...
+
+    def __enter__(self) -> PdfEditorPage: ...
+
+    def __exit__(self, *args) -> None: ...
+
+    def __copy__(self) -> PdfEditorPage: ...
+
+    def __deepcopy__(self, memo: object) -> PdfEditorPage: ...
+
+class PdfEditor:
+    def __init__(self, *, source: Source | None = None, strict: bool = False, read_only: bool = False, preserve_page_labels: bool = True) -> None:
+        """
+        Opens `source`, or an empty document. strict: a file that needed repairs is DamagedError; read_only:
+        every edit is InvalidEditError; preserve_page_labels: page edits keep /PageLabels.
+        """
+
+    @property
+    def is_modified(self) -> bool:
+        """
+        True once the editor works on its own copy (also after a refused first edit, B43).
+        """
+
+    def page_count(self) -> int: ...
+
+    def page(self, page_no: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, eager: RenderConfig | None = None) -> Page:
+        """
+        Page `page_no` decoded now under the editor's lock, as a Parser page; no eager render.
+        """
+
+    def info(self) -> DocumentInfo:
+        """A DocumentInfo snapshot of the current document."""
+
+    def source(self) -> Source:
+        """The opened source while unmodified, else the written current state."""
+
+    def to_bytes(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]:
+        """
+        The document as a complete PDF: a read-only, contiguous memoryview (B).
+        """
+
+    def set_output_options(self, *, compress_streams: bool = True, object_streams: str = 'preserve', linearize: bool = False) -> None:
+        """object_streams: "preserve", "generate" or "disable"."""
+
+    def get_object(self, *, object_id: int, depth: int = 3) -> str:
+        """JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32)."""
+
+    @property
+    def trailer(self) -> str:
+        """JSON text of the trailer, 2 levels."""
+
+    @property
+    def root_object(self) -> str:
+        """JSON text of the catalog, 3 levels."""
+
+    def remove_page(self, *, page_no: int, clean: bool = False, detach_references: bool = True) -> None: ...
+
+    def move_page(self, *, page_no: int, to_page_no: int) -> None: ...
+
+    def rotate_page(self, *, page_no: int, angle: int) -> None: ...
+
+    def set_page_rotation(self, *, page_no: int, angle: int) -> None: ...
+
+    def set_page_box(self, *, page_no: int, box: str, bounds: Sequence[float]) -> None:
+        """
+        box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.
+        """
+
+    def scale_page(self, *, page_no: int, sx: float, sy: float) -> None: ...
+
+    def scale_page_to(self, *, page_no: int, width: float, height: float) -> None: ...
+
+    def transform_page(self, *, page_no: int, ctm: Sequence[float]) -> None: ...
+
+    def transfer_page_rotation_to_content(self, *, page_no: int) -> None: ...
+
+    def duplicate_page(self, *, page_no: int, before_page_no: int | None = None) -> PdfEditorPage:
+        """
+        A copy before before_page_no (None: after the last page); returns its view.
+        """
+
+    def insert_blank_page(self, *, before_page_no: int, width: float, height: float) -> PdfEditorPage: ...
+
+    def insert_page(self, *, page: PdfEditorPage, before_page_no: int = 1) -> PdfEditorPage:
+        """
+        A copy of a view's page (this or another editor) before before_page_no; returns its view.
+        """
+
+    def add_page(self, *, page: PdfEditorPage) -> PdfEditorPage: ...
+
+    def draw_text(self, *, page_no: int, text: str, x: float, y: float, size: float = 12.0, font: str = 'Helvetica', color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
+        """
+        Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.
+        """
+
+    def append(self, *, source: Source, page_nos: Sequence[int] | None = None, before_page_no: int | None = None, import_outline: bool = True, outline_item: str | None = None) -> None:
+        """
+        Copies pages (1-based in the source; None: every page) before before_page_no (None: after the last).
+        """
+
+    def overlay_page(self, *, page_no: int, source_page: PdfEditorPage, over: bool = True, fit: bool = False, ctm: Sequence[float] | None = None, crop: bool = False, expand: bool = False) -> None:
+        """
+        Draws a view's page on page page_no as vector content; fit or ctm places it.
+        """
+
+    def add_metadata(self, *, infos: Mapping[str, str | None]) -> None:
+        """/Info entries; None removes one."""
+
+    def set_xmp_metadata(self, *, packet: bytes | None) -> None:
+        """The XMP packet's bytes; None removes it."""
+
+    def set_page_layout(self, *, layout: str | None) -> None: ...
+
+    def set_page_mode(self, *, mode: str | None) -> None: ...
+
+    def set_open_destination(self, *, page_no: int | None) -> None:
+        """None removes the open action."""
+
+    def set_page_label(self, *, first_page_no: int, last_page_no: int, style: str | None = None, prefix: str | None = None, start: int | None = None) -> None: ...
+
+    def add_named_destination(self, *, title: str, page_no: int) -> None: ...
+
+    def remove_outline_item(self, *, item_id: int) -> None: ...
+
+    def move_outline_item(self, *, item_id: int, parent: int | None = None, index: int | None = None) -> None:
+        """
+        Under parent (None: the top level) at the 0-based index among its new siblings (None: last).
+        """
+
+    def clear_outline(self) -> None: ...
+
+    def update_form_field_values(self, *, fields: Mapping[str, bool | str], flatten: bool = False) -> int:
+        """Returns the number of fields set."""
+
+    def set_need_appearances_writer(self, *, state: bool = True) -> None: ...
+
+    def flatten_annotations(self) -> None: ...
+
+    def remove_form_field(self, *, name: str) -> None: ...
+
+    def add_link(self, *, page_no: int, rect: Sequence[float], target_page_no: int) -> None: ...
+
+    def remove_annotations(self, *, subtypes: str | Sequence[str] | None = None) -> int:
+        """
+        From every page; None: all but form widgets. Returns the number removed.
+        """
+
+    def add_attachment(self, *, filename: str, data: bytes, description: str | None = None, mime_type: str | None = None) -> None: ...
+
+    def remove_attachment(self, *, name: str) -> bool:
+        """False when there was none."""
+
+    def get_attachment(self, *, name: str) -> bytes: ...
+
+    def add_js(self, *, javascript: str, name: str | None = None) -> None: ...
+
+    def remove_javascript(self) -> int:
+        """Returns the number of scripts and scripted actions removed."""
+
+    def get_fields(self) -> str:
+        """JSON text: the form fields by fully qualified name, "pages" 1-based."""
+
+    def has_form(self) -> bool: ...
+
+    def has_xfa(self) -> bool: ...
+
+    def has_form_on_page(self, *, page_no: int) -> bool: ...
+
+    def get_page(self, *, page_no: int) -> PdfEditorPage:
+        """A view of page page_no as it is now."""
+
+    def get_page_no(self, *, page: PdfEditorPage) -> int:
+        """The page number of a view of this editor."""
+
+    def get_pages_showing_field(self, *, name: str) -> list[PdfEditorPage]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    @property
+    def is_closed(self) -> bool: ...
+
+    def __enter__(self) -> PdfEditor: ...
 
     def __exit__(self, *args) -> None: ...
 

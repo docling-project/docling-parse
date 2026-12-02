@@ -1,6 +1,6 @@
-"""docling_pdf._native (steps 3c, 4a.3, 4d.3): the conformance rows and the lifetime rules.
+"""docling_pdf._native (steps 3c, 4a.3, 4d.3, 4e.3): the conformance rows and the lifetime rules.
 
-Every row of tests/conformance/slice.tsv and docinfo.tsv runs through the nanobind
+Every row of tests/conformance/slice.tsv, docinfo.tsv and editor.tsv runs through the nanobind
 binding, as tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them
 through C and C++ (docs/api/spec.md §10). test_view_after_release is plan §14 3c's exit
 proof: a column read after its page is closed and every other wrapper is gone.
@@ -8,6 +8,7 @@ proof: a column read after its page is closed and every other wrapper is gone.
 
 import copy
 import gc
+import hashlib
 import os
 import pickle
 import subprocess
@@ -16,7 +17,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Union
 
 import pytest
 
@@ -31,7 +32,7 @@ dp.set_log_level(dp.LogLevel.fatal)  # first (L53)
 
 @dataclass
 class Row:
-    tsv: str  # slice or docinfo (4d.3)
+    tsv: str  # slice, docinfo (4d.3) or editor (4e.3)
     line: int
     file: str
     verb: str
@@ -40,6 +41,9 @@ class Row:
     exp_raw: str
     tol: float
     opts: dict[str, str]  # the decode options: the name=value args (4b.2)
+    dos: list[str] = field(
+        default_factory=list
+    )  # editor.tsv's do= edits, in order (4e.2)
 
     @property
     def argn(self) -> list[float]:
@@ -63,7 +67,7 @@ def _split(f: str) -> list[str]:
 
 def _rows() -> list[Row]:
     rows: list[Row | None] = []
-    for tsv in ("slice", "docinfo"):  # docinfo.tsv stays its own file (L91 D1)
+    for tsv in ("slice", "docinfo", "editor"):  # each its own file (L91 D1)
         lines = (CONFORMANCE / f"{tsv}.tsv").read_text(encoding="utf-8").splitlines()
         rows += [_row(tsv, lineno, line) for lineno, line in enumerate(lines, 1)]
     return [r for r in rows if r is not None]
@@ -86,16 +90,20 @@ def _row(tsv: str, lineno: int, line: str) -> Row | None:
         f[3],
         float(tol[0]) if tol else 0.0,
         dict(a.split("=", 1) for a in args if "=" in a),
+        [a[3:] for a in args if a.startswith("do=")],
     )
 
 
-# The class each category raises (scoping b9); the edit categories raise Error until 4e.
+# The class each category raises (scoping b9; the edit categories from 4e.3).
 ERROR_TYPES = {
     dp.ErrorCategory.password: dp.PasswordError,
     dp.ErrorCategory.damaged: dp.DamagedError,
     dp.ErrorCategory.unsupported: dp.UnsupportedError,
     dp.ErrorCategory.io: dp.IoError,
     dp.ErrorCategory.unknown: dp.UnknownError,
+    dp.ErrorCategory.invalid_edit: dp.InvalidEditError,
+    dp.ErrorCategory.stale_handle: dp.StaleHandleError,
+    dp.ErrorCategory.write: dp.WriteError,
     dp.ErrorCategory.invalid_argument: dp.InvalidArgumentError,
     dp.ErrorCategory.missing_content: dp.MissingContentError,
     dp.ErrorCategory.closed: dp.ClosedError,
@@ -231,13 +239,42 @@ class Doc:
     order: list[int] = field(default_factory=list)
     pages: dict[int, dp.Page] = field(default_factory=dict)
 
+    def info(self) -> dp.DocumentInfo:
+        return self.parser.document_info(self.id)
+
+    def release(self) -> None:
+        for handle in (self.run, self.parser, self.source):
+            handle.close()
+
+
+@dataclass
+class EditorDoc:
+    """One document read through a PdfEditor (editor.tsv): every page by page(n)."""
+
+    source: dp.Source | None
+    editor: dp.PdfEditor
+    total: int
+    order: list[int] = field(default_factory=list)
+    pages: dict[int, dp.Page] = field(default_factory=dict)
+
+    def info(self) -> dp.DocumentInfo:
+        return self.editor.info()
+
+    def release(self) -> None:
+        self.editor.close()
+        if self.source is not None:
+            self.source.close()
+
+
+AnyDoc = Union[Doc, EditorDoc]
+
 
 def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
     """The PageRequest keyword arguments of a row's name=value args, over `renderable`."""
     kw: dict[str, Any] = {"renderable": renderable}
     for name, value in opts.items():
-        if name in RENDER_OPTIONS:
-            continue  # a RenderConfig's (_render_config)
+        if name in RENDER_OPTIONS or name in EDITOR_OPTIONS:
+            continue  # a RenderConfig's (_render_config), an editor's (_open_editor)
         if name == "page_boundary":
             kw[name] = getattr(
                 dp.PageBoundary, value, value
@@ -300,10 +337,10 @@ def _other_owner(row: Row) -> bool:
     return (row.args[0] == "doc") != (row.args[1] in INFO_TABLES)
 
 
-def _table_of(row: Row, d: "Doc", page: dp.Page | None) -> Any:
+def _table_of(row: Row, d: AnyDoc, page: dp.Page | None) -> Any:
     """The row's table: a page's, or with "doc" the loaded document's DocumentInfo table."""
     if row.args[0] == "doc":
-        return getattr(d.parser.document_info(d.id), row.args[1])()
+        return getattr(d.info(), row.args[1])()
     assert page is not None
     return _table(page, row.args[1])
 
@@ -522,7 +559,7 @@ CONTENT_VERBS = {
 }
 
 
-def _content_row(row: Row, d: Doc, page: dp.Page | None) -> None:
+def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
     """The verbs that read one page's content (3b, 4b.1, 4b.2), or with "doc" a
     DocumentInfo table (4d.1, 4d.2)."""
     v, want = row.verb, (row.exp[0] if row.exp else "")
@@ -593,8 +630,7 @@ def _content_row(row: Row, d: Doc, page: dp.Page | None) -> None:
     elif v == "page_text":
         # read after the run, parser and source are released: the text is the page's
         assert page is not None
-        for handle in (d.run, d.parser, d.source):
-            handle.close()
+        d.release()
         d.pages.clear()
         gc.collect()
         mode = getattr(dp.TextMode, row.args[1], None)
@@ -698,16 +734,17 @@ def _image_row(row: Row, page: dp.Page) -> None:
 STATUS_NAMES = {c.name for c in dp.ErrorCategory}
 
 
-def _info_row(row: Row, d: Doc) -> None:
+def _info_row(row: Row, d: AnyDoc) -> None:
     """A DocumentInfo scalar (4d.1, 4d.2; the C runner says what the expected tokens are)."""
     what, want = row.args[0], row.exp[0]
     if what == "unknown_doc":
+        assert isinstance(d, Doc)
         assert _status(lambda: d.parser.document_info(d.id + 1)) == want
         return
     if what == "call":  # L97: a failing section fails the call
-        assert _status(lambda: d.parser.document_info(d.id)) == want
+        assert _status(d.info) == want
         return
-    info = d.parser.document_info(d.id)
+    info = d.info()
     if what == "page_label" and want in STATUS_NAMES:
         assert _status(lambda: info.page_label(int(row.args[1]))) == want
         return
@@ -735,6 +772,449 @@ def _info_row(row: Row, d: Doc) -> None:
     assert (got if got is not None else "absent") == row.exp_raw
 
 
+# ---- editor.tsv (4e.3; tests/cpp/test_sdk_conformance.cpp editor_row says what the tokens are) ----
+
+# name=value args of editor.tsv for the editor, not the decode options; do= is repeatable (Row.dos)
+EDITOR_OPTIONS = {
+    "strict",
+    "read_only",
+    "preserve_page_labels",
+    "edited",
+    "password",
+    "do",
+    "then",
+}
+
+
+def _flag(row: Row, name: str, default: bool) -> bool:
+    return row.opts.get(name, "1" if default else "0") != "0"
+
+
+def _editor_source(row: Row) -> dp.Source | None:
+    """The row's file ("-": an empty editor); `info encryption <password>` or password= opens it."""
+    if row.file == "-":
+        return None
+    password = row.opts.get("password")
+    if row.verb == "info" and row.args[:1] == ["encryption"] and row.args[1] != "-":
+        password = row.args[1]
+    return dp.Source.from_file(CONFORMANCE / row.file, password)
+
+
+def _open_editor(row: Row, source: dp.Source | None = None) -> dp.PdfEditor:
+    """The row's editor with its options; edited=1 puts it in edit mode, then each do= edit, in order."""
+    source = source if source is not None else _editor_source(row)
+    editor = dp.PdfEditor(
+        source=source,
+        strict=_flag(row, "strict", False),
+        read_only=_flag(row, "read_only", False),
+        preserve_page_labels=_flag(row, "preserve_page_labels", True),
+    )
+    if _flag(row, "edited", False):
+        editor.set_output_options()
+    for edit in row.dos:
+        _apply_edit(editor, edit.split(":"))
+    return editor
+
+
+@dataclass
+class Edit:
+    """An edit's tokens (op:arg:...): "-" is None, _ is a space."""
+
+    e: list[str]
+
+    @property
+    def op(self) -> str:
+        return self.e[0]
+
+    @property
+    def a(self) -> list[float]:
+        return [_number(x) for x in self.e]
+
+    def n(self, i: int) -> int:
+        return int(self.a[i])
+
+    def at(self, i: int) -> int | None:
+        return None if self.e[i] == "-" else int(self.a[i])
+
+    def text(self, i: int) -> str | None:
+        return (
+            None
+            if i >= len(self.e) or self.e[i] == "-"
+            else self.e[i].replace("_", " ")
+        )
+
+
+def _apply_edit(ed: dp.PdfEditor, e: list[str]) -> int:
+    """The edit tokens `e`, as the C++ runner's apply_edit; returns the number the edit
+    returns (a page number, a count, remove_attachment 1 or 0), else 0."""
+    t = Edit(e)
+    number = _page_edit(ed, t)
+    return _document_edit(ed, t) if number is None else number
+
+
+def _source_view(ed: dp.PdfEditor, t: Edit, f: int, p: int) -> dp.PdfEditorPage:
+    # a source page view (4e.2c): "self", another editor (closed at once: the view keeps it),
+    # "!file" made stale by a blank page before page 1
+    if t.e[f] == "self":
+        return ed.get_page(page_no=t.n(p))
+    other = dp.PdfEditor(source=dp.Source.from_file(CONFORMANCE / t.e[f].lstrip("!")))
+    v = other.get_page(page_no=t.n(p))
+    if t.e[f].startswith("!"):
+        other.insert_blank_page(before_page_no=1, width=10, height=10)
+    other.close()
+    return v
+
+
+def _page_edit(ed: dp.PdfEditor, t: Edit) -> int | None:
+    """A page edit (4e.2a, 4e.2c), or None for another op."""
+    if t.op == "remove_page":
+        ed.remove_page(page_no=t.n(1), clean=t.a[2] != 0, detach_references=t.a[3] != 0)
+    elif t.op == "move_page":
+        ed.move_page(page_no=t.n(1), to_page_no=t.n(2))
+    elif t.op in ("rotate_page", "set_page_rotation"):
+        getattr(ed, t.op)(page_no=t.n(1), angle=t.n(2))
+    elif t.op == "set_page_box":
+        ed.set_page_box(page_no=t.n(1), box=t.e[2], bounds=t.a[3:7])
+    elif t.op == "scale_page":
+        ed.scale_page(page_no=t.n(1), sx=t.a[2], sy=t.a[3])
+    elif t.op == "scale_page_to":
+        ed.scale_page_to(page_no=t.n(1), width=t.a[2], height=t.a[3])
+    elif t.op == "transform_page":
+        ed.transform_page(page_no=t.n(1), ctm=t.a[2:8])
+    elif t.op == "transfer_page_rotation_to_content":
+        ed.transfer_page_rotation_to_content(page_no=t.n(1))
+    elif t.op == "duplicate_page":
+        return ed.duplicate_page(page_no=t.n(1), before_page_no=t.at(2)).page_no
+    elif t.op == "insert_blank_page":
+        before = t.at(1) or ed.page_count() + 1
+        return ed.insert_blank_page(
+            before_page_no=before, width=t.a[2], height=t.a[3]
+        ).page_no
+    elif t.op == "insert_page":
+        page = _source_view(ed, t, 1, 2)
+        if t.at(3) is None:
+            return ed.add_page(page=page).page_no
+        return ed.insert_page(page=page, before_page_no=t.n(3)).page_no
+    elif t.op == "draw_text":
+        ed.draw_text(
+            page_no=t.n(1),
+            text=t.e[2].replace("_", " "),
+            x=t.a[3],
+            y=t.a[4],
+            size=t.a[5],
+            font=t.e[6],
+            color=t.a[7:10],
+        )
+    elif t.op == "append":
+        page_nos = None
+        if len(t.e) > 5:
+            page_nos = [] if t.e[5] == "none" else [int(x) for x in t.a[5:]]
+        ed.append(
+            source=dp.Source.from_file(CONFORMANCE / t.e[1]),
+            page_nos=page_nos,
+            before_page_no=t.at(2),
+            import_outline=t.a[3] != 0,
+            outline_item=t.text(4),
+        )
+    elif t.op == "overlay_page":
+        ed.overlay_page(
+            page_no=t.n(1),
+            source_page=_source_view(ed, t, 2, 3),
+            over=t.a[4] != 0,
+            fit=t.a[5] != 0,
+            crop=t.a[6] != 0,
+            expand=t.a[7] != 0,
+            ctm=t.a[8:14] if len(t.e) > 8 else None,
+        )
+    elif t.op == "set_output_options":
+        ed.set_output_options(
+            compress_streams=t.a[1] != 0, object_streams=t.e[2], linearize=t.a[3] != 0
+        )
+    else:
+        return None
+    return 0
+
+
+def _document_edit(ed: dp.PdfEditor, t: Edit) -> int:
+    """A document, form, annotation, attachment or script edit (4e.2b)."""
+    if t.op == "add_metadata":
+        ed.add_metadata(
+            infos={
+                t.e[i].replace("_", " "): t.text(i + 1)
+                for i in range(1, len(t.e) - 1, 2)
+            }
+        )
+    elif t.op == "update_form_field_values":
+        fields: dict[str, str | bool] = {
+            t.e[i].replace("_", " "): t.e[i + 1].replace("_", " ")
+            for i in range(2, len(t.e) - 1, 2)
+        }
+        return ed.update_form_field_values(fields=fields, flatten=t.a[1] != 0)
+    elif t.op == "set_xmp_metadata":
+        packet = t.text(1)
+        ed.set_xmp_metadata(packet=None if packet is None else packet.encode())
+    elif t.op == "set_page_layout":
+        ed.set_page_layout(layout=t.text(1))
+    elif t.op == "set_page_mode":
+        ed.set_page_mode(mode=t.text(1))
+    elif t.op == "set_open_destination":
+        ed.set_open_destination(page_no=t.at(1))
+    elif t.op == "set_page_label":
+        ed.set_page_label(
+            first_page_no=t.n(1),
+            last_page_no=t.n(2),
+            style=t.text(3),
+            prefix=t.text(4),
+            start=t.at(5),
+        )
+    elif t.op == "add_named_destination":
+        ed.add_named_destination(title=t.e[1].replace("_", " "), page_no=t.n(2))
+    elif t.op == "remove_outline_item":
+        ed.remove_outline_item(item_id=t.n(1))
+    elif t.op == "move_outline_item":
+        ed.move_outline_item(item_id=t.n(1), parent=t.at(2), index=t.at(3))
+    elif t.op == "clear_outline":
+        ed.clear_outline()
+    elif t.op == "set_need_appearances_writer":
+        ed.set_need_appearances_writer(state=t.a[1] != 0)
+    elif t.op == "flatten_annotations":
+        ed.flatten_annotations()
+    elif t.op == "remove_form_field":
+        ed.remove_form_field(name=t.e[1].replace("_", " "))
+    elif t.op == "add_link":
+        ed.add_link(page_no=t.n(1), rect=t.a[2:6], target_page_no=t.n(6))
+    elif t.op == "remove_annotations":
+        return ed.remove_annotations(subtypes=t.e[1:] or None)
+    elif t.op == "add_attachment":
+        ed.add_attachment(
+            filename=t.e[1].replace("_", " "),
+            data=(t.text(2) or "").encode(),
+            description=t.text(3),
+            mime_type=t.text(4),
+        )
+    elif t.op == "remove_attachment":
+        return int(ed.remove_attachment(name=t.e[1].replace("_", " ")))
+    elif t.op == "add_js":
+        ed.add_js(javascript=t.e[1].replace("_", " "), name=t.text(2))
+    elif t.op == "remove_javascript":
+        return ed.remove_javascript()
+    else:
+        pytest.fail(f"unknown edit {t.op}")
+    return 0
+
+
+def _editor_doc(row: Row) -> EditorDoc:
+    """Every page of the row's editor by page(n), renderable unless the row says otherwise."""
+    source = _editor_source(row)
+    editor = _open_editor(row, source)
+    d = EditorDoc(source, editor, editor.page_count())
+    kw = _options(row.opts, True)
+    for n in range(1, d.total + 1):
+        d.order.append(n)
+        d.pages[n] = editor.page(n, **kw)
+    return d
+
+
+def _checksum(image: dp.Image) -> str:
+    return hashlib.blake2b(image.pixels.tobytes(), digest_size=16).hexdigest()
+
+
+EDITOR_VERBS = {
+    "editor_open",
+    "editor_empty",
+    "editor_page",
+    "edit",
+    "read",
+    "view",
+    "is_modified",
+    "output",
+    "raw",
+    "editor_lifetime",
+}
+
+BOXES = ("media", "crop", "bleed", "trim", "art")
+
+
+def _editor_row(row: Row) -> None:
+    """The verbs of editor.tsv that need the editor itself."""
+    v, want = row.verb, (row.exp[0] if row.exp else "")
+    if v == "editor_open":
+        assert _status(lambda: _open_editor(row), "password" in row.opts) == want
+    elif v == "editor_empty":
+        editor = dp.PdfEditor(
+            preserve_page_labels=_flag(row, "preserve_page_labels", True)
+        )
+        written = editor.to_bytes()
+        got = [editor.page_count(), int(editor.is_modified)]
+        got.append(dp.page_count(dp.Source.from_bytes(written.tobytes())))
+        assert got == [int(e) for e in row.exp]
+        assert _status(lambda: dp.PdfEditor(strict=True)) == "invalid_argument"
+    elif v == "editor_page":
+        editor = _open_editor(row)
+        kw = _options(row.opts)
+        if row.args[1:2] == ["eager"]:
+            kw["eager"] = dp.RenderConfig(scale=1.0)
+        assert _status(lambda: editor.page(int(row.args[0]), **kw)) == want
+    elif v == "edit":
+        # the status, is_modified, then `unchanged` (scoping §3.6 (a)) or the returned number
+        editor = _open_editor(row)
+        number: list[int] = []
+        assert _status(lambda: number.append(_apply_edit(editor, row.args))) == want
+        assert int(editor.is_modified) == int(row.exp[1])
+        if row.exp[2:] == ["unchanged"]:
+            fresh = _open_editor(row)
+            assert editor.to_bytes().tobytes() == fresh.to_bytes().tobytes()
+            assert editor.page_count() == fresh.page_count()
+        elif len(row.exp) > 2:
+            assert number == [int(row.exp[2])]
+    elif v in ("read", "view"):
+        _editor_read_row(row)
+    elif v == "is_modified":
+        assert int(_open_editor(row).is_modified) == int(row.exp[0])
+    elif v in ("output", "raw"):
+        _editor_output_row(row)
+    elif v == "editor_lifetime":
+        # the page, its table, a render, info() and source() outlive the editor and everything else (b5)
+        d = _editor_doc(row)
+        page = d.pages[int(row.args[0])]
+        table = page.cells(KINDS[row.args[1]])
+        col = getattr(table, row.args[2])
+        text = table.text()
+        reference = _checksum(page.render(1.0))
+        info = d.editor.info()
+        version = info.pdf_version
+        data = d.editor.source().bytes
+        before = data.tobytes()
+        d.release()
+        del d, table
+        gc.collect()
+        assert col[0] == pytest.approx(row.expn[0], abs=row.tol)
+        assert text[0] == row.exp[1]
+        assert _checksum(page.render(1.0)) == reference
+        assert info.pdf_version == version
+        assert data.tobytes() == before
+    else:
+        pytest.fail(f"unknown verb {v}")
+
+
+def _editor_read_row(row: Row) -> None:
+    """read (the editor reads) and view (a page view's reads)."""
+    v, want = row.verb, row.exp[0]
+    if v == "read":
+        # a substring of the text, 0 or 1, the pages' numbers, or a status
+        editor = _open_editor(row)
+        what = row.args[0]
+
+        def read() -> str:
+            if what == "get_fields":
+                return editor.get_fields()
+            if what == "get_attachment":
+                return editor.get_attachment(name=row.args[1]).decode()
+            if what == "get_pages_showing_field":
+                pages = editor.get_pages_showing_field(name=row.args[1])
+                editor.close()  # the views keep it
+                return " ".join(str(p.page_no) for p in pages)
+            if what in ("has_form", "has_xfa"):
+                return str(int(getattr(editor, what)()))
+            return str(int(editor.has_form_on_page(page_no=int(row.args[1]))))
+
+        if want in STATUS_NAMES:
+            assert _status(read) == want
+        elif what.startswith("has_") or what == "get_pages_showing_field":
+            assert read() == row.exp_raw
+        else:
+            assert row.exp_raw in read()
+    elif v == "view":
+        # get_page(p), then the then= edit, then (except for get_page_no) the editor goes
+        editor = _open_editor(row)
+        what = row.args[1]
+        try:
+            view = editor.get_page(page_no=int(row.args[0]))
+        except dp.Error:
+            assert _status(lambda: editor.get_page(page_no=int(row.args[0]))) == want
+            return
+        if "then" in row.opts:
+            _apply_edit(editor, row.opts["then"].split(":"))
+        if what not in ("get_page_no", "get_page_no_other"):
+            editor.close()  # the view retains it
+            del editor
+            gc.collect()
+        if what == "box" and row.args[2] not in BOXES:
+            assert want == "invalid_argument"  # a box kind no property names (as C++)
+            return
+
+        def read_view() -> Any:
+            if what == "get_page_no":
+                return [editor.get_page_no(page=view)]
+            if what == "get_page_no_other":
+                return [_open_editor(row).get_page_no(page=view)]
+            if what == "box":
+                b = getattr(view, f"{row.args[2]}box")
+                return [b.x0, b.y0, b.x1, b.y1]
+            return getattr(
+                view, what
+            )  # annotations (JSON text), page_no, rotation, user_unit
+
+        if want in STATUS_NAMES:
+            assert _status(read_view) == want
+        elif what == "annotations":
+            assert row.exp_raw in read_view()
+        else:
+            got = read_view()
+            assert (got if isinstance(got, list) else [got]) == pytest.approx(
+                row.expn, abs=row.tol
+            )
+
+
+def _editor_output_row(row: Row) -> None:
+    """output (source() and to_bytes()) and raw (the raw objects)."""
+    v, want = row.verb, row.exp[0]
+    if v == "output":
+        # pages, has_password, file | rewritten; source() shares the bytes (the input's, or to_bytes's)
+        np = pytest.importorskip("numpy")
+        source = _editor_source(row)
+        editor = _open_editor(row, source)
+        file = b"" if source is None else (CONFORMANCE / row.file).read_bytes()
+        if row.args[0] == "to_bytes":
+            data = editor.to_bytes().tobytes()
+            got = f"{dp.page_count(dp.Source.from_bytes(data))} 0"
+        else:
+            out = editor.source()
+            data = out.bytes.tobytes()
+            locked = (
+                _status(lambda: dp.page_count(dp.Source.from_bytes(data))) == "password"
+            )
+            got = f"{dp.page_count(out)} {int(locked)}"
+            assert source is not None
+            shared = editor.to_bytes() if editor.is_modified else source.bytes
+
+            def address(view: memoryview) -> int:
+                return int(np.asarray(view).__array_interface__["data"][0])
+
+            assert address(shared) == address(out.bytes) and len(shared) == len(data), (
+                "source() copies the bytes"
+            )
+        got += " file" if data == file else " rewritten"
+        assert got == row.exp_raw
+    elif v == "raw":
+        # trailer and root_object are properties at today's depths (2, 3): a row's depth is a
+        # lower bound for its substring
+        editor = _open_editor(row)
+
+        def raw() -> str:
+            if row.args[0] == "get_object":
+                return editor.get_object(
+                    object_id=int(row.args[1]), depth=int(row.args[2])
+                )
+            assert int(row.args[-1]) <= (2 if row.args[0] == "trailer" else 3)
+            return getattr(editor, row.args[0])
+
+        if want in STATUS_NAMES:
+            assert _status(raw) == want
+        else:
+            assert row.exp_raw in raw()
+
+
 @pytest.mark.parametrize(
     "row",
     _rows(),
@@ -749,6 +1229,9 @@ def test_conformance_row(row: Row) -> None:
         return
     if v in CONTRACT_VERBS:
         _contract_row(row)
+        return
+    if row.tsv == "editor" and v in EDITOR_VERBS:
+        _editor_row(row)
         return
 
     if v == "abi_version":
@@ -828,18 +1311,23 @@ def test_conformance_row(row: Row) -> None:
     # the verbs below read a fully parsed document; view_after_release's is rendered eagerly;
     # `info encryption <password>` loads with the password (4d.2)
     password = row.args[1] if row.args[:1] == ["encryption"] else "-"
-    d = _doc(
-        path,
-        int(row.args[0]) if v == "run_order" else 2,
-        v != "render_unrenderable",
-        row.opts,
-        dp.RenderConfig(scale=1.0) if v == "view_after_release" else None,
-        None if password == "-" else password,
+    d: AnyDoc = (
+        _editor_doc(row)
+        if row.tsv == "editor"
+        else _doc(
+            path,
+            int(row.args[0]) if v == "run_order" else 2,
+            v != "render_unrenderable",
+            row.opts,
+            dp.RenderConfig(scale=1.0) if v == "view_after_release" else None,
+            None if password == "-" else password,
+        )
     )
     on_page = v != "run_order" and row.args and row.args[0].isdigit()
     page = d.pages.get(int(row.args[0])) if on_page else None
 
     if v == "run_total":
+        assert isinstance(d, Doc)
         assert d.total == int(row.exp[0])
     elif v == "run_order":
         assert sorted(d.order) == [
@@ -868,7 +1356,7 @@ def test_conformance_row(row: Row) -> None:
     elif v == "view_after_release":
         # the column and text, the eager image, a crop of it and (with keep_image_bytes)
         # an encoded image's bytes, read after page, run, parser and source are gone
-        assert page is not None
+        assert page is not None and isinstance(d, Doc)
         cells = page.cells(KINDS[row.args[1]])
         col = getattr(cells, row.args[2])
         cell0 = cells[0]
