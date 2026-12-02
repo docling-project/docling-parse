@@ -2541,6 +2541,35 @@ namespace
   }
 
   constexpr std::int64_t any_generation = docling::docling_editor::ANY_GENERATION;
+
+  // An edit that reads pages of `source`. The engine names a page of it outside the document by its
+  // 0-based index: on that error path only, the source's page count names the 1-based one (U8).
+  template<typename F>
+  void other_pages_edit(const dpdf_source_t* source, const std::vector<int32_t>& page_nos, const char* what, F&& edit)
+  {
+    try
+      {
+        editor_call(edit);
+      }
+    catch(const dpdf_failure& failure)
+      {
+        std::int32_t count = 0;
+        dpdf_error_t* ignored = nullptr;
+        if(failure.status == DPDF_ERR_INVALID_EDIT and dpdf_page_count(source, &count, &ignored) == DPDF_OK)
+          {
+            for(const std::int32_t page_no : page_nos)
+              {
+                if(page_no > count)
+                  {
+                    fail(DPDF_ERR_INVALID_EDIT, std::string(what) + " " + std::to_string(page_no)
+                         + " out of range; the source has " + std::to_string(count) + " pages");
+                  }
+              }
+          }
+        dpdf_error_release(ignored);
+        throw;
+      }
+  }
 }
 
 extern "C" {
@@ -2673,20 +2702,22 @@ DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source
     auto& ed = editable(editor);
     const auto other = source_arg(source);
     std::optional<std::vector<int>> pages;
+    std::vector<int32_t> page_nos;
     if(page_nos_or_null != nullptr)
       {
+        page_nos.assign(page_nos_or_null, page_nos_or_null + count);
         pages.emplace();
-        for(size_t i = 0; i < count; ++i)
+        for(const int32_t page_no : page_nos)
           {
-            // the source's upper end is the engine's check (INVALID_EDIT)
-            if(page_nos_or_null[i] < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "page_nos start at 1"); }
-            pages->push_back(page_nos_or_null[i] - 1);
+            // as Python's append (a ValueError there); the upper end is the engine's (INVALID_EDIT)
+            if(page_no < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "page_nos start at 1"); }
+            pages->push_back(page_no - 1);
           }
       }
     const int at = page_index(ed, before_page_no, "before_page_no", true);
     std::optional<std::string> outline_item;
     if(outline_item_or_null != nullptr) { outline_item = outline_item_or_null; }
-    editor_call([&] { ed.engine.append_pages(other, pages, at, import_outline, outline_item); });
+    other_pages_edit(source, page_nos, "page_nos", [&] { ed.engine.append_pages(other, pages, at, import_outline, outline_item); });
     return DPDF_OK;
   });
 }
@@ -2704,7 +2735,7 @@ DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t pag
     const int page = page_index(ed, page_no);
     std::array<double, 6> matrix{1, 0, 0, 1, 0, 0};
     if(ctm_or_null != nullptr) { std::copy(ctm_or_null, ctm_or_null + 6, matrix.begin()); }
-    editor_call([&] {
+    other_pages_edit(source, {source_page_no}, "source_page_no", [&] {
       ed.engine.overlay_page(page, any_generation, other, source_page_no - 1, not over, fit, matrix, crop, expand);
     });
     return DPDF_OK;

@@ -259,7 +259,7 @@ namespace
   bool is_editor_option(const std::string& name)
   {
     return name == "strict" or name == "read_only" or name == "preserve_page_labels" or name == "edited"
-           or name == "password";
+           or name == "password" or name == "do";
   }
 
   std::optional<std::string> editor_option(const row_t& r, const std::string& name)
@@ -397,18 +397,77 @@ namespace
     return std::nullopt;
   }
 
-  // The row's editor (4e.1) on `source`, with its editor options.
+  // Applies the edit tokens `e` (4e.2), as tests/c/c_consumer.c apply_edit (the ops and their args);
+  // returns duplicate_page's and insert_blank_page's page number, else 0.
+  int apply_edit(dp::PdfEditor& ed, const std::vector<std::string>& e)
+  {
+    std::vector<double> a;
+    for(const auto& t : e) { a.push_back(number(t)); }
+    const std::string& op = e.at(0);
+    const int p = e.size() > 1 ? int(a[1]) : 0;
+    const auto source = [&](std::size_t i) { return dp::Source::from_file(conformance_dir + "/" + e.at(i)); };
+    const auto at = [&](std::size_t i) { return e.at(i) == "-" ? std::nullopt : std::optional<int>(int(a[i])); };
+    if(op == "remove_page") { ed.remove_page(p, a.at(2) != 0, a.at(3) != 0); }
+    else if(op == "move_page") { ed.move_page(p, int(a.at(2))); }
+    else if(op == "rotate_page") { ed.rotate_page(p, int(a.at(2))); }
+    else if(op == "set_page_rotation") { ed.set_page_rotation(p, int(a.at(2))); }
+    else if(op == "set_page_box") { ed.set_page_box(p, e.at(2), {a.at(3), a.at(4), a.at(5), a.at(6)}); }
+    else if(op == "scale_page") { ed.scale_page(p, a.at(2), a.at(3)); }
+    else if(op == "scale_page_to") { ed.scale_page_to(p, a.at(2), a.at(3)); }
+    else if(op == "transform_page") { ed.transform_page(p, {a.at(2), a.at(3), a.at(4), a.at(5), a.at(6), a.at(7)}); }
+    else if(op == "transfer_page_rotation_to_content") { ed.transfer_page_rotation_to_content(p); }
+    else if(op == "duplicate_page") { return ed.duplicate_page(p, at(2)); }
+    else if(op == "insert_blank_page")
+      {
+        return ed.insert_blank_page(at(1) ? *at(1) : ed.page_count() + 1, a.at(2), a.at(3));
+      }
+    else if(op == "draw_text")
+      {
+        std::string text = e.at(2);
+        std::replace(text.begin(), text.end(), '_', ' ');
+        ed.draw_text(p, text, a.at(3), a.at(4), a.at(5), e.at(6), {a.at(7), a.at(8), a.at(9)});
+      }
+    else if(op == "append")
+      {
+        dp::AppendOptions o{.before_page_no = at(2), .import_outline = a.at(3) != 0};
+        if(e.at(4) != "-") { o.outline_item = e[4]; }
+        if(e.size() > 5) { o.page_nos.emplace(); }
+        for(std::size_t i = 5; i < e.size() and e[5] != "none"; ++i) { o.page_nos->push_back(int(a[i])); }
+        ed.append(source(1), o);
+      }
+    else if(op == "overlay_page")
+      {
+        dp::OverlayOptions o{.over = a.at(4) != 0, .fit = a.at(5) != 0, .crop = a.at(6) != 0, .expand = a.at(7) != 0};
+        if(e.size() > 8) { o.ctm = {a.at(8), a.at(9), a.at(10), a.at(11), a.at(12), a.at(13)}; }
+        ed.overlay_page(p, source(2), int(a.at(3)), o);
+      }
+    else if(op == "set_output_options") { ed.set_output_options(a.at(1) != 0, e.at(2), a.at(3) != 0); }
+    else { throw std::logic_error("unknown edit " + op); }
+    return 0;
+  }
+
+  // The row's editor (4e.1) on `source`, with its editor options; 4e.2: file "-" is an empty document,
+  // and each do=op:arg:… option an edit after the open, in order.
   dp::PdfEditor open_editor(const row_t& r, const dp::Source& source)
   {
-    dp::PdfEditor editor(source, {.strict = editor_flag(r, "strict", false),
-                                  .read_only = editor_flag(r, "read_only", false),
-                                  .preserve_page_labels = editor_flag(r, "preserve_page_labels", true)});
+    const dp::EditorOptions options{.strict = editor_flag(r, "strict", false),
+                                    .read_only = editor_flag(r, "read_only", false),
+                                    .preserve_page_labels = editor_flag(r, "preserve_page_labels", true)};
+    dp::PdfEditor editor = r.file == "-" ? dp::PdfEditor(options) : dp::PdfEditor(source, options);
     if(editor_flag(r, "edited", false)) { editor.set_output_options(true, "preserve", false); }
+    for(const auto& [name, value] : r.opts)
+      {
+        std::vector<std::string> e;
+        std::stringstream ss(value);
+        for(std::string part; std::getline(ss, part, ':');) { e.push_back(part); }
+        if(name == "do") { apply_edit(editor, e); }
+      }
     return editor;
   }
 
   dp::Source source_of(const row_t& r)
   {
+    if(r.file == "-") { return dp::Source::from_bytes(std::as_bytes(std::span("-", 1))); } // unused: an empty editor
     return dp::Source::from_file(path_of(r), password_of(r) ? password_of(r) : editor_option(r, "password"));
   }
 
@@ -755,10 +814,19 @@ namespace
       }
     else if(v == "edit")
       {
-        expect(r, r.args[0] == "set_output_options", "unknown edit");
+        // the status, is_modified, then `unchanged` (scoping §3.6 (a), as the C runner) or the page number
         auto editor = open_editor(r, source_of(r));
-        expect_status(r, want, [&] { editor.set_output_options(r.argn[1] != 0, r.args[2], r.argn[3] != 0); });
+        int page_no = 0;
+        expect_status(r, want, [&] { page_no = apply_edit(editor, r.args); });
         expect_near(r, editor.is_modified() ? 1 : 0, r.expn[1], 0);
+        if(r.exp.size() > 2 and r.exp[2] == "unchanged")
+          {
+            const auto fresh = open_editor(r, source_of(r));
+            const auto got = editor.to_bytes(), want_bytes = fresh.to_bytes();
+            expect(r, std::ranges::equal(bytes_of(got), bytes_of(want_bytes)) and editor.page_count() == fresh.page_count(),
+                   "a refused edit changed the document");
+          }
+        else if(r.exp.size() > 2) { expect_near(r, page_no, r.expn[2], 0); }
       }
     else if(v == "is_modified") { expect_near(r, open_editor(r, source_of(r)).is_modified() ? 1 : 0, r.expn[0], 0); }
     else if(v == "output")

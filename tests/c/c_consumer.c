@@ -18,11 +18,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 512
+#define MAX_ROWS 1024
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define MAX_PAGES 8
 #define MAX_RESULTS 32
+#define MAX_EDITS 4
+#define EDIT_TOKEN_LEN 40
+
+/* An edit of editor.tsv (4e.2): the op and its args, as the edit verb's args or a do=op:arg:... option. */
+typedef struct {
+    int n;
+    char tok[MAX_TOKENS][EDIT_TOKEN_LEN];
+    double num[MAX_TOKENS]; /* parsed before any setlocale */
+} edit_t;
 
 typedef struct {
     int line;
@@ -41,6 +50,8 @@ typedef struct {
     double optn[MAX_TOKENS]; /* their values as numbers, parsed before any setlocale */
     double optv[MAX_TOKENS][4]; /* a value a:b:c:d (crop, color_widgets) as numbers */
     int editor; /* a row of editor.tsv (4e.1): the document is read through a dpdf_editor_t */
+    int nedits; /* the do= options (4e.2): edits applied after the open, in order */
+    edit_t edits[MAX_EDITS];
 } row_t;
 
 static row_t rows[MAX_ROWS];
@@ -83,7 +94,16 @@ static void take_options(row_t* r)
     int i, n = 0;
     for (i = 0; i < r->nargs; ++i) {
         const char* eq = strchr(r->args[i], '=');
-        if (eq != NULL) {
+        if (eq != NULL && strncmp(r->args[i], "do=", 3) == 0 && r->nedits < MAX_EDITS) {
+            edit_t* e = &r->edits[r->nedits++];
+            char value[TOKEN_LEN];
+            char* tok;
+            copy_token(value, eq + 1);
+            for (tok = strtok(value, ":"); tok != NULL && e->n < MAX_TOKENS; tok = strtok(NULL, ":")) {
+                snprintf(e->tok[e->n], EDIT_TOKEN_LEN, "%s", tok);
+                e->num[e->n++] = strtod(tok, NULL);
+            }
+        } else if (eq != NULL) {
             const char* p = eq + 1;
             int k;
             copy_token(r->opts[r->nopts], r->args[i]);
@@ -294,7 +314,8 @@ static int has_render_options(const row_t* r)
 
 /* The editor options (4e.1): name=value args of editor.tsv that go to the editor's open, not to the
    request. edited=1: set_output_options(1, preserve, 0) after the open, which makes it edit mode. */
-static const char* const editor_options[] = {"strict", "read_only", "preserve_page_labels", "edited", "password"};
+static const char* const editor_options[] = {"strict", "read_only", "preserve_page_labels", "edited", "password",
+                                             "do"};
 
 static int is_editor_option(const char* opt)
 {
@@ -477,20 +498,106 @@ static int start_all(const row_t* r, dpdf_parser_t* parser, uint64_t doc, bool r
     return started;
 }
 
+/* Applies edit `e` (4e.2); *new_page_no: duplicate_page's and insert_blank_page's result. "-" is the
+   default: before_page_no after the last page, no outline_item, no ctm. The ops and their args:
+     remove_page p clean detach_references | move_page p to | rotate_page p angle | set_page_rotation p angle
+     set_page_box p box l b r t | scale_page p sx sy | scale_page_to p w h | transform_page p a b c d e f
+     transfer_page_rotation_to_content p | duplicate_page p before | insert_blank_page before w h
+     draw_text p text x y size font r g b (text: _ is a space)
+     append file before import_outline outline_item [page ... | none]: no pages is every page, none is empty
+     overlay_page p file source_page over fit crop expand [a b c d e f]
+     set_output_options compress object_streams linearize */
+static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* new_page_no, dpdf_error_t** err)
+{
+    const char* op = e->tok[0];
+    const double* a = e->num;
+    int32_t p = (int32_t)a[1], end = 0;
+    dpdf_status s = DPDF_OK;
+    dpdf_source_t* other = NULL;
+    if (strcmp(op, "duplicate_page") == 0 || strcmp(op, "insert_blank_page") == 0 || strcmp(op, "append") == 0) {
+        s = dpdf_editor_page_count(ed, &end, err);
+        end += 1;
+    }
+    if (s == DPDF_OK && (strcmp(op, "append") == 0 || strcmp(op, "overlay_page") == 0)) {
+        char path[2048];
+        snprintf(path, sizeof path, "%s/%s", conformance_dir, e->tok[strcmp(op, "append") == 0 ? 1 : 2]);
+        s = dpdf_source_from_file(path, NULL, &other, err);
+    }
+    if (s != DPDF_OK) {
+    } else if (strcmp(op, "remove_page") == 0) {
+        s = dpdf_editor_remove_page(ed, p, a[2] != 0, a[3] != 0, err);
+    } else if (strcmp(op, "move_page") == 0) {
+        s = dpdf_editor_move_page(ed, p, (int32_t)a[2], err);
+    } else if (strcmp(op, "rotate_page") == 0) {
+        s = dpdf_editor_rotate_page(ed, p, (int32_t)a[2], err);
+    } else if (strcmp(op, "set_page_rotation") == 0) {
+        s = dpdf_editor_set_page_rotation(ed, p, (int32_t)a[2], err);
+    } else if (strcmp(op, "set_page_box") == 0) {
+        s = dpdf_editor_set_page_box(ed, p, e->tok[2], a[3], a[4], a[5], a[6], err);
+    } else if (strcmp(op, "scale_page") == 0) {
+        s = dpdf_editor_scale_page(ed, p, a[2], a[3], err);
+    } else if (strcmp(op, "scale_page_to") == 0) {
+        s = dpdf_editor_scale_page_to(ed, p, a[2], a[3], err);
+    } else if (strcmp(op, "transform_page") == 0) {
+        s = dpdf_editor_transform_page(ed, p, &a[2], err);
+    } else if (strcmp(op, "transfer_page_rotation_to_content") == 0) {
+        s = dpdf_editor_transfer_page_rotation_to_content(ed, p, err);
+    } else if (strcmp(op, "duplicate_page") == 0) {
+        s = dpdf_editor_duplicate_page(ed, p, strcmp(e->tok[2], "-") == 0 ? end : (int32_t)a[2], new_page_no, err);
+    } else if (strcmp(op, "insert_blank_page") == 0) {
+        s = dpdf_editor_insert_blank_page(ed, strcmp(e->tok[1], "-") == 0 ? end : p, a[2], a[3], new_page_no, err);
+    } else if (strcmp(op, "draw_text") == 0) {
+        char text[EDIT_TOKEN_LEN];
+        char* c;
+        snprintf(text, sizeof text, "%s", e->tok[2]);
+        for (c = text; *c; ++c) {
+            *c = *c == '_' ? ' ' : *c;
+        }
+        s = dpdf_editor_draw_text(ed, p, text, a[3], a[4], a[5], e->tok[6], a[7], a[8], a[9], err);
+    } else if (strcmp(op, "append") == 0) {
+        int32_t pages[MAX_TOKENS];
+        int i, n = 0, none = e->n > 5 && strcmp(e->tok[5], "none") == 0;
+        for (i = 5; i < e->n && !none; ++i) {
+            pages[n++] = (int32_t)a[i];
+        }
+        s = dpdf_editor_append(ed, other, n || none ? pages : NULL, (size_t)n,
+                               strcmp(e->tok[2], "-") == 0 ? end : (int32_t)a[2], a[3] != 0,
+                               strcmp(e->tok[4], "-") == 0 ? NULL : e->tok[4], err);
+    } else if (strcmp(op, "overlay_page") == 0) {
+        s = dpdf_editor_overlay_page(ed, p, other, (int32_t)a[3], a[4] != 0, a[5] != 0, e->n > 8 ? &a[8] : NULL,
+                                     a[6] != 0, a[7] != 0, err);
+    } else if (strcmp(op, "set_output_options") == 0) {
+        s = dpdf_editor_set_output_options(ed, a[1] != 0, e->tok[2], a[3] != 0, err);
+    } else {
+        s = DPDF_ERR_INTERNAL; /* an unknown op: no error object, the caller's ok() names it */
+    }
+    dpdf_source_release(other);
+    return s;
+}
+
 /* The row's editor on the fixture, opened with its editor options; the first failing status. */
 static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source_t** source, dpdf_editor_t** editor,
                                dpdf_error_t** err)
 {
     char path[2048];
     dpdf_status s;
+    int i;
     fixture_path(r, path, sizeof path);
-    s = dpdf_source_from_file(path, password ? password : editor_option(r, "password"), source, err);
-    if (s == DPDF_OK) {
+    if (strcmp(r->file, "-") == 0) { /* 4e.2: an empty document, to assemble */
+        s = dpdf_editor_create_empty(editor_flag(r, "preserve_page_labels", true), editor, err);
+    } else {
+        s = dpdf_source_from_file(path, password ? password : editor_option(r, "password"), source, err);
+    }
+    if (s == DPDF_OK && *source != NULL) {
         s = dpdf_editor_open(*source, editor_flag(r, "strict", false), editor_flag(r, "read_only", false),
                              editor_flag(r, "preserve_page_labels", true), editor, err);
     }
     if (s == DPDF_OK && editor_flag(r, "edited", false)) {
         s = dpdf_editor_set_output_options(*editor, true, "preserve", false, err);
+    }
+    for (i = 0; i < r->nedits && s == DPDF_OK; ++i) {
+        int32_t page_no = 0;
+        s = apply_edit(*editor, &r->edits[i], &page_no, err);
     }
     return s;
 }
@@ -1369,11 +1476,38 @@ static size_t file_bytes(const row_t* r, uint8_t* buffer, size_t capacity)
     return size;
 }
 
+/* Scoping §3.6 (a): after a refused edit, the written bytes and the page count equal those of a second
+   editor opened with the row's options and edits, without the refused one (writes are deterministic). */
+static void expect_unchanged(const row_t* r, dpdf_editor_t* editor)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_source_t *source = NULL, *got = NULL, *want = NULL;
+    dpdf_editor_t* fresh = NULL;
+    const uint8_t *a = NULL, *b = NULL;
+    size_t na = 0, nb = 0;
+    int32_t ca = -1, cb = -2;
+    if (ok(r, open_editor(r, NULL, &source, &fresh, &err), &err, "editor_open") &&
+        ok(r, dpdf_editor_to_bytes(editor, &got, &err), &err, "to_bytes") &&
+        ok(r, dpdf_editor_to_bytes(fresh, &want, &err), &err, "to_bytes") &&
+        ok(r, dpdf_source_bytes(got, &a, &na), NULL, "source_bytes") &&
+        ok(r, dpdf_source_bytes(want, &b, &nb), NULL, "source_bytes") &&
+        ok(r, dpdf_editor_page_count(editor, &ca, &err), &err, "page_count") &&
+        ok(r, dpdf_editor_page_count(fresh, &cb, &err), &err, "page_count") &&
+        (na != nb || memcmp(a, b, na) != 0 || ca != cb)) {
+        row_fail(r, "a refused edit changed the document");
+    }
+    dpdf_source_release(want);
+    dpdf_source_release(got);
+    dpdf_editor_release(fresh);
+    dpdf_source_release(source);
+}
+
 /* The verbs of editor.tsv (4e.1) that need the editor itself; 0 when `v` is none of them.
      editor_open: the status of the open with the row's editor options
      editor_empty: create_empty; expected: page count, is_modified, the page count of to_bytes
      editor_page n [eager]: the status of page(n) with the row's decode options (eager: an eager render)
-     edit set_output_options compress object_streams linearize: the status, then is_modified
+     edit op args (apply_edit): the status, then is_modified, then `unchanged` (expect_unchanged) or the
+       returned page number
      is_modified: 0 | 1
      output source|to_bytes: the pages and has_password of the source it returns, and file (the
        fixture's bytes) | rewritten; source shares its bytes (the input's when reading, to_bytes's when editing)
@@ -1425,14 +1559,28 @@ static int editor_row(const row_t* r)
         dpdf_request_release(request);
     } else if (strcmp(v, "edit") == 0) {
         bool modified = false;
-        if (strcmp(r->args[0], "set_output_options") != 0) {
-            row_fail(r, "unknown edit");
-        } else if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
-            expect_status(r,
-                          dpdf_editor_set_output_options(editor, r->argn[1] != 0, r->args[2], r->argn[3] != 0, &err),
-                          &err);
+        edit_t e;
+        int i;
+        int32_t page_no = 0;
+        memset(&e, 0, sizeof e);
+        for (i = 0; i < r->nargs; ++i) {
+            snprintf(e.tok[i], EDIT_TOKEN_LEN, "%s", r->args[i]);
+            e.num[i] = r->argn[i];
+        }
+        e.n = r->nargs;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
+            dpdf_status s = apply_edit(editor, &e, &page_no, &err);
+            if (s == DPDF_ERR_INTERNAL && err == NULL) {
+                row_fail(r, "unknown edit");
+            }
+            expect_status(r, s, &err);
             if (ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified")) {
                 expect_near(r, modified ? 1 : 0, r->expn[1], 0);
+            }
+            if (r->nexp > 2 && strcmp(r->exp[2], "unchanged") == 0) {
+                expect_unchanged(r, editor);
+            } else if (r->nexp > 2) {
+                expect_near(r, page_no, r->expn[2], 0);
             }
         }
     } else if (strcmp(v, "is_modified") == 0) {

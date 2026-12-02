@@ -5,7 +5,10 @@
 # 1), password (the source's), edited=1 (set_output_options(1, preserve, 0) after the open: the editor is
 # then in edit mode, it reads and writes its own copy of the document). The content and info rows repeat
 # rows of slice.tsv and docinfo.tsv with the same expected values, on the read and the edit route; in edit
-# mode, info() reports the output's encryption: none until set_encryption (4e.2) (b7).
+# mode, info() reports the output's encryption: none until set_encryption (4f) (b7).
+# 4e.2: do=op:arg:... (repeatable) applies an edit after the open, in order, so every verb reads the edited
+# document; the ops and their args are those of the edit verb (tests/c/c_consumer.c apply_edit; "-" is the
+# default). The file "-" is an empty document (create_empty).
 # editor verbs: editor_open, editor_empty, editor_page, edit, is_modified, output, raw, editor_lifetime
 # (tests/c/c_consumer.c editor_row).
 # open: strict also checks every page (damaged_page.pdf page 2, docinfo_damaged.pdf); load errors as load
@@ -108,3 +111,111 @@ slice.pdf	info	marked	0	-
 slice.pdf	editor_lifetime	1 word r_x0	72.0 Hello	0.01
 slice.pdf	editor_lifetime	edited=1 2 word r_x0	697.516 Rotated	0.01
 content.pdf	editor_lifetime	1 word r_x0	72.0 Range	0.01
+# 4e.2a page edits, through every verb with do= (1-based page numbers; pages.pdf: P1 ... P5, 200 x 200)
+pages.pdf	output	do=remove_page:1:0:1 to_bytes	4 0 rewritten	-
+pages.pdf	text	do=remove_page:1:0:1 1 word 0	P2	-
+pages.pdf	editor_page	do=remove_page:1:0:1 5	invalid_argument	-
+docinfo.pdf	raw	do=remove_page:1:0:1 get_object 18 1	{"/P":"<<...>>","/S":"/P","/Type":"/StructElem"}	-
+docinfo.pdf	raw	do=remove_page:1:0:0 get_object 18 1	"/Pg":"<<...>>"	-
+docinfo.pdf	raw	do=remove_page:1:0:0 get_object 4 1	"/Type":"/Page"	-
+docinfo.pdf	raw	do=remove_page:1:1:0 get_object 4 1	invalid_argument	-
+docinfo.pdf	rows	do=remove_page:1:0:1 doc named_destinations	2	-
+docinfo.pdf	i32	do=remove_page:1:0:1 doc outline 0 page	1	-
+docinfo.pdf	i32	do=remove_page:1:0:1 doc outline 1 page	0	-
+docinfo.pdf	info	do=remove_page:1:0:1 page_label 1	p-1	-
+docinfo.pdf	info	preserve_page_labels=0 do=remove_page:1:0:1 page_label 1	i	-
+pages.pdf	text	do=move_page:1:5 5 word 0	P1	-
+pages.pdf	text	do=move_page:1:5 1 word 0	P2	-
+pages.pdf	text	do=move_page:5:1 1 word 0	P5	-
+slice.pdf	geometry	do=rotate_page:1:90 1 rotation	90	0
+slice.pdf	geometry	do=rotate_page:2:90 2 rotation	180	0
+slice.pdf	geometry	do=set_page_rotation:2:0 2 rotation	0	0
+slice.pdf	geometry	do=set_page_rotation:1:270 1 size	792 612	0.001
+slice.pdf	geometry	do=set_page_box:1:media:0:0:300:400 1 media	0 0 300 400	0
+slice.pdf	geometry	do=set_page_box:1:crop:10:10:300:400 1 crop	10 10 300 400	0
+slice.pdf	geometry	do=scale_page:1:2:3 1 media	0 0 1224 2376	0
+slice.pdf	f64	do=scale_page:1:2:2 1 word 0 r_x0	144.0	0.01
+slice.pdf	geometry	do=scale_page_to:1:306:396 1 media	0 0 306 396	0.001
+slice.pdf	f64	do=transform_page:1:1:0:0:1:10:0 1 word 0 r_x0	82.0	0.01
+slice.pdf	geometry	do=transform_page:1:1:0:0:1:10:0 1 media	0 0 612 792	0
+slice.pdf	geometry	do=transfer_page_rotation_to_content:2 2 rotation	0	0
+slice.pdf	geometry	do=transfer_page_rotation_to_content:2 2 size	792 612	0.001
+slice.pdf	text	do=transfer_page_rotation_to_content:2 2 word 0	Rotated	-
+pages.pdf	output	do=duplicate_page:2:- to_bytes	6 0 rewritten	-
+pages.pdf	text	do=duplicate_page:2:- 6 word 0	P2	-
+pages.pdf	text	do=duplicate_page:2:1 1 word 0	P2	-
+pages.pdf	text	do=duplicate_page:2:1 3 word 0	P2	-
+pages.pdf	geometry	do=duplicate_page:1:- do=rotate_page:6:90 6 rotation	90	0
+pages.pdf	geometry	do=duplicate_page:1:- do=rotate_page:6:90 1 rotation	0	0
+pages.pdf	geometry	do=insert_blank_page:1:300:400 1 media	0 0 300 400	0
+pages.pdf	rows	do=insert_blank_page:1:300:400 1 word	0	-
+pages.pdf	text	do=insert_blank_page:-:300:400 1 word 0	P1	-
+-	output	do=insert_blank_page:-:300:400 to_bytes	1 0 rewritten	-
+-	geometry	do=insert_blank_page:1:300:400 1 media	0 0 300 400	0
+pages.pdf	text	do=draw_text:1:Zed:100:50:12:Helvetica:1:0:0 1 word 1	Zed	-
+pages.pdf	page_text	do=draw_text:1:Big_Zed:100:50:12:Courier:0:0:0 1 plain	P1\nBig Zed	-
+# append: file before import_outline outline_item [pages | none] (F2); the source's bookmarks to copied pages
+pages.pdf	output	do=append:slice.pdf:-:1:- to_bytes	7 0 rewritten	-
+pages.pdf	text	do=append:slice.pdf:1:1:-:2 1 word 0	Rotated	-
+pages.pdf	text	do=append:slice.pdf:1:1:-:2:2:1 3 word 0	Hello	-
+pages.pdf	output	do=append:slice.pdf:-:1:-:none to_bytes	5 0 rewritten	-
+-	output	do=append:pages.pdf:-:1:- do=append:slice.pdf:-:1:- to_bytes	7 0 rewritten	-
+-	rows	do=append:docinfo.pdf:-:1:- doc outline	5	-
+-	rows	do=append:docinfo.pdf:-:0:- doc outline	0	-
+-	i32	do=append:docinfo.pdf:-:1:-:2 doc outline 0 page	1	-
+-	rows	do=append:docinfo.pdf:-:1:Appendix doc outline	6	-
+-	text	do=append:docinfo.pdf:-:1:Appendix doc outline 0 title	Appendix	-
+-	rows	do=append:docinfo.pdf:-:0:Appendix doc outline	1	-
+-	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 0 page	6	-
+-	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 1 page	7	-
+-	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 1 level	1	-
+# overlay_page: p file source_page over fit crop expand [ctm] (F3)
+slice.pdf	rows	do=overlay_page:1:pages.pdf:1:1:0:0:0 1 word	3	-
+slice.pdf	page_text	do=overlay_page:1:pages.pdf:1:1:0:0:0 1 plain	Hello world\nP1	-
+slice.pdf	page_text	do=overlay_page:1:pages.pdf:1:0:0:0:0 1 plain	P1\nHello world	-
+slice.pdf	f64	do=overlay_page:1:pages.pdf:1:1:1:0:0 1 word 2 r_x0	61.2	0.01
+slice.pdf	f64	do=overlay_page:1:pages.pdf:1:1:1:0:0 1 word 2 r_y0	388.399	0.01
+slice.pdf	geometry	do=overlay_page:1:pages.pdf:1:1:0:0:1:1:0:0:1:700:0 1 media	0 0 900 792	0
+slice.pdf	geometry	do=overlay_page:1:pages.pdf:1:1:0:0:0:1:0:0:1:700:0 1 media	0 0 612 792	0
+slice.pdf	page_text	do=overlay_page:1:content.pdf:2:1:0:1:0 1 plain	Hello world\nBoxes	-
+# the edit verb: status, is_modified, then unchanged (a refused edit: the written bytes and the page count
+# equal a second editor's without it; scoping 3.6 (a)) or the returned page number. Page numbers outside the
+# document are invalid_argument (checked first, as Python's IndexError); what the engine refuses is
+# invalid_edit. is_modified turns 1 on a refused draw_text and overlay_page (B43, documented, not fixed).
+pages.pdf	edit	remove_page 1 0 1	ok 1	-
+pages.pdf	edit	remove_page 6 0 1	invalid_argument 0 unchanged	-
+pages.pdf	edit	remove_page 0 0 1	invalid_argument 0 unchanged	-
+pages.pdf	edit	read_only=1 remove_page 1 0 1	invalid_edit 0 unchanged	-
+pages.pdf	edit	move_page 2 2	ok 1	-
+pages.pdf	edit	move_page 1 6	invalid_argument 0 unchanged	-
+slice.pdf	edit	rotate_page 1 45	invalid_edit 0 unchanged	-
+slice.pdf	edit	edited=1 rotate_page 1 45	invalid_edit 1 unchanged	-
+slice.pdf	edit	set_page_rotation 1 -90	ok 1	-
+slice.pdf	edit	set_page_box 1 bogus 0 0 10 10	invalid_edit 0 unchanged	-
+slice.pdf	edit	set_page_box 1 media 10 10 0 0	invalid_edit 0 unchanged	-
+slice.pdf	edit	scale_page 1 0 1	invalid_edit 0 unchanged	-
+slice.pdf	edit	scale_page_to 1 -1 1	invalid_edit 0 unchanged	-
+slice.pdf	edit	transform_page 1 1 0 0 1 nan 0	invalid_edit 0 unchanged	-
+slice.pdf	edit	transfer_page_rotation_to_content 3	invalid_argument 0 unchanged	-
+pages.pdf	edit	duplicate_page 1 -	ok 1 6	-
+pages.pdf	edit	duplicate_page 1 1	ok 1 1	-
+pages.pdf	edit	duplicate_page 1 7	invalid_argument 0 unchanged	-
+pages.pdf	edit	insert_blank_page 3 10 10	ok 1 3	-
+pages.pdf	edit	insert_blank_page 2 0 10	invalid_edit 0 unchanged	-
+-	edit	insert_blank_page 1 10 10	ok 1 1	-
+-	edit	insert_blank_page 2 10 10	invalid_argument 1 unchanged	-
+pages.pdf	edit	draw_text 1 Zed 10 10 12 Bogus 0 0 0	invalid_edit 1 unchanged	-
+pages.pdf	edit	draw_text 1 Zed 10 10 12 Helvetica 2 0 0	invalid_edit 1 unchanged	-
+pages.pdf	edit	draw_text 1 Zed 10 10 0 Helvetica 0 0 0	invalid_edit 1 unchanged	-
+pages.pdf	edit	draw_text 1 Ж 10 10 12 Helvetica 0 0 0	unsupported 1 unchanged	-
+pages.pdf	edit	append slice.pdf - 1 - 3	invalid_edit 0 unchanged	-
+pages.pdf	edit	append slice.pdf - 1 - 0	invalid_argument 0 unchanged	-
+pages.pdf	edit	append slice.pdf 7 1 -	invalid_argument 0 unchanged	-
+pages.pdf	edit	append not_a_pdf.bin - 1 -	damaged 0 unchanged	-
+pages.pdf	edit	append encrypted.pdf - 1 -	password 0 unchanged	-
+pages.pdf	edit	read_only=1 append slice.pdf - 1 -	invalid_edit 0 unchanged	-
+slice.pdf	edit	overlay_page 1 pages.pdf 1 1 1 0 0	ok 1	-
+slice.pdf	edit	overlay_page 1 pages.pdf 6 1 0 0 0	invalid_edit 1 unchanged	-
+slice.pdf	edit	overlay_page 1 pages.pdf 0 1 0 0 0	invalid_argument 0 unchanged	-
+slice.pdf	edit	overlay_page 3 pages.pdf 1 1 0 0 0	invalid_argument 0 unchanged	-
+slice.pdf	edit	overlay_page 1 pages.pdf 1 1 1 0 0 1 0 0 1 0 0	invalid_argument 0 unchanged	-
