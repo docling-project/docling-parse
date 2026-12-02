@@ -510,7 +510,7 @@ def test_native_render_and_images_match_legacy_on_the_corpus() -> None:
             "eager": dp.RenderConfig(scale=1.0),
         }
         request = (
-            dp.PageRequest.all(doc, True, keep_image_bytes=True)
+            dp.PageRequest.all(doc, **options)
             if selection is None
             else dp.PageRequest.pages(doc, selection, **options)
         )
