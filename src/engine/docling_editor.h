@@ -122,6 +122,17 @@ namespace docling
     // number, 0 the trailer, -1 the catalog.
     nlohmann::json object_json(int id, int depth);
 
+    // The C ABI's page(n) (plan §7.1, §8): a decode with exactly this config,
+    // finalized before the lock is released, so the storage holds nothing of
+    // the editor.
+    std::shared_ptr<pdflib::page_storage> decode_finalized_page(int page, const pdflib::decode_config& config);
+
+    // Calls function(qpdf) on the current document under the lock, with the C
+    // numeric locale; its exceptions leave untranslated (the C ABI's
+    // DocumentInfo builder keeps its own categories).
+    template<typename function_type>
+    decltype(auto) read_current_document(function_type&& function);
+
     // The images the page draws, in drawing order, with their encoded bytes.
     std::vector<pdflib::pdf_exported_image> page_images(int page, std::int64_t expected_generation);
 
@@ -1151,6 +1162,26 @@ namespace docling
       if(config.create_line_cells) { decoder->create_line_cells(config); }
       return decoder;
     });
+  }
+
+  inline std::shared_ptr<pdflib::page_storage>
+  docling_editor::decode_finalized_page(int page, const pdflib::decode_config& config)
+  {
+    // Held across decode and finalize, for the reason given in extract_text.
+    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
+
+    return guarded([this, page, &config]() {
+      check_page(page, page_count());
+      return decode_page(page, config)->finalize();
+    });
+  }
+
+  template<typename function_type>
+  decltype(auto) docling_editor::read_current_document(function_type&& function)
+  {
+    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
+    utils::numeric::c_numeric_locale_scope c_numeric_locale;
+    return with_document(function);
   }
 
   inline std::vector<pdflib::pdf_exported_image>

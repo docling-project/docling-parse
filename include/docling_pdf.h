@@ -41,7 +41,7 @@ typedef int32_t dpdf_status;
 #define DPDF_ERR_UNSUPPORTED      3
 #define DPDF_ERR_IO               4
 #define DPDF_ERR_UNKNOWN          5
-/* edit (reserved, step 4e) */
+/* edit (4e; spec §11) */
 #define DPDF_ERR_INVALID_EDIT    10
 #define DPDF_ERR_STALE_HANDLE    11
 #define DPDF_ERR_WRITE           12
@@ -149,6 +149,7 @@ typedef struct dpdf_image  dpdf_image_t;
 typedef struct dpdf_render_config dpdf_render_config_t; /* caller-owned, no retain */
 typedef struct dpdf_encoded_image dpdf_encoded_image_t;
 typedef struct dpdf_document_info dpdf_document_info_t;
+typedef struct dpdf_editor dpdf_editor_t;
 
 /* ---- descriptors (the only public structs) -------------------------------- */
 
@@ -203,6 +204,8 @@ DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
                                             const char* password_or_null,
                                             dpdf_source_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_source_has_password(const dpdf_source_t* source, bool* has_password);
+/* The source's bytes, valid while the source is retained. */
+DPDF_API dpdf_status dpdf_source_bytes(const dpdf_source_t* source, const uint8_t** data, size_t* size);
 DPDF_API void dpdf_source_retain(dpdf_source_t* source);
 DPDF_API void dpdf_source_release(dpdf_source_t* source);
 
@@ -469,6 +472,48 @@ DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, 
                                               dpdf_table_t** out, dpdf_error_t** err);
 DPDF_API void dpdf_document_info_retain(dpdf_document_info_t* info);
 DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info);
+
+/* ---- editor (spec §11) ----------------------------------------------------- */
+
+/* Opens `source` (its bytes are shared, not copied). strict: a file that needed repairs is
+ * DPDF_ERR_DAMAGED; read_only: every edit is DPDF_ERR_INVALID_EDIT. Load errors as dpdf_parser_load. */
+DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, bool read_only,
+                                      bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err);
+/* An empty document (no pages). */
+DPDF_API dpdf_status dpdf_editor_create_empty(bool preserve_page_labels, dpdf_editor_t** out,
+                                              dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_page_count(const dpdf_editor_t* editor, int32_t* count, dpdf_error_t** err);
+/* True once the editor works on its own copy of the document (also after a refused first edit, B43). */
+DPDF_API dpdf_status dpdf_editor_is_modified(const dpdf_editor_t* editor, bool* modified);
+/* Page `page_number` (1-based) of the current document, decoded now under the editor's lock with the
+ * decode options of `options_or_null` (its document and selection are ignored; NULL: the defaults);
+ * an eager render is refused. The page holds nothing of the editor. */
+DPDF_API dpdf_status dpdf_editor_page(const dpdf_editor_t* editor, int32_t page_number,
+                                      const dpdf_request_t* options_or_null, dpdf_page_t** out,
+                                      dpdf_error_t** err);
+/* The DocumentInfo of the current document (spec §5.1); an edited one reports the output encryption. */
+DPDF_API dpdf_status dpdf_editor_info(const dpdf_editor_t* editor, dpdf_document_info_t** out,
+                                      dpdf_error_t** err);
+/* The bytes the document can be parsed from: the opened source while unmodified, else the written
+ * current state (shared, not copied). */
+DPDF_API dpdf_status dpdf_editor_source(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
+/* The current state written as a complete PDF (always a rewrite; unencrypted), as a source. */
+DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
+/* object_streams: "preserve", "generate" or "disable". An edit (the editor then works on its copy). */
+DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
+                                                    const char* object_streams, bool linearize,
+                                                    dpdf_error_t** err);
+/* A bounded JSON view (depth 1..32) of object `object_id` (>= 1), the trailer, the catalog: UTF-8,
+ * NUL-terminated, owned by the caller (dpdf_text_release). */
+DPDF_API dpdf_status dpdf_editor_get_object(const dpdf_editor_t* editor, int32_t object_id, int32_t depth,
+                                            char** json, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_trailer(const dpdf_editor_t* editor, int32_t depth, char** json,
+                                         dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_root_object(const dpdf_editor_t* editor, int32_t depth, char** json,
+                                             dpdf_error_t** err);
+DPDF_API void dpdf_text_release(char* text);
+DPDF_API void dpdf_editor_retain(dpdf_editor_t* editor);
+DPDF_API void dpdf_editor_release(dpdf_editor_t* editor);
 
 #ifdef __cplusplus
 }

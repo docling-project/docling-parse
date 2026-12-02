@@ -25,6 +25,7 @@
 #include <edit/catalog_ops.h>
 #include <edit/document_info.h>
 #include <edit/text_layout.h>
+#include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
 #include <render/blend2d_renderer.h>
 
@@ -88,6 +89,41 @@ namespace
   }
 
   std::string doc_key(std::uint64_t doc) { return std::to_string(doc); }
+
+  dpdf_status status_of_edit_category(const std::string& category)
+  {
+    if(category == pdflib::edit_error::INVALID_EDIT) { return DPDF_ERR_INVALID_EDIT; }
+    if(category == pdflib::edit_error::STALE_HANDLE) { return DPDF_ERR_STALE_HANDLE; }
+    if(category == pdflib::edit_error::WRITE) { return DPDF_ERR_WRITE; }
+    return status_of_load_category(category);
+  }
+
+  // An editor engine call; its pdf_edit_error becomes the category's status. A read asked for no
+  // edit, so the engine's INVALID_EDIT (an argument it refuses) is INVALID_ARGUMENT there.
+  template<typename F>
+  decltype(auto) editor_call(F&& call, bool read = false)
+  {
+    try
+      {
+        return call();
+      }
+    catch(const pdflib::pdf_edit_error& exc)
+      {
+        const dpdf_status status = status_of_edit_category(exc.get_category());
+        fail(read and status == DPDF_ERR_INVALID_EDIT ? DPDF_ERR_INVALID_ARGUMENT : status, exc.what());
+      }
+  }
+
+  // The asset folder the first parser or editor loads (spec §1.7).
+  void require_assets()
+  {
+    const auto assets = resource_utils::get_resources_dir(false);
+    if(not std::filesystem::is_directory(assets))
+      {
+        fail(DPDF_ERR_IO, "asset folder not found: " + utils::filesystem::to_utf8(assets)
+             + " (dpdf_set_resources_dir or DOCLING_PDF_RESOURCES)");
+      }
+  }
 }
 
 struct dpdf_error
@@ -105,6 +141,14 @@ struct dpdf_source : refcounted
 };
 
 struct dpdf_run;
+
+struct dpdf_editor : refcounted
+{
+  explicit dpdf_editor(bool preserve_page_labels): engine("fatal", preserve_page_labels) {}
+
+  mutable docling::docling_editor engine; // every call takes the engine's lock (b3)
+  bool read_only = false;                 // F7: set at open, immutable after
+};
 
 struct dpdf_parser : refcounted
 {
@@ -760,6 +804,17 @@ namespace
       }
   }
 
+  void copy_encryption(const pdflib::pdf_encryption_info& encryption, dpdf_document_info& info)
+  {
+    info.encrypted = encryption.is_encrypted();
+    info.revision = encryption.get_revision();
+    info.version = encryption.get_version();
+    info.permissions = encryption.get_permissions();
+    info.stream_method = crypt_code(encryption.get_stream_method());
+    info.string_method = crypt_code(encryption.get_string_method());
+    info.file_method = crypt_code(encryption.get_file_method());
+  }
+
   // The DocumentInfo of `qpdf` (b3): the existing readers, their output copied into rows. The
   // document mutex is held. Only page dictionaries are read (destination geometry), no content.
   std::unique_ptr<dpdf_document_info> build_document_info(QPDF& qpdf)
@@ -778,14 +833,7 @@ namespace
       info->pdf_version = read.get_pdf_version();
       info->extension_level = read.get_extension_level();
       for(const auto& [key, value] : read.get_info()) { info->info.push_back({utf8(key), utf8(value)}); }
-      const auto& encryption = read.get_encryption();
-      info->encrypted = encryption.is_encrypted();
-      info->revision = encryption.get_revision();
-      info->version = encryption.get_version();
-      info->permissions = encryption.get_permissions();
-      info->stream_method = crypt_code(encryption.get_stream_method());
-      info->string_method = crypt_code(encryption.get_string_method());
-      info->file_method = crypt_code(encryption.get_file_method());
+      copy_encryption(read.get_encryption(), *info);
     });
     read_section("structure", [&] {
       const auto structure = pdflib::pdf_structure(qpdf, pages).get();
@@ -885,6 +933,27 @@ namespace
         }
     });
     return info;
+  }
+
+  // The decode config of a request's pages, for a run and for an editor page (b4); refuses the
+  // option combinations the decode cannot honour.
+  std::shared_ptr<pdflib::decode_config> decode_config_of(const dpdf_request& q)
+  {
+    // a render draws the shapes and images (plan §5), and the text only when a cell table is built (L77)
+    if(q.renderable
+       and not(q.config.keep_shapes and q.config.keep_bitmaps
+               and (q.config.keep_char_cells or q.config.create_word_cells or q.config.create_line_cells)))
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "a renderable request keeps shapes, bitmaps and at least one cell table");
+      }
+    // the eager render draws from the finished page, which only a renderable request keeps (b3)
+    if(q.eager and not q.renderable) { fail(DPDF_ERR_INVALID_ARGUMENT, "an eager render needs renderable = true"); }
+    auto config = std::make_shared<pdflib::decode_config>(q.config);
+    config->extract_font_programs = q.renderable;
+    // parse-only pages skip image XObject samples (b8; inline images still decode, B34) unless
+    // the image bytes are kept (b12)
+    config->extract_bitmap_pixels = q.renderable or q.keep_image_bytes;
+    return config;
   }
 
   // The parser's mutex is held. Detaches a terminal attached run: it keeps its terminal state,
@@ -1130,6 +1199,14 @@ DPDF_API dpdf_status dpdf_source_has_password(const dpdf_source_t* source, bool*
   return DPDF_OK;
 }
 
+DPDF_API dpdf_status dpdf_source_bytes(const dpdf_source_t* source, const uint8_t** data, size_t* size)
+{
+  if(source == nullptr or data == nullptr or size == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *data = reinterpret_cast<const uint8_t*>(source->bytes->data());
+  *size = source->bytes->size();
+  return DPDF_OK;
+}
+
 DPDF_API void dpdf_source_retain(dpdf_source_t* source) { retain(source); }
 DPDF_API void dpdf_source_release(dpdf_source_t* source) { release(source); }
 
@@ -1145,12 +1222,7 @@ DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_res
     if(threads < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "threads must be >= 1"); }
     if(max_pending_results < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "max_pending_results must be >= 1"); }
 
-    const auto assets = resource_utils::get_resources_dir(false);
-    if(not std::filesystem::is_directory(assets))
-      {
-        fail(DPDF_ERR_IO, "asset folder not found: " + utils::filesystem::to_utf8(assets)
-             + " (dpdf_set_resources_dir or DOCLING_PDF_RESOURCES)");
-      }
+    require_assets();
 
     *out = new dpdf_parser(threads, max_pending_results);
     return DPDF_OK;
@@ -1528,15 +1600,7 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
       {
         const auto& q = require(requests[i], "a request");
         if(not has_doc(p, q.doc)) { fail(DPDF_ERR_INVALID_ARGUMENT, "unknown document " + std::to_string(q.doc)); }
-        // a render draws the shapes and images (plan §5), and the text only when a cell table is built (L77)
-        if(q.renderable
-           and not(q.config.keep_shapes and q.config.keep_bitmaps
-                   and (q.config.keep_char_cells or q.config.create_word_cells or q.config.create_line_cells)))
-          {
-            fail(DPDF_ERR_INVALID_ARGUMENT, "a renderable request keeps shapes, bitmaps and at least one cell table");
-          }
-        // the eager render draws from the finished page, which only a renderable request keeps (b3)
-        if(q.eager and not q.renderable) { fail(DPDF_ERR_INVALID_ARGUMENT, "an eager render needs renderable = true"); }
+        auto config = decode_config_of(q);
         const int count = p.engine.number_of_pages(doc_key(q.doc));
         auto pages = resolve(q, count);
         auto& seen = selected[q.doc];
@@ -1551,11 +1615,6 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
             seen[page] = true;
           }
         run->total += static_cast<std::int64_t>(pages.size());
-        auto config = std::make_shared<pdflib::decode_config>(q.config);
-        config->extract_font_programs = q.renderable;
-        // parse-only pages skip image XObject samples (b8; inline images still decode, B34) unless
-        // the image bytes are kept (b12)
-        config->extract_bitmap_pixels = q.renderable or q.keep_image_bytes;
         // decode oversampled images for the eager scale (D-N7; the canvas form keeps full resolution,
         // as the renderer engine does)
         if(q.eager and q.eager->scale > 0.0f) { config->bitmap_target_pixels_per_unit = q.eager->scale; }
@@ -2228,5 +2287,214 @@ DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, 
 
 DPDF_API void dpdf_document_info_retain(dpdf_document_info_t* info) { retain(info); }
 DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info) { release(info); }
+
+// ---- editor (spec §11) ---------------------------------------------------------
+
+namespace
+{
+  // The bounded JSON view of an object as caller-owned text (b10).
+  char* json_text(const nlohmann::json& json)
+  {
+    const std::string text = json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    auto* out = new char[text.size() + 1];
+    std::copy(text.begin(), text.end(), out);
+    out[text.size()] = '\0';
+    return out;
+  }
+
+  // The engine's object view: `id` is an object number, 0 the trailer, -1 the catalog.
+  dpdf_status object_text(const dpdf_editor_t* editor, int id, int32_t depth, char** json)
+  {
+    const auto& ed = require(editor, "editor");
+    require_out(json, "json");
+    *json = nullptr;
+    *json = json_text(editor_call([&] { return ed.engine.object_json(id, depth); }, true));
+    return DPDF_OK;
+  }
+
+  // A source handle sharing `bytes` (no copy).
+  dpdf_source_t* source_of(std::shared_ptr<std::string> bytes, std::optional<std::string> password)
+  {
+    auto source = std::make_unique<dpdf_source>();
+    source->bytes = std::move(bytes);
+    source->password = std::move(password);
+    return source.release();
+  }
+}
+
+DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, bool read_only,
+                                      bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& s = require(source, "source");
+    require_out(out, "out");
+    *out = nullptr;
+    require_assets();
+    auto editor = std::make_unique<dpdf_editor>(preserve_page_labels);
+    // the editor shares the source's bytes, as a parser does
+    if(not editor->engine.open_buffer(s.bytes, s.password))
+      {
+        const auto reason = editor->engine.take_open_error();
+        const auto category = reason.find("category");
+        const auto message = reason.find("message");
+        fail(category == reason.end() ? DPDF_ERR_UNKNOWN : status_of_load_category(category->second),
+             message == reason.end() ? std::string("open failed") : message->second);
+      }
+    if(strict) { editor_call([&] { editor->engine.validate_strict(); }); } // F1: DAMAGED after repairs
+    editor->read_only = read_only;
+    *out = editor.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_create_empty(bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = nullptr;
+    require_assets();
+    auto editor = std::make_unique<dpdf_editor>(preserve_page_labels);
+    editor_call([&] { editor->engine.create_empty(); });
+    *out = editor.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_page_count(const dpdf_editor_t* editor, int32_t* count, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require_out(count, "count");
+    *count = editor_call([&] { return ed.engine.page_count(); }, true);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_is_modified(const dpdf_editor_t* editor, bool* modified)
+{
+  if(editor == nullptr or modified == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  try
+    {
+      *modified = editor->engine.is_editing(); // B43: also true after a refused first edit
+    }
+  catch(...)
+    {
+      return DPDF_ERR_INTERNAL; // a failed lock; nothing throws across extern "C"
+    }
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_editor_page(const dpdf_editor_t* editor, int32_t page_number,
+                                      const dpdf_request_t* options_or_null, dpdf_page_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require_out(out, "out");
+    *out = nullptr;
+    const dpdf_request defaults{};
+    const dpdf_request& q = options_or_null != nullptr ? *options_or_null : defaults; // b4: options only
+    if(q.eager) { fail(DPDF_ERR_INVALID_ARGUMENT, "an editor page is decoded now: render it instead of an eager render"); }
+    auto config = decode_config_of(q);
+    const int count = editor_call([&] { return ed.engine.page_count(); }, true);
+    if(page_number < 1 or page_number > count)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "page " + std::to_string(page_number) + " is out of range ("
+             + std::to_string(count) + " pages)");
+      }
+    auto page = std::make_unique<dpdf_page>();
+    page->storage = editor_call([&] { return ed.engine.decode_finalized_page(page_number - 1, *config); }, true);
+    page->renderable = q.renderable;
+    page->keep_image_bytes = q.keep_image_bytes;
+    page->config = std::move(config);
+    *out = page.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_info(const dpdf_editor_t* editor, dpdf_document_info_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require_out(out, "out");
+    *out = nullptr;
+    auto info = editor_call([&] {
+      return ed.engine.read_current_document([&](QPDF& qpdf) {
+        auto built = build_document_info(qpdf);
+        // b7: an edited document reports the encryption it is written with, as the legacy document_info()
+        if(ed.engine.is_editing()) { copy_encryption(ed.engine.document_info().get_encryption(), *built); }
+        return built;
+      });
+    }, true);
+    *out = info.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_source(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require_out(out, "out");
+    *out = nullptr;
+    const auto source = editor_call([&] { return ed.engine.get_source(); }, true);
+    *out = source_of(source.get_buffer(), source.get_password());
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require_out(out, "out");
+    *out = nullptr;
+    auto bytes = editor_call([&] { return ed.engine.write_to_memory(); });
+    // shortcut: no password, the output is unencrypted until set_encryption (4f) adds the output password here
+    *out = source_of(std::move(bytes), std::nullopt);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
+                                                    const char* object_streams, bool linearize, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = require(editor, "editor");
+    require(object_streams, "object_streams");
+    if(ed.read_only) { fail(DPDF_ERR_INVALID_EDIT, "the editor is read-only"); }
+    editor_call([&] { ed.engine.set_output_options(compress_streams, object_streams, linearize); });
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_get_object(const dpdf_editor_t* editor, int32_t object_id, int32_t depth,
+                                            char** json, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    if(json != nullptr) { *json = nullptr; }
+    // 0 and -1 are the engine's trailer and catalog: named calls here (plan §7.1)
+    if(object_id < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "object numbers start at 1"); }
+    return object_text(editor, object_id, depth, json);
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_trailer(const dpdf_editor_t* editor, int32_t depth, char** json, dpdf_error_t** err)
+{
+  return guarded(err, [&]() { return object_text(editor, 0, depth, json); });
+}
+
+DPDF_API dpdf_status dpdf_editor_root_object(const dpdf_editor_t* editor, int32_t depth, char** json,
+                                             dpdf_error_t** err)
+{
+  return guarded(err, [&]() { return object_text(editor, -1, depth, json); });
+}
+
+DPDF_API void dpdf_text_release(char* text)
+{
+  delete[] text;
+}
+
+DPDF_API void dpdf_editor_retain(dpdf_editor_t* editor) { retain(editor); }
+DPDF_API void dpdf_editor_release(dpdf_editor_t* editor) { release(editor); }
 
 } // extern "C"
