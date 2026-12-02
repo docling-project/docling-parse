@@ -204,6 +204,15 @@ def test_editor_reads_until_first_change():
         assert ed.page(1).text() == "alpha"
 
 
+@pytest.mark.parametrize("password", [None, "wrong"])
+def test_append_password_error_says_whether_a_password_was_given(password):
+    # as the legacy append and the native open (4e review finding 1)
+    source = dp.Source.from_file(CONFORMANCE / "encrypted.pdf", password)
+    with editor(THREE) as ed, pytest.raises(dp.PasswordError) as excinfo:
+        ed.append(source=source)
+    assert excinfo.value.password_supplied is (password is not None)
+
+
 # ---- lifetime and copy rules (spec §1.2, §1.9) -------------------------------
 
 

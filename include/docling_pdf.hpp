@@ -1729,11 +1729,11 @@ namespace docling_pdf
       std::vector<std::int32_t> numbers;
       if(options.page_nos) { numbers.assign(options.page_nos->begin(), options.page_nos->end()); }
       const std::int32_t* selection = not options.page_nos ? nullptr : numbers.empty() ? &none : numbers.data();
-      edit([&](dpdf_error_t** err) {
-        return dpdf_editor_append(get(), source.c_handle(), selection, numbers.size(),
-                                  absent(options.before_page_no), options.import_outline,
-                                  options.outline_item ? options.outline_item->c_str() : nullptr, err);
-      });
+      dpdf_error_t* err = nullptr;
+      const dpdf_status status = dpdf_editor_append(get(), source.c_handle(), selection, numbers.size(),
+                                                    absent(options.before_page_no), options.import_outline,
+                                                    options.outline_item ? options.outline_item->c_str() : nullptr, &err);
+      if(status != DPDF_OK) { source.throw_load_error(status, err); } // password_supplied, as open
     }
 
     // Draws the page of source_page (a view of this or another editor) on page page_no as vector content.
