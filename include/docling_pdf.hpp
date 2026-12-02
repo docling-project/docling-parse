@@ -18,6 +18,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -248,6 +249,7 @@ namespace docling_pdf
   using EncodedImageHandle = detail::handle<dpdf_encoded_image_t, dpdf_encoded_image_retain, dpdf_encoded_image_release>;
   using DocumentInfoHandle = detail::handle<dpdf_document_info_t, dpdf_document_info_retain, dpdf_document_info_release>;
   using EditorHandle = detail::handle<dpdf_editor_t, dpdf_editor_retain, dpdf_editor_release>;
+  using PageViewHandle = detail::handle<dpdf_page_view_t, dpdf_page_view_retain, dpdf_page_view_release>;
 
   // ---- library -------------------------------------------------------------
 
@@ -1478,7 +1480,7 @@ namespace docling_pdf
   struct AppendOptions
   {
     std::optional<std::vector<int>> page_nos;   // 1-based in the source; nullopt: every page; empty: none
-    std::optional<int> before_page_no;          // nullopt: after the last page (page_count() + 1)
+    std::optional<int> before_page_no;          // nullopt: after the last page, resolved under the editor's lock
     bool import_outline = true;
     std::optional<std::string> outline_item;    // a new top-level bookmark above the copied pages (F2)
   };
@@ -1491,6 +1493,62 @@ namespace docling_pdf
     std::optional<std::array<double, 6>> ctm;  // the placement; nullopt: identity
     bool crop = false;                         // clipped to the source page's crop box (F3)
     bool expand = false;                       // the media box grows to hold it (F3)
+  };
+
+  // Python's PdfEditorPage (4e.2b): a view of an editor's page, taken by PdfEditor::get_page. It retains the
+  // editor; every read is live and decodes nothing. Once the editor's page list changes, every read throws
+  // StaleHandleError.
+  class PdfEditorPage : public PageViewHandle
+  {
+  public:
+    using PageViewHandle::PageViewHandle;
+
+    int page_no() const
+    {
+      std::int32_t n = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_view_page_no(get(), &n, &err), err);
+      return n;
+    }
+    Rect mediabox() const { return box(DPDF_BOX_MEDIA); }
+    Rect cropbox() const { return box(DPDF_BOX_CROP); }
+    Rect bleedbox() const { return box(DPDF_BOX_BLEED); }
+    Rect trimbox() const { return box(DPDF_BOX_TRIM); }
+    Rect artbox() const { return box(DPDF_BOX_ART); }
+    // Clockwise /Rotate: 0, 90, 180 or 270.
+    int rotation() const
+    {
+      std::int32_t r = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_view_rotation(get(), &r, &err), err);
+      return r;
+    }
+    double user_unit() const
+    {
+      double u = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_view_user_unit(get(), &u, &err), err);
+      return u;
+    }
+    // JSON text: one object per annotation keyed by PDF name; a link into the document has "page" (1-based).
+    std::string annotations() const
+    {
+      char* json = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_view_annotations(get(), &json, &err), err);
+      std::unique_ptr<char, void (*)(char*)> owned(json, &dpdf_text_release);
+      return std::string(json);
+    }
+
+  private:
+    friend class PdfEditor;
+    Rect box(std::int32_t which) const
+    {
+      double b[4] = {};
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_view_box(get(), which, b, &err), err);
+      return {b[0], b[1], b[2], b[3]};
+    }
   };
 
   // Move-only (plan §9.3). Calls from any thread are serialised by the editor's lock; a page, info,
@@ -1627,13 +1685,14 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_transfer_page_rotation_to_content(get(), page_no, err); });
     }
-    // Returns the copy's page number. before_page_no: nullopt is after the last page (page_count() + 1,
-    // read just before the edit).
+    // Returns the copy's page number. before_page_no: nullopt is after the last page (C's 0, resolved under
+    // the editor's lock).
     int duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)
     {
       std::int32_t n = 0;
-      const int before = before_page_no ? *before_page_no : page_count() + 1;
-      edit([&](dpdf_error_t** err) { return dpdf_editor_duplicate_page(get(), page_no, before, &n, err); });
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_duplicate_page(get(), page_no, absent(before_page_no), &n, err);
+      });
       return n;
     }
     int insert_blank_page(int before_page_no, double width, double height)
@@ -1659,9 +1718,9 @@ namespace docling_pdf
       std::vector<std::int32_t> numbers;
       if(options.page_nos) { numbers.assign(options.page_nos->begin(), options.page_nos->end()); }
       const std::int32_t* selection = not options.page_nos ? nullptr : numbers.empty() ? &none : numbers.data();
-      const int before = options.before_page_no ? *options.before_page_no : page_count() + 1;
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_append(get(), source.c_handle(), selection, numbers.size(), before, options.import_outline,
+        return dpdf_editor_append(get(), source.c_handle(), selection, numbers.size(),
+                                  absent(options.before_page_no), options.import_outline,
                                   options.outline_item ? options.outline_item->c_str() : nullptr, err);
       });
     }
@@ -1675,7 +1734,207 @@ namespace docling_pdf
       });
     }
 
+    // ---- document edits, forms, annotations, attachments, scripts (4e.2b): today's Python names ----
+
+    // /Info entries ("Title" or "/Title"); nullopt removes the entry.
+    void add_metadata(const std::map<std::string, std::optional<std::string>>& infos)
+    {
+      std::vector<const char*> keys, values;
+      for(const auto& [key, value] : infos)
+        {
+          keys.push_back(key.c_str());
+          values.push_back(value ? value->c_str() : nullptr);
+        }
+      edit([&](dpdf_error_t** err) { return dpdf_editor_add_metadata(get(), keys.data(), values.data(), keys.size(), err); });
+    }
+    // The XMP packet's bytes; nullopt removes it.
+    void set_xmp_metadata(std::optional<std::span<const std::byte>> packet)
+    {
+      static constexpr std::uint8_t none = 0; // an empty packet is not NULL (remove)
+      const auto* data = packet ? (packet->empty() ? &none : reinterpret_cast<const std::uint8_t*>(packet->data())) : nullptr;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_xmp_metadata(get(), data, packet ? packet->size() : 0, err); });
+    }
+    // "/OneColumn" …; nullopt clears the setting. set_page_mode: "/UseOutlines" ….
+    void set_page_layout(const std::optional<std::string>& layout)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), layout ? layout->c_str() : nullptr, err); });
+    }
+    void set_page_mode(const std::optional<std::string>& mode)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), mode ? mode->c_str() : nullptr, err); });
+    }
+    // nullopt removes the open action.
+    void set_open_destination(std::optional<int> page_no)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_open_destination(get(), absent(page_no), err); });
+    }
+    // style "/D", "/R", "/r", "/A" or "/a" (nullopt: the prefix alone); start nullopt is 1.
+    void set_page_label(int first_page_no, int last_page_no, const std::optional<std::string>& style = std::nullopt,
+                        const std::optional<std::string>& prefix = std::nullopt, std::optional<int> start = std::nullopt)
+    {
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_set_page_label(get(), first_page_no, last_page_no, style ? style->c_str() : nullptr,
+                                          prefix ? prefix->c_str() : nullptr, start.value_or(1), err);
+      });
+    }
+    void add_named_destination(const std::string& title, int page_no)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_add_named_destination(get(), title.c_str(), page_no, err); });
+    }
+    // item_id: the OUTLINE table's object. parent nullopt: the top level; index (0-based among the new
+    // siblings) nullopt: last.
+    void remove_outline_item(int item_id)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_outline_item(get(), item_id, err); });
+    }
+    void move_outline_item(int item_id, std::optional<int> parent = std::nullopt, std::optional<int> index = std::nullopt)
+    {
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_move_outline_item(get(), item_id, parent.value_or(0), index.value_or(-1), err);
+      });
+    }
+    void clear_outline()
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_clear_outline(get(), err); });
+    }
+
+    // Returns the number of fields set; a checkbox takes "true", "false" or a state.
+    int update_form_field_values(const std::map<std::string, std::string>& fields, bool flatten = false)
+    {
+      std::vector<const char*> names, values;
+      for(const auto& [name, value] : fields)
+        {
+          names.push_back(name.c_str());
+          values.push_back(value.c_str());
+        }
+      std::int32_t n = 0;
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_update_form_field_values(get(), names.data(), values.data(), names.size(), flatten, &n, err);
+      });
+      return n;
+    }
+    void set_need_appearances_writer(bool state = true)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_need_appearances_writer(get(), state, err); });
+    }
+    void flatten_annotations()
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_flatten_annotations(get(), err); });
+    }
+    void remove_form_field(const std::string& name)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_form_field(get(), name.c_str(), err); });
+    }
+
+    // A link over rect on page_no to page target_page_no of this document.
+    void add_link(int page_no, const Rect& rect, int target_page_no)
+    {
+      const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
+      edit([&](dpdf_error_t** err) { return dpdf_editor_add_link(get(), page_no, r, target_page_no, err); });
+    }
+    // From every page; empty: all but form widgets. Returns the number removed.
+    int remove_annotations(const std::vector<std::string>& subtypes = {})
+    {
+      std::vector<const char*> names;
+      for(const auto& subtype : subtypes) { names.push_back(subtype.c_str()); }
+      std::int32_t n = 0;
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_remove_annotations(get(), names.empty() ? nullptr : names.data(), names.size(), &n, err);
+      });
+      return n;
+    }
+
+    void add_attachment(const std::string& filename, std::span<const std::byte> data,
+                        const std::optional<std::string>& description = std::nullopt,
+                        const std::optional<std::string>& mime_type = std::nullopt)
+    {
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_attachment(get(), filename.c_str(), reinterpret_cast<const std::uint8_t*>(data.data()),
+                                          data.size(), description ? description->c_str() : nullptr,
+                                          mime_type ? mime_type->c_str() : nullptr, err);
+      });
+    }
+    // False when there was none.
+    bool remove_attachment(const std::string& name)
+    {
+      bool removed = false;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_attachment(get(), name.c_str(), &removed, err); });
+      return removed;
+    }
+    std::vector<std::uint8_t> get_attachment(const std::string& name) const
+    {
+      std::uint8_t* data = nullptr;
+      std::size_t size = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_get_attachment(get(), name.c_str(), &data, &size, &err), err);
+      std::unique_ptr<std::uint8_t, void (*)(std::uint8_t*)> owned(data, &dpdf_bytes_release);
+      return std::vector<std::uint8_t>(data, data + size);
+    }
+
+    void add_js(const std::string& javascript, const std::optional<std::string>& name = std::nullopt)
+    {
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_js(get(), javascript.c_str(), name ? name->c_str() : nullptr, err);
+      });
+    }
+    // Returns the number of scripts and scripted actions removed.
+    int remove_javascript()
+    {
+      std::int32_t n = 0;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_javascript(get(), &n, err); });
+      return n;
+    }
+
+    // ---- reads (4e.2b) ----
+
+    // JSON text: the form fields by fully qualified name, "pages" 1-based.
+    std::string get_fields() const
+    {
+      return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_get_fields(get(), json, err); });
+    }
+    bool has_form() const { return flag(&dpdf_editor_has_form); }
+    bool has_xfa() const { return flag(&dpdf_editor_has_xfa); }
+    bool has_form_on_page(int page_no) const
+    {
+      bool has = false;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_has_form_on_page(get(), page_no, &has, &err), err);
+      return has;
+    }
+
+    // A view of page page_no as it is now (Python's get_page).
+    PdfEditorPage get_page(int page_no) const
+    {
+      dpdf_page_view_t* view = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_get_page(get(), page_no, &view, &err), err);
+      return PdfEditorPage(view);
+    }
+    // The page number of a view of this editor; a view of another editor is InvalidArgumentError.
+    int get_page_no(const PdfEditorPage& page) const
+    {
+      std::int32_t n = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_get_page_no(get(), page.get(), &n, &err), err);
+      return n;
+    }
+
   private:
+    // A page number that may be absent: nullopt is C's 0 (an explicit 0 is out of range, as in Python).
+    static int absent(std::optional<int> page_no)
+    {
+      if(page_no == 0) { throw InvalidArgumentError("page number 0 out of range; pages start at 1"); }
+      return page_no.value_or(0);
+    }
+
+    bool flag(dpdf_status (*read)(const dpdf_editor_t*, bool*, dpdf_error_t**)) const
+    {
+      bool value = false;
+      dpdf_error_t* err = nullptr;
+      detail::check(read(get(), &value, &err), err);
+      return value;
+    }
+
     template<typename F>
     void edit(F&& call)
     {

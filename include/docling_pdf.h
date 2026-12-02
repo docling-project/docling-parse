@@ -150,6 +150,7 @@ typedef struct dpdf_render_config dpdf_render_config_t; /* caller-owned, no reta
 typedef struct dpdf_encoded_image dpdf_encoded_image_t;
 typedef struct dpdf_document_info dpdf_document_info_t;
 typedef struct dpdf_editor dpdf_editor_t;
+typedef struct dpdf_page_view dpdf_page_view_t; /* Python's PdfEditorPage */
 
 /* ---- descriptors (the only public structs) -------------------------------- */
 
@@ -541,7 +542,7 @@ DPDF_API dpdf_status dpdf_editor_transform_page(dpdf_editor_t* editor, int32_t p
                                                 dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_transfer_page_rotation_to_content(dpdf_editor_t* editor, int32_t page_no,
                                                                    dpdf_error_t** err);
-/* The copy goes before before_page_no; *new_page_no is its number. */
+/* The copy goes before before_page_no (0: after the last page, under the lock); *new_page_no is its number. */
 DPDF_API dpdf_status dpdf_editor_duplicate_page(dpdf_editor_t* editor, int32_t page_no, int32_t before_page_no,
                                                 int32_t* new_page_no, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_t before_page_no, double width,
@@ -550,9 +551,10 @@ DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
                                            double y, double size, const char* font, double r, double g,
                                            double b, dpdf_error_t** err);
-/* Copies pages of `source` (its own password) before before_page_no: page_nos_or_null (1-based in the
- * source, repeats allowed; NULL: every page, count ignored; count 0: nothing). import_outline: the
- * source's bookmarks to a copied page; outline_item_or_null: a new top-level bookmark above them. */
+/* Copies pages of `source` (its own password) before before_page_no (0: after the last page, resolved under
+ * the editor's lock): page_nos_or_null (1-based in the source, repeats allowed; NULL: every page, count
+ * ignored; count 0: nothing). import_outline: the source's bookmarks to a copied page; outline_item_or_null:
+ * a new top-level bookmark above them. */
 DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source_t* source,
                                         const int32_t* page_nos_or_null, size_t count, int32_t before_page_no,
                                         bool import_outline, const char* outline_item_or_null,
@@ -564,6 +566,99 @@ DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t pag
                                               int32_t source_page_no, bool over, bool fit,
                                               const double* ctm_or_null, bool crop, bool expand,
                                               dpdf_error_t** err);
+
+/* Document edits (4e.2b; spec §11), today's Python names; NULL for an _or_null argument is Python's None. */
+/* /Info entries: keys[i] ("Title" or "/Title") gets values[i]; a NULL value removes the entry. */
+DPDF_API dpdf_status dpdf_editor_add_metadata(dpdf_editor_t* editor, const char* const* keys,
+                                              const char* const* values, size_t count, dpdf_error_t** err);
+/* The XMP packet's bytes; NULL removes the /Metadata stream. */
+DPDF_API dpdf_status dpdf_editor_set_xmp_metadata(dpdf_editor_t* editor, const uint8_t* packet_or_null,
+                                                  size_t size, dpdf_error_t** err);
+/* "/SinglePage", "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight", "/TwoPageLeft", "/TwoPageRight";
+ * set_page_mode: "/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC", "/UseAttachments". */
+DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, const char* layout_or_null,
+                                                 dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_set_page_mode(dpdf_editor_t* editor, const char* mode_or_null, dpdf_error_t** err);
+/* Opens the document at page page_no, fitted; page_no 0 (Python's None) removes the open action. */
+DPDF_API dpdf_status dpdf_editor_set_open_destination(dpdf_editor_t* editor, int32_t page_no, dpdf_error_t** err);
+/* Labels pages first_page_no ... last_page_no: style "/D", "/R", "/r", "/A", "/a" (NULL: the prefix alone),
+ * numbered from start (>= 1; Python's None is 1). Pages after the range keep their labels. */
+DPDF_API dpdf_status dpdf_editor_set_page_label(dpdf_editor_t* editor, int32_t first_page_no, int32_t last_page_no,
+                                                const char* style_or_null, const char* prefix_or_null,
+                                                int32_t start, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_named_destination(dpdf_editor_t* editor, const char* title, int32_t page_no,
+                                                       dpdf_error_t** err);
+/* Outline items by id (the OUTLINE table's object column). move: under parent (0: the top level) at the
+ * 0-based index among its new siblings (negative: last); its children move with it. */
+DPDF_API dpdf_status dpdf_editor_remove_outline_item(dpdf_editor_t* editor, int32_t item_id, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_move_outline_item(dpdf_editor_t* editor, int32_t item_id, int32_t parent,
+                                                   int32_t index, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_clear_outline(dpdf_editor_t* editor, dpdf_error_t** err);
+
+/* Forms: values[i] for field names[i] (fully qualified, or an unambiguous partial name); a checkbox takes
+ * "true", "false" or a state, a radio group a state or "/Off". flatten: the widgets become page content.
+ * *updated: the number of fields set. */
+DPDF_API dpdf_status dpdf_editor_update_form_field_values(dpdf_editor_t* editor, const char* const* names,
+                                                          const char* const* values, size_t count, bool flatten,
+                                                          int32_t* updated, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_set_need_appearances_writer(dpdf_editor_t* editor, bool state, dpdf_error_t** err);
+/* Paints every visible annotation, form widgets included, into its page and removes it. */
+DPDF_API dpdf_status dpdf_editor_flatten_annotations(dpdf_editor_t* editor, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_remove_form_field(dpdf_editor_t* editor, const char* name, dpdf_error_t** err);
+
+/* Annotations: a link over rect (left, bottom, right, top) on page_no to page target_page_no. */
+DPDF_API dpdf_status dpdf_editor_add_link(dpdf_editor_t* editor, int32_t page_no, const double rect[4],
+                                          int32_t target_page_no, dpdf_error_t** err);
+/* Removes, from every page (one page per lock, as Python), the annotations of these subtypes ("/Link" or
+ * "Link"); NULL or count 0: all but form widgets ("/Widget" removes widgets and their emptied fields). */
+DPDF_API dpdf_status dpdf_editor_remove_annotations(dpdf_editor_t* editor, const char* const* subtypes_or_null,
+                                                    size_t count, int32_t* removed, dpdf_error_t** err);
+
+/* Attachments: embeds data under filename, replacing one of that name. */
+DPDF_API dpdf_status dpdf_editor_add_attachment(dpdf_editor_t* editor, const char* filename, const uint8_t* data,
+                                                size_t size, const char* description_or_null,
+                                                const char* mime_type_or_null, dpdf_error_t** err);
+/* *removed false: there was none. */
+DPDF_API dpdf_status dpdf_editor_remove_attachment(dpdf_editor_t* editor, const char* name, bool* removed,
+                                                   dpdf_error_t** err);
+/* The content of the attachment `name`, owned by the caller (dpdf_bytes_release). */
+DPDF_API dpdf_status dpdf_editor_get_attachment(const dpdf_editor_t* editor, const char* name, uint8_t** data,
+                                                size_t* size, dpdf_error_t** err);
+DPDF_API void dpdf_bytes_release(uint8_t* data);
+
+/* Scripts: a document-level script (stored, never run); *removed: scripts and scripted actions removed. */
+DPDF_API dpdf_status dpdf_editor_add_js(dpdf_editor_t* editor, const char* javascript, const char* name_or_null,
+                                        dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_remove_javascript(dpdf_editor_t* editor, int32_t* removed, dpdf_error_t** err);
+
+/* Form reads: the fields by fully qualified name as JSON text (dpdf_text_release), today's shape with
+ * 1-based "pages" (L99 Q26); whether there is an AcroForm, an XFA form, a field widget on page_no. */
+DPDF_API dpdf_status dpdf_editor_get_fields(const dpdf_editor_t* editor, char** json, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_has_form(const dpdf_editor_t* editor, bool* has_form, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_has_xfa(const dpdf_editor_t* editor, bool* has_xfa, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_has_form_on_page(const dpdf_editor_t* editor, int32_t page_no, bool* has_form,
+                                                  dpdf_error_t** err);
+
+/* Page views (Python's get_page -> PdfEditorPage; L99 Q22): the page with this number now. A view retains its
+ * editor; every read is live, under the editor's lock, without decoding the page. Once the page list changes
+ * (a page removed, inserted, moved, the editor reopened), every read of the view is DPDF_ERR_STALE_HANDLE. */
+DPDF_API dpdf_status dpdf_editor_get_page(const dpdf_editor_t* editor, int32_t page_no, dpdf_page_view_t** out,
+                                          dpdf_error_t** err);
+/* The view's page number in `editor`; a view of another editor is DPDF_ERR_INVALID_ARGUMENT. */
+DPDF_API dpdf_status dpdf_editor_get_page_no(const dpdf_editor_t* editor, const dpdf_page_view_t* view,
+                                             int32_t* page_no, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_page_view_page_no(const dpdf_page_view_t* view, int32_t* page_no, dpdf_error_t** err);
+/* A DPDF_BOX_* box as stored on the page (inherited and defaulted as PDF says): left, bottom, right, top. */
+DPDF_API dpdf_status dpdf_page_view_box(const dpdf_page_view_t* view, int32_t box, double bounds[4],
+                                        dpdf_error_t** err);
+/* Clockwise /Rotate: 0, 90, 180 or 270; /UserUnit (1 when absent). */
+DPDF_API dpdf_status dpdf_page_view_rotation(const dpdf_page_view_t* view, int32_t* rotation, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_page_view_user_unit(const dpdf_page_view_t* view, double* user_unit, dpdf_error_t** err);
+/* The page's annotations as JSON text (dpdf_text_release), today's shape: one object per annotation keyed by
+ * PDF name; a link into the document has "page", its 1-based target (L99 Q26). */
+DPDF_API dpdf_status dpdf_page_view_annotations(const dpdf_page_view_t* view, char** json, dpdf_error_t** err);
+DPDF_API void dpdf_page_view_retain(dpdf_page_view_t* view);
+DPDF_API void dpdf_page_view_release(dpdf_page_view_t* view);
 
 DPDF_API void dpdf_editor_retain(dpdf_editor_t* editor);
 DPDF_API void dpdf_editor_release(dpdf_editor_t* editor);
