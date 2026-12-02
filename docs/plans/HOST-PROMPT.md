@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L109**, next question **Q27**.
+   its date, reasoning, and source. Continue the numbering: next decision **L110**, next question **Q27**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -115,7 +115,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - The system-library build is kept, with a per-library opt-in switch and bundled versions by default. It
   targets RHEL 10 only (L11, L12, Q13).
 
-## Operational lessons from steps 1a–2e
+## Operational lessons from steps 1a–4e
 
 - **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors, e.g. when the user closes the lid or the machine sleeps (expected: the user travels; keep-awake cannot be promised). Their work is not lost: builds pause and resume, commits and the agent's transcript are kept. **On a failure notification caused by a connection error, resume the agent at once without asking the user:** check `git log`/`git status`, leftover processes and containers, then `SendMessage` it the state you see and tell it to verify that before continuing. If the app itself was quit, check on the next user message. Every implementation brief asks for **small checkpoint commits** (each building and passing), so a resume is cheap.
 - **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
@@ -146,6 +146,20 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - **Verification costs.** The threaded regression needs ~14.5 GB in the CentOS container (run it alone); cap crafted-input runs
   with `docker run --memory`. The UTM VM has VS 2022 Build Tools, CMake, git, uv and x64/arm64 CPython 3.13 installed (2e.2),
   with ~7.4 GB free on C: (stop and ask before growing the disk). Remove containers after each run.
+- **Lessons from 4d–4e:**
+  - **Split big sub-steps up front** at the scoping's own seam (4e.2 → 4e.2a/b/c): a short brief per part is cheaper
+    than rescuing a context that ran out. Briefs say "if this outgrows your context, commit what passes and report".
+  - **Check the scoping against the user's answers before implementing:** 4e's page views (L99 Q22: the only page
+    handles) were owned by no sub-step until 4e.2a's agent noticed; L103/L104 closed it as 4e.2c.
+  - **Cap probes:** a scoping probe ran 14+ min over the whole corpus; briefs say "a sample, not the corpus" except for
+    the one parity run.
+  - **Reuse the agent that has the context** (`SendMessage`): the validator applies its own small fix-up; the agent that
+    built page views did 4e.2c.
+  - **Verify a count yourself when two reports disagree** (4e.2b said 174 functions, the header had 173).
+  - **cargo is not on PATH in the host shell:** use `PATH="$HOME/.rustup/toolchains/1.100.1-aarch64-apple-darwin/bin:$PATH"`
+    with `DOCLING_PDF_LIB_DIR=/tmp/step3b1/build-native DOCLING_PDF_RESOURCES=$PWD/../docling_pdf/pdf_resources`, run in `rust/`.
+  - **Agent reports drift from the user's answers:** 4e.1 planned the output password for 4e.2 although L99 Q24 had
+    moved passwords to 4f (L101 corrected it). Check each "later" claim in a report against the ledger.
 - **Open items to keep in mind:**
   - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated; 2e's CI exit parts are
     recorded as pending Q16.
@@ -159,13 +173,37 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 ## Current task
 
 Steps 0 to **4e are approved** (L108), except **4d.S** (the structure tree in `DocumentInfo`), which waits for the
-user's **Q18** and gets its own review (L89, L96, L98). CI exit parts pending Q16. 4e's decisions L99–L108 move to
-4f: the legacy Python `PdfEditor` and compat-module rebase, encryption and passwords, PDF-syntax and JSON-spec edits,
-images/TOC, a view's `images`, F5 (L99 Q23/Q24, L104, L105). Next numbers: decision **L109**, question **Q27**,
-backlog **B47**.
+user's **Q18** (structure tree shape: tables / one JSON text / both; ledger "Open questions") and gets its own review
+(L89, L96, L98). CI exit parts pending Q16. Next numbers: decision **L110**, question **Q27**, backlog **B47**.
 
-**Now:** ask the user for the go for **4f** (plan §14 "4f", read with L99), and Q18 if they want to answer it. With
-the go: read-only scoping first; stop at any user decision.
+**The user's go for 4f is L109** ("handoff prompt for 4f please to start new convo"): run 4f like 4e (L92), stopping at
+every genuine user decision.
+
+**Step 4f** (plan §14 "4f": §7.2 editor native semantics, O6/O7, JSON Schemas for the remaining specs,
+`write_to_path`, complete the Python `PdfEditor` rebase, then rebase `docling_pdf.compat.pypdf` onto the public
+`PdfEditor`; exit: encrypted round-trip per security revision, compat parity green, no private API in the compat
+module). **Read it with what 4e pushed into it:**
+- **L99:** the uniform editor API is today's Python `PdfEditor` (names, keyword parameters, 1-based pages, page views)
+  plus `page(n)`, `info()`, `source()`, raw objects; no `PageHandle`; no write sink; form fields and page annotations as
+  JSON text (Q26). Q23: the whole legacy Python `PdfEditor` and compat-module rebase is 4f. Q24: 4f owns every
+  operation taking PDF syntax (`set_viewer_preferences`, `add_annotation`/F5), a JSON spec (outline and form field
+  add/update), an image or TOC layout, or a password (`set_encryption`, open password candidates; O6/O7).
+- **L104:** a page view's `images` (decodes the page and exports image bytes). **L105:** F5 and the bookmark-build half
+  of the ported tests; 4f's rebase maps `_native.PdfEditor`'s JSON-text reads and memoryview `to_bytes()` to today's
+  Python return types. **L101:** the output password comes with 4f. **L100:** deleting `pdf_outline_ops::read` is 4f/5b
+  (the TOC builder also uses it); ask before deleting (L60).
+- From 4d: XMP text decoding (BOM, declared encoding) and permission names (`review/step4d-scoping.md` §1.3); B42
+  (integer page destinations in the legacy editor and compat path: decide when 4f rebases them on `DocumentInfo`).
+- Backlog from 4e: B43 (refused first edit flips `is_modified`), B44/B45 (editor-route page differences), B46 (refused
+  `add_metadata` keeps earlier keys). Not 4f's to fix unless 4f introduces or needs it (L42).
+- 4e's artifacts: `review/step4e-scoping.md` and `review/step4e{1,2a,2b,2c,3,4}-implementation-report.md` (the C ABI,
+  SDK, Python and Rust editor and their patterns); `tests/conformance/editor.tsv`; `tests/test_unit_native_editor.py`.
+
+**First thing to do:** brief one subagent for the **read-only 4f scoping** (as 4e's: gap table, what the legacy class,
+the compat module and their tests consume, design points, must-not-touch, verification sized per L40/L62 (3), a split
+into serial sub-steps sized by context, user decisions (a) separated from host decisions (b), overclaimed plan text,
+findings, risks), report `review/step4f-scoping.md`. Then ask the user its decisions **one by one**, with options and
+the recommendation, record them (L110…) before acting, and start 4f.1. Ask Q18 too if the user wants to answer it.
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
 need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
@@ -178,7 +216,8 @@ slice (an opt-in parity test, `DOCLING_PDF_TEST_NATIVE_PARITY=1`, as 4b.3/4c.3).
 (`CronCreate`) was refused by the permission check; resume dead agents on their failure notification. The Mac may
 sleep: check `git log`, `git status` and running processes, then resume.
 
-Baseline after 4c (fix-up L85, `cdb3fb1`): ctest 20/20 (`/tmp/step3b1/build-py`) and 12/12
-(`/tmp/step3b1/build-native`); last whole `uv run pytest tests` 1591 passed / 2 failed / 17 skipped of 1610 (end of
-4c.4; the 2 environment-dependent `test_unit_performance_report` failures) plus the 4c fix-up's 1 row; 281 TSV rows in
-C, C++, Python and Rust; `cargo test` 18 on 1.100.1 and 1.75.0; 95 `dpdf_*` functions; pre-commit green.
+Baseline after 4e (fix-up L107, `60cb803`; L108): ctest 20/20 (`/tmp/step3b1/build-py`) and 12/12
+(`/tmp/step3b1/build-native`); last whole `uv run pytest tests` 2074 passed / 2 failed / 19 skipped of 2095 (end of
+4e.4; the 2 environment-dependent `test_unit_performance_report` failures) plus the 4e fix-up's 2 Python cases; 750
+conformance rows (`slice.tsv`, `docinfo.tsv`, `editor.tsv`) in C, C++, Python and Rust; `cargo test` 23 on 1.100.1 and
+1.75.0; 177 `dpdf_*` functions; pre-commit green.
