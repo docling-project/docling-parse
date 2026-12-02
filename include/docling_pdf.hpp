@@ -1496,8 +1496,8 @@ namespace docling_pdf
   };
 
   // Python's PdfEditorPage (4e.2b): a view of an editor's page, taken by PdfEditor::get_page. It retains the
-  // editor; every read is live and decodes nothing. Once the editor's page list changes, every read throws
-  // StaleHandleError.
+  // editor; every read is live and decodes nothing. Once the editor's page list changes (pages added after the
+  // last change nothing), every read throws StaleHandleError.
   class PdfEditorPage : public PageViewHandle
   {
   public:

@@ -641,7 +641,8 @@ DPDF_API dpdf_status dpdf_editor_has_form_on_page(const dpdf_editor_t* editor, i
 
 /* Page views (Python's get_page -> PdfEditorPage; L99 Q22): the page with this number now. A view retains its
  * editor; every read is live, under the editor's lock, without decoding the page. Once the page list changes
- * (a page removed, inserted, moved, the editor reopened), every read of the view is DPDF_ERR_STALE_HANDLE. */
+ * (a page removed or moved, one inserted before the last; pages added after the last change nothing), every
+ * read of the view is DPDF_ERR_STALE_HANDLE. */
 DPDF_API dpdf_status dpdf_editor_get_page(const dpdf_editor_t* editor, int32_t page_no, dpdf_page_view_t** out,
                                           dpdf_error_t** err);
 /* The view's page number in `editor`; a view of another editor is DPDF_ERR_INVALID_ARGUMENT. */
