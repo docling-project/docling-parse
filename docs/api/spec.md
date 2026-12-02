@@ -1134,14 +1134,16 @@ views of a pypdf reader or writer (no such document in C or C++: a view is an ed
 **Atomicity, per failure class** (scoping §3.6, L62 (e); no rollback):
 
 - *Refused before any change* (a page number out of range, `read_only`, an argument the engine refuses, the
-  source's load error): the written bytes and the page count are unchanged (`editor.tsv`'s `unchanged` rows).
+  source's load error): the written bytes, the page count and the generation are unchanged, so views taken
+  before stay valid (`editor.tsv`'s `unchanged` rows; the C runner also reads a view of page 1 taken before).
   `is_modified` may still turn true (B43, documented, not fixed): it does for a refused `draw_text`,
   which copies the document before it checks (4e.2a's `overlay_page` did too for a source page past the last; from
   4e.2c `get_page` on the source editor refuses that before the edit), and (4e.2b) for most refused document edits
   (`add_metadata`, `set_page_layout`, `set_page_mode`, `set_page_label`, the outline, `set_need_appearances_writer`,
   `remove_form_field`, `add_link`); a refused `update_form_field_values` leaves it false.
 - *Failed while changing* (a qpdf error part-way through, for example while `append` copies page after page): no
-  rollback; the document may hold part of the change and stays usable and writable.
+  rollback; the document may hold part of the change and stays usable and writable. `add_metadata` checks each
+  key as it writes it: a refused key (an empty one) leaves the keys before it, in key order, written (B46).
 - *Write failure* (`WRITE`): the document is unchanged.
 
 ## 12. Not yet specified
