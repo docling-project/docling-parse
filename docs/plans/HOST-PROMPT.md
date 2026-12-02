@@ -160,7 +160,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 Steps 0 to **4d are approved**, except **4d.S** (the structure tree in `DocumentInfo`), which waits for the user's
 **Q18** and gets its own review (L89, L96, L98). CI exit parts pending Q16. The user's go for 4e is **L92** ("try to
-move on with 4e unless it needs new decisions"). Next numbers: decision **L101**, question **Q27**, backlog **B46**.
+move on with 4e unless it needs new decisions"). Next numbers: decision **L101**, question **Q27**, backlog **B47**.
 
 **Now:** step 4e. Scoping `review/step4e-scoping.md`; user decisions L99 (Q22–Q26), host decisions L100; sub-steps 4e.1–4e.4, one review after 4e.4; stop at any user decision.
 Ask Q18 when the user is back if they want to answer it.
