@@ -316,9 +316,13 @@ namespace pdflib
   {
     LOG_S(INFO) << __FUNCTION__;
 
-    if(qpdf_page.hasKey("/Rotate"))
+    // /Rotate and /CropBox are inheritable (sec 7.7.3.4): getAttribute looks
+    // them up in the ancestors of the page when the page does not set them
+    QPDFPageObjectHelper qpdf_page_helper(qpdf_page);
+
+    QPDFObjectHandle rotate_obj = qpdf_page_helper.getAttribute("/Rotate", false);
+    if(not rotate_obj.isNull())
       {
-        QPDFObjectHandle rotate_obj = qpdf_page.getKey("/Rotate");
 	if(rotate_obj.isInteger())
 	  {
 	    angle = static_cast<int>(rotate_obj.getIntValue());
@@ -371,14 +375,17 @@ namespace pdflib
           }
       }
 
-    bool has_cropbox = qpdf_page.hasKey("/CropBox");
+    QPDFObjectHandle cropbox_obj = qpdf_page_helper.getAttribute("/CropBox", false);
+
+    // the bleed-, trim- and art-box are not inheritable (Table 30)
+    bool has_cropbox = (not cropbox_obj.isNull());
     bool has_bleedbox = qpdf_page.hasKey("/BleedBox");
     bool has_trimbox = qpdf_page.hasKey("/TrimBox");
     bool has_artbox = qpdf_page.hasKey("/ArtBox");
 
     if(has_cropbox)
       {
-        crop_bbox = qpdf_bbox_to_array(qpdf_page.getKey("/CropBox"), "/CropBox");
+        crop_bbox = qpdf_bbox_to_array(cropbox_obj, "/CropBox");
       }
     else
       {
