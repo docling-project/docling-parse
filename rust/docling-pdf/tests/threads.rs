@@ -2,8 +2,9 @@
 //! one thread (one worker, so it mostly waits in `next`) and cancelled from others through its
 //! `Canceller`; pages move to another thread; tables and columns are read from several, and one
 //! page is rendered and its images built from several at once (4c); one DocumentInfo is read
-//! from several (4d). The negative markers (`Run` and `Parser` are not `Sync`) are `compile_fail`
-//! doctests in `src/lib.rs`.
+//! from several (4d); one PdfEditor is edited and read from several (4e). The negative markers
+//! (`Run` and `Parser` are not `Sync`, `PdfEditor` is not `Clone`) are `compile_fail` doctests in
+//! `src/lib.rs`.
 
 use docling_pdf::{
     set_log_level, set_resources_dir, Canceller, CellKind, CellTable, Column, DecodeOptions,
@@ -68,6 +69,8 @@ fn markers() {
     clone_send_sync::<Column<i64>>();
     clone_send_sync::<docling_pdf::Encryption>();
     send_sync::<docling_pdf::Error>();
+    send_sync::<docling_pdf::PdfEditor>();
+    clone_send_sync::<docling_pdf::PdfEditorPage>();
 }
 
 #[test]
@@ -236,4 +239,29 @@ fn one_document_info_from_several_threads() {
         }
     });
     assert!(moved.join().unwrap() == serial);
+}
+
+#[test]
+fn one_editor_from_several_threads() {
+    // the C editor serialises every call (4e.1's TSan case); this exercises `Sync` in safe Rust
+    setup();
+    let source = Source::from_file(fixture("pages.pdf"), None).unwrap();
+    let editor = docling_pdf::PdfEditor::open(&source, Default::default()).unwrap();
+    thread::scope(|s| {
+        for page_no in 1..=4 {
+            let editor = &editor;
+            s.spawn(move || {
+                editor.rotate_page(page_no, 90).unwrap();
+                let words = editor.page(page_no, DecodeOptions::default()).unwrap();
+                let text = words.cells(CellKind::WordCells).unwrap().text().unwrap();
+                assert_eq!(text.get(0).unwrap(), format!("P{page_no}"));
+                assert_eq!(editor.get_page(page_no).unwrap().rotation().unwrap(), 90);
+            });
+        }
+    });
+    let view = editor.get_page(5).unwrap();
+    let moved = thread::spawn(move || (editor.page_count().unwrap(), editor.is_modified())); // dropped there
+    assert_eq!(moved.join().unwrap(), (5, true));
+    let rotation = thread::spawn(move || view.rotation().unwrap()); // the view keeps the editor
+    assert_eq!(rotation.join().unwrap(), 0);
 }

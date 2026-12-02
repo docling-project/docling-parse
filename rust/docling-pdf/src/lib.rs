@@ -38,24 +38,38 @@
 //! sync::<docling_pdf::Parser>();
 //! ```
 //!
+//! [`PdfEditor`] is `Send + Sync` and not `Clone` (C++ is move-only): every call, edits included,
+//! takes `&self` and is serialised by the editor's own lock, so threads share one editor by
+//! reference or `Arc`. [`PdfEditorPage`] views are `Clone + Send + Sync` and retain their editor.
+//!
+//! ```compile_fail,E0599
+//! fn f(editor: docling_pdf::PdfEditor) {
+//!     let _ = editor.clone();
+//! }
+//! ```
+//!
 //! # Borrows (spec §1.8, L54)
 //!
 //! Handles retain what they need: a column retains its table, so it stays valid after every
 //! other handle is gone. A slice, a `&str` row or image pixels borrow from the column or image
 //! and cannot be taken from a temporary (see [`Column::as_slice`], [`TextColumn::get`],
-//! [`Image::pixels`], [`EncodedImage::bytes`], [`DocumentInfo::xmp`]).
+//! [`Image::pixels`], [`EncodedImage::bytes`], [`DocumentInfo::xmp`], [`Source::bytes`]). The
+//! editor's JSON texts, attachment bytes and view lists are owned copies (`String`, `Vec`);
+//! [`PdfEditor::to_bytes`] returns the [`Source`] that holds the written bytes.
 //!
 //! # Process state (spec §1.7)
 //!
 //! The log level, the log callback and the asset folder are process-global: set them at
 //! startup, before the first parser.
 
+mod editor;
 mod error;
 mod handle;
 mod info;
 mod page;
 mod run;
 
+pub use editor::{AppendOptions, EditorOptions, OverlayOptions, PdfEditor, PdfEditorPage};
 pub use error::{Error, ErrorKind, Result};
 pub use info::{
     AttachmentTable, DestinationKind, DocumentInfo, Encryption, EncryptionMethod, InfoTable,

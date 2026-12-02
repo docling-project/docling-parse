@@ -1,6 +1,8 @@
-//! Every row of tests/conformance/slice.tsv, then docinfo.tsv (L91 D1), through the Rust crate
-//! (docs/api/spec.md §10), as tests/c/c_consumer.c runs them through C. One test: the rows share
-//! process state (log level, log callback, asset folder) and run in file order.
+//! Every row of tests/conformance/slice.tsv, then docinfo.tsv (L91 D1), then editor.tsv (4e.4),
+//! through the Rust crate (docs/api/spec.md §10), as tests/c/c_consumer.c runs them through C. One
+//! test: the rows share process state (log level, log callback, asset folder) and run in file order.
+//! An editor.tsv row reads its document through a `PdfEditor` (its pages by `page(n)`, its info by
+//! `info()`), as tests/cpp/test_sdk_conformance.cpp does.
 //!
 //! Rows that do not apply to Rust: `log_level 9`, `page_text … bad`, `page_boundary=trim` and
 //! `format=2` (a `LogLevel`, `TextMode`, `PageBoundary` or `PixelFormat` cannot hold the value: the
@@ -17,6 +19,7 @@ use docling_pdf::{
     Parser, ParserOptions, PixelFormat, Rect, RenderConfig, Run, ScriptTable, ShapeLineOptions,
     ShapeTable, Source, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
 };
+use docling_pdf::{AppendOptions, EditorOptions, OverlayOptions, PdfEditor, PdfEditorPage};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,6 +34,7 @@ struct Row {
     exp: Vec<String>,
     exp_raw: String,
     tol: f64,
+    editor: bool, // a row of editor.tsv: the document is read through a PdfEditor
 }
 
 impl Row {
@@ -92,7 +96,7 @@ fn split(field: &str) -> Vec<String> {
 
 fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
-    for name in ["slice.tsv", "docinfo.tsv"] {
+    for name in ["slice.tsv", "docinfo.tsv", "editor.tsv"] {
         read_rows(name, &mut rows);
     }
     rows
@@ -128,6 +132,7 @@ fn read_rows(name: &str, rows: &mut Vec<Row>) {
             exp: split(f[3]),
             exp_raw: f[3].into(),
             tol: split(f[4]).first().map_or(0.0, |t| t.parse().unwrap()),
+            editor: name == "editor.tsv",
         });
     }
 }
@@ -176,7 +181,10 @@ fn expect_status<T>(row: &Row, r: &Result<T, Error>) -> Check {
 
 /// An expected status name rather than a value.
 fn is_status_name(s: &str) -> bool {
-    matches!(s, "ok" | "invalid_argument" | "missing_content")
+    matches!(
+        s,
+        "ok" | "invalid_argument" | "missing_content" | "stale_handle"
+    )
 }
 
 fn near(got: f64, want: f64, tol: f64) -> Check {
@@ -283,7 +291,8 @@ fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
     for (name, value) in &row.opts {
         let on = value != "0";
         match name.as_str() {
-            _ if RENDER_OPTIONS.contains(&name.as_str()) => {}
+            _ if RENDER_OPTIONS.contains(&name.as_str())
+                || EDITOR_OPTIONS.contains(&name.as_str()) => {}
             "keep_image_bytes" => o.keep_image_bytes = on,
             "renderable" => o.renderable = on,
             "keep_shapes" => o.keep_shapes = on,
@@ -367,8 +376,10 @@ fn requests(row: &Row, doc: DocumentId) -> Vec<PageRequest> {
 }
 
 /// One document, parsed to the end of its run, by page number; with its DocumentInfo when the
-/// row reads a "doc" table.
+/// row reads a "doc" table. An editor row: every page by `page(n)`, the info by `info()`, and the
+/// editor kept (for `editor_lifetime`).
 struct Doc {
+    editor: Option<PdfEditor>,
     info: Option<DocumentInfo>,
     total: i64,
     order: Vec<i32>,
@@ -381,12 +392,30 @@ fn open_doc(
     renderable: bool,
     eager: Option<RenderConfig>,
 ) -> Result<Doc, Fail> {
+    let wants_info = row.args.first().map(String::as_str) == Some("doc");
+    if row.editor {
+        // `eager` is refused on the editor route (b3): no editor row asks for it
+        let editor = open_editor(row, editor_source(row)?.as_ref())?;
+        let options = options(row, renderable).unwrap();
+        let total = editor.page_count()?;
+        let mut d = Doc {
+            info: wants_info.then(|| editor.info()).transpose()?,
+            editor: None,
+            total: i64::from(total),
+            order: (1..=total).collect(),
+            pages: BTreeMap::new(),
+        };
+        for n in 1..=total {
+            d.pages.insert(n, editor.page(n, options)?);
+        }
+        d.editor = Some(editor);
+        return Ok(d);
+    }
     let parser = Parser::new(ParserOptions {
         threads,
         max_pending_results: 4,
     })?;
     let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
-    let wants_info = row.args.first().map(String::as_str) == Some("doc");
     let info = wants_info.then(|| parser.document_info(doc)).transpose()?;
     let options = DecodeOptions {
         eager,
@@ -395,6 +424,7 @@ fn open_doc(
     let mut run = parser.run(&[PageRequest::all(doc).options(options)])?;
     let total = run.total();
     let mut d = Doc {
+        editor: None,
         info,
         total,
         order: Vec::new(),
@@ -541,19 +571,27 @@ fn info_row(row: &Row) -> Check {
         Some(p) if row.args[0] == "encryption" && p != "-" => Some(p),
         _ => None,
     };
-    let source = Source::from_file(path_of(row), password)?;
-    let parser = Parser::new(one_thread())?;
-    let doc = parser.load(&source)?;
     let what = row.args[0].as_str();
-    if what == "unknown_doc" {
-        return expect_status(row, &parser.document_info(DocumentId(doc.0 + 1)));
-    }
-    if what == "call" {
-        // L97: a failing section fails the call
-        return expect_status(row, &parser.document_info(doc));
-    }
-    let info = parser.document_info(doc)?;
-    drop((parser, source));
+    let info = if row.editor {
+        // the editor's info (4e.4), read after the editor and its source are gone
+        let source = Source::from_file(path_of(row), password.or(editor_option(row, "password")))?;
+        let editor = open_editor(row, Some(&source))?;
+        let info = editor.info()?;
+        drop((editor, source));
+        info
+    } else {
+        let source = Source::from_file(path_of(row), password)?;
+        let parser = Parser::new(one_thread())?;
+        let doc = parser.load(&source)?;
+        if what == "unknown_doc" {
+            return expect_status(row, &parser.document_info(DocumentId(doc.0 + 1)));
+        }
+        if what == "call" {
+            // L97: a failing section fails the call
+            return expect_status(row, &parser.document_info(doc));
+        }
+        parser.document_info(doc)? // the parser and source go here
+    };
     if what == "page_label" && is_status_name(row.want()) {
         return expect_status(row, &info.page_label(row.argi(1)));
     }
@@ -796,6 +834,496 @@ fn contract_row(row: &Row) -> Check {
     Ok(())
 }
 
+/// The editor options (4e.1): name=value args of editor.tsv for the editor, not the request.
+/// edited=1: set_output_options after the open (edit mode); do=op:arg:… an edit after the open;
+/// then=op:arg:… the `view` verb's edit after get_page.
+const EDITOR_OPTIONS: [&str; 7] = [
+    "strict",
+    "read_only",
+    "preserve_page_labels",
+    "edited",
+    "password",
+    "do",
+    "then",
+];
+
+fn editor_option<'a>(row: &'a Row, name: &str) -> Option<&'a str> {
+    row.opts
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, v)| v.as_str())
+}
+
+fn editor_flag(row: &Row, name: &str, fallback: bool) -> bool {
+    editor_option(row, name).map_or(fallback, |v| v != "0")
+}
+
+/// The row's source for its editor (its password, or `info encryption`'s); `None` for "-", an
+/// empty document.
+fn editor_source(row: &Row) -> Result<Option<Source>, Error> {
+    if row.file == "-" {
+        return Ok(None);
+    }
+    Source::from_file(path_of(row), editor_option(row, "password")).map(Some)
+}
+
+/// The row's editor on `source` (`None`: an empty document) with its editor options, then each
+/// do= edit in order.
+fn open_editor(row: &Row, source: Option<&Source>) -> Result<PdfEditor, Error> {
+    let options = EditorOptions {
+        strict: editor_flag(row, "strict", false),
+        read_only: editor_flag(row, "read_only", false),
+        preserve_page_labels: editor_flag(row, "preserve_page_labels", true),
+    };
+    let editor = match source {
+        Some(source) => PdfEditor::open(source, options)?,
+        None => PdfEditor::new(options)?,
+    };
+    if editor_flag(row, "edited", false) {
+        editor.set_output_options(true, "preserve", false)?;
+    }
+    for (name, value) in &row.opts {
+        if name == "do" {
+            apply_edit(&editor, &tokens(value))?;
+        }
+    }
+    Ok(editor)
+}
+
+fn tokens(value: &str) -> Vec<String> {
+    value.split(':').map(String::from).collect()
+}
+
+/// Applies the edit tokens `e` (4e.2), as tests/c/c_consumer.c apply_edit (the ops and their
+/// args); returns the number the edit returns (a page number, a count, remove_attachment 1 or
+/// 0), else 0.
+fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
+    let a: Vec<f64> = e.iter().map(|t| t.parse().unwrap_or(f64::NAN)).collect();
+    let n = |i: usize| a[i] as i32;
+    let p = if e.len() > 1 { n(1) } else { 0 };
+    let on = |i: usize| a[i] != 0.0;
+    let source = |i: usize| Source::from_file(conformance_dir().join(&e[i]), None);
+    let at = |i: usize| (e[i] != "-").then(|| n(i));
+    // token i, None for "-" (Python's None); _ is a space
+    let text = |i: usize| e.get(i).filter(|t| *t != "-").map(|t| t.replace('_', " "));
+    // a source page view (4e.2c): "self", another editor (dropped at once: the view keeps it),
+    // "!file" made stale by a blank page before page 1
+    let view = |file: usize, page: usize| -> Result<PdfEditorPage, Error> {
+        if e[file] == "self" {
+            return ed.get_page(n(page));
+        }
+        let name = e[file].strip_prefix('!');
+        let other = PdfEditor::open(
+            &Source::from_file(conformance_dir().join(name.unwrap_or(&e[file])), None)?,
+            EditorOptions::default(),
+        )?;
+        let v = other.get_page(n(page))?;
+        if name.is_some() {
+            other.insert_blank_page(1, 10.0, 10.0)?;
+        }
+        Ok(v)
+    };
+    let rect = |i: usize| Rect {
+        x0: a[i],
+        y0: a[i + 1],
+        x1: a[i + 2],
+        y1: a[i + 3],
+    };
+    match e[0].as_str() {
+        "remove_page" => ed.remove_page(p, on(2), on(3))?,
+        "move_page" => ed.move_page(p, n(2))?,
+        "rotate_page" => ed.rotate_page(p, n(2))?,
+        "set_page_rotation" => ed.set_page_rotation(p, n(2))?,
+        "set_page_box" => ed.set_page_box(p, &e[2], rect(3))?,
+        "scale_page" => ed.scale_page(p, a[2], a[3])?,
+        "scale_page_to" => ed.scale_page_to(p, a[2], a[3])?,
+        "transform_page" => ed.transform_page(p, [a[2], a[3], a[4], a[5], a[6], a[7]])?,
+        "transfer_page_rotation_to_content" => ed.transfer_page_rotation_to_content(p)?,
+        "duplicate_page" => return ed.duplicate_page(p, at(2))?.page_no(),
+        "insert_blank_page" => {
+            let before = match at(1) {
+                Some(b) => b,
+                None => ed.page_count()? + 1,
+            };
+            return ed.insert_blank_page(before, a[2], a[3])?.page_no();
+        }
+        "insert_page" => {
+            let page = view(1, 2)?;
+            let copy = match at(3) {
+                Some(before) => ed.insert_page(&page, before)?,
+                None => ed.add_page(&page)?,
+            };
+            return copy.page_no();
+        }
+        "draw_text" => ed.draw_text(
+            p,
+            &e[2].replace('_', " "),
+            a[3],
+            a[4],
+            a[5],
+            &e[6],
+            [a[7], a[8], a[9]],
+        )?,
+        "append" => {
+            let page_nos = (e.len() > 5).then(|| {
+                if e[5] == "none" {
+                    Vec::new()
+                } else {
+                    (5..e.len()).map(n).collect()
+                }
+            });
+            let options = AppendOptions {
+                page_nos,
+                before_page_no: at(2),
+                import_outline: on(3),
+                outline_item: (e[4] != "-").then(|| e[4].clone()),
+            };
+            ed.append(&source(1)?, &options)?;
+        }
+        "overlay_page" => {
+            let options = OverlayOptions {
+                over: on(4),
+                fit: on(5),
+                crop: on(6),
+                expand: on(7),
+                ctm: (e.len() > 8).then(|| [a[8], a[9], a[10], a[11], a[12], a[13]]),
+            };
+            ed.overlay_page(p, &view(2, 3)?, &options)?;
+        }
+        "set_output_options" => ed.set_output_options(on(1), &e[2], on(3))?,
+        "add_metadata" => {
+            let pairs: Vec<(String, Option<String>)> = (1..e.len() - 1)
+                .step_by(2)
+                .map(|i| (text(i).unwrap(), text(i + 1)))
+                .collect();
+            let infos: Vec<(&str, Option<&str>)> = pairs
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_deref()))
+                .collect();
+            ed.add_metadata(&infos)?;
+        }
+        "update_form_field_values" => {
+            let pairs: Vec<(String, String)> = (2..e.len() - 1)
+                .step_by(2)
+                .map(|i| (text(i).unwrap(), text(i + 1).unwrap()))
+                .collect();
+            let fields: Vec<(&str, &str)> = pairs
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
+            return ed.update_form_field_values(&fields, on(1));
+        }
+        "set_xmp_metadata" => ed.set_xmp_metadata(text(1).as_deref().map(str::as_bytes))?,
+        "set_page_layout" => ed.set_page_layout(text(1).as_deref())?,
+        "set_page_mode" => ed.set_page_mode(text(1).as_deref())?,
+        "set_open_destination" => ed.set_open_destination(at(1))?,
+        "set_page_label" => {
+            ed.set_page_label(p, n(2), text(3).as_deref(), text(4).as_deref(), at(5))?
+        }
+        "add_named_destination" => ed.add_named_destination(&text(1).unwrap(), n(2))?,
+        "remove_outline_item" => ed.remove_outline_item(p)?,
+        "move_outline_item" => ed.move_outline_item(p, at(2), at(3))?,
+        "clear_outline" => ed.clear_outline()?,
+        "set_need_appearances_writer" => ed.set_need_appearances_writer(on(1))?,
+        "flatten_annotations" => ed.flatten_annotations()?,
+        "remove_form_field" => ed.remove_form_field(&text(1).unwrap())?,
+        "add_link" => ed.add_link(p, rect(2), n(6))?,
+        "remove_annotations" => {
+            let subtypes: Vec<String> = (1..e.len()).map(|i| text(i).unwrap()).collect();
+            let subtypes: Vec<&str> = subtypes.iter().map(String::as_str).collect();
+            return ed.remove_annotations(&subtypes);
+        }
+        "add_attachment" => {
+            let data = text(2).unwrap_or_default();
+            ed.add_attachment(
+                &text(1).unwrap(),
+                data.as_bytes(),
+                text(3).as_deref(),
+                text(4).as_deref(),
+            )?
+        }
+        "remove_attachment" => return Ok(i32::from(ed.remove_attachment(&text(1).unwrap())?)),
+        "add_js" => ed.add_js(&text(1).unwrap(), text(2).as_deref())?,
+        "remove_javascript" => return ed.remove_javascript(),
+        other => panic!("unknown edit {other}"),
+    }
+    Ok(0)
+}
+
+/// The verbs of editor.tsv that need the editor itself (tests/c/c_consumer.c editor_row); `None`
+/// for any other verb.
+fn editor_row(row: &Row) -> Option<Check> {
+    let check = match row.verb.as_str() {
+        "editor_open" => editor_open_row(row),
+        "editor_empty" => editor_empty_row(row),
+        "editor_page" => (|| {
+            let editor = open_editor(row, editor_source(row)?.as_ref())?;
+            let mut options = options(row, false).unwrap();
+            if row.args.get(1).map(String::as_str) == Some("eager") {
+                options.eager = Some(RenderConfig {
+                    scale: Some(1.0),
+                    ..RenderConfig::default()
+                });
+            }
+            expect_status(row, &editor.page(row.argi(0), options))
+        })(),
+        "edit" => edit_row(row),
+        "read" => read_row(row),
+        "view" => view_row(row),
+        "is_modified" => (|| {
+            let editor = open_editor(row, editor_source(row)?.as_ref())?;
+            near(f64::from(u8::from(editor.is_modified())), row.expn(0), 0.0)
+        })(),
+        "output" => output_row(row),
+        "raw" => raw_row(row),
+        "editor_lifetime" => editor_lifetime_row(row),
+        _ => return None,
+    };
+    Some(check)
+}
+
+fn editor_open_row(row: &Row) -> Check {
+    let result = editor_source(row).and_then(|s| open_editor(row, s.as_ref()));
+    expect_status(row, &result)?;
+    if let Err(e) = &result {
+        if e.kind == ErrorKind::Password {
+            let supplied = editor_option(row, "password").is_some();
+            ensure!(e.password_supplied == Some(supplied), "password_supplied");
+        }
+    }
+    Ok(())
+}
+
+/// page count, is_modified, the page count of to_bytes; strict and read_only are refused
+fn editor_empty_row(row: &Row) -> Check {
+    let editor = PdfEditor::new(EditorOptions {
+        preserve_page_labels: editor_flag(row, "preserve_page_labels", true),
+        ..EditorOptions::default()
+    })?;
+    let written = editor.to_bytes()?;
+    near(f64::from(editor.page_count()?), row.expn(0), 0.0)?;
+    near(f64::from(u8::from(editor.is_modified())), row.expn(1), 0.0)?;
+    let reread = page_count(&Source::from_bytes(written.bytes(), None)?)?;
+    near(f64::from(reread), row.expn(2), 0.0)?;
+    for refused in [
+        EditorOptions {
+            strict: true,
+            ..EditorOptions::default()
+        },
+        EditorOptions {
+            read_only: true,
+            ..EditorOptions::default()
+        },
+    ] {
+        ensure!(
+            status(&PdfEditor::new(refused)) == "invalid_argument",
+            "an empty document with {refused:?}"
+        );
+    }
+    Ok(())
+}
+
+/// the status, is_modified, then `unchanged` (scoping §3.6 (a): the written bytes and the page
+/// count equal a second editor's without the edit) or the returned number
+fn edit_row(row: &Row) -> Check {
+    let source = editor_source(row)?;
+    let editor = open_editor(row, source.as_ref())?;
+    let result = apply_edit(&editor, &row.args);
+    expect_status(row, &result)?;
+    near(f64::from(u8::from(editor.is_modified())), row.expn(1), 0.0)?;
+    match row.exp.get(2).map(String::as_str) {
+        Some("unchanged") => {
+            let fresh = open_editor(row, source.as_ref())?;
+            ensure!(
+                editor.to_bytes()?.bytes() == fresh.to_bytes()?.bytes()
+                    && editor.page_count()? == fresh.page_count()?,
+                "a refused edit changed the document"
+            );
+        }
+        Some(_) => near(f64::from(result?), row.expn(2), 0.0)?,
+        None => {}
+    }
+    Ok(())
+}
+
+/// a substring of the text, 0 or 1, the page numbers, or a status
+fn read_row(row: &Row) -> Check {
+    let editor = open_editor(row, editor_source(row)?.as_ref())?;
+    let what = row.args[0].as_str();
+    let flag = |b: Result<bool, Error>| b.map(|b| u8::from(b).to_string());
+    let got = match what {
+        "get_fields" => editor.get_fields(),
+        "get_attachment" => editor
+            .get_attachment(&row.args[1])
+            .map(|d| String::from_utf8_lossy(&d).into_owned()),
+        "get_pages_showing_field" => {
+            editor
+                .get_pages_showing_field(&row.args[1])
+                .and_then(|pages| {
+                    drop(editor); // the views keep it
+                    let numbers = pages
+                        .iter()
+                        .map(|p| p.page_no().map(|n| n.to_string()))
+                        .collect::<Result<Vec<_>, Error>>()?;
+                    Ok(numbers.join(" "))
+                })
+        }
+        "has_form" => flag(editor.has_form()),
+        "has_xfa" => flag(editor.has_xfa()),
+        _ => flag(editor.has_form_on_page(row.argi(1))),
+    };
+    if is_status_name(row.want()) {
+        return expect_status(row, &got);
+    }
+    let got = got?;
+    let whole = what.starts_with("has_") || what == "get_pages_showing_field";
+    ensure!(
+        if whole {
+            got == row.exp_raw
+        } else {
+            got.contains(&row.exp_raw)
+        },
+        "{got}"
+    );
+    Ok(())
+}
+
+/// get_page(p), then the then= edit, then (except for get_page_no) the editor goes and the view
+/// is read
+fn view_row(row: &Row) -> Check {
+    let editor = open_editor(row, editor_source(row)?.as_ref())?;
+    let what = row.args[1].as_str();
+    let view = match editor.get_page(row.argi(0)) {
+        Ok(view) => view,
+        Err(e) => return expect_status(row, &Err::<(), _>(e)), // get_page itself refused
+    };
+    if let Some(then) = editor_option(row, "then") {
+        apply_edit(&editor, &tokens(then))?;
+    }
+    let editor = matches!(what, "get_page_no" | "get_page_no_other").then_some(editor); // else dropped: the view retains it
+    let rect = |r: Rect| vec![r.x0, r.y0, r.x1, r.y1];
+    let got: Result<Vec<f64>, Error> = match what {
+        "get_page_no" => editor
+            .unwrap()
+            .get_page_no(&view)
+            .map(|n| vec![f64::from(n)]),
+        "get_page_no_other" => {
+            let other = open_editor(row, editor_source(row)?.as_ref())?;
+            other.get_page_no(&view).map(|n| vec![f64::from(n)])
+        }
+        "page_no" => view.page_no().map(|n| vec![f64::from(n)]),
+        "rotation" => view.rotation().map(|n| vec![f64::from(n)]),
+        "user_unit" => view.user_unit().map(|u| vec![u]),
+        "annotations" => {
+            let json = view.annotations();
+            if is_status_name(row.want()) {
+                return expect_status(row, &json);
+            }
+            let json = json?;
+            ensure!(json.contains(&row.exp_raw), "{json}");
+            return Ok(());
+        }
+        _ => match row.args[2].as_str() {
+            "media" => view.mediabox().map(rect),
+            "crop" => view.cropbox().map(rect),
+            "bleed" => view.bleedbox().map(rect),
+            "trim" => view.trimbox().map(rect),
+            "art" => view.artbox().map(rect),
+            _ => {
+                // does not apply: the typed calls cannot ask for another box (C's invalid_argument)
+                ensure!(row.want() == "invalid_argument", "expected {}", row.want());
+                return Ok(());
+            }
+        },
+    };
+    if is_status_name(row.want()) {
+        return expect_status(row, &got);
+    }
+    let got = got?;
+    ensure!(got.len() == row.exp.len(), "{got:?}");
+    for (i, x) in got.iter().enumerate() {
+        near(*x, row.expn(i), row.tol)?;
+    }
+    Ok(())
+}
+
+/// pages, has_password, file | rewritten; source() shares the bytes (the input's, or to_bytes's)
+fn output_row(row: &Row) -> Check {
+    let input = editor_source(row)?;
+    let editor = open_editor(row, input.as_ref())?;
+    let file = std::fs::read(path_of(row)).unwrap_or_default();
+    let origin = |b: &[u8]| {
+        if b == file.as_slice() {
+            "file"
+        } else {
+            "rewritten"
+        }
+    };
+    let got = if row.args[0] == "to_bytes" {
+        let written = editor.to_bytes()?;
+        let n = page_count(&Source::from_bytes(written.bytes(), None)?)?;
+        format!("{n} 0 {}", origin(written.bytes()))
+    } else {
+        let out = editor.source()?;
+        let bytes = out.bytes();
+        // does the output need a password? (the source's password is not public)
+        let needs_password = status(&page_count(&Source::from_bytes(bytes, None)?)) == "password";
+        let shared = if editor.is_modified() {
+            editor.to_bytes()?
+        } else {
+            input.clone().unwrap()
+        };
+        ensure!(
+            shared.bytes().as_ptr() == bytes.as_ptr() && shared.bytes().len() == bytes.len(),
+            "source() copies the bytes"
+        );
+        format!(
+            "{} {} {}",
+            page_count(&out)?,
+            u8::from(needs_password),
+            origin(bytes)
+        )
+    };
+    ensure!(got == row.exp_raw, "{got}");
+    Ok(())
+}
+
+/// raw objects as JSON text: a substring, or the status
+fn raw_row(row: &Row) -> Check {
+    let editor = open_editor(row, editor_source(row)?.as_ref())?;
+    let depth = row.argi(row.args.len() - 1);
+    let json = match row.args[0].as_str() {
+        "get_object" => editor.get_object(row.argi(1), depth),
+        "trailer" => editor.trailer(depth),
+        _ => editor.root_object(depth),
+    };
+    if is_status_name(row.want()) {
+        return expect_status(row, &json);
+    }
+    let json = json?;
+    ensure!(json.contains(&row.exp_raw), "{json}");
+    Ok(())
+}
+
+/// the page, its table, a render, info() and source() outlive the editor and everything else (b5)
+fn editor_lifetime_row(row: &Row) -> Check {
+    let d = open_doc(row, 1, true, None)?;
+    let page = page(row, &d)?.clone();
+    let table = cells(row, &d)?;
+    let (col, text) = (table.column::<f64>(&row.args[2])?, table.text()?);
+    let pixels = page.render(1.0)?.pixels().to_vec();
+    let editor = d.editor.as_ref().unwrap();
+    let (info, source) = (editor.info()?, editor.source()?);
+    let (version, bytes) = (info.pdf_version(), source.bytes().to_vec());
+    drop((d, table)); // the editor, its source and the other pages
+    near(col.get(0).ok_or(Fail("row".into()))?, row.expn(0), row.tol)?;
+    ensure!(text.get(0)? == row.exp[1], "text after release");
+    ensure!(page.render(1.0)?.pixels() == pixels, "render after release");
+    ensure!(info.pdf_version() == version, "info after release");
+    ensure!(source.bytes() == bytes, "source bytes after release");
+    Ok(())
+}
+
 const CONTRACT_VERBS: &[&str] = &[
     "select",
     "select_error",
@@ -821,6 +1349,11 @@ fn run_row(row: &Row) -> Check {
         // does not apply: the Rust type cannot hold the value, so the C error cannot be reached
         ensure!(row.want() == "invalid_argument", "expected {}", row.want());
         return Ok(());
+    }
+    if row.editor {
+        if let Some(check) = editor_row(row) {
+            return check;
+        }
     }
     if CONTRACT_VERBS.contains(&v) {
         return contract_row(row);

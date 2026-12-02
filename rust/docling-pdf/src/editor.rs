@@ -1,0 +1,848 @@
+use crate::error::{call, Error, ErrorKind, Result};
+use crate::handle::Handle;
+use crate::info::DocumentInfo;
+use crate::page::{Page, Rect};
+use crate::run::{DecodeOptions, DocumentId, PageRequest, Source};
+use crate::{c_string, require_abi};
+use docling_pdf_sys as sys;
+use std::ffi::{c_char, CStr, CString};
+use std::ptr;
+
+/// [`PdfEditor::open`]'s options (spec §11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorOptions {
+    /// A file that needed repairs is `Damaged` (F1).
+    pub strict: bool,
+    /// Every edit is `InvalidEdit` (F7).
+    pub read_only: bool,
+    /// An edit keeps `/PageLabels` (F6).
+    pub preserve_page_labels: bool,
+}
+
+impl Default for EditorOptions {
+    fn default() -> Self {
+        EditorOptions {
+            strict: false,
+            read_only: false,
+            preserve_page_labels: true,
+        }
+    }
+}
+
+/// [`PdfEditor::append`]'s options, Python's keyword arguments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppendOptions {
+    /// 1-based in the source, repeats allowed; `None`: every page; empty: none.
+    pub page_nos: Option<Vec<i32>>,
+    /// `None`: after the last page, resolved under the editor's lock.
+    pub before_page_no: Option<i32>,
+    /// The source's bookmarks that lead to a copied page, pointing at the copy.
+    pub import_outline: bool,
+    /// A new top-level bookmark above the copied pages (F2).
+    pub outline_item: Option<String>,
+}
+
+impl Default for AppendOptions {
+    fn default() -> Self {
+        AppendOptions {
+            page_nos: None,
+            before_page_no: None,
+            import_outline: true,
+            outline_item: None,
+        }
+    }
+}
+
+/// [`PdfEditor::overlay_page`]'s options.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverlayOptions {
+    /// `false`: under the page's content.
+    pub over: bool,
+    /// Centred and scaled into the page (not with `ctm`).
+    pub fit: bool,
+    /// The placement `a b c d e f`; `None`: identity.
+    pub ctm: Option<[f64; 6]>,
+    /// Clipped to the source page's crop box (F3).
+    pub crop: bool,
+    /// The media box grows to hold it (F3).
+    pub expand: bool,
+}
+
+impl Default for OverlayOptions {
+    fn default() -> Self {
+        OverlayOptions {
+            over: true,
+            fit: false,
+            ctm: None,
+            crop: false,
+            expand: false,
+        }
+    }
+}
+
+/// One fallible C call on a handle: `sys::$f(handle, args…, err)`.
+macro_rules! c_call {
+    ($handle:expr, $f:ident($($arg:expr),* $(,)?)) => {
+        call(|err| {
+            // SAFETY: `$handle` is a live handle that the caller's wrapper retains for the call;
+            // every pointer argument points into a value this function owns or borrows for the
+            // whole call (a CString, a slice, an array, an out-variable), as the C call requires.
+            unsafe { sys::$f($handle, $($arg,)* err) }
+        })
+    };
+}
+
+/// A `Some` string as a C string.
+fn c_opt(s: Option<&str>) -> Result<Option<CString>> {
+    s.map(c_string).transpose()
+}
+
+/// NULL for `None` (an `_or_null` argument).
+fn opt_ptr(s: &Option<CString>) -> *const c_char {
+    s.as_ref().map_or(ptr::null(), |s| s.as_ptr())
+}
+
+fn c_strings(items: &[&str]) -> Result<Vec<CString>> {
+    items.iter().map(|s| c_string(s)).collect()
+}
+
+/// JSON text owned by the caller (`dpdf_text_release`), as a `String`.
+fn json(
+    f: impl FnOnce(*mut *mut c_char, *mut *mut sys::dpdf_error_t) -> sys::dpdf_status,
+) -> Result<String> {
+    let mut text = ptr::null_mut();
+    call(|err| f(&mut text, err))?;
+    // SAFETY: on success the library returns a NUL-terminated UTF-8 text the caller owns; it is
+    // copied, then released once.
+    let copy = unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { sys::dpdf_text_release(text) };
+    Ok(copy)
+}
+
+/// A page number that may be absent: `None` is C's 0, an explicit 0 is out of range (as Python).
+fn absent(page_no: Option<i32>) -> Result<i32> {
+    match page_no {
+        Some(0) => Err(Error::new(
+            ErrorKind::InvalidArgument,
+            "page number 0 out of range; pages start at 1",
+        )),
+        p => Ok(p.unwrap_or(0)),
+    }
+}
+
+/// One PDF opened to read and edit it (spec §11), today's Python `PdfEditor` names (L99 Q22);
+/// page numbers are 1-based and resolved at the call. Not `Clone` (C++ is move-only);
+/// `Send + Sync`: every call, edits included, takes `&self` and is serialised by the editor's own
+/// lock, so threads may share one editor (`Arc<PdfEditor>`). A page, info, source or view it
+/// returned stays valid after it is dropped.
+pub struct PdfEditor(Handle<sys::dpdf_editor_t>);
+
+// SAFETY: the C editor serialises every call under its own lock, from any thread (spec §1.4, b3;
+// 4e.1's TSan case), and its last release may come from any thread (refcounted, §1.2).
+unsafe impl Send for PdfEditor {}
+unsafe impl Sync for PdfEditor {}
+
+/// A view of an editor's page (Python's `PdfEditorPage`), from [`PdfEditor::get_page`]. It retains
+/// the editor; every read is live and decodes nothing. Once the editor's page list changes (a page
+/// removed or moved, one inserted before the last), every read is `StaleHandle`. Clone = retain.
+#[derive(Clone)]
+pub struct PdfEditorPage(Handle<sys::dpdf_page_view_t>);
+
+// SAFETY: a view holds fixed values (its editor's reference, a page index, a generation); each read
+// takes its editor's lock (spec §11, 4e.2b), and the last release may come from any thread.
+unsafe impl Send for PdfEditorPage {}
+unsafe impl Sync for PdfEditorPage {}
+
+impl PdfEditorPage {
+    fn ptr(&self) -> *mut sys::dpdf_page_view_t {
+        self.0.as_ptr()
+    }
+
+    /// Its 1-based number now.
+    pub fn page_no(&self) -> Result<i32> {
+        let mut n = 0;
+        c_call!(self.ptr(), dpdf_page_view_page_no(&mut n))?;
+        Ok(n)
+    }
+
+    fn page_box(&self, which: i32) -> Result<Rect> {
+        let mut b = [0.0; 4];
+        c_call!(self.ptr(), dpdf_page_view_box(which, b.as_mut_ptr()))?;
+        Ok(Rect {
+            x0: b[0],
+            y0: b[1],
+            x1: b[2],
+            y1: b[3],
+        })
+    }
+
+    /// The box as PDF resolves it (inherited, defaulted): left, bottom, right, top.
+    pub fn mediabox(&self) -> Result<Rect> {
+        self.page_box(sys::DPDF_BOX_MEDIA)
+    }
+
+    pub fn cropbox(&self) -> Result<Rect> {
+        self.page_box(sys::DPDF_BOX_CROP)
+    }
+
+    pub fn bleedbox(&self) -> Result<Rect> {
+        self.page_box(sys::DPDF_BOX_BLEED)
+    }
+
+    pub fn trimbox(&self) -> Result<Rect> {
+        self.page_box(sys::DPDF_BOX_TRIM)
+    }
+
+    pub fn artbox(&self) -> Result<Rect> {
+        self.page_box(sys::DPDF_BOX_ART)
+    }
+
+    /// Clockwise `/Rotate`: 0, 90, 180 or 270.
+    pub fn rotation(&self) -> Result<i32> {
+        let mut r = 0;
+        c_call!(self.ptr(), dpdf_page_view_rotation(&mut r))?;
+        Ok(r)
+    }
+
+    /// `/UserUnit`, 1 when absent.
+    pub fn user_unit(&self) -> Result<f64> {
+        let mut u = 0.0;
+        c_call!(self.ptr(), dpdf_page_view_user_unit(&mut u))?;
+        Ok(u)
+    }
+
+    /// JSON text: one object per annotation keyed by PDF name; a link into the document has
+    /// `"page"` (1-based).
+    pub fn annotations(&self) -> Result<String> {
+        json(|text, err| {
+            // SAFETY: a live view; `text` and `err` are out-variables of `json`.
+            unsafe { sys::dpdf_page_view_annotations(self.ptr(), text, err) }
+        })
+    }
+}
+
+impl PdfEditor {
+    /// An empty document (no pages; Python's `PdfEditor()`). `strict` and `read_only` belong to
+    /// an opened file: `InvalidArgument`.
+    pub fn new(options: EditorOptions) -> Result<PdfEditor> {
+        require_abi()?;
+        if options.strict || options.read_only {
+            return Err(Error::new(
+                ErrorKind::InvalidArgument,
+                "an empty document is neither strict nor read-only",
+            ));
+        }
+        Handle::create(|out, err| {
+            // SAFETY: `out` and `err` are out-variables of `Handle::create`.
+            unsafe { sys::dpdf_editor_create_empty(options.preserve_page_labels, out, err) }
+        })
+        .map(PdfEditor)
+    }
+
+    /// Opens `source` (its bytes are shared, not copied); load errors as [`Parser::load`](crate::Parser::load).
+    pub fn open(source: &Source, options: EditorOptions) -> Result<PdfEditor> {
+        require_abi()?;
+        Handle::create(|out, err| {
+            // SAFETY: `source` retains its handle for the call; `out` and `err` are out-variables.
+            unsafe {
+                sys::dpdf_editor_open(
+                    source.0.as_ptr(),
+                    options.strict,
+                    options.read_only,
+                    options.preserve_page_labels,
+                    out,
+                    err,
+                )
+            }
+        })
+        .map(PdfEditor)
+        .map_err(|e| source.load_error(e))
+    }
+
+    fn ptr(&self) -> *mut sys::dpdf_editor_t {
+        self.0.as_ptr()
+    }
+
+    pub fn page_count(&self) -> Result<i32> {
+        let mut n = 0;
+        c_call!(self.ptr(), dpdf_editor_page_count(&mut n))?;
+        Ok(n)
+    }
+
+    /// True once the editor works on its own copy (also after a refused first edit, B43).
+    pub fn is_modified(&self) -> bool {
+        let mut modified = false;
+        // SAFETY: a live editor and an out-variable; it cannot fail on them.
+        unsafe { sys::dpdf_editor_is_modified(self.ptr(), &mut modified) };
+        modified
+    }
+
+    /// Page `page_no` (1-based) decoded now, under the editor's lock, with `options` (an eager
+    /// render is `InvalidArgument`); the page holds nothing of the editor.
+    pub fn page(&self, page_no: i32, options: DecodeOptions) -> Result<Page> {
+        let carrier = PageRequest::all(DocumentId(0)).options(options).to_c()?; // b4: options only
+        Handle::create(|out, err| {
+            // SAFETY: a live editor; `carrier` lives across the call; out-variables.
+            unsafe { sys::dpdf_editor_page(self.ptr(), page_no, carrier.0, out, err) }
+        })
+        .map(Page)
+    }
+
+    /// The current document's snapshot (spec §5.1); an edited one reports the output encryption.
+    pub fn info(&self) -> Result<DocumentInfo> {
+        Handle::create(|out, err| {
+            // SAFETY: a live editor; out-variables.
+            unsafe { sys::dpdf_editor_info(self.ptr(), out, err) }
+        })
+        .map(DocumentInfo)
+    }
+
+    /// The opened source while unmodified, else the written current state (shared, not copied).
+    pub fn source(&self) -> Result<Source> {
+        Handle::create(|out, err| {
+            // SAFETY: a live editor; out-variables.
+            unsafe { sys::dpdf_editor_source(self.ptr(), out, err) }
+        })
+        .map(Source)
+    }
+
+    /// The current state written as one complete PDF (a rewrite; unencrypted until 4f), as the
+    /// [`Source`] that holds the bytes: [`Source::bytes`] borrows them (no copy), and it can be
+    /// loaded as it is.
+    pub fn to_bytes(&self) -> Result<Source> {
+        Handle::create(|out, err| {
+            // SAFETY: a live editor; out-variables.
+            unsafe { sys::dpdf_editor_to_bytes(self.ptr(), out, err) }
+        })
+        .map(Source)
+    }
+
+    /// `object_streams`: `"preserve"`, `"generate"` or `"disable"`. An edit.
+    pub fn set_output_options(
+        &self,
+        compress_streams: bool,
+        object_streams: &str,
+        linearize: bool,
+    ) -> Result<()> {
+        let streams = c_string(object_streams)?;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_set_output_options(compress_streams, streams.as_ptr(), linearize)
+        )
+    }
+
+    /// A bounded JSON view (depth 1..=32) of object `object_id` (>= 1).
+    pub fn get_object(&self, object_id: i32, depth: i32) -> Result<String> {
+        json(|text, err| {
+            // SAFETY: a live editor; out-variables of `json`.
+            unsafe { sys::dpdf_editor_get_object(self.ptr(), object_id, depth, text, err) }
+        })
+    }
+
+    /// The trailer as JSON text (Python's depth: 2).
+    pub fn trailer(&self, depth: i32) -> Result<String> {
+        json(|text, err| {
+            // SAFETY: a live editor; out-variables of `json`.
+            unsafe { sys::dpdf_editor_trailer(self.ptr(), depth, text, err) }
+        })
+    }
+
+    /// The catalog as JSON text (Python's depth: 3).
+    pub fn root_object(&self, depth: i32) -> Result<String> {
+        json(|text, err| {
+            // SAFETY: a live editor; out-variables of `json`.
+            unsafe { sys::dpdf_editor_root_object(self.ptr(), depth, text, err) }
+        })
+    }
+
+    // ---- page edits (4e.2a): page numbers 1-based, resolved at the call ----
+
+    /// Python's defaults: `clean` false, `detach_references` true.
+    pub fn remove_page(&self, page_no: i32, clean: bool, detach_references: bool) -> Result<()> {
+        c_call!(
+            self.ptr(),
+            dpdf_editor_remove_page(page_no, clean, detach_references)
+        )
+    }
+
+    /// `to_page_no`: the page's position afterwards.
+    pub fn move_page(&self, page_no: i32, to_page_no: i32) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_move_page(page_no, to_page_no))
+    }
+
+    /// Clockwise, a multiple of 90, added to the page's rotation.
+    pub fn rotate_page(&self, page_no: i32, angle: i32) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_rotate_page(page_no, angle))
+    }
+
+    pub fn set_page_rotation(&self, page_no: i32, angle: i32) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_set_page_rotation(page_no, angle))
+    }
+
+    /// `box_name`: `"media"`, `"crop"`, `"bleed"`, `"trim"` or `"art"`.
+    pub fn set_page_box(&self, page_no: i32, box_name: &str, bounds: Rect) -> Result<()> {
+        let name = c_string(box_name)?;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_set_page_box(
+                page_no,
+                name.as_ptr(),
+                bounds.x0,
+                bounds.y0,
+                bounds.x1,
+                bounds.y1
+            )
+        )
+    }
+
+    pub fn scale_page(&self, page_no: i32, sx: f64, sy: f64) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_scale_page(page_no, sx, sy))
+    }
+
+    /// Scales the page so that its media box gets this size in points.
+    pub fn scale_page_to(&self, page_no: i32, width: f64, height: f64) -> Result<()> {
+        c_call!(
+            self.ptr(),
+            dpdf_editor_scale_page_to(page_no, width, height)
+        )
+    }
+
+    /// `ctm`: `a b c d e f`, applied to the content and annotations (the boxes stay).
+    pub fn transform_page(&self, page_no: i32, ctm: [f64; 6]) -> Result<()> {
+        c_call!(
+            self.ptr(),
+            dpdf_editor_transform_page(page_no, ctm.as_ptr())
+        )
+    }
+
+    pub fn transfer_page_rotation_to_content(&self, page_no: i32) -> Result<()> {
+        c_call!(
+            self.ptr(),
+            dpdf_editor_transfer_page_rotation_to_content(page_no)
+        )
+    }
+
+    fn new_page(
+        &self,
+        f: impl FnOnce(*mut *mut sys::dpdf_page_view_t, *mut *mut sys::dpdf_error_t) -> sys::dpdf_status,
+    ) -> Result<PdfEditorPage> {
+        Handle::create(f).map(PdfEditorPage)
+    }
+
+    /// A copy before `before_page_no` (`None`: after the last page, under the lock); a view of it.
+    pub fn duplicate_page(
+        &self,
+        page_no: i32,
+        before_page_no: Option<i32>,
+    ) -> Result<PdfEditorPage> {
+        let before = absent(before_page_no)?;
+        self.new_page(|out, err| {
+            // SAFETY: a live editor; out-variables.
+            unsafe { sys::dpdf_editor_duplicate_page(self.ptr(), page_no, before, out, err) }
+        })
+    }
+
+    pub fn insert_blank_page(
+        &self,
+        before_page_no: i32,
+        width: f64,
+        height: f64,
+    ) -> Result<PdfEditorPage> {
+        self.new_page(|out, err| {
+            // SAFETY: a live editor; out-variables.
+            unsafe {
+                sys::dpdf_editor_insert_blank_page(
+                    self.ptr(),
+                    before_page_no,
+                    width,
+                    height,
+                    out,
+                    err,
+                )
+            }
+        })
+    }
+
+    /// A copy of a page of this or another editor (a stale view is `StaleHandle`); a view of it.
+    pub fn insert_page(&self, page: &PdfEditorPage, before_page_no: i32) -> Result<PdfEditorPage> {
+        self.new_page(|out, err| {
+            // SAFETY: a live editor and a live view (`page` retains it); out-variables.
+            unsafe {
+                sys::dpdf_editor_insert_page(self.ptr(), page.ptr(), before_page_no, out, err)
+            }
+        })
+    }
+
+    /// As [`insert_page`](Self::insert_page), after the last page (resolved under the lock).
+    pub fn add_page(&self, page: &PdfEditorPage) -> Result<PdfEditorPage> {
+        self.new_page(|out, err| {
+            // SAFETY: a live editor and a live view; out-variables.
+            unsafe { sys::dpdf_editor_add_page(self.ptr(), page.ptr(), out, err) }
+        })
+    }
+
+    /// Latin text in one of the 14 standard fonts, baseline at (x, y); `color` r, g, b in 0..=1.
+    /// Python's defaults: `size` 12, `font` `"Helvetica"`, black.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
+    pub fn draw_text(
+        &self,
+        page_no: i32,
+        text: &str,
+        x: f64,
+        y: f64,
+        size: f64,
+        font: &str,
+        color: [f64; 3],
+    ) -> Result<()> {
+        let (text, font) = (c_string(text)?, c_string(font)?);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_draw_text(
+                page_no,
+                text.as_ptr(),
+                x,
+                y,
+                size,
+                font.as_ptr(),
+                color[0],
+                color[1],
+                color[2]
+            )
+        )
+    }
+
+    /// Copies pages of `source` (its own password) into this document; the source's load error
+    /// as [`Parser::load`](crate::Parser::load)'s.
+    pub fn append(&self, source: &Source, options: &AppendOptions) -> Result<()> {
+        let before = absent(options.before_page_no)?;
+        let item = c_opt(options.outline_item.as_deref())?;
+        // an empty selection is not NULL (every page): an empty Vec's pointer is never NULL
+        let (selection, count) = options
+            .page_nos
+            .as_ref()
+            .map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len()));
+        c_call!(
+            self.ptr(),
+            dpdf_editor_append(
+                source.0.as_ptr(),
+                selection,
+                count,
+                before,
+                options.import_outline,
+                opt_ptr(&item)
+            )
+        )
+        .map_err(|e| source.load_error(e))
+    }
+
+    /// Draws the page of `source_page` (a view of this or another editor) on page `page_no`.
+    pub fn overlay_page(
+        &self,
+        page_no: i32,
+        source_page: &PdfEditorPage,
+        options: &OverlayOptions,
+    ) -> Result<()> {
+        let ctm = options.ctm.as_ref().map_or(ptr::null(), |m| m.as_ptr());
+        c_call!(
+            self.ptr(),
+            dpdf_editor_overlay_page(
+                page_no,
+                source_page.ptr(),
+                options.over,
+                options.fit,
+                ctm,
+                options.crop,
+                options.expand
+            )
+        )
+    }
+
+    // ---- document edits, forms, annotations, attachments, scripts (4e.2b) ----
+
+    /// `/Info` entries (`"Title"` or `"/Title"`); a `None` value removes the entry.
+    pub fn add_metadata(&self, infos: &[(&str, Option<&str>)]) -> Result<()> {
+        let keys = c_strings(&infos.iter().map(|(k, _)| *k).collect::<Vec<_>>())?;
+        let values = infos
+            .iter()
+            .map(|(_, v)| c_opt(*v))
+            .collect::<Result<Vec<_>>>()?;
+        let key_ptrs: Vec<_> = keys.iter().map(|k| k.as_ptr()).collect();
+        let value_ptrs: Vec<_> = values.iter().map(opt_ptr).collect();
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_metadata(key_ptrs.as_ptr(), value_ptrs.as_ptr(), key_ptrs.len())
+        )
+    }
+
+    /// The XMP packet's bytes; `None` removes the `/Metadata` stream.
+    pub fn set_xmp_metadata(&self, packet: Option<&[u8]>) -> Result<()> {
+        // an empty packet is not NULL (remove): an empty slice's pointer is never NULL
+        let (data, size) = packet.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len()));
+        c_call!(self.ptr(), dpdf_editor_set_xmp_metadata(data, size))
+    }
+
+    /// `"/OneColumn"` …; `None` removes the entry.
+    pub fn set_page_layout(&self, layout: Option<&str>) -> Result<()> {
+        let layout = c_opt(layout)?;
+        c_call!(self.ptr(), dpdf_editor_set_page_layout(opt_ptr(&layout)))
+    }
+
+    /// `"/UseOutlines"` …; `None` removes the entry.
+    pub fn set_page_mode(&self, mode: Option<&str>) -> Result<()> {
+        let mode = c_opt(mode)?;
+        c_call!(self.ptr(), dpdf_editor_set_page_mode(opt_ptr(&mode)))
+    }
+
+    /// Opens the document at the page, fitted; `None` removes the open action.
+    pub fn set_open_destination(&self, page_no: Option<i32>) -> Result<()> {
+        let page_no = absent(page_no)?;
+        c_call!(self.ptr(), dpdf_editor_set_open_destination(page_no))
+    }
+
+    /// `style` `"/D"`, `"/R"`, `"/r"`, `"/A"` or `"/a"` (`None`: the prefix alone); `start`
+    /// `None` is 1.
+    pub fn set_page_label(
+        &self,
+        first_page_no: i32,
+        last_page_no: i32,
+        style: Option<&str>,
+        prefix: Option<&str>,
+        start: Option<i32>,
+    ) -> Result<()> {
+        let (style, prefix) = (c_opt(style)?, c_opt(prefix)?);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_set_page_label(
+                first_page_no,
+                last_page_no,
+                opt_ptr(&style),
+                opt_ptr(&prefix),
+                start.unwrap_or(1)
+            )
+        )
+    }
+
+    pub fn add_named_destination(&self, title: &str, page_no: i32) -> Result<()> {
+        let title = c_string(title)?;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_named_destination(title.as_ptr(), page_no)
+        )
+    }
+
+    /// `item_id`: the [`OutlineTable`](crate::OutlineTable)'s `object`.
+    pub fn remove_outline_item(&self, item_id: i32) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_remove_outline_item(item_id))
+    }
+
+    /// Under `parent` (`None`: the top level) at the 0-based `index` among its new siblings
+    /// (`None`: last), with its children.
+    pub fn move_outline_item(
+        &self,
+        item_id: i32,
+        parent: Option<i32>,
+        index: Option<i32>,
+    ) -> Result<()> {
+        c_call!(
+            self.ptr(),
+            dpdf_editor_move_outline_item(item_id, parent.unwrap_or(0), index.unwrap_or(-1))
+        )
+    }
+
+    pub fn clear_outline(&self) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_clear_outline())
+    }
+
+    /// Field names and values (a checkbox takes `"true"`, `"false"` or a state); returns the
+    /// number of fields set.
+    pub fn update_form_field_values(&self, fields: &[(&str, &str)], flatten: bool) -> Result<i32> {
+        let names = c_strings(&fields.iter().map(|(n, _)| *n).collect::<Vec<_>>())?;
+        let values = c_strings(&fields.iter().map(|(_, v)| *v).collect::<Vec<_>>())?;
+        let name_ptrs: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
+        let value_ptrs: Vec<_> = values.iter().map(|v| v.as_ptr()).collect();
+        let mut updated = 0;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_update_form_field_values(
+                name_ptrs.as_ptr(),
+                value_ptrs.as_ptr(),
+                name_ptrs.len(),
+                flatten,
+                &mut updated
+            )
+        )?;
+        Ok(updated)
+    }
+
+    pub fn set_need_appearances_writer(&self, state: bool) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_set_need_appearances_writer(state))
+    }
+
+    /// Paints every visible annotation, form widgets included, into its page and removes it.
+    pub fn flatten_annotations(&self) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_flatten_annotations())
+    }
+
+    pub fn remove_form_field(&self, name: &str) -> Result<()> {
+        let name = c_string(name)?;
+        c_call!(self.ptr(), dpdf_editor_remove_form_field(name.as_ptr()))
+    }
+
+    /// A link over `rect` on `page_no` to page `target_page_no` of this document.
+    pub fn add_link(&self, page_no: i32, rect: Rect, target_page_no: i32) -> Result<()> {
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_link(page_no, r.as_ptr(), target_page_no)
+        )
+    }
+
+    /// From every page, the annotations of these subtypes (`"/Link"` or `"Link"`); empty: all
+    /// but form widgets. Returns the number removed.
+    pub fn remove_annotations(&self, subtypes: &[&str]) -> Result<i32> {
+        let names = c_strings(subtypes)?;
+        let ptrs: Vec<_> = names.iter().map(|n| n.as_ptr()).collect();
+        let list = if ptrs.is_empty() {
+            ptr::null()
+        } else {
+            ptrs.as_ptr()
+        };
+        let mut removed = 0;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_remove_annotations(list, ptrs.len(), &mut removed)
+        )?;
+        Ok(removed)
+    }
+
+    /// Embeds `data` under `filename`, replacing one of that name.
+    pub fn add_attachment(
+        &self,
+        filename: &str,
+        data: &[u8],
+        description: Option<&str>,
+        mime_type: Option<&str>,
+    ) -> Result<()> {
+        let filename = c_string(filename)?;
+        let (description, mime_type) = (c_opt(description)?, c_opt(mime_type)?);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_attachment(
+                filename.as_ptr(),
+                data.as_ptr(),
+                data.len(),
+                opt_ptr(&description),
+                opt_ptr(&mime_type)
+            )
+        )
+    }
+
+    /// `false` when there was none.
+    pub fn remove_attachment(&self, name: &str) -> Result<bool> {
+        let name = c_string(name)?;
+        let mut removed = false;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_remove_attachment(name.as_ptr(), &mut removed)
+        )?;
+        Ok(removed)
+    }
+
+    /// The attachment's content, a copy (as C++).
+    pub fn get_attachment(&self, name: &str) -> Result<Vec<u8>> {
+        let name = c_string(name)?;
+        let (mut data, mut size) = (ptr::null_mut(), 0);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_get_attachment(name.as_ptr(), &mut data, &mut size)
+        )?;
+        let copy = if size == 0 {
+            Vec::new()
+        } else {
+            // SAFETY: on success `data` holds `size` bytes the caller owns until the release below.
+            unsafe { std::slice::from_raw_parts(data, size) }.to_vec()
+        };
+        // SAFETY: released once; NULL is allowed.
+        unsafe { sys::dpdf_bytes_release(data) };
+        Ok(copy)
+    }
+
+    /// A document-level script (stored, never run).
+    pub fn add_js(&self, javascript: &str, name: Option<&str>) -> Result<()> {
+        let (javascript, name) = (c_string(javascript)?, c_opt(name)?);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_js(javascript.as_ptr(), opt_ptr(&name))
+        )
+    }
+
+    /// Returns the number of scripts and scripted actions removed.
+    pub fn remove_javascript(&self) -> Result<i32> {
+        let mut removed = 0;
+        c_call!(self.ptr(), dpdf_editor_remove_javascript(&mut removed))?;
+        Ok(removed)
+    }
+
+    // ---- reads (4e.2b) ----
+
+    /// JSON text: the form fields by fully qualified name, `"pages"` 1-based.
+    pub fn get_fields(&self) -> Result<String> {
+        json(|text, err| {
+            // SAFETY: a live editor; out-variables of `json`.
+            unsafe { sys::dpdf_editor_get_fields(self.ptr(), text, err) }
+        })
+    }
+
+    pub fn has_form(&self) -> Result<bool> {
+        let mut has = false;
+        c_call!(self.ptr(), dpdf_editor_has_form(&mut has))?;
+        Ok(has)
+    }
+
+    pub fn has_xfa(&self) -> Result<bool> {
+        let mut has = false;
+        c_call!(self.ptr(), dpdf_editor_has_xfa(&mut has))?;
+        Ok(has)
+    }
+
+    pub fn has_form_on_page(&self, page_no: i32) -> Result<bool> {
+        let mut has = false;
+        c_call!(self.ptr(), dpdf_editor_has_form_on_page(page_no, &mut has))?;
+        Ok(has)
+    }
+
+    /// A view of page `page_no` as it is now (Python's `get_page`).
+    pub fn get_page(&self, page_no: i32) -> Result<PdfEditorPage> {
+        self.new_page(|out, err| {
+            // SAFETY: a live editor; out-variables.
+            unsafe { sys::dpdf_editor_get_page(self.ptr(), page_no, out, err) }
+        })
+    }
+
+    /// Views of the pages showing the field `name` (fully qualified), in page order; no such
+    /// field is `InvalidArgument`.
+    pub fn get_pages_showing_field(&self, name: &str) -> Result<Vec<PdfEditorPage>> {
+        let name = c_string(name)?;
+        let (mut views, mut count) = (ptr::null_mut(), 0);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_get_pages_showing_field(name.as_ptr(), &mut views, &mut count)
+        )?;
+        // SAFETY: on success `views` is an array of `count` views the caller owns: each view's
+        // reference moves into a PdfEditorPage, then the array alone is released (count 0).
+        let pages = (0..count)
+            .map(|i| Handle::adopt(unsafe { *views.add(i) }).map(PdfEditorPage))
+            .collect();
+        unsafe { sys::dpdf_page_views_release(views, 0) };
+        pages
+    }
+
+    /// The page number of a view of this editor; a view of another editor is `InvalidArgument`.
+    pub fn get_page_no(&self, page: &PdfEditorPage) -> Result<i32> {
+        let mut n = 0;
+        c_call!(self.ptr(), dpdf_editor_get_page_no(page.ptr(), &mut n))?;
+        Ok(n)
+    }
+}

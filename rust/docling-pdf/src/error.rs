@@ -17,11 +17,12 @@ pub enum ErrorKind {
     Io,
     /// A load or page failure without a finer category (every page error).
     Unknown,
-    /// Reserved (4e).
+    /// An edit the editor refuses: a `read_only` editor, an argument it does not accept (4e).
     InvalidEdit,
-    /// Reserved (4e).
+    /// A read or use of a [`PdfEditorPage`](crate::PdfEditorPage) after its editor's page list
+    /// changed (4e).
     StaleHandle,
-    /// Reserved (4e).
+    /// Writing the document failed (4e).
     Write,
     /// A NULL, out-of-range or ill-timed argument.
     InvalidArgument,

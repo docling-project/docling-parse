@@ -40,6 +40,26 @@ impl Source {
         .map(Source)
     }
 
+    /// The source's bytes, borrowed from it (no copy; the source retains them, L54).
+    ///
+    /// ```compile_fail,E0716
+    /// # fn f(editor: &docling_pdf::PdfEditor) -> docling_pdf::Result<()> {
+    /// let bytes = editor.to_bytes()?.bytes(); // borrowed from a temporary source
+    /// println!("{}", bytes.len());
+    /// # Ok(()) }
+    /// ```
+    pub fn bytes(&self) -> &[u8] {
+        let (mut data, mut size) = (ptr::null(), 0);
+        // SAFETY: a live source and two out-variables; it cannot fail on them.
+        unsafe { sys::dpdf_source_bytes(self.0.as_ptr(), &mut data, &mut size) };
+        if size == 0 {
+            return &[];
+        }
+        // SAFETY: the source's bytes are immutable and live as long as the source, which `&self`
+        // borrows for the slice's lifetime.
+        unsafe { std::slice::from_raw_parts(data, size) }
+    }
+
     /// Fills `password_supplied` of a password error.
     pub(crate) fn load_error(&self, mut e: Error) -> Error {
         if e.kind == ErrorKind::Password {
@@ -245,7 +265,7 @@ pub struct PageRequest {
     options: DecodeOptions,
 }
 
-struct CRequest(*mut sys::dpdf_request_t);
+pub(crate) struct CRequest(pub(crate) *mut sys::dpdf_request_t);
 
 impl Drop for CRequest {
     fn drop(&mut self) {
@@ -303,7 +323,7 @@ impl PageRequest {
         self.doc
     }
 
-    fn to_c(&self) -> Result<CRequest> {
+    pub(crate) fn to_c(&self) -> Result<CRequest> {
         let mut out = ptr::null_mut();
         call(|err| unsafe { sys::dpdf_request_create(self.doc.0, &mut out, err) })?;
         let q = CRequest(out);
