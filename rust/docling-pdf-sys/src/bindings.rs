@@ -150,6 +150,18 @@ pub struct dpdf_document_info {
 pub type dpdf_document_info_t = dpdf_document_info;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct dpdf_editor {
+    _unused: [u8; 0],
+}
+pub type dpdf_editor_t = dpdf_editor;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct dpdf_page_view {
+    _unused: [u8; 0],
+}
+pub type dpdf_page_view_t = dpdf_page_view;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct dpdf_column_t {
     pub data: *const ::std::os::raw::c_void,
     pub length: i64,
@@ -333,6 +345,13 @@ extern "C" {
     pub fn dpdf_source_has_password(
         source: *const dpdf_source_t,
         has_password: *mut bool,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_source_bytes(
+        source: *const dpdf_source_t,
+        data: *mut *const u8,
+        size: *mut usize,
     ) -> dpdf_status;
 }
 extern "C" {
@@ -957,4 +976,534 @@ extern "C" {
 }
 extern "C" {
     pub fn dpdf_document_info_release(info: *mut dpdf_document_info_t);
+}
+extern "C" {
+    pub fn dpdf_editor_open(
+        source: *const dpdf_source_t,
+        strict: bool,
+        read_only: bool,
+        preserve_page_labels: bool,
+        out: *mut *mut dpdf_editor_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_create_empty(
+        preserve_page_labels: bool,
+        out: *mut *mut dpdf_editor_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_page_count(
+        editor: *const dpdf_editor_t,
+        count: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_is_modified(
+        editor: *const dpdf_editor_t,
+        modified: *mut bool,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_page(
+        editor: *const dpdf_editor_t,
+        page_number: i32,
+        options_or_null: *const dpdf_request_t,
+        out: *mut *mut dpdf_page_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_info(
+        editor: *const dpdf_editor_t,
+        out: *mut *mut dpdf_document_info_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_source(
+        editor: *const dpdf_editor_t,
+        out: *mut *mut dpdf_source_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_to_bytes(
+        editor: *const dpdf_editor_t,
+        out: *mut *mut dpdf_source_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_output_options(
+        editor: *mut dpdf_editor_t,
+        compress_streams: bool,
+        object_streams: *const ::std::os::raw::c_char,
+        linearize: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_get_object(
+        editor: *const dpdf_editor_t,
+        object_id: i32,
+        depth: i32,
+        json: *mut *mut ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_trailer(
+        editor: *const dpdf_editor_t,
+        depth: i32,
+        json: *mut *mut ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_root_object(
+        editor: *const dpdf_editor_t,
+        depth: i32,
+        json: *mut *mut ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_text_release(text: *mut ::std::os::raw::c_char);
+}
+extern "C" {
+    pub fn dpdf_editor_remove_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        clean: bool,
+        detach_references: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_move_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        to_page_no: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_rotate_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        angle: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_page_rotation(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        angle: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_page_box(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        box_: *const ::std::os::raw::c_char,
+        left: f64,
+        bottom: f64,
+        right: f64,
+        top: f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_scale_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        sx: f64,
+        sy: f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_scale_page_to(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        width: f64,
+        height: f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_transform_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        ctm: *const f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_transfer_page_rotation_to_content(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_duplicate_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        before_page_no: i32,
+        out: *mut *mut dpdf_page_view_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_insert_blank_page(
+        editor: *mut dpdf_editor_t,
+        before_page_no: i32,
+        width: f64,
+        height: f64,
+        out: *mut *mut dpdf_page_view_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_insert_page(
+        editor: *mut dpdf_editor_t,
+        page: *const dpdf_page_view_t,
+        before_page_no: i32,
+        out: *mut *mut dpdf_page_view_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_page(
+        editor: *mut dpdf_editor_t,
+        page: *const dpdf_page_view_t,
+        out: *mut *mut dpdf_page_view_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_draw_text(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        text: *const ::std::os::raw::c_char,
+        x: f64,
+        y: f64,
+        size: f64,
+        font: *const ::std::os::raw::c_char,
+        r: f64,
+        g: f64,
+        b: f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_append(
+        editor: *mut dpdf_editor_t,
+        source: *const dpdf_source_t,
+        page_nos_or_null: *const i32,
+        count: usize,
+        before_page_no: i32,
+        import_outline: bool,
+        outline_item_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_overlay_page(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        source_page: *const dpdf_page_view_t,
+        over: bool,
+        fit: bool,
+        ctm_or_null: *const f64,
+        crop: bool,
+        expand: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_metadata(
+        editor: *mut dpdf_editor_t,
+        keys: *const *const ::std::os::raw::c_char,
+        values: *const *const ::std::os::raw::c_char,
+        count: usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_xmp_metadata(
+        editor: *mut dpdf_editor_t,
+        packet_or_null: *const u8,
+        size: usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_page_layout(
+        editor: *mut dpdf_editor_t,
+        layout_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_page_mode(
+        editor: *mut dpdf_editor_t,
+        mode_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_open_destination(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_page_label(
+        editor: *mut dpdf_editor_t,
+        first_page_no: i32,
+        last_page_no: i32,
+        style_or_null: *const ::std::os::raw::c_char,
+        prefix_or_null: *const ::std::os::raw::c_char,
+        start: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_named_destination(
+        editor: *mut dpdf_editor_t,
+        title: *const ::std::os::raw::c_char,
+        page_no: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_remove_outline_item(
+        editor: *mut dpdf_editor_t,
+        item_id: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_move_outline_item(
+        editor: *mut dpdf_editor_t,
+        item_id: i32,
+        parent: i32,
+        index: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_clear_outline(
+        editor: *mut dpdf_editor_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_update_form_field_values(
+        editor: *mut dpdf_editor_t,
+        names: *const *const ::std::os::raw::c_char,
+        values: *const *const ::std::os::raw::c_char,
+        count: usize,
+        flatten: bool,
+        updated: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_need_appearances_writer(
+        editor: *mut dpdf_editor_t,
+        state: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_flatten_annotations(
+        editor: *mut dpdf_editor_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_remove_form_field(
+        editor: *mut dpdf_editor_t,
+        name: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_link(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        rect: *const f64,
+        target_page_no: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_remove_annotations(
+        editor: *mut dpdf_editor_t,
+        subtypes_or_null: *const *const ::std::os::raw::c_char,
+        count: usize,
+        removed: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_attachment(
+        editor: *mut dpdf_editor_t,
+        filename: *const ::std::os::raw::c_char,
+        data: *const u8,
+        size: usize,
+        description_or_null: *const ::std::os::raw::c_char,
+        mime_type_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_remove_attachment(
+        editor: *mut dpdf_editor_t,
+        name: *const ::std::os::raw::c_char,
+        removed: *mut bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_get_attachment(
+        editor: *const dpdf_editor_t,
+        name: *const ::std::os::raw::c_char,
+        data: *mut *mut u8,
+        size: *mut usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_bytes_release(data: *mut u8);
+}
+extern "C" {
+    pub fn dpdf_editor_add_js(
+        editor: *mut dpdf_editor_t,
+        javascript: *const ::std::os::raw::c_char,
+        name_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_remove_javascript(
+        editor: *mut dpdf_editor_t,
+        removed: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_get_fields(
+        editor: *const dpdf_editor_t,
+        json: *mut *mut ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_has_form(
+        editor: *const dpdf_editor_t,
+        has_form: *mut bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_has_xfa(
+        editor: *const dpdf_editor_t,
+        has_xfa: *mut bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_has_form_on_page(
+        editor: *const dpdf_editor_t,
+        page_no: i32,
+        has_form: *mut bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_get_page(
+        editor: *const dpdf_editor_t,
+        page_no: i32,
+        out: *mut *mut dpdf_page_view_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_get_pages_showing_field(
+        editor: *const dpdf_editor_t,
+        name: *const ::std::os::raw::c_char,
+        views: *mut *mut *mut dpdf_page_view_t,
+        count: *mut usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_views_release(views: *mut *mut dpdf_page_view_t, count: usize);
+}
+extern "C" {
+    pub fn dpdf_editor_get_page_no(
+        editor: *const dpdf_editor_t,
+        view: *const dpdf_page_view_t,
+        page_no: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_page_no(
+        view: *const dpdf_page_view_t,
+        page_no: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_box(
+        view: *const dpdf_page_view_t,
+        box_: i32,
+        bounds: *mut f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_rotation(
+        view: *const dpdf_page_view_t,
+        rotation: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_user_unit(
+        view: *const dpdf_page_view_t,
+        user_unit: *mut f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_annotations(
+        view: *const dpdf_page_view_t,
+        json: *mut *mut ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_retain(view: *mut dpdf_page_view_t);
+}
+extern "C" {
+    pub fn dpdf_page_view_release(view: *mut dpdf_page_view_t);
+}
+extern "C" {
+    pub fn dpdf_editor_retain(editor: *mut dpdf_editor_t);
+}
+extern "C" {
+    pub fn dpdf_editor_release(editor: *mut dpdf_editor_t);
 }
