@@ -737,17 +737,26 @@ namespace
       }
   }
 
-  // A section whose reader throws stays empty, with a warning, as legacy get_annotations() leaves it.
+  // A section whose reader throws fails the whole call (L97): qpdf's errors keep their category.
   template<typename F>
   void read_section(const char* name, F&& read)
   {
+    const std::string where = std::string("document info: cannot read the ") + name + ": ";
     try
       {
         read();
       }
+    catch(const std::bad_alloc&)
+      {
+        throw;
+      }
+    catch(const QPDFExc& exc)
+      {
+        fail(status_of_load_category(pdflib::load_error::category_of(exc.getErrorCode())), where + exc.what());
+      }
     catch(const std::exception& exc)
       {
-        LOG_S(WARNING) << "document info: cannot read the " << name << ": " << exc.what();
+        fail(DPDF_ERR_UNKNOWN, where + exc.what());
       }
   }
 

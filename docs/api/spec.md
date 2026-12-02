@@ -67,10 +67,10 @@ argument have no `err` parameter.
 |---:|---|---|---|---|---|
 | 0 | `DPDF_OK` | — | — | — | — |
 | 1 | `DPDF_ERR_PASSWORD` | load: encrypted, password missing or wrong | `password` | `ErrorCategory.password` | `Password` |
-| 2 | `DPDF_ERR_DAMAGED` | load: the file cannot be repaired | `damaged` | `ErrorCategory.damaged` | `Damaged` |
-| 3 | `DPDF_ERR_UNSUPPORTED` | load: a feature the reader does not implement | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
+| 2 | `DPDF_ERR_DAMAGED` | the file cannot be repaired (load; a DocumentInfo section) | `damaged` | `ErrorCategory.damaged` | `Damaged` |
+| 3 | `DPDF_ERR_UNSUPPORTED` | a feature the reader does not implement (load; a DocumentInfo section) | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
-| 5 | `DPDF_ERR_UNKNOWN` | load or page failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
+| 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
 | 10 | `DPDF_ERR_INVALID_EDIT` | reserved (4e) | `invalid_edit` | `ErrorCategory.invalid_edit` | `InvalidEdit` |
 | 11 | `DPDF_ERR_STALE_HANDLE` | reserved (4e) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
 | 12 | `DPDF_ERR_WRITE` | reserved (4e) | `write` | `ErrorCategory.write` | `Write` |
@@ -401,7 +401,7 @@ The password is passed to the PDF reader unchanged.
 | `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | `DocumentId load(const Source&)` (a password error is a `PasswordError` with `password_supplied()`) | `load(source: Source) -> int` | `load(&self, &Source) -> Result<DocumentId>`; `DocumentId(pub u64)` | returns the document id; allowed before and between runs | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (while a run is running) |
 | `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | `int page_count(DocumentId)` | `page_count(doc: int) -> int` | `page_count(&self, DocumentId) -> Result<i32>` | | `INVALID_ARGUMENT` (unknown doc) |
 | `dpdf_parser_unload(dpdf_parser_t*, uint64_t doc, err)` | `void unload(DocumentId)` | `unload(doc: int)` | `unload(&self, DocumentId) -> Result<()>` | frees the document's parsed structure; pages already returned stay valid | `INVALID_ARGUMENT` (unknown doc; while pages of a run are outstanding: cancel first, or read the run to its end) |
-| `dpdf_parser_document_info(const dpdf_parser_t*, uint64_t doc, dpdf_document_info_t** out, err)` | `DocumentInfo document_info(DocumentId) const` | `document_info(doc: int) -> DocumentInfo` | `document_info(&self, DocumentId) -> Result<DocumentInfo>` (takes the parser's call lock, as `page_count`: it waits while another thread is inside the run's `next`) | a snapshot of the document's document-level data (§5.1), built now; allowed whenever the document is loaded: before, between and during runs, from any thread (§1.4) | `INVALID_ARGUMENT` (NULL; unknown doc) |
+| `dpdf_parser_document_info(const dpdf_parser_t*, uint64_t doc, dpdf_document_info_t** out, err)` | `DocumentInfo document_info(DocumentId) const` | `document_info(doc: int) -> DocumentInfo` | `document_info(&self, DocumentId) -> Result<DocumentInfo>` (takes the parser's call lock, as `page_count`: it waits while another thread is inside the run's `next`) | a snapshot of the document's document-level data (§5.1), built now; allowed whenever the document is loaded: before, between and during runs, from any thread (§1.4) | `INVALID_ARGUMENT` (NULL; unknown doc); `DAMAGED`, `UNSUPPORTED`, `UNKNOWN` (a section's reader fails, §5.1) |
 | `dpdf_parser_retain` / `dpdf_parser_release` | destructor, `close()` | `close()`, `with`; `copy` raises `TypeError` | `Drop` | | The last release stops and joins the workers. A run retains its parser, so a parser released while its run lives goes with the run's last release. |
 
 ### 5.1 Document info
@@ -414,9 +414,9 @@ built at the `dpdf_parser_document_info` call from the readers the legacy path u
 `/Info`, the XMP packet, encryption), `pdf_catalog_ops` (page labels; layout, mode and viewer preferences),
 `pdf_attachment_ops` (attachments, scripts), and for named and open destinations the editor's resolver with the outline
 walk's destination record (§8.7: 1-based pages, b5's integer-page rule). Their text is fixed into valid UTF-8 (a PDF
-name may hold any bytes); on valid input it is the editor's text unchanged. A section whose reader fails is left
-empty and a WARNING is logged, as the legacy `get_annotations()` leaves it (one reader gives version, `/Info`, XMP and
-encryption, so they fail together). Each call builds a new snapshot; nothing is cached. The structure tree follows in
+name may hold any bytes); on valid input it is the editor's text unchanged. A section whose reader fails fails the
+whole call (L97): no snapshot, the reader's qpdf error category (`DAMAGED`, `UNSUPPORTED`, `UNKNOWN`), out of memory
+`INTERNAL`, and a message naming the section (one reader gives version, `/Info`, XMP and encryption). Each call builds a new snapshot; nothing is cached. The structure tree follows in
 4d.S (Q18).
 There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` table (§8.4).
 
@@ -832,7 +832,8 @@ an `/XYZ` destination on the rotated page with a `/Fit` child, a URI item, a clo
 resolved through the `/Names /Dests` tree, an integer page index with `null` arguments, and a name resolved through the
 catalog's `/Dests`, and a page index past the last page; 4d.2: an `/Info` dictionary with a UTF-16 value, page labels
 roman then decimal with a prefix, page layout and mode, viewer preferences, a GoTo open action on the rotated page,
-four named destinations, one attachment and one script) and `not_a_pdf.bin`,
+four named destinations, one attachment and one script), `docinfo_damaged.pdf` (L97; one page whose `/Metadata`
+stream says `/FlateDecode` but holds no deflate data, so `document_info` fails) and `not_a_pdf.bin`,
 written by `make_fixtures.py`. A verb
 enters this file only if it checks API behaviour (L63); results are compared sorted (L62).
 
