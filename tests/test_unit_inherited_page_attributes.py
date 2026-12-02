@@ -17,6 +17,7 @@ once one page of such a document is decoded, the whole document reads right.
 """
 
 from io import BytesIO
+from pathlib import Path
 
 import pytest
 from docling_core.types.doc.page import SegmentedPdfPage
@@ -24,6 +25,12 @@ from docling_core.types.doc.page import SegmentedPdfPage
 from docling_parse.pdf_editor import PdfEditor, PdfExtractionMode
 from docling_parse.pdf_parser import DoclingPdfParser
 from tests.pdf_builder import build_pdf, content_stream, parse_page, render_page
+from tests.rendering_regression import (
+    flatten_on_white,
+    image_comparison_failed,
+    measure_image_pair,
+    render_pypdfium_page,
+)
 
 MEDIA_BOX = "[0 0 300 400]"
 CROP_BOX = "[20 30 260 380]"
@@ -193,6 +200,13 @@ def test_the_nearest_ancestor_wins():
     assert inherited == own
 
 
+def test_a_null_page_value_falls_back_to_the_inherited_one():
+    inherited = _parsed(_pdf(page="/Rotate null", parent="/Rotate 90"))
+    own = _parsed(_pdf(page="/Rotate 90"))
+
+    assert inherited == own
+
+
 def test_the_page_s_own_value_wins_over_an_inherited_one():
     overridden = _parsed(
         _pdf(
@@ -286,6 +300,18 @@ def test_threaded_render_follows_inherited_attributes(attributes, image_size):
 
     assert inherited == own
     assert inherited_image == own_image == image_size
+
+
+def test_render_of_an_inherited_page_matches_pypdfium(tmp_path: Path):
+    pdf_bytes = _pdf(parent=f"/CropBox {CROP_BOX} /Rotate 90")
+    path = tmp_path / "inherited.pdf"
+    path.write_bytes(pdf_bytes)
+
+    actual = flatten_on_white(render_page(pdf_bytes, scale=2.0).get_image())
+    expected = flatten_on_white(render_pypdfium_page(path, 1, scale=2.0))
+    comparison = measure_image_pair("inherited.pdf", 1, actual, expected)
+
+    assert not image_comparison_failed(comparison), comparison
 
 
 @pytest.mark.parametrize("pages", [1, 2])
