@@ -136,6 +136,11 @@ typedef int32_t dpdf_status;
 #define DPDF_CRYPT_AESV3   3
 #define DPDF_CRYPT_UNKNOWN 4
 
+/* What a password is (4f.1, spec §4): UTF-8 text, which an editor prepares for the document's security
+ * revision (spec §11), or bytes, used as given. */
+#define DPDF_PASSWORD_TEXT  1
+#define DPDF_PASSWORD_BYTES 2
+
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 
 typedef struct dpdf_error  dpdf_error_t;
@@ -204,6 +209,14 @@ DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* pa
 DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
                                             const char* password_or_null,
                                             dpdf_source_t** out, dpdf_error_t** err);
+/* As the two above with a password of password_size bytes of a DPDF_PASSWORD_* kind (their password_or_null is
+ * text); a NUL byte in it is DPDF_ERR_INVALID_ARGUMENT, as no PDF reader takes one (4f.1). */
+DPDF_API dpdf_status dpdf_source_from_file_with_password(const char* utf8_path, int32_t password_kind,
+                                                         const uint8_t* password, size_t password_size,
+                                                         dpdf_source_t** out, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_source_from_bytes_with_password(const void* data, size_t size, int32_t password_kind,
+                                                          const uint8_t* password, size_t password_size,
+                                                          dpdf_source_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_source_has_password(const dpdf_source_t* source, bool* has_password);
 /* The source's bytes, valid while the source is retained. */
 DPDF_API dpdf_status dpdf_source_bytes(const dpdf_source_t* source, const uint8_t** data, size_t* size);
@@ -477,7 +490,9 @@ DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info);
 /* ---- editor (spec §11) ----------------------------------------------------- */
 
 /* Opens `source` (its bytes are shared, not copied). strict: a file that needed repairs is
- * DPDF_ERR_DAMAGED; read_only: every edit is DPDF_ERR_INVALID_EDIT. Load errors as dpdf_parser_load. */
+ * DPDF_ERR_DAMAGED; read_only: every edit is DPDF_ERR_INVALID_EDIT. Load errors as dpdf_parser_load.
+ * A text password is prepared (4f.1): non-ASCII text tries SASLprep's UTF-8, then Latin-1 (else UTF-8),
+ * then the raw UTF-8; text that is not UTF-8 is DPDF_ERR_INVALID_ARGUMENT. */
 DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, bool read_only,
                                       bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err);
 /* An empty document (no pages). */
@@ -558,7 +573,7 @@ DPDF_API dpdf_status dpdf_editor_add_page(dpdf_editor_t* editor, const dpdf_page
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
                                            double y, double size, const char* font, double r, double g,
                                            double b, dpdf_error_t** err);
-/* Copies pages of `source` (its own password) before before_page_no (0: after the last page, resolved under
+/* Copies pages of `source` (its own password, prepared as dpdf_editor_open's) before before_page_no (0: after the last page, resolved under
  * the editor's lock): page_nos_or_null (1-based in the source, repeats allowed; NULL: every page, count
  * ignored; count 0: nothing). import_outline: the source's bookmarks to a copied page; outline_item_or_null:
  * a new top-level bookmark above them. */

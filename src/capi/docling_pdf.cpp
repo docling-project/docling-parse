@@ -27,6 +27,7 @@
 #include <edit/catalog_ops.h>
 #include <edit/document_info.h>
 #include <edit/text_layout.h>
+#include <capi/pdf_password.h>
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
 #include <render/blend2d_renderer.h>
@@ -140,6 +141,7 @@ struct dpdf_source : refcounted
   // Shared read-only with every decoder that loads it (input is copied once).
   std::shared_ptr<std::string> bytes;
   std::optional<std::string> password;
+  bool text_password = true; // DPDF_PASSWORD_TEXT: an editor prepares it (4f.1); else used as given
 };
 
 struct dpdf_run;
@@ -1171,13 +1173,13 @@ DPDF_API void dpdf_error_release(dpdf_error_t* error)
 
 // ---- source ----------------------------------------------------------------
 
-DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* password_or_null,
-                                           dpdf_source_t** out, dpdf_error_t** err)
+} // extern "C"
+
+namespace
 {
-  return guarded(err, [&]() {
+  std::unique_ptr<dpdf_source> file_source(const char* utf8_path)
+  {
     require(utf8_path, "utf8_path");
-    require_out(out, "out");
-    *out = nullptr;
     auto source = std::make_unique<dpdf_source>();
     try
       {
@@ -1187,6 +1189,59 @@ DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* pa
       {
         fail(DPDF_ERR_IO, exc.what());
       }
+    return source;
+  }
+
+  std::unique_ptr<dpdf_source> bytes_source(const void* data, size_t size)
+  {
+    require_out(data, "data");
+    if(size == 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "size is 0"); }
+    auto source = std::make_unique<dpdf_source>();
+    source->bytes = std::make_shared<std::string>(static_cast<const char*>(data), size);
+    return source;
+  }
+
+  // A password of a DPDF_PASSWORD_* kind (4f.1); the reader takes a C string, so no NUL byte.
+  void set_password(dpdf_source& source, int32_t kind, const uint8_t* password, size_t size)
+  {
+    if(kind != DPDF_PASSWORD_TEXT and kind != DPDF_PASSWORD_BYTES)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "password_kind is DPDF_PASSWORD_TEXT or DPDF_PASSWORD_BYTES");
+      }
+    require_out(password, "password");
+    source.password.emplace(reinterpret_cast<const char*>(password), size);
+    if(source.password->find('\0') != std::string::npos)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "the PDF password API cannot represent a NUL byte");
+      }
+    source.text_password = kind == DPDF_PASSWORD_TEXT;
+  }
+
+  // The passwords an editor opens `source` with, in order (4f.1, _pdf_password.input_passwords): text
+  // prepared, bytes as given.
+  std::pair<std::optional<std::string>, std::vector<std::string>> password_candidates(const dpdf_source& source)
+  {
+    if(not source.password) { return {std::nullopt, {}}; }
+    try
+      {
+        return dpdf_password::input_passwords(*source.password, source.text_password);
+      }
+    catch(const dpdf_password::refused& exc)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, exc.what());
+      }
+  }
+}
+
+extern "C" {
+
+DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* password_or_null,
+                                           dpdf_source_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = nullptr;
+    auto source = file_source(utf8_path);
     if(password_or_null) { source->password = password_or_null; }
     *out = source.release();
     return DPDF_OK;
@@ -1198,13 +1253,38 @@ DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
                                             dpdf_source_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
-    require_out(data, "data");
     require_out(out, "out");
     *out = nullptr;
-    if(size == 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "size is 0"); }
-    auto source = std::make_unique<dpdf_source>();
-    source->bytes = std::make_shared<std::string>(static_cast<const char*>(data), size);
+    auto source = bytes_source(data, size);
     if(password_or_null) { source->password = password_or_null; }
+    *out = source.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_source_from_file_with_password(const char* utf8_path, int32_t password_kind,
+                                                         const uint8_t* password, size_t password_size,
+                                                         dpdf_source_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = nullptr;
+    auto source = file_source(utf8_path);
+    set_password(*source, password_kind, password, password_size);
+    *out = source.release();
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_source_from_bytes_with_password(const void* data, size_t size, int32_t password_kind,
+                                                          const uint8_t* password, size_t password_size,
+                                                          dpdf_source_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(out, "out");
+    *out = nullptr;
+    auto source = bytes_source(data, size);
+    set_password(*source, password_kind, password, password_size);
     *out = source.release();
     return DPDF_OK;
   });
@@ -2336,6 +2416,7 @@ namespace
     auto source = std::make_unique<dpdf_source>();
     source->bytes = std::move(bytes);
     source->password = std::move(password);
+    source->text_password = false; // the bytes the document was opened or written with
     return source.release();
   }
 }
@@ -2349,8 +2430,9 @@ DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, 
     *out = nullptr;
     require_assets();
     auto editor = std::make_unique<dpdf_editor>(preserve_page_labels);
+    const auto [password, alternatives] = password_candidates(s);
     // the editor shares the source's bytes, as a parser does
-    if(not editor->engine.open_buffer(s.bytes, s.password))
+    if(not editor->engine.open_buffer(s.bytes, password, alternatives))
       {
         const auto reason = editor->engine.take_open_error();
         const auto category = reason.find("category");
@@ -2546,10 +2628,24 @@ namespace
     return before_page_no == 0 ? -1 : page_index(ed, before_page_no, "before_page_no", true);
   }
 
+  // An edit's source with the first of its passwords that opens it (the engine's rule for an open: the next
+  // one only after a wrong password); the last one unchecked, so the edit reports its error.
   pdflib::pdf_source source_arg(const dpdf_source_t* source)
   {
     const auto& s = require(source, "source");
-    return pdflib::pdf_source(s.bytes, s.password);
+    auto [password, alternatives] = password_candidates(s);
+    for(const auto& next : alternatives)
+      {
+        pdflib::pdf_decoder<pdflib::DOCUMENT> decoder;
+        auto tried = password;
+        if(decoder.process_document_from_bytesio(s.bytes, tried, "source", false)
+           or decoder.get_load_error_category() != pdflib::load_error::PASSWORD)
+          {
+            break;
+          }
+        password = next;
+      }
+    return pdflib::pdf_source(s.bytes, password);
   }
 
   // A page edit: the engine call on the page's index, any generation (page numbers are resolved now).

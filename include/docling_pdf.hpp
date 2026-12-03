@@ -1117,6 +1117,30 @@ namespace docling_pdf
 
   // ---- source --------------------------------------------------------------
 
+  // A password (4f.1, spec §4): UTF-8 text, which an editor prepares for the document's security revision,
+  // or bytes, used as given.
+  class Password
+  {
+  public:
+    static Password text(std::string utf8) { return Password(DPDF_PASSWORD_TEXT, std::move(utf8)); }
+    static Password bytes(std::span<const std::byte> data)
+    {
+      return Password(DPDF_PASSWORD_BYTES, std::string(reinterpret_cast<const char*>(data.data()), data.size()));
+    }
+
+    bool is_text() const { return kind_ == DPDF_PASSWORD_TEXT; }
+    const std::string& value() const { return value_; }
+
+  private:
+    Password(std::int32_t kind, std::string value): kind_(kind), value_(std::move(value)) {}
+    friend class Source;
+    friend class PdfEditor;
+    const std::uint8_t* data() const { return reinterpret_cast<const std::uint8_t*>(value_.data()); }
+
+    std::int32_t kind_;
+    std::string value_;
+  };
+
   class Source : public SourceHandle
   {
   public:
@@ -1140,6 +1164,27 @@ namespace docling_pdf
       dpdf_error_t* err = nullptr;
       detail::check(dpdf_source_from_bytes(bytes.data(), bytes.size(), password ? password->c_str() : nullptr, &s, &err),
                     err);
+      return Source(s);
+    }
+
+    // With a password of either kind (4f.1); a NUL byte in it is InvalidArgumentError.
+    static Source from_file(const std::string& utf8_path, const Password& password)
+    {
+      detail::require_abi();
+      dpdf_source_t* s = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_source_from_file_with_password(utf8_path.c_str(), password.kind_, password.data(),
+                                                        password.value_.size(), &s, &err), err);
+      return Source(s);
+    }
+
+    static Source from_bytes(std::span<const std::byte> bytes, const Password& password)
+    {
+      detail::require_abi();
+      dpdf_source_t* s = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_source_from_bytes_with_password(bytes.data(), bytes.size(), password.kind_, password.data(),
+                                                         password.value_.size(), &s, &err), err);
       return Source(s);
     }
 

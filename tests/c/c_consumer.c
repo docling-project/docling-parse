@@ -696,6 +696,32 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     return s;
 }
 
+/* A password token (4f.1): plain text, t:HEX (text given by its UTF-8 bytes) or x:HEX (bytes); *kind 0 for
+   plain text. Returns the byte count written to buf. */
+static size_t password_token(const char* token, int32_t* kind, uint8_t* buf, size_t size)
+{
+    size_t n = 0;
+    *kind = 0;
+    if ((token[0] == 't' || token[0] == 'x') && token[1] == ':') {
+        unsigned value = 0;
+        *kind = token[0] == 't' ? DPDF_PASSWORD_TEXT : DPDF_PASSWORD_BYTES;
+        for (token += 2; token[0] && token[1] && n < size && sscanf(token, "%2x", &value) == 1; token += 2) {
+            buf[n++] = (uint8_t)value;
+        }
+    }
+    return n;
+}
+
+/* A source of the file at `path` with the password token (NULL: none). */
+static dpdf_status token_source(const char* path, const char* token, dpdf_source_t** source, dpdf_error_t** err)
+{
+    uint8_t buf[256];
+    int32_t kind = 0;
+    size_t n = token ? password_token(token, &kind, buf, sizeof buf) : 0;
+    return kind ? dpdf_source_from_file_with_password(path, kind, buf, n, source, err)
+                : dpdf_source_from_file(path, token, source, err);
+}
+
 /* The row's editor on the fixture, opened with its editor options; the first failing status. */
 static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source_t** source, dpdf_editor_t** editor,
                                dpdf_error_t** err)
@@ -707,7 +733,7 @@ static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source
     if (strcmp(r->file, "-") == 0) { /* 4e.2: an empty document, to assemble */
         s = dpdf_editor_create_empty(editor_flag(r, "preserve_page_labels", true), editor, err);
     } else {
-        s = dpdf_source_from_file(path, password ? password : editor_option(r, "password"), source, err);
+        s = token_source(path, password ? password : editor_option(r, "password"), source, err);
     }
     if (s == DPDF_OK && *source != NULL) {
         s = dpdf_editor_open(*source, editor_flag(r, "strict", false), editor_flag(r, "read_only", false),
@@ -2601,6 +2627,11 @@ int main(int argc, char** argv)
     }
     /* the editor rows (4e.1): C and C++ only, until Python and Rust run them (4e.3, 4e.4) */
     snprintf(fixture, sizeof fixture, "%s/editor.tsv", conformance_dir);
+    if (!read_fixture(fixture, 1)) {
+        return 1;
+    }
+    /* the 4f editor rows (4f.1): C and C++ only, until Python and Rust run them (4f.4, 4f.5) */
+    snprintf(fixture, sizeof fixture, "%s/editor4f.tsv", conformance_dir);
     if (!read_fixture(fixture, 1)) {
         return 1;
     }

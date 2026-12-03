@@ -123,6 +123,7 @@ option(DOCLING_PDF_SYSTEM_JSON "Use the system nlohmann_json (>= 3.11.3)" ${USE_
 option(DOCLING_PDF_SYSTEM_UTF8CPP "Use the system utf8cpp (>= 4.0.4)" ${USE_SYSTEM_DEPS})
 option(DOCLING_PDF_SYSTEM_CXXOPTS "Use the system cxxopts (>= 3.3.1)" ${USE_SYSTEM_DEPS})
 option(DOCLING_PDF_SYSTEM_LOGURU "Link the system loguru (>= 2.1.0)" ${USE_SYSTEM_DEPS})
+option(DOCLING_PDF_SYSTEM_UTF8PROC "Link the system utf8proc (>= 2.7.0)" ${USE_SYSTEM_DEPS})
 
 # prepare setup for building external packages
 if(NOT EXISTS ${EXTERNALS_PREFIX_PATH})
@@ -148,6 +149,7 @@ include(cmake/extlib_qpdf_v12.cmake)
 include(cmake/extlib_blend2d.cmake)
 include(cmake/extlib_freetype.cmake)
 include(cmake/extlib_pdfium_jbig2.cmake)
+include(cmake/extlib_utf8proc.cmake) # libdocling_pdf only, not in DEPENDENCIES
 
 # aggregate the targets created by the dependencies
 set(DEPENDENCIES qpdf jpeg openjpeg lcms2 utf8 json loguru cxxopts blend2d freetype pdfium_jbig2)
@@ -313,7 +315,7 @@ option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI) and the C++ SDK
 if(DOCLING_PDF_BUILD_C_API)
     # One translation unit: the header-only core defines symbols out of line.
     add_library(docling_pdf SHARED src/capi/docling_pdf.cpp)
-    target_link_libraries(docling_pdf PRIVATE docling_pdf_core)
+    target_link_libraries(docling_pdf PRIVATE docling_pdf_core utf8proc)
     target_include_directories(docling_pdf PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
     target_compile_definitions(docling_pdf PRIVATE DPDF_BUILDING)

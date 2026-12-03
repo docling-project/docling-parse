@@ -1,0 +1,15 @@
+# PdfEditor rows of 4f (docs/api/spec.md §4, §5.1, §9, §10, §11), the format of editor.tsv: every row reads its
+# document through an editor. C and C++ run them; Python and Rust join in 4f.4 and 4f.5.
+# A password token (password=, and 4f.1's reopen and encrypt): plain text, t:HEX (text given by its UTF-8 bytes,
+# for non-ASCII text) or x:HEX (bytes, used as given). The expected bytes of non-ASCII text are today's
+# docling_pdf/_pdf_password.py's.
+# 4f.1 (a) text and bytes passwords on the open; a NUL byte is refused by the source, text that is not UTF-8
+# by the open (also of an unencrypted document: text is prepared before the open, as in Python)
+encrypted.pdf	editor_open	password=t:736563726574	ok	-
+encrypted.pdf	editor_open	password=x:736563726574	ok	-
+encrypted.pdf	editor_open	password=x:736563726575	password	-
+encrypted.pdf	editor_open	password=x:73650063	invalid_argument	-
+encrypted.pdf	editor_open	password=t:73650063	invalid_argument	-
+encrypted.pdf	editor_open	password=t:73656372c3	invalid_argument	-
+slice.pdf	editor_open	password=t:ff	invalid_argument	-
+slice.pdf	editor_open	password=x:ff	ok	-

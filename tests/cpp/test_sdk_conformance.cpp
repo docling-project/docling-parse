@@ -532,10 +532,30 @@ namespace
     return editor;
   }
 
+  // A password token (4f.1): plain text, t:HEX (text given by its UTF-8 bytes) or x:HEX (bytes); nullopt for
+  // plain text.
+  std::optional<dp::Password> password_token(const std::string& token)
+  {
+    if(token.size() < 2 or token[1] != ':' or (token[0] != 't' and token[0] != 'x')) { return std::nullopt; }
+    std::string bytes;
+    for(std::size_t i = 2; i + 1 < token.size(); i += 2) { bytes.push_back(char(std::stoi(token.substr(i, 2), nullptr, 16))); }
+    return token[0] == 't' ? dp::Password::text(bytes) : dp::Password::bytes(std::as_bytes(std::span(bytes)));
+  }
+
+  // A source of `path` with the password token, if any.
+  dp::Source token_source(const std::string& path, const std::optional<std::string>& token)
+  {
+    if(token)
+      {
+        if(const auto password = password_token(*token)) { return dp::Source::from_file(path, *password); }
+      }
+    return dp::Source::from_file(path, token);
+  }
+
   dp::Source source_of(const row_t& r)
   {
     if(r.file == "-") { return dp::Source::from_bytes(std::as_bytes(std::span("-", 1))); } // unused: an empty editor
-    return dp::Source::from_file(path_of(r), password_of(r) ? password_of(r) : editor_option(r, "password"));
+    return token_source(path_of(r), password_of(r) ? password_of(r) : editor_option(r, "password"));
   }
 
   struct doc_t
@@ -1597,9 +1617,11 @@ int main(int argc, char** argv)
   auto rows = read_fixture(conformance_dir + "/slice.tsv");
   const auto docinfo = read_fixture(conformance_dir + "/docinfo.tsv"); // 4d.1: C and C++ only until 4d.3, 4d.4
   const auto editor = read_fixture(conformance_dir + "/editor.tsv", true); // 4e.1: C and C++ only until 4e.3, 4e.4
-  if(rows.empty() or docinfo.empty() or editor.empty()) { return 1; }
+  const auto editor4f = read_fixture(conformance_dir + "/editor4f.tsv", true); // 4f.1: C and C++ only until 4f.4, 4f.5
+  if(rows.empty() or docinfo.empty() or editor.empty() or editor4f.empty()) { return 1; }
   rows.insert(rows.end(), docinfo.begin(), docinfo.end());
   rows.insert(rows.end(), editor.begin(), editor.end());
+  rows.insert(rows.end(), editor4f.begin(), editor4f.end());
 
   try
     {
