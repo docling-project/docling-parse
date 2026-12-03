@@ -1754,6 +1754,18 @@ namespace docling_pdf
       return Source(s).bytes();
     }
 
+    // to_bytes()'s document written atomically to the file `utf8_path` (dpdf_editor_write_to_path): WriteError
+    // leaves the target unchanged; an empty path or a NUL byte in it is InvalidArgumentError.
+    void write_to_path(const std::string& utf8_path) const
+    {
+      if(utf8_path.find('\0') != std::string::npos)
+        {
+          throw InvalidArgumentError("the output path holds a NUL byte");
+        }
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_editor_write_to_path(get(), utf8_path.c_str(), &err), err);
+    }
+
     // object_streams: "preserve", "generate" or "disable".
     void set_output_options(bool compress_streams = true, const std::string& object_streams = "preserve",
                             bool linearize = false)

@@ -30,6 +30,7 @@
 #include <edit/text_layout.h>
 #include <capi/pdf_password.h>
 #include <capi/pdf_syntax.h>
+#include <capi/write_path.h>
 #include <capi/xmp_text.h>
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
@@ -2572,6 +2573,28 @@ DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_sour
     *out = nullptr;
     const auto written = editor_call([&] { return ed.engine.write_source(); }); // with the output password (L101)
     *out = source_of(written.get_buffer(), written.get_password());
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_write_to_path(const dpdf_editor_t* editor, const char* utf8_path, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& ed = require(editor, "editor");
+    require(utf8_path, "utf8_path");
+    const auto written = editor_call([&] { return ed.engine.write_source(); }); // to_bytes's bytes (L101)
+    try
+      {
+        dpdf_write_path::write(utf8_path, written.get_buffer()->data(), written.get_buffer()->size());
+      }
+    catch(const dpdf_write_path::failed& exc)
+      {
+        fail(DPDF_ERR_WRITE, exc.what());
+      }
+    catch(const std::invalid_argument& exc)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, exc.what());
+      }
     return DPDF_OK;
   });
 }

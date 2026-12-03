@@ -333,3 +333,14 @@ slice.pdf	edit	add_images - - - - 4/2/lab/200/0/0/-/-/-/0	invalid_edit 0 unchang
 slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/45	invalid_edit 0 unchanged	-
 slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/0 4/2/lab/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
 slice.pdf	edit	read_only=1 add_images - - - - 4/2/rgb/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
+# 4f.3 write_path target token: write_to_path, then the file read back with a password token ("-": none): ok and its
+# pages, or the status. Targets in the working folder: new, replace (over an existing file); refused: dir (the
+# working folder, not a regular file), missing (in a folder that does not exist), empty (an empty path)
+slice.pdf	write_path	new -	ok 2	-
+slice.pdf	write_path	replace -	ok 2	-
+-	write_path	new -	ok 0	-
+slice.pdf	write_path	new user do=encrypt:AES-256:user:owner:-	ok 2	-
+slice.pdf	write_path	new - do=encrypt:AES-256:user:owner:-	password	-
+slice.pdf	write_path	dir -	write	-
+slice.pdf	write_path	missing -	write	-
+slice.pdf	write_path	empty -	invalid_argument	-

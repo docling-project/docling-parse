@@ -1276,6 +1276,33 @@ namespace
           }
         expect(r, got == r.exp_raw, got);
       }
+    else if(v == "write_path")
+      {
+        // 4f.3: write_to_path to a target (new, replace: over a file; dir, missing, empty: refused), then the file
+        // read back with the password token (ok, pages), as c_consumer.c
+        const std::string file = "dpdf-write-row.pdf"; // in the working directory
+        const std::string& t = r.args.at(0);
+        const std::string target = t == "dir" ? "." : t == "missing" ? "dpdf-no-such-dir/out.pdf" : t == "empty" ? "" : file;
+        std::remove(file.c_str());
+        if(t == "replace") { std::ofstream(file, std::ios::binary) << "original"; }
+        std::string got = "ok";
+        try
+          {
+            const auto editor = open_editor(r, source_of(r));
+            editor.write_to_path(target);
+            const std::string& token = r.args.at(1);
+            const auto password = password_token(token);
+            got += " " + std::to_string(dp::page_count(
+                    password ? dp::Source::from_file(target, *password)
+                             : dp::Source::from_file(target, token == "-" ? std::nullopt : std::optional<std::string>(token))));
+          }
+        catch(const dp::Error& e)
+          {
+            got = category_name(e.category());
+          }
+        std::remove(file.c_str());
+        expect(r, got == r.exp_raw, got);
+      }
     else if(v == "digest") // 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array
       {
         const auto editor = open_editor(r, source_of(r));

@@ -543,6 +543,12 @@ DPDF_API dpdf_status dpdf_editor_source(const dpdf_editor_t* editor, dpdf_source
 /* The current state written as a complete PDF (always a rewrite), as a source with the output user password
  * (none when it is empty or the output is unencrypted). */
 DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
+/* to_bytes's document written to the file `utf8_path` (UTF-8; wide on Windows), atomically (4f.3, spec §11): links
+ * followed; a target that is not a regular file or has several hard links is refused; the bytes go to a temporary
+ * sibling with the target's owner, mode and ACL (Windows: DACL and owner), flushed, then renamed over the target
+ * unless it changed meanwhile. Any failure is DPDF_ERR_WRITE and leaves the target unchanged and no temporary file;
+ * an empty path is DPDF_ERR_INVALID_ARGUMENT. */
+DPDF_API dpdf_status dpdf_editor_write_to_path(const dpdf_editor_t* editor, const char* utf8_path, dpdf_error_t** err);
 /* object_streams: "preserve", "generate" or "disable". An edit (the editor then works on its copy). */
 DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
                                                     const char* object_streams, bool linearize,

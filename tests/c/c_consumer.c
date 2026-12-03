@@ -2315,6 +2315,42 @@ static int editor_row(const row_t* r)
         }
         dpdf_document_info_release(info);
         dpdf_editor_release(again);
+    } else if (strcmp(v, "write_path") == 0) {
+        /* 4f.3: write_to_path to a target (new, replace: over a file; dir, missing, empty: refused), then the file
+           read back with the password token (ok, pages) */
+        const char* file = "dpdf-write-row.pdf"; /* in the working directory */
+        const char* t = r->args[0];
+        const char* target = strcmp(t, "dir") == 0       ? "."
+                             : strcmp(t, "missing") == 0 ? "dpdf-no-such-dir/out.pdf"
+                             : strcmp(t, "empty") == 0   ? ""
+                                                         : file;
+        int32_t pages = 0;
+        remove(file);
+        if (strcmp(t, "replace") == 0) {
+            FILE* f = fopen(file, "wb");
+            if (f == NULL || fputs("original", f) < 0 || fclose(f) != 0) {
+                row_fail(r, "cannot create the file to replace");
+            }
+        }
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
+            dpdf_status s = dpdf_editor_write_to_path(editor, target, &err);
+            if (s == DPDF_OK) {
+                s = token_source(target, NULL, 0, r->args[1], &other, &err);
+            }
+            if (s == DPDF_OK) {
+                s = dpdf_page_count(other, &pages, &err);
+            }
+            if (s != DPDF_OK || is_status_name(r->exp_raw)) {
+                expect_status(r, s, &err);
+            } else {
+                char got[TOKEN_LEN];
+                snprintf(got, sizeof got, "ok %d", (int)pages);
+                if (strcmp(got, r->exp_raw) != 0) {
+                    row_fail(r, got);
+                }
+            }
+        }
+        remove(file);
     } else if (strcmp(v, "editor_lifetime") == 0) {
         doc_t d;
         dpdf_table_t* table = NULL;

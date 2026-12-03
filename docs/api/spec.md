@@ -1002,6 +1002,7 @@ editor verbs:
 | `is_modified` | — | 0 or 1 | |
 | `output` | `source` \| `to_bytes` | page count, has_password, `file` \| `rewritten` | the returned bytes parse; `file` is byte-equal to the fixture; `source()` shares its bytes (the opened source's while unmodified, `to_bytes`'s after an edit) (C++: has_password is whether the bytes need one) |
 | `reopen` (4f.1, `editor4f.tsv`) | `open` \| `append`, a password token | `ok`, the page count, then (`open`) the /R and /P it reads \| status | `to_bytes()` as a new source with the token (`-`: none), opened by an editor or appended to an empty one: the encrypted round trip, the password candidates on both routes |
+| `write_path` (4f.3, `editor4f.tsv`) | a target (`new`, `replace`: a file in the working folder, the second over an existing one; `dir`: the working folder; `missing`: in a folder that does not exist; `empty`: an empty path), a password token | `ok` and the page count \| status | `write_to_path`, then the file opened with the token (`-`: none): the written file, the output password, the refusals |
 | `raw` | `get_object` id depth \| `trailer` depth \| `root_object` depth | a substring of the JSON text \| status | b10's views and their argument checks |
 | `editor_lifetime` | page, table, field | the field and text of row 0 | the column, a render, `info()` and `source()`'s bytes are unchanged after the editor, its source and its other pages are released |
 | `read` (4e.2b) | `get_fields` \| `get_attachment` name \| `has_form` \| `has_xfa` \| `has_form_on_page` page \| (4e.2c) `get_pages_showing_field` name (the views' page numbers, read after the editor is released) | a substring of the JSON text, the attachment's text (`_` a space), 0 or 1 \| status | the editor reads and their argument checks |
@@ -1050,6 +1051,7 @@ explicit, `std::optional` is `Option`, a JSON text is a `String`, a `Result` car
 | `dpdf_editor_info(const dpdf_editor_t*, dpdf_document_info_t** out, err)` | `DocumentInfo info() const` | `info(&self) -> Result<DocumentInfo>` | the current document's snapshot (§5.1, the same builder); an edited document reports the encryption it is written with (b7: none unless `encrypt` set one, 4f.1) | as `dpdf_parser_document_info` (L97) |
 | `dpdf_editor_source(const dpdf_editor_t*, dpdf_source_t** out, err)` | `Source source() const` | `source(&self) -> Result<Source>` | the bytes the current document is parsed from (b8): the opened source's bytes and password while unmodified; else the written current state (the same bytes as `to_bytes`, shared, not copied; with the output user password, 4f.1) | `WRITE` (the write failed), `INVALID_ARGUMENT` (NULL) |
 | `dpdf_editor_to_bytes(const dpdf_editor_t*, dpdf_source_t** out, err)` | `Column<std::uint8_t> to_bytes() const` (contiguous, retains the bytes) | `to_bytes(&self) -> Result<Source>`: the source that holds the written bytes; `Source::bytes(&self) -> &[u8]` borrows them (L54, no copy) and it loads as it is | the current document written as one complete PDF (b9), always a rewrite, encrypted as `encrypt` set (else unencrypted, whatever the source was); kept until the next edit, so a second call shares the same bytes; `dpdf_source_bytes` reads them; C and Rust: the source carries the output user password (4f.1; none when it is empty), C++'s bytes do not (`source()` does) | `WRITE`, `INVALID_ARGUMENT` (NULL) |
+| `dpdf_editor_write_to_path(const dpdf_editor_t*, const char* utf8_path, err)` (4f.3) | `void write_to_path(const std::string& utf8_path) const` | (4f.5) | `to_bytes`'s document (encrypted as `encrypt` set) written to the file `utf8_path`, atomically, as today's Python `write(target=path)`: see *Writing to a path* below | `WRITE` (any failure of the write; the target is unchanged and no temporary file is left), `INVALID_ARGUMENT` (NULL, an empty path, C++: a NUL byte; Windows: text that is not UTF-8) |
 | `dpdf_editor_set_output_options(dpdf_editor_t*, bool compress_streams, const char* object_streams, bool linearize, err)` | `void set_output_options(bool compress_streams = true, const std::string& object_streams = "preserve", bool linearize = false)` | `set_output_options(&self, compress_streams: bool, object_streams: &str, linearize: bool) -> Result<()>` | how `to_bytes` writes; `object_streams` is `preserve`, `generate` or `disable`. An edit: the editor copies the document (4e.1's only edit) | `INVALID_EDIT` (`read_only`; another `object_streams`: nothing changes), `INVALID_ARGUMENT` (NULL) |
 | `dpdf_editor_get_object(const dpdf_editor_t*, int32_t object_id, int32_t depth, char** json, err)`, `dpdf_editor_trailer(…, int32_t depth, char** json, err)`, `dpdf_editor_root_object(…, int32_t depth, char** json, err)`; `dpdf_text_release(char*)` | `std::string get_object(int object_id, int depth = 3) const`, `std::string trailer(int depth = 2) const`, `std::string root_object(int depth = 3) const` | `get_object(&self, object_id: i32, depth: i32) -> Result<String>`, `trailer(&self, depth: i32)`, `root_object(&self, depth: i32)` (no defaults in Rust: Python's are 3, 2, 3) | compact JSON text (b10) of object `object_id` (≥ 1), the trailer, the catalog: the legacy editor's bounded view, `depth` levels (1 … 32), deeper values and cycles as `"<<...>>"`, names keep their slash, keys sorted; UTF-8, owned by the caller (§1.2) | `INVALID_ARGUMENT` (NULL; `object_id < 1`; no such object; `depth` outside 1 … 32) |
 | `dpdf_editor_retain` / `dpdf_editor_release` | destructor, `close()` | `Drop` (not `Clone`) | | the last release frees the document and its copy; pages, infos and sources it returned stay valid (§1.2) |
@@ -1085,7 +1087,7 @@ the edit. C: every pointer argument non-NULL (`INVALID_ARGUMENT`) except those n
 | `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_page_view_t* source_page, bool over, bool fit, const double* ctm_or_null, bool crop, bool expand, err)` | `void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | `overlay_page(&self, page_no: i32, source_page: &PdfEditorPage, &OverlayOptions)`; `OverlayOptions { over, fit, ctm: Option<[f64; 6]>, crop, expand }` (`Default`: over true) | draws the view's page (4e.2c, Python's `source_page`: a view of this or another editor; 4e.2a took a source and a page number) on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3, Python's `_overlay`): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; the page's range), `STALE_HANDLE` (the view's editor's page list changed); a source page past the last is refused by `get_page` on its editor |
 
 Not in 4e.2a, 4e.2b or 4e.2c: Python's `add_blank_page` and `merge` (`insert_blank_page` and `append` do what they
-do); the write to a path (4f.3). Encryption: 4f.1, below; JSON dictionaries, the typed outline and form specs,
+do). Encryption: 4f.1, below; JSON dictionaries, the typed outline and form specs,
 contents pages and images: 4f.2, below.
 
 **Encryption** (4f.1; L99 Q24, L110). Passwords are a kind and bytes, as for a source (§4): text
@@ -1234,10 +1236,34 @@ views of a pypdf reader or writer (no such document in C or C++: a view is an ed
   key as it writes it: a refused key (an empty one) leaves the keys before it, in key order, written (B46).
 - *Write failure* (`WRITE`): the document is unchanged.
 
+**Writing to a path** (4f.3, L112): `write_to_path` ports today's `docling_pdf/_pdf_output.py` `write_path`, once,
+in the C layer (`src/capi/write_path.h`); the bytes are `to_bytes`'s, written outside the editor's lock.
+
+1. The path is UTF-8 (on Windows converted to wide). Its real path is resolved: links are followed, a dangling one
+   too (the file is created at its target), and the folder is made canonical.
+2. A target that exists must be a regular file with one hard link, else `WRITE` ("not a regular file", "multiple
+   hard links"); a folder that does not exist is `WRITE` too.
+3. The bytes go to a new temporary file beside the target (`.docling-…`; POSIX: mode 0600; Windows: a protected DACL
+   granting the current user full access). macOS clears its extended ACL and Linux its `system.posix_acl_access`, so
+   a new file has none. When the target exists, the temporary file takes its owner and group (POSIX, only where they
+   differ), its mode (POSIX), and its ACL: the macOS extended ACL (`acl_get_link_np` / `acl_set_fd_np`), the Linux
+   `system.posix_acl_access` attribute, or the Windows DACL (protected or not) with the owner and group where they
+   differ (`GetNamedSecurityInfoW` / `SetSecurityInfo`). A file system without ACLs is not an error.
+4. The file is flushed (`fsync`; Windows `FlushFileBuffers`) and closed. If the target appeared, disappeared or was
+   replaced by another file meanwhile (another device and inode, or volume and file index), `WRITE` ("changed during
+   the write") and the other file stays.
+5. The temporary file is renamed over the target (`rename`; Windows `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING |
+   MOVEFILE_WRITE_THROUGH`), then the folder is flushed (POSIX; a file system that does not support it is not an
+   error).
+
+Any failure before the rename leaves the target as it was and removes the temporary file. On Windows the mode is
+not copied: its only bit is the read-only attribute, and a read-only target is not replaced (`WRITE`), as in Python.
+Python's `write(target=stream)` (any `write`-able object) stays in Python.
+
 ## 12. Not yet specified
 
 Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
 link destinations and page-label ranges (4e). The editor (§11):
-a view's `images` (L117 (4): 4f.6), the write to a path and the reopen (4f.3).
+a view's `images` (L117 (4): 4f.6); the reopen is Python's own (`open()`, 4f.6).
