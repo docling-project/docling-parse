@@ -2,8 +2,8 @@
 """Writes src/capi/stringprep_tables.h: the RFC 3454 tables SASLprep (RFC 4013) needs (L110).
 
 The tables are extracted from the text of RFC 3454 and checked, code point by code
-point, against Python's `stringprep` module, which `docling_pdf/_pdf_password.py`
-uses today: the native preparation then decides as today's Python does.
+point, against Python's `stringprep` module, which `docling_pdf/_pdf_password.py` used
+(deleted in 4f.6b): the native preparation decides as that Python code did.
 
 Run from the repository root:
 
@@ -31,7 +31,7 @@ RFC_URL = "https://www.rfc-editor.org/rfc/rfc3454.txt"
 RFC_SHA256 = "eb722fa698fb7e8823b835d9fd263e4cdb8f1c7b0d234edf7f0e3bd2ccbb2c79"
 OUTPUT = Path(__file__).resolve().parents[1] / "src" / "capi" / "stringprep_tables.h"
 
-# The tables of _pdf_password.py: B.1 and C.1.2 map, A.1 and C.1.2-C.9 prohibit, D.1/D.2 bidi.
+# The tables of the former _pdf_password.py: B.1 and C.1.2 map, A.1 and C.1.2-C.9 prohibit, D.1/D.2 bidi.
 TABLES: dict[str, Callable[[str], bool]] = {
     "A.1": stringprep.in_table_a1,
     "B.1": stringprep.in_table_b1,
