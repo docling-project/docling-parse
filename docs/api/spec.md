@@ -453,8 +453,8 @@ Immutable input bytes and an optional password.
 | `dpdf_source_retain` / `dpdf_source_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` | | | Every parser that loads the source shares its bytes; the source may be released after the load. |
 
 A parser (and `dpdf_page_count`) passes the password to the PDF reader unchanged. An editor (§11, 4f.1) prepares a
-text password, the `password_or_null` of the first two calls or `DPDF_PASSWORD_TEXT`, as today's Python editor
-(`docling_pdf/_pdf_password.py`) does, when it opens the source and when `append` reads it: the first candidate is
+text password, the `password_or_null` of the first two calls or `DPDF_PASSWORD_TEXT`, as the Python editor's
+`docling_pdf/_pdf_password.py` did before 4f (deleted in 4f.6b, L115), when it opens the source and when `append` reads it: the first candidate is
 SASLprep (RFC 4013: the stringprep tables of RFC 3454, NFKC from utf8proc's Unicode version, B47) encoded as UTF-8,
 or the text unprepared when SASLprep refuses it; non-ASCII text then tries its Latin-1 bytes (UTF-8 when it is not
 Latin-1, B48) and its raw UTF-8, each only after a wrong-password error. Text that is not UTF-8, and a NUL, are
@@ -493,7 +493,7 @@ There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` 
 |---|---|---|---|---|---|
 | `dpdf_document_info_language(const dpdf_document_info_t*, bool* has_language, dpdf_span_t* language)` | `std::optional<std::string> language()` (a copy) | `language: str \| None` | `language(&self) -> Option<String>` (a copy) | the catalog's `/Lang` as UTF-8 (fixed into valid UTF-8, as legacy); `has_language` false and `{NULL, 0}` when there is none (an empty `/Lang ()` is present and empty) | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_xmp(const dpdf_document_info_t*, bool* has_xmp, const uint8_t** data, size_t* size)` | `std::optional<Column<std::uint8_t>> xmp()` (contiguous, retains the info) | `xmp: memoryview \| None` (`B`, contiguous, retains the info) | `xmp(&self) -> Option<&[u8]>` (borrowed from the info) | the XMP packet: the `/Metadata` stream's bytes with its filters undone, otherwise as stored (L87; not the legacy `meta_xml`, which deletes line breaks and collapses spaces, B41); no text decoding (`xmp_text`, 4f.1); `has_xmp` false and `NULL, 0` when the catalog has no `/Metadata` stream | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_xmp_text(const dpdf_document_info_t*, bool* has_xmp, dpdf_span_t* text)` (4f.1) | `std::optional<std::string> xmp_text()` | `xmp_text` (property, `str \| None`; 4f.4) | `xmp_text(&self) -> Option<String>` (a copy; 4f.5) | the XMP packet as UTF-8 text, today's `_decode_xmp` (b6): by a BOM (UTF-8, UTF-16 and UTF-32 either way), a first `<` in UTF-16 or UTF-32 without one, else by the XML declaration's encoding when it is UTF-8/16/32, ISO-8859-1 or ASCII under one of Python's codec names or aliases (`latin-1`, `l1`, `us-ascii`, …), else UTF-8 (Python decodes another declared codec, `cp1252`, as that codec); bytes that do not decode read as one U+FFFD per maximal invalid subpart (Python's `errors="replace"`); owned by the info, decoded when it is built; `has_xmp` false (`NULL`, 0) without a packet | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_xmp_text(const dpdf_document_info_t*, bool* has_xmp, dpdf_span_t* text)` (4f.1) | `std::optional<std::string> xmp_text()` | `xmp_text` (property, `str \| None`; 4f.4) | `xmp_text(&self) -> Option<String>` (a copy; 4f.5) | the XMP packet as UTF-8 text, as the Python `_decode_xmp` read it before 4f (b6; deleted in 4f.6b): by a BOM (UTF-8, UTF-16 and UTF-32 either way), a first `<` in UTF-16 or UTF-32 without one, else by the XML declaration's encoding when it is UTF-8/16/32, ISO-8859-1 or ASCII under one of Python's codec names or aliases (`latin-1`, `l1`, `us-ascii`, …), else UTF-8 (Python decodes another declared codec, `cp1252`, as that codec); bytes that do not decode read as one U+FFFD per maximal invalid subpart (Python's `errors="replace"`); owned by the info, decoded when it is built; `has_xmp` false (`NULL`, 0) without a packet | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_marked(const dpdf_document_info_t*, bool* marked)` | `bool marked()` | `marked: bool` | `marked(&self) -> bool` | `/MarkInfo /Marked` of a document that has a structure tree (`/StructTreeRoot`), as the legacy `structure.marked`; false without a structure tree | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_version(const dpdf_document_info_t*, dpdf_span_t* pdf_version, int32_t* extension_level)` | `std::string pdf_version()`, `int extension_level()` | `pdf_version: str`, `extension_level: int` | `pdf_version(&self) -> String`, `extension_level(&self) -> i32` | the header's version (`"1.7"`, as qpdf reads it) and the Adobe extension level (0 when none) | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_encryption(const dpdf_document_info_t*, bool* encrypted, int32_t* revision, int32_t* version, int32_t* permissions, int32_t* stream_method, int32_t* string_method, int32_t* file_method)` | `Encryption encryption()`: `bool encrypted`, `std::int32_t revision`, `version`, `permissions`, `EncryptionMethod stream_method`, `string_method`, `file_method` | `encryption: Encryption` (a value with the C++ fields) | `encryption(&self) -> Encryption` (a `Copy` struct with the C++ fields as `pub` fields; `EncryptionMethod::{None, Rc4, Aes, Aesv3, Unknown}`) | the `/Encrypt` parameters as stored (b9): `/R`, `/V`, the raw signed `/P` (ISO 32000-1 table 22: bit 3 print, 4 modify, 5 copy, 6 annotate, 9 fill forms, 10 extract for accessibility, 11 assemble, 12 high-quality print; nothing enforces them; named by `DPDF_PERMIT_*`, §11, 4f.1) and the methods below; all 0 and `NONE` when the document is not encrypted. qpdf reports the methods only for `/V` 4 and 5 (crypt filters): an RC4 document with `/V` 1 or 2 has `NONE` | `INVALID_ARGUMENT` (NULL) |
@@ -1114,7 +1114,7 @@ do). Encryption: 4f.1, below; JSON dictionaries, the typed outline and form spec
 contents pages and images: 4f.2, below.
 
 **Encryption** (4f.1; L99 Q24, L110). Passwords are a kind and bytes, as for a source (§4): text
-(`DPDF_PASSWORD_TEXT`, UTF-8) is prepared for the algorithm as today's `_pdf_password.output_password` (AES-256
+(`DPDF_PASSWORD_TEXT`, UTF-8) is prepared for the algorithm as the pre-4f Python `_pdf_password.output_password` did (AES-256
 revisions: SASLprep, then UTF-8; earlier ones: Latin-1, else UTF-8, B48); bytes (`DPDF_PASSWORD_BYTES`) are written
 as given. The output is written encrypted from then on, by `to_bytes` and `source()`, which carry the user password.
 
@@ -1127,14 +1127,14 @@ as given. The output is written encrypted from then on, by `to_bytes` and `sourc
 are JSON text: a JSON object keyed by PDF name (with or without the slash), the shape of
 [`docs/api/schemas/pdf-dictionary.v1.schema.json`](schemas/pdf-dictionary.v1.schema.json) (`$id` ends in
 `.v1.schema.json`; the converter is its validator, no validator library, b10). This deviates from plan §9.1's
-"typed builders, never raw JSON" for these two only (L111). The C layer writes it as PDF syntax by a port of today's
-Python `_pdf_syntax` (`docling_pdf/_pdf_document.py`), rule for rule, so the written dictionary is the one Python
+"typed builders, never raw JSON" for these two only (L111). The C layer writes it as PDF syntax by a port of the pre-4f
+Python `_pdf_syntax` (`docling_pdf/_pdf_document.py`, deleted in 4f.6b), rule for rule, so the written dictionary is the one Python
 writes for the same dict: a string starting with `/` is a name, except as the direct value of a text key
 (`/Contents`, `/URI`, `/T`, `/TU`, `/TM`, `/Subj`, `/RC`, `/M`, `/NM`, `/DA`, `/DS`, `/JS`, `/Lang`, `/F`, `/UF`,
 `/Desc`, `/Reason`, `/ContactInfo`, `/Location`), where it is a string; other strings are hexadecimal strings (their
 ASCII bytes, else UTF-16BE with a BOM); an integer is written in full (also past 64 bits, as Python's `int`); another
 number with up to six decimals, trailing zeros dropped, whatever `LC_NUMERIC` says; a repeated key keeps its first
-place and its last value (Python's `dict`). Pinned against today's Python on the same inputs by
+place and its last value (Python's `dict`). Pinned against that Python on the same inputs by
 `tests/cpp/test_pdf_syntax.cpp` (ctest `pdf_syntax`). Differences, all refusals: the top level is a JSON object
 (Python's `dict()` also takes a list of pairs), and nesting past 499 containers (qpdf's parser limit) is refused
 before the engine. Python keeps passing dicts: `_native` serializes them with `json.dumps` (4f.4).
@@ -1149,7 +1149,7 @@ five `add_*` form methods and `update_form_field`, with their defaults; each bui
 `_pdf_document.py` builds it (`_outline_target`, `_add_field`). An update gives a member or not: C sets its
 `DPDF_OUTLINE_*` / `DPDF_FIELD_*` bit in `fields` (another bit: `INVALID_ARGUMENT`), and a set member with a NULL
 pointer or page 0 is Python's `None`; C++ uses `std::optional<std::optional<T>>` where `None` differs from not
-given. Page numbers are 1-based and checked first. Rows: `editor4f.tsv`, pinned to today's `PdfEditor` on the same
+given. Page numbers are 1-based and checked first. Rows: `editor4f.tsv`, pinned to the pre-rebase (pybind11) `PdfEditor` on the same
 files (ids, item dictionaries, `get_fields` entries, statuses); `c_consumer.c` `typed_spec_case` checks what the C++
 types cannot express (no title, unknown bits, a NULL item).
 
@@ -1164,14 +1164,14 @@ types cannot express (no title, unknown bits, a NULL item).
 | `add_signature_field(…, int32_t page_no, const char* name, const double rect[4], bool required, const char* tooltip_or_null, err)` | `void add_signature_field(int page_no, const std::string& name, const Rect&, bool required = false, const std::optional<std::string>& tooltip = {})` | `add_signature_field(&self, page_no: i32, name: &str, rect: Rect, required: bool, tooltip: Option<&str>) -> Result<()>` | an empty signature field (not read-only), for a signing application | as `add_text_field` |
 | `update_form_field(…, const char* name, const dpdf_field_changes_t* changes, err)`; `dpdf_field_changes_t{uint32_t fields; const char* new_name; double rect[4]; bool read_only, required; const char* tooltip_or_null; const char* const* options; size_t option_count;}` | `void update_form_field(const std::string& name, const FieldChanges&)`; `FieldChanges{std::optional<std::string> new_name; std::optional<Rect> rect; std::optional<bool> read_only, required; std::optional<std::optional<std::string>> tooltip; std::optional<std::vector<std::string>> options;}` | `update_form_field(&self, name: &str, changes: &FieldChanges) -> Result<()>`; `FieldChanges { new_name: Option<String>, rect: Option<Rect>, read_only, required: Option<bool>, tooltip: Option<Option<String>>, options: Option<Vec<String>> }` (`None`: not given; `Default`: nothing given) | only the members given change: `new_name` (the last name part), `rect` (a field with one widget), `tooltip` (`None` removes it), `options` (a choice field's) | `INVALID_ARGUMENT` (an unknown bit, NULL), `INVALID_EDIT` (an unknown field, a used name, a new rect for several widgets, options on another kind; `read_only`) |
 
-**Contents pages and images** (4f.2; b11, b12). Line-for-line ports of today's `_add_table_of_contents` (with
-`_win_ansi`, `_outline_entries`) and of `_add_image`'s layout (`_pdf_images.layout`, `page_size_of`, `PAGE_SIZES`),
+**Contents pages and images** (4f.2; b11, b12). Line-for-line ports of the pre-4f Python `_add_table_of_contents` (with
+`_win_ansi`, `_outline_entries`) and of `_add_image`'s layout (`_pdf_images.layout`, `page_size_of`, `PAGE_SIZES`;
+all deleted in 4f.6b, L115),
 over the engine's `outline_tree()` and `insert_contents_pages` (generation-checked) and `insert_image_pages`. The
-order of today's checks is kept: no outline (or no pictures) gives no pages before the size, page size, margin and dpi
+order of those checks is kept: no outline (or no pictures) gives no pages before the size, page size, margin and dpi
 are checked (F6). Both insert before `before_page_no` (C: 0 after the last page) and return views of the new pages
 (C: an array for `dpdf_page_views_release`). A page size is a name (`a3`, `a4`, `a5`, `letter`, `legal`, any case)
-or a width and height, not both. Images are prepared by the caller (no decoding in C, no JPX; Python keeps Pillow
-until 4f.6): one page per picture, all in one edit. Rows: `editor4f.tsv` pins each result to today's `PdfEditor` by
+or a width and height, not both. Images are prepared by the caller (no decoding in C, no JPX; Python decodes with Pillow): one page per picture, all in one edit. Rows: `editor4f.tsv` pins each result to the pre-rebase `PdfEditor` by
 the page count and an FNV-1a 64 digest of `to_bytes` without the trailer's `/ID` (the `digest` verb), so every line,
 position, label, link and image placement is Python's. The verb writes with `set_output_options(false, "disable",
 false)`: deflated streams differ between zlib builds (Apple's zlib, zlib-ng on Windows), uncompressed ones do not.
@@ -1260,7 +1260,7 @@ views of a pypdf reader or writer (no such document in C or C++: a view is an ed
   key as it writes it: a refused key (an empty one) leaves the keys before it, in key order, written (B46).
 - *Write failure* (`WRITE`): the document is unchanged.
 
-**Writing to a path** (4f.3, L112): `write_to_path` ports today's `docling_pdf/_pdf_output.py` `write_path`, once,
+**Writing to a path** (4f.3, L112): `write_to_path` ports the pre-4f `docling_pdf/_pdf_output.py` `write_path` (deleted in 4f.6b, L125), once,
 in the C layer (`src/capi/write_path.h`); the bytes are `to_bytes`'s, written outside the editor's lock.
 
 1. The path is UTF-8 (on Windows converted to wide). Its real path is resolved: links are followed, a dangling one

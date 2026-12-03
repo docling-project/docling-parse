@@ -56,6 +56,26 @@ zero-based positions within their parent.
 Editor methods to change pages. Iterate over page numbers with
 `range(1, editor.page_count() + 1)`.
 
+## Opening options and native access
+
+| Option or call | Effect |
+|---|---|
+| `PdfEditor(source=..., password=...)` | `password` is text or bytes. Text is tried prepared by SASLprep, then as Latin-1 and as plain UTF-8; bytes are used as they are. `append(..., password=...)` takes the same for the copied document. |
+| `strict=True` | Refuses a file that needed repairs with `PdfLoadError` (`DAMAGED`). |
+| `read_only=True` | Every edit raises `PdfEditError`. |
+| `preserve_page_labels=False` | Page edits leave `/PageLabels` alone, as pypdf does. |
+| `editor.page(page_no=1, ...)` | The page decoded now, with unsaved edits, as a parser page (`docling_pdf.Page`); the keywords are the parser's decode options, `renderable=True` for rendering. |
+| `editor.info()` | A `docling_pdf.DocumentInfo` snapshot of the document with unsaved edits; its pages are one-based. |
+| `editor.source()` | The document as a `docling_pdf.Source`, for the parser or another editor; it carries the output password `encrypt` set. |
+| `remove_page(page_no=..., detach_references=True)` | Also removes the document's bookmarks, destinations and links to the page; `False` leaves them, as pypdf does. |
+| `append(source=..., outline_item="Title")` | Adds a bookmark with that title for the first copied page. |
+| `overlay_page(..., crop=True, expand=True)` | `crop` clips the placed page to its crop box; `expand` grows this page's boxes to hold it. |
+| `add_annotation(page_no=..., annotation={...})` | Returns the annotation as the page's `annotations` show it, with a one-based link target. |
+| `encrypt(user_password=..., owner_password=..., algorithm="AES-256", allow_print=..., ...)` | Encrypts what is written from then on. [Output and encryption](editing/output-and-encryption.md) |
+
+`strict` and `read_only` need a `source`. `open(source=...)` reopens with the
+options the editor was created with.
+
 ## Document information
 
 These properties are available on Reader, Writer and Editor:
@@ -166,7 +186,8 @@ with PdfReader("document.pdf") as reader, PdfWriter() as writer:
 | Encrypt output | `writer.encrypt(..., algorithm=...)` | Accepts pypdf's algorithm and permission flags. |
 
 Metadata, outlines, destinations and annotations return docling-pdf's
-inspection data. `add_attachment` and `add_named_destination` return
+inspection data. A destination whose page is a bare integer reports that
+zero-based page index, where pypdf reads an object number. `add_attachment` and `add_named_destination` return
 `None`. Use the Editor for form authoring, TOC generation, image import,
 text drawing and output options.
 

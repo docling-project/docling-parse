@@ -249,6 +249,11 @@ with PdfEditor(source="document.pdf") as editor:
     editor.write(target="changed.pdf")
 ```
 
+`PdfEditor(source=..., password=..., strict=..., read_only=..., preserve_page_labels=...)` sets how the
+document is opened; `page(page_no=...)`, `info()` and `source()` give the parser's page, document information and
+source for the current state, and `encrypt(...)` protects the output. The
+[editing guide](./docs/editing.md#opening-options-and-native-access) lists these and the other keyword options.
+
 For existing pypdf applications, `PdfReader` and `PdfWriter` in `docling_pdf.compat.pypdf` support a subset
 of pypdf workflows, including zero-based `pages` sequences. See the
 [editing guide](./docs/editing.md) and its
