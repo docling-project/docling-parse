@@ -36,8 +36,7 @@ normalization, the outline's title, level, page, kind, point and page size) and 
 editor's reads on the same file, with its 0-based pages + 1 (version, info, the raw XMP
 bytes, encryption, page labels, layout, mode, viewer preferences, the open and named
 destinations, attachments, scripts, the outline's title, URL, open state and object). By
-design and counted, not hidden: the raw XMP differs from meta_xml (L87, B41), and an integer
-page in a destination has a page here and none in the editor (b5, B42). The 4b function calls
+design and counted, not hidden: the raw XMP differs from meta_xml (L87, B41). The 4b function calls
 document_info before each document's run, so its page comparison also shows that building the
 snapshot changes no page.
 
@@ -613,18 +612,6 @@ def _editor_destination(d: dict | None) -> list:
 DESTINATION = ["has_page", "page", "kind", "arguments"]
 
 
-def _compare_destinations(
-    t: Tally, where: str, name: str, new: list, old: list
-) -> None:
-    """Destination records; an integer page (b5) has a page here and none in the editor
-    (B42): counted, and the rest of the record compared."""
-    for n, o in zip(new, old):
-        if not o[0] and n[0]:
-            t.counts[f"{name}: integer page, no editor page (B42, counted)"] += 1
-            n[:2] = o[:2]
-    t.check(where, name, new, old)
-
-
 def _compare_info(
     t: Tally, name: str, info: dp.DocumentInfo, annots: dict, editor: Any
 ) -> None:
@@ -694,8 +681,7 @@ def _compare_info(
         [[r.title, r.url, r.open, r.object] for r in outline],
         [[i["title"], i["url"] or "", i["open"], i["id"]] for i in editor_items],
     )
-    _compare_destinations(
-        t,
+    t.check(
         name,
         "outline page (editor)",
         [[r.has_page, r.page] for r in outline],
@@ -765,8 +751,7 @@ def _compare_info(
         [None if prefs is None else json.loads(prefs)],
         [settings["viewer_preferences"]],
     )
-    _compare_destinations(
-        t,
+    t.check(
         name,
         "open_destination",
         _rows(info.open_destination(), DESTINATION),
@@ -777,8 +762,7 @@ def _compare_info(
     named = info.named_destinations()
     old_named = editor.named_destinations()
     t.check(name, "named_destinations.name", named.name(), sorted(old_named))
-    _compare_destinations(
-        t,
+    t.check(
         name,
         "named_destinations",
         _rows(named, DESTINATION),
