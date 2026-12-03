@@ -2115,7 +2115,8 @@ DPDF_API dpdf_status dpdf_page_encoded_image(const dpdf_page_t* page, size_t ind
     image->height = item.image_height;
     image->bits_per_component = item.bits_per_component;
     image->box = {item.x0, item.y0, item.x1, item.y1};
-    image->name = item.xobject_key;
+    // a PDF name may hold any bytes: fixed as utf8() fixes the other names (4f.5 F2; utf8 alone is ambiguous here)
+    image->name = utils::string::fix_into_valid_utf8(item.xobject_key);
     *out = image.release();
     return DPDF_OK;
   });

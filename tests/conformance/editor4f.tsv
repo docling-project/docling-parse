@@ -139,6 +139,8 @@ slice.pdf	edit	set_xmp_metadata_text <x/>	ok 1	-
 images.pdf	encoded_name	keep_image_bytes=1 1 0	/Im1	-
 images.pdf	encoded_name	keep_image_bytes=1 2 0	/Im2	-
 images.pdf	encoded_name	keep_image_bytes=1 2 3	/Im5	-
+# 4f.5 fix-up F2: a name that is not UTF-8 (/Im#FF) is fixed into valid UTF-8, as the other names (U+FFFD)
+image_name.pdf	encoded_name	keep_image_bytes=1 1 0	/Im�	-
 # 4f.2 (a) JSON dictionaries (L111, b9): a JSON token writes ; for a comma, ~ for a colon and _ for a space (\u
 # escapes give those). The PDF syntax written is pinned against today's _pdf_syntax by tests/cpp/test_pdf_syntax.cpp;
 # these rows check the API: viewer preferences read back by info(), the annotation add_annotation returns (F5,

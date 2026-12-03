@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
-not_a_pdf.bin).
+image_name.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -356,6 +356,24 @@ def destinations_pdf() -> bytes:
     )
 
 
+def image_name_pdf() -> bytes:
+    """4f.5 fix-up F2: one page drawing one 1x1 grey image under the resource name /Im#FF, a byte that is not
+    UTF-8 (the encoded image's name is fixed into valid UTF-8: "/Im\ufffd")."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100]"
+            " /Resources << /XObject << /Im#FF 5 0 R >> >> /Contents 4 0 R >>",
+            content_stream("q 50 0 0 50 25 25 cm /Im#FF Do Q\n"),
+            stream_object(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                b"\x80",
+            ),
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -367,4 +385,5 @@ if __name__ == "__main__":
     (HERE / "docinfo_damaged.pdf").write_bytes(docinfo_damaged_pdf())
     (HERE / "editor.pdf").write_bytes(editor_pdf())
     (HERE / "destinations.pdf").write_bytes(destinations_pdf())
+    (HERE / "image_name.pdf").write_bytes(image_name_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

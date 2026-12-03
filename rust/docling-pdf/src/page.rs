@@ -967,7 +967,7 @@ impl EncodedImage {
     }
 
     /// The resource name the page draws the image under (`"/Im1"`; Python's `PdfImage.name`,
-    /// 4f.1), a copy (bytes that are not UTF-8 read as U+FFFD).
+    /// 4f.1), a copy (the library fixes a name's bytes into valid UTF-8, spec §9).
     pub fn name(&self) -> String {
         let mut span = sys::dpdf_span_t {
             data: std::ptr::null(),
