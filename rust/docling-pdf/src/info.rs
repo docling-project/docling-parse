@@ -148,6 +148,13 @@ impl DocumentInfo {
         }
     }
 
+    /// The XMP packet as text (4f.1, b6; a copy), decoded as today's Python `_decode_xmp` (by
+    /// its BOM, else its XML declaration, else UTF-8; an invalid sequence reads as U+FFFD), or
+    /// `None` without a `/Metadata` stream.
+    pub fn xmp_text(&self) -> Option<String> {
+        self.text(sys::dpdf_document_info_xmp_text)
+    }
+
     /// `/MarkInfo /Marked` of a document with a structure tree; `false` without one.
     pub fn marked(&self) -> bool {
         let mut marked = false;

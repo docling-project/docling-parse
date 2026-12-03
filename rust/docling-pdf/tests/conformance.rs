@@ -1,8 +1,9 @@
 //! Every row of tests/conformance/slice.tsv, then docinfo.tsv (L91 D1), then editor.tsv (4e.4),
-//! through the Rust crate (docs/api/spec.md §10), as tests/c/c_consumer.c runs them through C. One
-//! test: the rows share process state (log level, log callback, asset folder) and run in file order.
-//! An editor.tsv row reads its document through a `PdfEditor` (its pages by `page(n)`, its info by
-//! `info()`), as tests/cpp/test_sdk_conformance.cpp does.
+//! then editor4f.tsv (4f.5), through the Rust crate (docs/api/spec.md §10), as
+//! tests/c/c_consumer.c runs them through C. One test: the rows share process state (log level,
+//! log callback, asset folder) and run in file order. An editor row reads its document through a
+//! `PdfEditor` (its pages by `page(n)`, its info by `info()`), as
+//! tests/cpp/test_sdk_conformance.cpp does.
 //!
 //! Rows that do not apply to Rust: `log_level 9`, `page_text … bad`, `page_boundary=trim` and
 //! `format=2` (a `LogLevel`, `TextMode`, `PageBoundary` or `PixelFormat` cannot hold the value: the
@@ -10,6 +11,9 @@
 //! C++'s `closed` check (no row) does not apply either: ownership makes a closed handle
 //! unrepresentable. A table kind of the other owner (a page's `outline`, the document's `char`)
 //! cannot be asked for through the typed calls either; such a row must expect `invalid_argument`.
+//! editor4f.tsv inputs that Rust's types refuse, a `t+` token that is not UTF-8 as a `&str` and an
+//! algorithm outside `EncryptionAlgorithm`, are refused here as `invalid_argument` and counted
+//! (`inexpressible`); the row must expect `invalid_argument`.
 
 use docling_pdf::{
     page_count, set_log_callback, set_log_level, set_resources_dir, AttachmentTable, CellKind,
@@ -20,6 +24,10 @@ use docling_pdf::{
     ShapeTable, Source, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
 };
 use docling_pdf::{AppendOptions, EditorOptions, OverlayOptions, PdfEditor, PdfEditorPage};
+use docling_pdf::{
+    EncryptionAlgorithm, FieldChanges, OutlineChanges, OutlineItem, PageSize, Password, Picture,
+    PERMIT_ALL,
+};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -34,7 +42,7 @@ struct Row {
     exp: Vec<String>,
     exp_raw: String,
     tol: f64,
-    editor: bool, // a row of editor.tsv: the document is read through a PdfEditor
+    editor: bool, // a row of editor.tsv or editor4f.tsv: the document is read through a PdfEditor
 }
 
 impl Row {
@@ -96,7 +104,7 @@ fn split(field: &str) -> Vec<String> {
 
 fn rows() -> Vec<Row> {
     let mut rows = Vec::new();
-    for name in ["slice.tsv", "docinfo.tsv", "editor.tsv"] {
+    for name in ["slice.tsv", "docinfo.tsv", "editor.tsv", "editor4f.tsv"] {
         read_rows(name, &mut rows);
     }
     rows
@@ -132,7 +140,7 @@ fn read_rows(name: &str, rows: &mut Vec<Row>) {
             exp: split(f[3]),
             exp_raw: f[3].into(),
             tol: split(f[4]).first().map_or(0.0, |t| t.parse().unwrap()),
-            editor: name == "editor.tsv",
+            editor: name.starts_with("editor"),
         });
     }
 }
@@ -574,7 +582,7 @@ fn info_row(row: &Row) -> Check {
     let what = row.args[0].as_str();
     let info = if row.editor {
         // the editor's info (4e.4), read after the editor and its source are gone
-        let source = Source::from_file(path_of(row), password.or(editor_option(row, "password")))?;
+        let source = token_file(&path_of(row), password.or(editor_option(row, "password")))?;
         let editor = open_editor(row, Some(&source))?;
         let info = editor.info()?;
         drop((editor, source));
@@ -616,6 +624,20 @@ fn info_row(row: &Row) -> Check {
         "page_layout" => info.page_layout(),
         "page_mode" => info.page_mode(),
         "viewer_preferences" => info.viewer_preferences(),
+        "xmp_text" => {
+            // 4f.1: the byte count, then the first 48 bytes of the text (as the C runner)
+            let got = info.xmp_text().map_or(b"absent".to_vec(), |t| {
+                let mut got = format!("{} ", t.len()).into_bytes();
+                got.extend_from_slice(&t.as_bytes()[..t.len().min(48)]);
+                got
+            });
+            ensure!(
+                got == row.exp_raw.as_bytes(),
+                "got {}",
+                String::from_utf8_lossy(&got)
+            );
+            return Ok(());
+        }
         "xmp" => info.xmp().map(|b| {
             let hex: String = b.iter().take(4).map(|x| format!("{x:02x}")).collect();
             if b.len() >= 4 {
@@ -864,7 +886,7 @@ fn editor_source(row: &Row) -> Result<Option<Source>, Error> {
     if row.file == "-" {
         return Ok(None);
     }
-    Source::from_file(path_of(row), editor_option(row, "password")).map(Some)
+    token_file(&path_of(row), editor_option(row, "password")).map(Some)
 }
 
 /// The row's editor on `source` (`None`: an empty document) with its editor options, then each
@@ -898,6 +920,9 @@ fn tokens(value: &str) -> Vec<String> {
 /// args); returns the number the edit returns (a page number, a count, remove_attachment 1 or
 /// 0), else 0.
 fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
+    if OPS_4F.contains(&e[0].as_str()) && (e[0] != "set_xmp_metadata" || e[1].starts_with("x+")) {
+        return apply_edit_4f(ed, e);
+    }
     let a: Vec<f64> = e.iter().map(|t| t.parse().unwrap_or(f64::NAN)).collect();
     let n = |i: usize| a[i] as i32;
     let p = if e.len() > 1 { n(1) } else { 0 };
@@ -1050,6 +1075,368 @@ fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
     Ok(0)
 }
 
+/// A password token (4f.1): `t+HEX` (text given by its UTF-8 bytes) or `x+HEX` (bytes); `None`
+/// for plain text.
+struct Token {
+    text: bool,
+    bytes: Vec<u8>,
+}
+
+fn password_token(t: &str) -> Option<Token> {
+    let text = t.starts_with("t+");
+    if !text && !t.starts_with("x+") {
+        return None;
+    }
+    let bytes = (2..t.len().saturating_sub(1))
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&t[i..i + 2], 16).unwrap())
+        .collect();
+    Some(Token { text, bytes })
+}
+
+/// Row inputs that Rust's types refuse (a `&str` that is not UTF-8, an algorithm outside the
+/// enum): such a row must expect `invalid_argument`, as C's (Python's `TypeError`, 4f.4).
+static INEXPRESSIBLE: AtomicUsize = AtomicUsize::new(0);
+
+fn inexpressible(what: &str) -> Error {
+    INEXPRESSIBLE.fetch_add(1, Ordering::Relaxed);
+    Error {
+        kind: ErrorKind::InvalidArgument,
+        message: format!("{what}: Rust's types cannot hold it"),
+        page_number: None,
+        password_supplied: None,
+    }
+}
+
+fn utf8(bytes: &[u8]) -> Result<&str, Error> {
+    std::str::from_utf8(bytes).map_err(|_| inexpressible("text that is not UTF-8"))
+}
+
+impl Token {
+    fn password(&self) -> Result<Password<'_>, Error> {
+        Ok(if self.text {
+            Password::Text(utf8(&self.bytes)?)
+        } else {
+            Password::Bytes(&self.bytes)
+        })
+    }
+}
+
+/// A source of `path` with the password token, if any, as C++'s token_source: plain text through
+/// `from_file`, a `t+`/`x+` token through `from_file_with_password`.
+fn token_file(path: &Path, token: Option<&str>) -> Result<Source, Error> {
+    match token.and_then(password_token) {
+        Some(t) => Source::from_file_with_password(path, t.password()?),
+        None => Source::from_file(path, token),
+    }
+}
+
+fn token_bytes(data: &[u8], token: Option<&str>) -> Result<Source, Error> {
+    match token.and_then(password_token) {
+        Some(t) => Source::from_bytes_with_password(data, t.password()?),
+        None => Source::from_bytes(data, token),
+    }
+}
+
+/// A JSON token (4f.2), as c_consumer.c json_token: ; is a comma, ~ a colon, _ a space.
+fn json_token(t: &str) -> String {
+    t.replace(';', ",").replace('~', ":").replace('_', " ")
+}
+
+/// The encryption algorithm of an engine name; `None` for a name outside the enum.
+fn algorithm_of(name: &str) -> Option<EncryptionAlgorithm> {
+    Some(match name {
+        "RC4-40" => EncryptionAlgorithm::Rc4_40,
+        "RC4-128" => EncryptionAlgorithm::Rc4_128,
+        "AES-128" => EncryptionAlgorithm::Aes128,
+        "AES-256-R5" => EncryptionAlgorithm::Aes256R5,
+        "AES-256" => EncryptionAlgorithm::Aes256,
+        _ => return None,
+    })
+}
+
+/// A token as C++'s number (from_chars): 0 when it is not a number.
+fn number(t: &str) -> f64 {
+    t.parse().unwrap_or(0.0)
+}
+
+/// A '/'-separated list; empty for `None`.
+fn list(token: Option<&str>) -> Vec<String> {
+    token.map_or_else(Vec::new, |t| t.split('/').map(String::from).collect())
+}
+
+fn color(token: &str) -> [f64; 3] {
+    let c = list(Some(token));
+    [number(&c[0]), number(&c[1]), number(&c[2])]
+}
+
+/// A picture token's owned samples, as c_consumer.c picture_token:
+/// w/h/colorspace/fill/jpeg/invert/alpha/dpix/dpiy/rotate.
+struct PictureData {
+    f: Vec<String>,
+    data: Vec<u8>,
+    alpha: Option<Vec<u8>>,
+}
+
+fn picture_data(token: &str) -> PictureData {
+    let f = list(Some(token));
+    let (w, h) = (number(&f[0]) as i32, number(&f[1]) as i32);
+    let components = match f[2].as_str() {
+        "gray" => 1,
+        "cmyk" => 4,
+        _ => 3,
+    };
+    let pixels = w.max(0) as usize * h.max(0) as usize;
+    let size = if f[4] == "1" { 16 } else { pixels * components };
+    let data = vec![number(&f[3]) as u8; size];
+    let alpha = (f[6] != "-").then(|| vec![number(&f[6]) as u8; pixels]);
+    PictureData { f, data, alpha }
+}
+
+impl PictureData {
+    fn picture(&self) -> Picture<'_> {
+        let f = &self.f;
+        Picture {
+            width: number(&f[0]) as i32,
+            height: number(&f[1]) as i32,
+            colorspace: &f[2],
+            data: &self.data,
+            is_jpeg: f[4] == "1",
+            invert: f[5] == "1",
+            alpha: self.alpha.as_deref(),
+            dpi: (f[7] != "-").then(|| [number(&f[7]), number(&f[8])]),
+            rotate: number(&f[9]) as i32,
+        }
+    }
+}
+
+/// A page size token: `w/h` in points, else a name; `None` for "-".
+fn page_size_of(token: Option<&String>) -> Option<PageSize<'_>> {
+    let t = token.filter(|t| *t != "-")?;
+    let parts = list(Some(t));
+    Some(if parts.len() == 2 {
+        PageSize::Points(number(&parts[0]), number(&parts[1]))
+    } else {
+        PageSize::Name(t)
+    })
+}
+
+/// The edit ops of 4f (`apply_edit_4f`).
+const OPS_4F: [&str; 16] = [
+    "set_xmp_metadata_text",
+    "encrypt",
+    "remove_encryption",
+    "add_annotation",
+    "set_viewer_preferences",
+    "add_outline_item",
+    "update_outline_item",
+    "add_text_field",
+    "add_checkbox",
+    "add_choice_field",
+    "add_radio_group",
+    "add_signature_field",
+    "update_form_field",
+    "add_table_of_contents",
+    "add_images",
+    "set_xmp_metadata", // x+HEX only
+];
+
+/// The 4f edit ops (as tests/cpp/test_sdk_conformance.cpp apply_edit): "-" not given (or past the
+/// end), "none" Python's None.
+fn apply_edit_4f(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
+    let given = |i: usize| i < e.len() && e[i] != "-";
+    let num = |i: usize| e.get(i).map_or(0.0, |t| number(t));
+    let flag = |i: usize| num(i) != 0.0;
+    let none = |i: usize| e[i] == "none";
+    let p = num(1) as i32;
+    let text = |i: usize| e.get(i).filter(|t| *t != "-").map(|t| t.replace('_', " "));
+    let rect = |i: usize| Rect {
+        x0: num(i),
+        y0: num(i + 1),
+        x1: num(i + 2),
+        y1: num(i + 3),
+    };
+    let views = |pages: Vec<PdfEditorPage>| pages.first().map_or(Ok(0), |v| v.page_no());
+    match e[0].as_str() {
+        "set_xmp_metadata" => {
+            ed.set_xmp_metadata(Some(&password_token(&e[1]).unwrap().bytes))?;
+            Ok(0)
+        }
+        "set_xmp_metadata_text" => {
+            match password_token(&e[1]) {
+                Some(t) => ed.set_xmp_metadata_text(utf8(&t.bytes)?)?, // a token's bytes as text
+                None => ed.set_xmp_metadata_text(&text(1).unwrap())?,
+            }
+            Ok(0)
+        }
+        "encrypt" => {
+            let token = |i: usize| password_token(&e[i]);
+            let (user, owner) = (token(2), token(3));
+            let (user_text, owner_text) = (text(2).unwrap_or_default(), text(3));
+            let user = match &user {
+                Some(t) => t.password()?,
+                None => Password::Text(&user_text),
+            };
+            let owner = match (&owner, &owner_text) {
+                (Some(t), _) => Some(t.password()?),
+                (None, Some(o)) => Some(Password::Text(o)),
+                (None, None) => None,
+            };
+            let algorithm = algorithm_of(&e[1]).ok_or_else(|| inexpressible("an algorithm"))?;
+            let permissions = if given(4) { num(4) as u32 } else { PERMIT_ALL };
+            ed.encrypt(user, owner, algorithm, permissions)?;
+            Ok(0)
+        }
+        "remove_encryption" => ed.remove_encryption().map(|()| 0),
+        "add_annotation" => ed.add_annotation(p, &json_token(&e[2])).map(|_| 0),
+        "set_viewer_preferences" => {
+            let json = given(1).then(|| json_token(&e[1]));
+            ed.set_viewer_preferences(json.as_deref()).map(|()| 0)
+        }
+        "add_outline_item" => {
+            let item = OutlineItem {
+                title: text(1).unwrap_or_default(),
+                page_no: given(2).then(|| num(2) as i32),
+                url: given(3).then(|| text(3).unwrap()),
+                left: given(4).then(|| num(4)),
+                top: given(5).then(|| num(5)),
+                zoom: given(6).then(|| num(6)),
+                color: given(7).then(|| color(&e[7])),
+                bold: given(8) && flag(8),
+                italic: given(9) && flag(9),
+                is_open: !given(10) || flag(10),
+            };
+            ed.add_outline_item(&item, given(11).then(|| num(11) as i32))
+        }
+        "update_outline_item" => {
+            let maybe = |i: usize| given(i).then(|| (!none(i)).then(|| num(i)));
+            let changes = OutlineChanges {
+                title: given(2).then(|| text(2).unwrap()),
+                page_no: given(3).then(|| (!none(3)).then(|| num(3) as i32)),
+                url: given(4).then(|| (!none(4)).then(|| text(4).unwrap())),
+                left: maybe(5),
+                top: maybe(6),
+                zoom: maybe(7),
+                color: given(8).then(|| (!none(8)).then(|| color(&e[8]))),
+                bold: given(9).then(|| flag(9)),
+                italic: given(10).then(|| flag(10)),
+                is_open: given(11).then(|| flag(11)),
+            };
+            ed.update_outline_item(p, &changes).map(|()| 0)
+        }
+        "add_text_field" => ed
+            .add_text_field(
+                p,
+                &text(2).unwrap(),
+                rect(3),
+                text(7).as_deref(),
+                flag(8),
+                if given(9) { num(9) } else { 12.0 },
+                flag(10),
+                flag(11),
+                text(12).as_deref(),
+            )
+            .map(|()| 0),
+        "add_checkbox" => ed
+            .add_checkbox(
+                p,
+                &text(2).unwrap(),
+                rect(3),
+                flag(7),
+                flag(8),
+                flag(9),
+                text(10).as_deref(),
+            )
+            .map(|()| 0),
+        "add_choice_field" => {
+            let options = list(text(7).as_deref());
+            let options: Vec<&str> = options.iter().map(String::as_str).collect();
+            ed.add_choice_field(
+                p,
+                &text(2).unwrap(),
+                rect(3),
+                &options,
+                text(8).as_deref(),
+                flag(9),
+                if given(10) { num(10) } else { 12.0 },
+                flag(11),
+                flag(12),
+                text(13).as_deref(),
+            )
+            .map(|()| 0)
+        }
+        "add_radio_group" => {
+            let states = list(text(3).as_deref());
+            let numbers = list(text(4).as_deref());
+            let at = |k: usize| numbers.get(k).map_or(0.0, |n| number(n));
+            let buttons: Vec<(&str, Rect)> = states
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let r = Rect {
+                        x0: at(4 * i),
+                        y0: at(4 * i + 1),
+                        x1: at(4 * i + 2),
+                        y1: at(4 * i + 3),
+                    };
+                    (s.as_str(), r)
+                })
+                .collect();
+            ed.add_radio_group(
+                p,
+                &text(2).unwrap(),
+                &buttons,
+                text(5).as_deref(),
+                flag(6),
+                flag(7),
+                text(8).as_deref(),
+            )
+            .map(|()| 0)
+        }
+        "add_signature_field" => ed
+            .add_signature_field(p, &text(2).unwrap(), rect(3), flag(7), text(8).as_deref())
+            .map(|()| 0),
+        "update_form_field" => {
+            let r = list(text(3).as_deref());
+            let changes = FieldChanges {
+                new_name: given(2).then(|| text(2).unwrap()),
+                rect: given(3).then(|| Rect {
+                    x0: number(&r[0]),
+                    y0: number(&r[1]),
+                    x1: number(&r[2]),
+                    y1: number(&r[3]),
+                }),
+                read_only: given(4).then(|| flag(4)),
+                required: given(5).then(|| flag(5)),
+                tooltip: given(6).then(|| (!none(6)).then(|| text(6).unwrap())),
+                options: given(7).then(|| list(text(7).as_deref())),
+            };
+            ed.update_form_field(&text(1).unwrap(), &changes)
+                .map(|()| 0)
+        }
+        "add_table_of_contents" => views(ed.add_table_of_contents(
+            if given(1) { p } else { 1 },
+            &text(2).unwrap_or_else(|| "Contents".into()),
+            &text(3).unwrap_or_else(|| "Helvetica".into()),
+            if given(4) { num(4) } else { 11.0 },
+            given(5).then(|| num(5) as i32),
+            page_size_of(e.get(6)),
+        )?),
+        "add_images" => {
+            let data: Vec<PictureData> = e.iter().skip(5).map(|t| picture_data(t)).collect();
+            let pictures: Vec<Picture> = data.iter().map(PictureData::picture).collect();
+            views(ed.add_images(
+                &pictures,
+                given(1).then_some(p),
+                page_size_of(e.get(2)),
+                if given(3) { num(3) } else { 0.0 },
+                given(4).then(|| num(4)),
+            )?)
+        }
+        other => unreachable!("{other}"),
+    }
+}
+
 /// The verbs of editor.tsv that need the editor itself (tests/c/c_consumer.c editor_row); `None`
 /// for any other verb.
 fn editor_row(row: &Row) -> Option<Check> {
@@ -1077,6 +1464,10 @@ fn editor_row(row: &Row) -> Option<Check> {
         "output" => output_row(row),
         "raw" => raw_row(row),
         "editor_lifetime" => editor_lifetime_row(row),
+        "annotate" => annotate_row(row),
+        "reopen" => reopen_row(row),
+        "write_path" => write_path_row(row),
+        "digest" => digest_row(row),
         _ => return None,
     };
     Some(check)
@@ -1134,8 +1525,9 @@ fn edit_row(row: &Row) -> Check {
     match row.exp.get(2).map(String::as_str) {
         Some("unchanged") => {
             let fresh = open_editor(row, source.as_ref())?;
+            // without /ID, which differs once a second passes between the writes (B52)
             ensure!(
-                editor.to_bytes()?.bytes() == fresh.to_bytes()?.bytes()
+                without_id(editor.to_bytes()?.bytes()) == without_id(fresh.to_bytes()?.bytes())
                     && editor.page_count()? == fresh.page_count()?,
                 "a refused edit changed the document"
             );
@@ -1261,8 +1653,12 @@ fn output_row(row: &Row) -> Check {
     };
     let got = if row.args[0] == "to_bytes" {
         let written = editor.to_bytes()?;
-        let n = page_count(&Source::from_bytes(written.bytes(), None)?)?;
-        format!("{n} 0 {}", origin(written.bytes()))
+        // 4f.1: encrypted bytes need the output password, which the editor's source() has
+        let (n, needs_password) = match page_count(&Source::from_bytes(written.bytes(), None)?) {
+            Err(e) if e.kind == ErrorKind::Password => (page_count(&editor.source()?)?, 1),
+            n => (n?, 0),
+        };
+        format!("{n} {needs_password} {}", origin(written.bytes()))
     } else {
         let out = editor.source()?;
         let bytes = out.bytes();
@@ -1284,6 +1680,110 @@ fn output_row(row: &Row) -> Check {
             origin(bytes)
         )
     };
+    ensure!(got == row.exp_raw, "{got}");
+    Ok(())
+}
+
+/// `annotate p json`: add_annotation's created annotation, a substring, or a status (4f.2)
+fn annotate_row(row: &Row) -> Check {
+    let editor = open_editor(row, editor_source(row)?.as_ref())?;
+    let got = editor.add_annotation(row.argi(0), &json_token(&row.args[1]));
+    if is_status_name(row.want()) {
+        return expect_status(row, &got);
+    }
+    let got = got?;
+    ensure!(got.contains(&row.exp_raw), "{got}");
+    Ok(())
+}
+
+/// `reopen open|append token`: to_bytes() as a new source with the password token ("-": none),
+/// opened by an editor (ok, pages, /R, /P) or appended to an empty editor (ok, pages) (4f.1)
+fn reopen_row(row: &Row) -> Check {
+    let editor = open_editor(row, editor_source(row)?.as_ref())?;
+    let written = editor.to_bytes()?;
+    let token = (row.args[1] != "-").then_some(row.args[1].as_str());
+    let got = (|| -> Result<String, Error> {
+        let again = token_bytes(written.bytes(), token)?;
+        if row.args[0] == "open" {
+            let other = PdfEditor::open(&again, EditorOptions::default())?;
+            let e = other.info()?.encryption();
+            Ok(format!(
+                "ok {} {} {}",
+                other.page_count()?,
+                e.revision,
+                e.permissions
+            ))
+        } else {
+            let other = PdfEditor::new(EditorOptions::default())?;
+            other.append(&again, &AppendOptions::default())?;
+            Ok(format!("ok {}", other.page_count()?))
+        }
+    })()
+    .unwrap_or_else(|e| status(&Err::<(), _>(e)));
+    ensure!(got == row.exp_raw, "{got}");
+    Ok(())
+}
+
+/// `write_path target token` (4f.3): write_to_path to a target in a new folder (new, replace:
+/// over a file; dir, missing, empty: refused), then the file read back with the password token
+/// (ok, pages), or the status; no temporary file is left in the folder
+fn write_path_row(row: &Row) -> Check {
+    let dir = std::env::temp_dir().join(format!("dpdf-write-row-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("out.pdf");
+    let target = match row.args[0].as_str() {
+        "dir" => dir.clone(),
+        "missing" => dir.join("no-such-dir").join("out.pdf"),
+        "empty" => PathBuf::new(),
+        _ => file.clone(),
+    };
+    if row.args[0] == "replace" {
+        std::fs::write(&file, "original").unwrap();
+    }
+    let token = (row.args[1] != "-").then_some(row.args[1].as_str());
+    let got = (|| -> Result<String, Error> {
+        let editor = open_editor(row, editor_source(row)?.as_ref())?;
+        editor.write_to_path(&target)?;
+        Ok(format!("ok {}", page_count(&token_file(&target, token)?)?))
+    })()
+    .unwrap_or_else(|e| status(&Err::<(), _>(e)));
+    let left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|f| f.unwrap().file_name())
+        .filter(|name| name != "out.pdf")
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    ensure!(left.is_empty(), "left in the folder: {left:?}");
+    ensure!(got == row.exp_raw, "{got}");
+    Ok(())
+}
+
+/// The written bytes without the trailer's /ID array, which qpdf seeds with the current second,
+/// so two writes of one document differ in it once a second boundary passes between them.
+fn without_id(data: &[u8]) -> Vec<u8> {
+    let Some(id) = data.windows(5).rposition(|w| w == b"/ID [") else {
+        return data.to_vec();
+    };
+    let end = data[id..]
+        .iter()
+        .position(|&b| b == b']')
+        .map_or(data.len(), |j| id + j + 1);
+    [&data[..id], &data[end..]].concat()
+}
+
+/// `digest`: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array, written
+/// uncompressed (zlib builds deflate differently, W2) (4f.2)
+fn digest_row(row: &Row) -> Check {
+    let editor = open_editor(row, editor_source(row)?.as_ref())?;
+    editor.set_output_options(false, "disable", false)?;
+    let written = editor.to_bytes()?;
+    let h = without_id(written.bytes())
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    let pages = page_count(&Source::from_bytes(written.bytes(), None)?)?;
+    let got = format!("{pages} {h:016x}");
     ensure!(got == row.exp_raw, "{got}");
     Ok(())
 }
@@ -1650,6 +2150,11 @@ fn run_row(row: &Row) -> Check {
             ensure!(!page.is_renderable(), "is_renderable");
             expect_status(row, &page.render(row.argn(1)))?;
         }
+        "encoded_name" => {
+            // 4f.1: page, IMAGES row -> the resource name
+            let name = page(row, &d)?.encoded_image(row.argi(1) as usize)?.name();
+            ensure!(name == row.exp_raw, "got {name}");
+        }
         "encoded" if is_status_name(row.want()) => {
             let page = page(row, &d)?;
             let r = page
@@ -1857,6 +2362,28 @@ fn conformance_rows() {
             failures.push(format!("{} ({} {}): {why}", row.line, row.file, row.verb));
         }
     }
-    println!("{} rows, {} failures", rows.len(), failures.len());
+    println!(
+        "{} rows, {} failures; {} inputs Rust's types refuse",
+        rows.len(),
+        failures.len(),
+        INEXPRESSIBLE.load(Ordering::Relaxed)
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// `write_to_path` takes UTF-8 paths only (the C call does): a path that is not UTF-8 is
+/// `InvalidArgument` before anything is written (4f.3), as `Source::from_file`'s.
+#[cfg(unix)]
+#[test]
+fn write_to_path_refuses_a_path_that_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::env::temp_dir().join(format!("dpdf-not-utf8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join(std::ffi::OsStr::from_bytes(b"out-\xff.pdf"));
+    let editor = PdfEditor::new(EditorOptions::default()).unwrap();
+    let result = editor.write_to_path(&target);
+    let written = std::fs::read_dir(&dir).unwrap().count();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(result.map_err(|e| e.kind), Err(ErrorKind::InvalidArgument));
+    assert_eq!(written, 0, "nothing is written");
 }

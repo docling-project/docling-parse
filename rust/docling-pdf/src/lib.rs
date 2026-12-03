@@ -69,7 +69,12 @@ mod info;
 mod page;
 mod run;
 
-pub use editor::{AppendOptions, EditorOptions, OverlayOptions, PdfEditor, PdfEditorPage};
+pub use editor::{
+    AppendOptions, EditorOptions, EncryptionAlgorithm, FieldChanges, OutlineChanges, OutlineItem,
+    OverlayOptions, PageSize, PdfEditor, PdfEditorPage, Picture, PERMIT_ACCESSIBILITY, PERMIT_ALL,
+    PERMIT_ANNOTATE, PERMIT_ASSEMBLE, PERMIT_EXTRACT, PERMIT_FILL_FORMS, PERMIT_MODIFY,
+    PERMIT_PRINT, PERMIT_PRINT_HIGH_QUALITY,
+};
 pub use error::{Error, ErrorKind, Result};
 pub use info::{
     AttachmentTable, DestinationKind, DocumentInfo, Encryption, EncryptionMethod, InfoTable,
@@ -82,7 +87,7 @@ pub use page::{
 };
 pub use run::{
     Canceller, DecodeOptions, DocumentId, PageBoundary, PageRequest, PageResult, Parser,
-    ParserOptions, Run, Source,
+    ParserOptions, Password, Run, Source,
 };
 
 use docling_pdf_sys as sys;

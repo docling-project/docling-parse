@@ -16,8 +16,29 @@ pub struct Source(pub(crate) Handle<sys::dpdf_source_t>);
 unsafe impl Send for Source {}
 unsafe impl Sync for Source {}
 
+/// A password of a [`Source`] or of [`PdfEditor::encrypt`](crate::PdfEditor::encrypt) (spec §4,
+/// 4f.1): text, which an editor prepares for the document's security revision (SASLprep, then
+/// Latin-1, then the raw UTF-8, as today's Python), or bytes, used as given. A NUL byte in either
+/// is `InvalidArgument`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Password<'a> {
+    Text(&'a str),
+    Bytes(&'a [u8]),
+}
+
+impl Password<'_> {
+    /// The C kind and the bytes.
+    pub(crate) fn raw(&self) -> (i32, &[u8]) {
+        match self {
+            Password::Text(t) => (sys::DPDF_PASSWORD_TEXT, t.as_bytes()),
+            Password::Bytes(b) => (sys::DPDF_PASSWORD_BYTES, b),
+        }
+    }
+}
+
 impl Source {
-    /// Reads the file once, now. The password is passed to the PDF reader unchanged.
+    /// Reads the file once, now. The password is text: a parser passes it to the PDF reader
+    /// unchanged, an editor prepares it (spec §4).
     pub fn from_file(path: impl AsRef<Path>, password: Option<&str>) -> Result<Source> {
         require_abi()?;
         let path = c_path(path.as_ref())?;
@@ -36,6 +57,52 @@ impl Source {
         let pw = password.as_ref().map_or(ptr::null(), |p| p.as_ptr());
         Handle::create(|out, err| unsafe {
             sys::dpdf_source_from_bytes(data.as_ptr().cast(), data.len(), pw, out, err)
+        })
+        .map(Source)
+    }
+
+    /// As [`from_file`](Self::from_file), with a text or bytes password (4f.1).
+    pub fn from_file_with_password(
+        path: impl AsRef<Path>,
+        password: Password<'_>,
+    ) -> Result<Source> {
+        require_abi()?;
+        let path = c_path(path.as_ref())?;
+        let (kind, pw) = password.raw();
+        Handle::create(|out, err| {
+            // SAFETY: `path` and `pw` live across the call (an empty slice's pointer is never
+            // NULL); `out` and `err` are out-variables of `Handle::create`.
+            unsafe {
+                sys::dpdf_source_from_file_with_password(
+                    path.as_ptr(),
+                    kind,
+                    pw.as_ptr(),
+                    pw.len(),
+                    out,
+                    err,
+                )
+            }
+        })
+        .map(Source)
+    }
+
+    /// As [`from_bytes`](Self::from_bytes), with a text or bytes password (4f.1).
+    pub fn from_bytes_with_password(data: &[u8], password: Password<'_>) -> Result<Source> {
+        require_abi()?;
+        let (kind, pw) = password.raw();
+        Handle::create(|out, err| {
+            // SAFETY: `data` and `pw` live across the call; `out` and `err` are out-variables.
+            unsafe {
+                sys::dpdf_source_from_bytes_with_password(
+                    data.as_ptr().cast(),
+                    data.len(),
+                    kind,
+                    pw.as_ptr(),
+                    pw.len(),
+                    out,
+                    err,
+                )
+            }
         })
         .map(Source)
     }

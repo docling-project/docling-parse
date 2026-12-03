@@ -966,6 +966,23 @@ impl EncodedImage {
         self.info().bbox
     }
 
+    /// The resource name the page draws the image under (`"/Im1"`; Python's `PdfImage.name`,
+    /// 4f.1), a copy (bytes that are not UTF-8 read as U+FFFD).
+    pub fn name(&self) -> String {
+        let mut span = sys::dpdf_span_t {
+            data: std::ptr::null(),
+            length: 0,
+        };
+        // SAFETY: a live image and an out-variable; it cannot fail on them.
+        unsafe { sys::dpdf_encoded_image_name(self.0.as_ptr(), &mut span) };
+        if span.length == 0 {
+            return String::new();
+        }
+        // SAFETY: the span points at `length` bytes owned by the image, which `&self` retains.
+        let bytes = unsafe { slice::from_raw_parts(span.data.cast::<u8>(), span.length as usize) };
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
     /// The bytes, borrowed from the image; empty when no bytes could be made.
     ///
     /// ```compile_fail,E0716

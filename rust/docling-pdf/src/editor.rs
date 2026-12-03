@@ -2,10 +2,11 @@ use crate::error::{call, Error, ErrorKind, Result};
 use crate::handle::Handle;
 use crate::info::DocumentInfo;
 use crate::page::{Page, Rect};
-use crate::run::{DecodeOptions, DocumentId, PageRequest, Source};
-use crate::{c_string, require_abi};
+use crate::run::{DecodeOptions, DocumentId, PageRequest, Password, Source};
+use crate::{c_path, c_string, require_abi};
 use docling_pdf_sys as sys;
 use std::ffi::{c_char, CStr, CString};
+use std::path::Path;
 use std::ptr;
 
 /// [`PdfEditor::open`]'s options (spec §11).
@@ -80,6 +81,151 @@ impl Default for OverlayOptions {
     }
 }
 
+/// [`PdfEditor::encrypt`]'s algorithm (4f.1): the engine's five, by the security revision they
+/// write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum EncryptionAlgorithm {
+    /// R2
+    Rc4_40 = sys::DPDF_ENCRYPT_RC4_40,
+    /// R3
+    Rc4_128 = sys::DPDF_ENCRYPT_RC4_128,
+    /// R4
+    Aes128 = sys::DPDF_ENCRYPT_AES_128,
+    /// R5 (deprecated)
+    Aes256R5 = sys::DPDF_ENCRYPT_AES_256_R5,
+    /// R6, Python's default
+    Aes256 = sys::DPDF_ENCRYPT_AES_256,
+}
+
+// What the user password allows (b7): the bits of `/P` (ISO 32000-1 table 22), as
+// `DocumentInfo::encryption` reports them. Full-quality printing is `PERMIT_PRINT |
+// PERMIT_PRINT_HIGH_QUALITY`, low resolution `PERMIT_PRINT` alone.
+pub const PERMIT_PRINT: u32 = sys::DPDF_PERMIT_PRINT as u32;
+pub const PERMIT_MODIFY: u32 = sys::DPDF_PERMIT_MODIFY as u32;
+pub const PERMIT_EXTRACT: u32 = sys::DPDF_PERMIT_EXTRACT as u32;
+pub const PERMIT_ANNOTATE: u32 = sys::DPDF_PERMIT_ANNOTATE as u32;
+pub const PERMIT_FILL_FORMS: u32 = sys::DPDF_PERMIT_FILL_FORMS as u32;
+pub const PERMIT_ACCESSIBILITY: u32 = sys::DPDF_PERMIT_ACCESSIBILITY as u32;
+pub const PERMIT_ASSEMBLE: u32 = sys::DPDF_PERMIT_ASSEMBLE as u32;
+pub const PERMIT_PRINT_HIGH_QUALITY: u32 = sys::DPDF_PERMIT_PRINT_HIGH_QUALITY as u32;
+/// Every bit above, Python's default.
+pub const PERMIT_ALL: u32 = sys::DPDF_PERMIT_ALL as u32;
+
+/// A new bookmark ([`PdfEditor::add_outline_item`], 4f.2), Python's keyword arguments; `Default`
+/// is Python's defaults (no target, open).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutlineItem {
+    pub title: String,
+    /// 1-based; opened fitted, or at `left`/`top`/`zoom`. Not with `url`.
+    pub page_no: Option<i32>,
+    pub url: Option<String>,
+    /// A position needs `page_no`; a `None` one keeps the viewer's.
+    pub left: Option<f64>,
+    pub top: Option<f64>,
+    pub zoom: Option<f64>,
+    /// r, g, b in 0..=1; `None`: the viewer's.
+    pub color: Option<[f64; 3]>,
+    pub bold: bool,
+    pub italic: bool,
+    /// `false` shows its children folded.
+    pub is_open: bool,
+}
+
+impl Default for OutlineItem {
+    fn default() -> Self {
+        OutlineItem {
+            title: String::new(),
+            page_no: None,
+            url: None,
+            left: None,
+            top: None,
+            zoom: None,
+            color: None,
+            bold: false,
+            italic: false,
+            is_open: true,
+        }
+    }
+}
+
+/// [`PdfEditor::update_outline_item`]'s changes (4f.2): the outer `None` is "not given" (Python's
+/// default), `Some(None)` Python's `None`; only what is given changes. A page or url given
+/// replaces the target (both `Some(None)`: no target). `Default`: nothing given.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OutlineChanges {
+    pub title: Option<String>,
+    pub page_no: Option<Option<i32>>,
+    pub url: Option<Option<String>>,
+    pub left: Option<Option<f64>>,
+    pub top: Option<Option<f64>>,
+    pub zoom: Option<Option<f64>>,
+    pub color: Option<Option<[f64; 3]>>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub is_open: Option<bool>,
+}
+
+/// [`PdfEditor::update_form_field`]'s changes (4f.2): `None` is "not given"; `tooltip:
+/// Some(None)` removes the tooltip. `Default`: nothing given.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldChanges {
+    /// Renames the field's last name part.
+    pub new_name: Option<String>,
+    /// Moves or resizes a field with one widget.
+    pub rect: Option<Rect>,
+    pub read_only: Option<bool>,
+    pub required: Option<bool>,
+    pub tooltip: Option<Option<String>>,
+    /// Replaces a choice field's options.
+    pub options: Option<Vec<String>>,
+}
+
+/// A page size (4f.2): a name (`"a3"`, `"a4"`, `"a5"`, `"letter"`, `"legal"`, any case) or a
+/// width and height in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PageSize<'a> {
+    Name(&'a str),
+    Points(f64, f64),
+}
+
+/// An image prepared for a page ([`PdfEditor::add_images`], Python's `_pdf_images.Picture`; no
+/// decoding here), borrowing its samples (no copy). `Default`: an empty RGB picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picture<'a> {
+    pub width: i32,
+    pub height: i32,
+    /// `"gray"`, `"rgb"` or `"cmyk"`.
+    pub colorspace: &'a str,
+    /// A JPEG file (`is_jpeg`) or `width` x `height` x components samples.
+    pub data: &'a [u8],
+    pub is_jpeg: bool,
+    /// Samples stored inverted (Adobe CMYK JPEG).
+    pub invert: bool,
+    /// `width` x `height` opacity samples.
+    pub alpha: Option<&'a [u8]>,
+    /// x and y resolution; `None` (or not finite and positive): 72.
+    pub dpi: Option<[f64; 2]>,
+    /// The clockwise page rotation that shows it upright.
+    pub rotate: i32,
+}
+
+impl Default for Picture<'_> {
+    fn default() -> Self {
+        Picture {
+            width: 0,
+            height: 0,
+            colorspace: "rgb",
+            data: &[],
+            is_jpeg: false,
+            invert: false,
+            alpha: None,
+            dpi: None,
+            rotate: 0,
+        }
+    }
+}
+
 /// One fallible C call on a handle: `sys::$f(handle, args…, err)`.
 macro_rules! c_call {
     ($handle:expr, $f:ident($($arg:expr),* $(,)?)) => {
@@ -119,6 +265,41 @@ fn json(
     // SAFETY: the text `call` returned, released once, after the copy.
     unsafe { sys::dpdf_text_release(text) };
     Ok(copy)
+}
+
+/// A C string array's pointers (the strings stay owned by `items`).
+fn ptrs(items: &[CString]) -> Vec<*const c_char> {
+    items.iter().map(|s| s.as_ptr()).collect()
+}
+
+/// A `PageSize` as C's name or dimensions (`None` for the one not given).
+fn page_size_args(page_size: Option<PageSize<'_>>) -> Result<(Option<CString>, Option<[f64; 2]>)> {
+    Ok(match page_size {
+        None => (None, None),
+        Some(PageSize::Name(name)) => (Some(c_string(name)?), None),
+        Some(PageSize::Points(w, h)) => (None, Some([w, h])),
+    })
+}
+
+/// An optional value as an `_or_null` pointer into it.
+fn opt_ref<T>(v: &Option<T>) -> *const T {
+    v.as_ref().map_or(ptr::null(), |v| v)
+}
+
+/// The array of `count` views a call returned: each view's reference moves into a
+/// `PdfEditorPage`, then the array alone is released (count 0), as C++.
+///
+/// # Safety
+/// `views` and `count` come from a successful call that returns a views array the caller owns.
+unsafe fn take_views(
+    views: *mut *mut sys::dpdf_page_view_t,
+    count: usize,
+) -> Result<Vec<PdfEditorPage>> {
+    let pages = (0..count)
+        .map(|i| Handle::adopt(*views.add(i)).map(PdfEditorPage))
+        .collect();
+    sys::dpdf_page_views_release(views, 0);
+    pages
 }
 
 /// A page number that may be absent: `None` is C's 0, an explicit 0 is out of range (as Python).
@@ -299,7 +480,8 @@ impl PdfEditor {
         .map(DocumentInfo)
     }
 
-    /// The opened source while unmodified, else the written current state (shared, not copied).
+    /// The opened source while unmodified, else the written current state (shared, not copied;
+    /// with the output user password, 4f.1).
     pub fn source(&self) -> Result<Source> {
         Handle::create(|out, err| {
             // SAFETY: a live editor; out-variables.
@@ -308,9 +490,9 @@ impl PdfEditor {
         .map(Source)
     }
 
-    /// The current state written as one complete PDF (a rewrite; unencrypted until 4f), as the
-    /// [`Source`] that holds the bytes: [`Source::bytes`] borrows them (no copy), and it can be
-    /// loaded as it is.
+    /// The current state written as one complete PDF (a rewrite; encrypted as
+    /// [`encrypt`](Self::encrypt) set), as the [`Source`] that holds the bytes and the output user
+    /// password (4f.1): [`Source::bytes`] borrows them (no copy), and it can be loaded as it is.
     pub fn to_bytes(&self) -> Result<Source> {
         Handle::create(|out, err| {
             // SAFETY: a live editor; out-variables.
@@ -513,7 +695,8 @@ impl PdfEditor {
         )
     }
 
-    /// Copies pages of `source` (its own password) into this document; the source's load error
+    /// Copies pages of `source` (its own password; a text one prepared as on the open) into this
+    /// document; the source's load error
     /// as [`Parser::load`](crate::Parser::load)'s.
     pub fn append(&self, source: &Source, options: &AppendOptions) -> Result<()> {
         let before = absent(options.before_page_no)?;
@@ -830,14 +1013,8 @@ impl PdfEditor {
             self.ptr(),
             dpdf_editor_get_pages_showing_field(name.as_ptr(), &mut views, &mut count)
         )?;
-        // SAFETY: on success `views` is an array of `count` views the caller owns: each view's
-        // reference moves into a PdfEditorPage, then the array alone is released (count 0).
-        let pages = (0..count)
-            .map(|i| Handle::adopt(unsafe { *views.add(i) }).map(PdfEditorPage))
-            .collect();
-        // SAFETY: the array the call returned, released once; count 0 releases no view (each moved).
-        unsafe { sys::dpdf_page_views_release(views, 0) };
-        pages
+        // SAFETY: the views array of the successful call above.
+        unsafe { take_views(views, count) }
     }
 
     /// The page number of a view of this editor; a view of another editor is `InvalidArgument`.
@@ -845,5 +1022,475 @@ impl PdfEditor {
         let mut n = 0;
         c_call!(self.ptr(), dpdf_editor_get_page_no(page.ptr(), &mut n))?;
         Ok(n)
+    }
+
+    // ---- 4f: encryption, XMP text, a path, JSON dictionaries, typed specs, contents, images ----
+
+    /// Everything written from now on ([`to_bytes`](Self::to_bytes), [`source`](Self::source),
+    /// [`write_to_path`](Self::write_to_path)) is encrypted with `algorithm`. The user password
+    /// opens the document (empty: anyone may); the owner password (`None`: the user password)
+    /// grants everything; text is prepared for the algorithm (AES-256 SASLprep and UTF-8, earlier
+    /// ones Latin-1, else UTF-8), bytes are used as given. `permissions`: `PERMIT_*` bits, what the
+    /// user password allows (reported, not enforced). Python's defaults: owner `None`,
+    /// [`EncryptionAlgorithm::Aes256`], [`PERMIT_ALL`].
+    pub fn encrypt(
+        &self,
+        user_password: Password<'_>,
+        owner_password: Option<Password<'_>>,
+        algorithm: EncryptionAlgorithm,
+        permissions: u32,
+    ) -> Result<()> {
+        let (user_kind, user) = user_password.raw();
+        let (owner_kind, owner) =
+            owner_password
+                .as_ref()
+                .map_or((sys::DPDF_PASSWORD_TEXT, None), |p| {
+                    let (kind, bytes) = p.raw();
+                    (kind, Some(bytes))
+                });
+        c_call!(
+            self.ptr(),
+            dpdf_editor_encrypt(
+                user_kind,
+                user.as_ptr(),
+                user.len(),
+                owner_kind,
+                owner.map_or(ptr::null(), |o| o.as_ptr()),
+                owner.map_or(0, |o| o.len()),
+                algorithm as i32,
+                permissions
+            )
+        )
+    }
+
+    /// The output is written unencrypted again.
+    pub fn remove_encryption(&self) -> Result<()> {
+        c_call!(self.ptr(), dpdf_editor_remove_encryption())
+    }
+
+    /// [`to_bytes`](Self::to_bytes)'s document written to the file `path`, atomically (4f.3, spec
+    /// §11): links followed; a target that is not a regular file or has several hard links is
+    /// refused; the bytes go to a temporary sibling with the target's owner, mode and ACL, flushed,
+    /// then renamed over the target unless it changed meanwhile. A failure is `Write` and leaves
+    /// the target unchanged and no temporary file. An empty path, and a path that is not UTF-8
+    /// (the C call takes UTF-8), are `InvalidArgument`.
+    pub fn write_to_path(&self, path: impl AsRef<Path>) -> Result<()> {
+        let path = c_path(path.as_ref())?;
+        c_call!(self.ptr(), dpdf_editor_write_to_path(path.as_ptr()))
+    }
+
+    /// The XMP packet as text (4f.1, Python's `str` form): a leading U+FEFF is dropped and the
+    /// text is written in the encoding its XML declaration names (UTF-8 without one; UTF-16 and
+    /// UTF-32 with a little-endian BOM). `InvalidArgument`: another declared encoding, a
+    /// character the encoding cannot hold.
+    pub fn set_xmp_metadata_text(&self, text: &str) -> Result<()> {
+        c_call!(
+            self.ptr(),
+            dpdf_editor_set_xmp_metadata_text(text.as_ptr().cast(), text.len())
+        )
+    }
+
+    /// `/ViewerPreferences` from a JSON object keyed by PDF name (L111,
+    /// `docs/api/schemas/pdf-dictionary.v1.schema.json`); `None` removes it. Text that is not
+    /// such an object is `InvalidArgument`, before any change.
+    pub fn set_viewer_preferences(&self, json: Option<&str>) -> Result<()> {
+        let json = c_opt(json)?;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_set_viewer_preferences(opt_ptr(&json))
+        )
+    }
+
+    /// Adds the annotation, a JSON object as for
+    /// [`set_viewer_preferences`](Self::set_viewer_preferences) (`"/Subtype"` and `"/Rect"`
+    /// required: `InvalidEdit` without), to page `page_no`; returns the created annotation as JSON
+    /// text, in the shape of [`PdfEditorPage::annotations`] (F5).
+    pub fn add_annotation(&self, page_no: i32, json: &str) -> Result<String> {
+        let json_text = c_string(json)?;
+        self::json(|created, err| {
+            // SAFETY: a live editor; `json_text` lives across the call; out-variables of `json`.
+            unsafe {
+                sys::dpdf_editor_add_annotation(
+                    self.ptr(),
+                    page_no,
+                    json_text.as_ptr(),
+                    created,
+                    err,
+                )
+            }
+        })
+    }
+
+    /// A new bookmark, the last child of `parent` (`None`: the top level); returns its id (the
+    /// [`OutlineTable`](crate::OutlineTable)'s `object`). A page and a url together, a position
+    /// without a page, or a color outside 0..=1 is `InvalidArgument`.
+    pub fn add_outline_item(&self, item: &OutlineItem, parent: Option<i32>) -> Result<i32> {
+        let title = c_string(&item.title)?;
+        let url = c_opt(item.url.as_deref())?;
+        let c = sys::dpdf_outline_item_t {
+            fields: (sys::DPDF_OUTLINE_TITLE
+                | sys::DPDF_OUTLINE_PAGE
+                | sys::DPDF_OUTLINE_URL
+                | sys::DPDF_OUTLINE_LEFT
+                | sys::DPDF_OUTLINE_TOP
+                | sys::DPDF_OUTLINE_ZOOM
+                | sys::DPDF_OUTLINE_COLOR
+                | sys::DPDF_OUTLINE_BOLD
+                | sys::DPDF_OUTLINE_ITALIC
+                | sys::DPDF_OUTLINE_OPEN) as u32,
+            title: title.as_ptr(),
+            page_no: absent(item.page_no)?,
+            url_or_null: opt_ptr(&url),
+            left_or_null: opt_ref(&item.left),
+            top_or_null: opt_ref(&item.top),
+            zoom_or_null: opt_ref(&item.zoom),
+            color_or_null: item.color.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            bold: item.bold,
+            italic: item.italic,
+            is_open: item.is_open,
+        };
+        let mut id = 0;
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_outline_item(&c, parent.unwrap_or(0), &mut id)
+        )?;
+        Ok(id)
+    }
+
+    /// Changes the members of bookmark `item_id` that `changes` gives.
+    pub fn update_outline_item(&self, item_id: i32, changes: &OutlineChanges) -> Result<()> {
+        let mut fields = 0;
+        let mut mark = |given: bool, bit: i32| {
+            if given {
+                fields |= bit as u32;
+            }
+        };
+        mark(changes.title.is_some(), sys::DPDF_OUTLINE_TITLE);
+        mark(changes.page_no.is_some(), sys::DPDF_OUTLINE_PAGE);
+        mark(changes.url.is_some(), sys::DPDF_OUTLINE_URL);
+        mark(changes.left.is_some(), sys::DPDF_OUTLINE_LEFT);
+        mark(changes.top.is_some(), sys::DPDF_OUTLINE_TOP);
+        mark(changes.zoom.is_some(), sys::DPDF_OUTLINE_ZOOM);
+        mark(changes.color.is_some(), sys::DPDF_OUTLINE_COLOR);
+        mark(changes.bold.is_some(), sys::DPDF_OUTLINE_BOLD);
+        mark(changes.italic.is_some(), sys::DPDF_OUTLINE_ITALIC);
+        mark(changes.is_open.is_some(), sys::DPDF_OUTLINE_OPEN);
+        let title = c_opt(changes.title.as_deref())?;
+        let url = c_opt(changes.url.clone().flatten().as_deref())?;
+        let (left, top, zoom) = (
+            changes.left.flatten(),
+            changes.top.flatten(),
+            changes.zoom.flatten(),
+        );
+        let color = changes.color.flatten();
+        let c = sys::dpdf_outline_item_t {
+            fields,
+            title: opt_ptr(&title),
+            page_no: absent(changes.page_no.flatten())?,
+            url_or_null: opt_ptr(&url),
+            left_or_null: opt_ref(&left),
+            top_or_null: opt_ref(&top),
+            zoom_or_null: opt_ref(&zoom),
+            color_or_null: color.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            bold: changes.bold.unwrap_or(false),
+            italic: changes.italic.unwrap_or(false),
+            is_open: changes.is_open.unwrap_or(true),
+        };
+        c_call!(self.ptr(), dpdf_editor_update_outline_item(item_id, &c))
+    }
+
+    /// A new text field `name` (new in the form, no period) over `rect` on `page_no`, showing
+    /// `value` in Helvetica at `font_size`. Python's defaults: `value` `None`, `multiline` false,
+    /// `font_size` 12, `read_only` and `required` false, `tooltip` `None`. What the form refuses
+    /// (a used name) is `InvalidEdit`.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
+    pub fn add_text_field(
+        &self,
+        page_no: i32,
+        name: &str,
+        rect: Rect,
+        value: Option<&str>,
+        multiline: bool,
+        font_size: f64,
+        read_only: bool,
+        required: bool,
+        tooltip: Option<&str>,
+    ) -> Result<()> {
+        let name = c_string(name)?;
+        let (value, tooltip) = (c_opt(value)?, c_opt(tooltip)?);
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_text_field(
+                page_no,
+                name.as_ptr(),
+                r.as_ptr(),
+                opt_ptr(&value),
+                multiline,
+                font_size,
+                read_only,
+                required,
+                opt_ptr(&tooltip)
+            )
+        )
+    }
+
+    /// A new checkbox (its on state `"/Yes"`). Python's defaults: `checked`, `read_only`,
+    /// `required` false, `tooltip` `None`.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
+    pub fn add_checkbox(
+        &self,
+        page_no: i32,
+        name: &str,
+        rect: Rect,
+        checked: bool,
+        read_only: bool,
+        required: bool,
+        tooltip: Option<&str>,
+    ) -> Result<()> {
+        let (name, tooltip) = (c_string(name)?, c_opt(tooltip)?);
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_checkbox(
+                page_no,
+                name.as_ptr(),
+                r.as_ptr(),
+                checked,
+                read_only,
+                required,
+                opt_ptr(&tooltip)
+            )
+        )
+    }
+
+    /// A new choice field listing `options`; `value` must be one of them unless `editable`.
+    /// Python's defaults: `value` `None`, `editable` false, `font_size` 12, `read_only`,
+    /// `required` false, `tooltip` `None`.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
+    pub fn add_choice_field(
+        &self,
+        page_no: i32,
+        name: &str,
+        rect: Rect,
+        options: &[&str],
+        value: Option<&str>,
+        editable: bool,
+        font_size: f64,
+        read_only: bool,
+        required: bool,
+        tooltip: Option<&str>,
+    ) -> Result<()> {
+        let name = c_string(name)?;
+        let options = c_strings(options)?;
+        let option_ptrs = ptrs(&options);
+        let (value, tooltip) = (c_opt(value)?, c_opt(tooltip)?);
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_choice_field(
+                page_no,
+                name.as_ptr(),
+                r.as_ptr(),
+                option_ptrs.as_ptr(),
+                option_ptrs.len(),
+                opt_ptr(&value),
+                editable,
+                font_size,
+                read_only,
+                required,
+                opt_ptr(&tooltip)
+            )
+        )
+    }
+
+    /// A new radio group: one button per `(state, rect)`, in order (states distinct, else
+    /// `InvalidArgument`), `selected` on. Python's defaults: `selected` `None`, `read_only`,
+    /// `required` false, `tooltip` `None`.
+    #[allow(clippy::too_many_arguments)] // Python's parameters
+    pub fn add_radio_group(
+        &self,
+        page_no: i32,
+        name: &str,
+        buttons: &[(&str, Rect)],
+        selected: Option<&str>,
+        read_only: bool,
+        required: bool,
+        tooltip: Option<&str>,
+    ) -> Result<()> {
+        let name = c_string(name)?;
+        let states = c_strings(&buttons.iter().map(|(s, _)| *s).collect::<Vec<_>>())?;
+        let state_ptrs = ptrs(&states);
+        let rects: Vec<f64> = buttons
+            .iter()
+            .flat_map(|(_, r)| [r.x0, r.y0, r.x1, r.y1])
+            .collect();
+        let (selected, tooltip) = (c_opt(selected)?, c_opt(tooltip)?);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_radio_group(
+                page_no,
+                name.as_ptr(),
+                state_ptrs.as_ptr(),
+                rects.as_ptr(),
+                state_ptrs.len(),
+                opt_ptr(&selected),
+                read_only,
+                required,
+                opt_ptr(&tooltip)
+            )
+        )
+    }
+
+    /// A new, empty signature field. Python's defaults: `required` false, `tooltip` `None`.
+    pub fn add_signature_field(
+        &self,
+        page_no: i32,
+        name: &str,
+        rect: Rect,
+        required: bool,
+        tooltip: Option<&str>,
+    ) -> Result<()> {
+        let (name, tooltip) = (c_string(name)?, c_opt(tooltip)?);
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_signature_field(
+                page_no,
+                name.as_ptr(),
+                r.as_ptr(),
+                required,
+                opt_ptr(&tooltip)
+            )
+        )
+    }
+
+    /// Changes the members of form field `name` that `changes` gives.
+    pub fn update_form_field(&self, name: &str, changes: &FieldChanges) -> Result<()> {
+        let name = c_string(name)?;
+        let new_name = c_opt(changes.new_name.as_deref())?;
+        let tooltip = c_opt(changes.tooltip.clone().flatten().as_deref())?;
+        let options = changes
+            .options
+            .as_ref()
+            .map(|o| o.iter().map(|s| c_string(s)).collect::<Result<Vec<_>>>())
+            .transpose()?;
+        let option_ptrs = options.as_deref().map(ptrs).unwrap_or_default();
+        let mut c = sys::dpdf_field_changes_t {
+            fields: 0,
+            new_name: opt_ptr(&new_name),
+            rect: [0.0; 4],
+            read_only: changes.read_only.unwrap_or(false),
+            required: changes.required.unwrap_or(false),
+            tooltip_or_null: opt_ptr(&tooltip),
+            options: option_ptrs.as_ptr(),
+            option_count: option_ptrs.len(),
+        };
+        let mut mark = |given: bool, bit: i32| {
+            if given {
+                c.fields |= bit as u32;
+            }
+        };
+        mark(changes.new_name.is_some(), sys::DPDF_FIELD_NAME);
+        mark(changes.rect.is_some(), sys::DPDF_FIELD_RECT);
+        mark(changes.read_only.is_some(), sys::DPDF_FIELD_READ_ONLY);
+        mark(changes.required.is_some(), sys::DPDF_FIELD_REQUIRED);
+        mark(changes.tooltip.is_some(), sys::DPDF_FIELD_TOOLTIP);
+        mark(changes.options.is_some(), sys::DPDF_FIELD_OPTIONS);
+        if let Some(r) = changes.rect {
+            c.rect = [r.x0, r.y0, r.x1, r.y1];
+        }
+        c_call!(self.ptr(), dpdf_editor_update_form_field(name.as_ptr(), &c))
+    }
+
+    /// The outline as linked contents pages before `before_page_no` (4f.2, b11): every bookmark
+    /// (deeper than `max_depth` left out; `None`: none) a line indented by its depth, with its
+    /// page's label; `title` above, in a standard `font` at `size`. The pages take `page_size`,
+    /// else that of the page they precede, else A4. No outline: no pages. Returns views of the new
+    /// pages. Python's defaults: `before_page_no` 1, `title` `"Contents"`, `font`
+    /// `"Helvetica"`, `size` 11, `max_depth` and `page_size` `None`.
+    pub fn add_table_of_contents(
+        &self,
+        before_page_no: i32,
+        title: &str,
+        font: &str,
+        size: f64,
+        max_depth: Option<i32>,
+        page_size: Option<PageSize<'_>>,
+    ) -> Result<Vec<PdfEditorPage>> {
+        let (title, font) = (c_string(title)?, c_string(font)?);
+        let (name, dimensions) = page_size_args(page_size)?;
+        let (mut views, mut count) = (ptr::null_mut(), 0);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_table_of_contents(
+                before_page_no,
+                title.as_ptr(),
+                font.as_ptr(),
+                size,
+                opt_ref(&max_depth),
+                opt_ptr(&name),
+                dimensions.as_ref().map_or(ptr::null(), |d| d.as_ptr()),
+                &mut views,
+                &mut count
+            )
+        )?;
+        // SAFETY: the views array of the successful call above.
+        unsafe { take_views(views, count) }
+    }
+
+    /// One page per picture before `before_page_no` (`None`: after the last page), in one edit
+    /// (all or none) (4f.2, b12). Without a page size a page is its image at `dpi` (else the
+    /// picture's, else 72) plus `margin` on every side; with one the image is centred and scaled
+    /// to fill the page inside the margin. Returns views of the new pages. Python's defaults:
+    /// `margin` 0, `dpi` `None`. What the engine refuses in a picture is `InvalidEdit`.
+    pub fn add_images(
+        &self,
+        pictures: &[Picture<'_>],
+        before_page_no: Option<i32>,
+        page_size: Option<PageSize<'_>>,
+        margin: f64,
+        dpi: Option<f64>,
+    ) -> Result<Vec<PdfEditorPage>> {
+        let before = absent(before_page_no)?;
+        let (name, dimensions) = page_size_args(page_size)?;
+        let colorspaces = pictures
+            .iter()
+            .map(|p| c_string(p.colorspace))
+            .collect::<Result<Vec<_>>>()?;
+        let c: Vec<sys::dpdf_picture_t> = pictures
+            .iter()
+            .zip(&colorspaces)
+            .map(|(p, colorspace)| sys::dpdf_picture_t {
+                width: p.width,
+                height: p.height,
+                colorspace: colorspace.as_ptr(),
+                data: p.data.as_ptr(),
+                data_size: p.data.len(),
+                is_jpeg: p.is_jpeg,
+                invert: p.invert,
+                alpha_or_null: p.alpha.map_or(ptr::null(), <[u8]>::as_ptr),
+                alpha_size: p.alpha.map_or(0, <[u8]>::len),
+                dpi_or_null: p.dpi.as_ref().map_or(ptr::null(), |d| d.as_ptr()),
+                rotate: p.rotate,
+            })
+            .collect();
+        let (mut views, mut count) = (ptr::null_mut(), 0);
+        c_call!(
+            self.ptr(),
+            dpdf_editor_add_images(
+                c.as_ptr(),
+                c.len(),
+                before,
+                opt_ptr(&name),
+                dimensions.as_ref().map_or(ptr::null(), |d| d.as_ptr()),
+                margin,
+                opt_ref(&dpi),
+                &mut views,
+                &mut count
+            )
+        )?;
+        // SAFETY: the views array of the successful call above.
+        unsafe { take_views(views, count) }
     }
 }
