@@ -2230,11 +2230,13 @@ static int editor_row(const row_t* r)
             }
         }
     } else if (strcmp(v, "digest") == 0) {
-        /* 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array (random per write) */
+        /* 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array (random per write);
+           written uncompressed and without object streams, as the zlib build's deflate output differs (W2) */
         const uint8_t* data = NULL;
         size_t size = 0, i, id = 0, id_end = 0;
         int32_t pages = -1;
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            ok(r, dpdf_editor_set_output_options(editor, false, "disable", false, &err), &err, "set_output_options") &&
             ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
             ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes") &&
             ok(r, dpdf_page_count(out, &pages, &err), &err, "page_count")) {

@@ -1305,7 +1305,8 @@ namespace
       }
     else if(v == "digest") // 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array
       {
-        const auto editor = open_editor(r, source_of(r));
+        auto editor = open_editor(r, source_of(r));
+        editor.set_output_options(false, "disable", false); // uncompressed: zlib builds deflate differently (W2)
         const auto written = editor.to_bytes();
         const auto data = bytes_of(written);
         const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());

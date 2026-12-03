@@ -1150,7 +1150,8 @@ are checked (F6). Both insert before `before_page_no` (C: 0 after the last page)
 or a width and height, not both. Images are prepared by the caller (no decoding in C, no JPX; Python keeps Pillow
 until 4f.6): one page per picture, all in one edit. Rows: `editor4f.tsv` pins each result to today's `PdfEditor` by
 the page count and an FNV-1a 64 digest of `to_bytes` without the trailer's `/ID` (the `digest` verb), so every line,
-position, label, link and image placement is Python's.
+position, label, link and image placement is Python's. The verb writes with `set_output_options(false, "disable",
+false)`: deflated streams differ between zlib builds (Apple's zlib, zlib-ng on Windows), uncompressed ones do not.
 
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust | Parameters | Errors |
 |---|---|---|---|---|
