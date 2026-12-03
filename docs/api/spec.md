@@ -1240,4 +1240,4 @@ Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
 link destinations and page-label ranges (4e). The editor (§11):
-a view's `images` (L103 (4), no sub-step yet), the write to a path and the reopen (4f.3).
+a view's `images` (L117 (4): 4f.6), the write to a path and the reopen (4f.3).
