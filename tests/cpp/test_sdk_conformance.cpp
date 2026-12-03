@@ -454,6 +454,21 @@ namespace
     const auto c = list(token);
     return {number(c.at(0)), number(c.at(1)), number(c.at(2))};
   }
+  // A picture token, as c_consumer.c picture_token: w/h/colorspace/fill/jpeg/invert/alpha/dpix/dpiy/rotate.
+  dp::Picture picture(const std::string& token)
+  {
+    const auto f = list(token);
+    dp::Picture p;
+    p.width = int(number(f.at(0))), p.height = int(number(f.at(1))), p.colorspace = f.at(2);
+    const std::size_t components = p.colorspace == "gray" ? 1 : p.colorspace == "cmyk" ? 4 : 3;
+    const std::size_t pixels = std::size_t(std::max(p.width, 0)) * std::size_t(std::max(p.height, 0));
+    p.is_jpeg = f.at(4) == "1", p.invert = f.at(5) == "1";
+    p.data.assign(p.is_jpeg ? 16 : pixels * components, std::uint8_t(number(f.at(3))));
+    if(f.at(6) != "-") { p.alpha.assign(pixels, std::uint8_t(number(f[6]))); }
+    if(f.at(7) != "-") { p.dpi = std::array<double, 2>{number(f[7]), number(f.at(8))}; }
+    p.rotate = int(number(f.at(9)));
+    return p;
+  }
   dp::Rect rect_at(const std::vector<double>& a, std::size_t i) { return {a.at(i), a.at(i + 1), a.at(i + 2), a.at(i + 3)}; }
   bool flag_at(const std::vector<double>& a, std::size_t i) { return i < a.size() and a[i] != 0; }
 
@@ -650,6 +665,33 @@ namespace
         ed.add_radio_group(p, *text(2), buttons, text(5), flag_at(a, 6), flag_at(a, 7), text(8));
       }
     else if(op == "add_signature_field") { ed.add_signature_field(p, *text(2), rect_at(a, 3), flag_at(a, 7), text(8)); }
+    else if(op == "add_table_of_contents" or op == "add_images") // 4f.2 (c), as c_consumer.c
+      {
+        const bool toc = op == "add_table_of_contents";
+        const std::size_t size_at = toc ? 6 : 2;
+        std::optional<dp::PageSize> page_size;
+        if(given(e, size_at))
+          {
+            const auto parts = list(e[size_at]);
+            if(parts.size() == 2) { page_size = std::array<double, 2>{number(parts[0]), number(parts[1])}; }
+            else { page_size = e[size_at]; }
+          }
+        std::vector<dp::PdfEditorPage> pages;
+        if(toc)
+          {
+            pages = ed.add_table_of_contents(given(e, 1) ? p : 1, text(2).value_or("Contents"), text(3).value_or("Helvetica"),
+                                             given(e, 4) ? a[4] : 11, given(e, 5) ? std::optional<int>(int(a[5])) : std::nullopt,
+                                             page_size);
+          }
+        else
+          {
+            std::vector<dp::Picture> pictures;
+            for(std::size_t i = 5; i < e.size(); ++i) { pictures.push_back(picture(e[i])); }
+            pages = ed.add_images(pictures, given(e, 1) ? std::optional<int>(p) : std::nullopt, page_size,
+                                  given(e, 3) ? a[3] : 0, given(e, 4) ? std::optional<double>(a[4]) : std::nullopt);
+          }
+        return pages.empty() ? 0 : pages.front().page_no();
+      }
     else if(op == "update_form_field")
       {
         dp::FieldChanges c;
@@ -1232,6 +1274,24 @@ namespace
           {
             got = category_name(e.category());
           }
+        expect(r, got == r.exp_raw, got);
+      }
+    else if(v == "digest") // 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array
+      {
+        const auto editor = open_editor(r, source_of(r));
+        const auto written = editor.to_bytes();
+        const auto data = bytes_of(written);
+        const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+        const auto id = text.rfind("/ID [");
+        const auto id_end = id == std::string_view::npos ? id : text.find(']', id);
+        std::uint64_t h = 0xcbf29ce484222325ULL;
+        for(std::size_t i = 0; i < text.size(); ++i)
+          {
+            if(id == std::string_view::npos or i < id or i > id_end) { h = (h ^ std::uint8_t(text[i])) * 0x100000001b3ULL; }
+          }
+        char hex[17];
+        std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
+        const std::string got = std::to_string(dp::page_count(dp::Source::from_bytes(std::as_bytes(data)))) + " " + hex;
         expect(r, got == r.exp_raw, got);
       }
     else if(v == "raw")

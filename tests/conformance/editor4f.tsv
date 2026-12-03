@@ -266,3 +266,61 @@ editor.pdf	edit	update_form_field name - - - - - a	invalid_edit 0 unchanged	-
 editor.pdf	edit	update_form_field nosuch - - - 1	invalid_edit 0 unchanged	-
 editor.pdf	edit	update_form_field agree name	invalid_edit 0 unchanged	-
 editor.pdf	edit	read_only=1 add_signature_field 1 sig 20 140 120 160	invalid_edit 0 unchanged	-
+# 4f.2 (c) contents pages (b11): add_table_of_contents before title font size max_depth page_size ("-": Python's
+# default; the edit's result is the first new page's number). The layout is a line-for-line port of
+# _add_table_of_contents: each digest (the page count and FNV-1a 64 of to_bytes without the
+# trailer's /ID, which is random per write) is the one today's
+# PdfEditor.add_table_of_contents gives on the same file with the same arguments, so every line, position, label
+# and link matches it.
+docinfo.pdf	edit	add_table_of_contents	ok 1 1	-
+docinfo.pdf	digest	do=add_table_of_contents	3 8132fcc797707d56	-
+docinfo.pdf	digest	do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER	3 5597fbafb4ffef23	-
+docinfo.pdf	edit	add_table_of_contents 3 Inhalt_€✓ Courier 14 0 LETTER	ok 1 3	-
+docinfo.pdf	digest	do=add_table_of_contents:-:-:-:100	6 70e25d7a87467d3b	-
+docinfo.pdf	digest	do=add_table_of_contents:2:-:-:-:-:300/400	3 3915885f0942de60	-
+docinfo.pdf	digest	do=add_table_of_contents:-:Ä€😀x	3 c4396bcb45d268d1	-
+slice.pdf	digest	do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30	3 f1f70df92d8005b8	-
+slice.pdf	digest	do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20	3 87b85b5ea19de66a	-
+-	digest	do=add_outline_item:Head do=add_table_of_contents	1 ea7665fc168557df	-
+# L114: destinations.pdf's integer targets get their page's label and link (one line per page at this size)
+destinations.pdf	digest	do=add_table_of_contents	6 aff27d2865e66601	-
+destinations.pdf	edit	add_table_of_contents	ok 1 1	-
+# no outline (or none left by max_depth): no pages, before the size and page size are checked (F6, as Python)
+slice.pdf	edit	add_table_of_contents - - - -1	ok 0 0	-
+slice.pdf	edit	add_table_of_contents - - - - - b5	ok 0 0	-
+docinfo.pdf	edit	add_table_of_contents - - - - -1	ok 0 0	-
+# refused, nothing changed: the size, an unknown page size name, a size not positive, the position; an unknown
+# font is the engine's (PdfEditError); read_only
+docinfo.pdf	edit	add_table_of_contents - - - 0	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - - nan	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - - - - b5	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - - - - 0/10	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents 4	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - Nope	invalid_edit 0 unchanged	-
+docinfo.pdf	edit	read_only=1 add_table_of_contents	invalid_edit 0 unchanged	-
+# 4f.2 (c) images (b12): add_images before page_size margin dpi picture ..., a picture w/h/colorspace/fill/jpeg/
+# invert/alpha/dpix/dpiy/rotate (each sample one repeated byte; a "JPEG" 16 such bytes, stored as they are). The
+# layout is a port of _pdf_images.layout; each digest is today's PdfEditor.add_image on the same Picture values.
+slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/0	ok 1 3	-
+slice.pdf	digest	do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0	3 22b1a61cdeab492e	-
+slice.pdf	digest	do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0	3 1cec2b6e6e8d379f	-
+slice.pdf	digest	do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0	3 ea6e51d18d0f1fe2	-
+slice.pdf	digest	do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0	3 4c5a8b3645f975bb	-
+slice.pdf	digest	do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90	3 d8fe827ae216ebbf	-
+slice.pdf	digest	do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270	3 89e28651fdbd73f1	-
+slice.pdf	digest	do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180	4 c3ad925be67e963a	-
+slice.pdf	edit	add_images 2 - - - 4/2/rgb/200/0/0/-/-/-/0 3/3/gray/1/1/0/-/-/-/180	ok 1 2	-
+-	digest	do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0	1 a9ab5a5c5340ccac	-
+# no pictures: no pages, before the margin is checked (as Python); the page size is checked first
+slice.pdf	edit	add_images - - -1	ok 0 0	-
+slice.pdf	edit	add_images - b5	invalid_argument 0 unchanged	-
+# refused, nothing changed (all frames or none): margin, dpi, no room, the position (INVALID_ARGUMENT); a
+# colorspace, a rotation the engine refuses, also in the second picture (INVALID_EDIT); read_only
+slice.pdf	edit	add_images - - -1 - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images - - - 0 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images - 20/20 10 - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images 4 - - - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/lab/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/45	invalid_edit 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/0 4/2/lab/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
+slice.pdf	edit	read_only=1 add_images - - - - 4/2/rgb/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-

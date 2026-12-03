@@ -3763,3 +3763,252 @@ DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const 
 }
 
 } // extern "C"
+
+// ---- editor: contents pages and images (4f.2 (c); b11, b12) ----
+
+namespace
+{
+  // _pdf_images.PAGE_SIZES and page_size_of: a name (any case) or (width, height); neither: none.
+  std::optional<std::pair<double, double>> page_size_arg(const char* name, const double* size)
+  {
+    if(name != nullptr and size != nullptr) { fail(DPDF_ERR_INVALID_ARGUMENT, "give a page size name or a size, not both"); }
+    if(name != nullptr)
+      {
+        static const std::map<std::string, std::pair<double, double>> sizes = {
+          {"a3", {841.89, 1190.55}}, {"a4", {595.28, 841.89}}, {"a5", {419.53, 595.28}},
+          {"letter", {612.0, 792.0}}, {"legal", {612.0, 1008.0}}};
+        std::string lower = name;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const auto it = sizes.find(lower);
+        if(it == sizes.end())
+          {
+            fail(DPDF_ERR_INVALID_ARGUMENT, std::string("unknown page size '") + name
+                 + "': expected one of a3, a4, a5, legal, letter");
+          }
+        return it->second;
+      }
+    if(size == nullptr) { return std::nullopt; }
+    if(not (size[0] > 0 and size[1] > 0 and std::isfinite(size[0]) and std::isfinite(size[1])))
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "a page size has a finite positive width and height");
+      }
+    return std::pair{size[0], size[1]};
+  }
+
+  // _win_ansi: the code points, each one WinAnsiEncoding (cp1252) cannot hold as "?" (an invalid UTF-8 sequence too)
+  std::u32string win_ansi(std::string_view text)
+  {
+    static const std::set<char32_t> high = {0x152,  0x153,  0x160,  0x161,  0x178,  0x17d,  0x17e,
+                                            0x192,  0x2c6,  0x2dc,  0x2013, 0x2014, 0x2018, 0x2019,
+                                            0x201a, 0x201c, 0x201d, 0x201e, 0x2020, 0x2021, 0x2022,
+                                            0x2026, 0x2030, 0x2039, 0x203a, 0x20ac, 0x2122};
+    std::u32string result;
+    const auto* data = reinterpret_cast<const utf8proc_uint8_t*>(text.data());
+    for(std::size_t at = 0; at < text.size();)
+      {
+        utf8proc_int32_t c = 0;
+        const auto n = utf8proc_iterate(data + at, static_cast<utf8proc_ssize_t>(text.size() - at), &c);
+        const bool shown = n > 0 and (c < 0x80 or (c >= 0xA0 and c <= 0xFF) or high.count(static_cast<char32_t>(c)));
+        result.push_back(shown ? static_cast<char32_t>(c) : U'?');
+        at += n > 0 ? static_cast<std::size_t>(n) : 1;
+      }
+    return result;
+  }
+
+  // _outline_entries: (depth, title, 0-based page or none), depth first
+  void outline_entries(const nlohmann::json& items, int depth,
+                       std::vector<std::tuple<int, std::string, std::optional<int>>>& out)
+  {
+    for(const auto& item : items)
+      {
+        std::optional<int> page;
+        if(item["page"].is_number_integer()) { page = item["page"].get<int>(); }
+        out.emplace_back(depth, item["title"].get<std::string>(), page);
+        outline_entries(item["children"], depth + 1, out);
+      }
+  }
+
+  // Python's float a // b (CPython's float_floor_div: through fmod, so 1 // 0.1 is 9, not floor(1 / 0.1))
+  double python_floordiv(double a, double b)
+  {
+    double mod = std::fmod(a, b);
+    double div = (a - mod) / b;
+    if(mod != 0 and ((b < 0) != (mod < 0))) { div -= 1.0; }
+    if(div == 0) { return std::copysign(0.0, a / b); }
+    double floordiv = std::floor(div);
+    if(div - floordiv > 0.5) { floordiv += 1.0; }
+    return floordiv;
+  }
+
+  std::string bytes_of(const uint8_t* data, size_t size)
+  {
+    return data == nullptr ? std::string() : std::string(reinterpret_cast<const char*>(data), size);
+  }
+
+  // int(value) of a float, clamped so the cast is defined
+  long long python_int(double value) { return static_cast<long long>(std::clamp(std::trunc(value), -1e18, 1e18)); }
+
+  // The views of `n` new pages from the first one the engine returned.
+  void new_views(dpdf_editor_t* editor, docling::docling_editor::page_handle first, size_t n,
+                 dpdf_page_view_t*** views, size_t* count)
+  {
+    if(n == 0) { return; }
+    auto list = std::make_unique<dpdf_page_view_t*[]>(n);
+    for(size_t i = 0; i < n; ++i) { list[i] = new dpdf_page_view(editor, first.first + static_cast<int>(i), first.second); }
+    *count = n;
+    *views = list.release();
+  }
+}
+
+extern "C" {
+
+DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, int32_t before_page_no,
+                                                       const char* title, const char* font, double size,
+                                                       const int32_t* max_depth_or_null,
+                                                       const char* page_size_name_or_null,
+                                                       const double* page_size_or_null, dpdf_page_view_t*** views,
+                                                       size_t* count, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(views, "views");
+    require_out(count, "count");
+    *views = nullptr;
+    *count = 0;
+    auto& ed = editable(editor);
+    const int index = before_page_no == 0 ? -1 : page_index(ed, before_page_no, "before_page_no", true);
+    const std::string heading = text_arg(title, "title"), font_name = text_arg(font, "font");
+    // Python's _add_table_of_contents, line for line
+    const auto [pages_now, generation] = editor_call([&] { return ed.engine.page_list_state(); }, true);
+    std::vector<std::tuple<int, std::string, std::optional<int>>> all, entries;
+    outline_entries(editor_call([&] { return ed.engine.outline_tree(); }, true), 0, all);
+    for(auto& entry : all)
+      {
+        if(max_depth_or_null == nullptr or std::get<0>(entry) <= *max_depth_or_null) { entries.push_back(std::move(entry)); }
+      }
+    if(entries.empty()) { return DPDF_OK; } // F6: before the size is checked
+
+    if(not (size > 0 and std::isfinite(size))) { fail(DPDF_ERR_INVALID_ARGUMENT, "the font size must be finite and positive"); }
+    const int position = index < 0 ? pages_now : index;
+    const auto size_given = page_size_arg(page_size_name_or_null, page_size_or_null);
+    double width = 595.28, height = 841.89; // PAGE_SIZES["a4"]
+    if(size_given) { std::tie(width, height) = *size_given; }
+    else if(pages_now > 0)
+      {
+        const auto box = editor_call([&] {
+          return ed.engine.page_info(std::min(position, pages_now - 1), generation).get_media_box();
+        }, true);
+        width = box[2] - box[0], height = box[3] - box[1];
+      }
+
+    const double margin = 72.0, line_height = 1.6 * size, title_height = 3.0 * size;
+    const long long per_page = std::max(1LL, python_int(python_floordiv(height - 2 * margin - title_height, line_height)));
+    const double number_column = width - margin - 4 * size;
+    const double ratio = font_name.starts_with("Courier") ? 0.6 : 0.5; // Helvetica and Times: about half an em
+
+    std::vector<std::vector<docling::docling_editor::contents_line>> pages;
+    for(std::size_t offset = 0; offset < entries.size(); offset += static_cast<std::size_t>(per_page))
+      {
+        double y = height - margin - size;
+        std::vector<docling::docling_editor::contents_line> lines;
+        if(offset == 0) { lines.emplace_back(dpdf_password::utf8(win_ansi(heading)), margin, y, 1.6 * size, std::nullopt); }
+        y -= title_height;
+        const std::size_t end = std::min(entries.size(), offset + static_cast<std::size_t>(per_page));
+        for(std::size_t i = offset; i < end; ++i)
+          {
+            const auto& [depth, text, target] = entries[i];
+            const double x = margin + 1.5 * size * depth;
+            const long long room = python_int((number_column - x - size) / (ratio * size));
+            std::u32string line = win_ansi(text);
+            if(static_cast<long long>(line.size()) > room)
+              {
+                line = line.substr(0, static_cast<std::size_t>(std::max(room - 1, 1LL))) + U"…";
+              }
+            lines.emplace_back(dpdf_password::utf8(line), x, y, size, target);
+            y -= line_height;
+          }
+        pages.push_back(std::move(lines));
+      }
+
+    const auto first = editor_call([&] {
+      return ed.engine.insert_contents_pages(position, generation, width, height, font_name, number_column,
+                                             width - margin, pages);
+    });
+    new_views(editor, first, pages.size(), views, count);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_picture_t* pictures, size_t count,
+                                            int32_t before_page_no, const char* page_size_name_or_null,
+                                            const double* page_size_or_null, double margin,
+                                            const double* dpi_or_null, dpdf_page_view_t*** views,
+                                            size_t* view_count, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require_out(views, "views");
+    require_out(view_count, "view_count");
+    *views = nullptr;
+    *view_count = 0;
+    auto& ed = editable(editor);
+    const int at = position(ed, before_page_no);
+    if(count > 0) { require(pictures, "pictures"); }
+    // Python's _add_image: the page size, then each picture's layout (_pdf_images.layout)
+    const auto size = page_size_arg(page_size_name_or_null, page_size_or_null);
+    std::vector<docling::docling_editor::image_page> prepared;
+    for(size_t i = 0; i < count; ++i)
+      {
+        const dpdf_picture_t& picture = pictures[i];
+        if(not (margin >= 0 and std::isfinite(margin))) { fail(DPDF_ERR_INVALID_ARGUMENT, "the margin must be finite and nonnegative"); }
+        double x_dpi = 72.0, y_dpi = 72.0;
+        if(dpi_or_null != nullptr)
+          {
+            if(not (*dpi_or_null > 0 and std::isfinite(*dpi_or_null))) { fail(DPDF_ERR_INVALID_ARGUMENT, "dpi must be finite and positive"); }
+            x_dpi = y_dpi = *dpi_or_null;
+          }
+        else if(const double* own = picture.dpi_or_null;
+                own != nullptr and own[0] > 0 and own[1] > 0 and std::isfinite(own[0]) and std::isfinite(own[1]))
+          {
+            x_dpi = own[0], y_dpi = own[1]; // _dpi_of: an unusable resolution is none
+          }
+        const double stored_width = picture.width * 72.0 / x_dpi, stored_height = picture.height * 72.0 / y_dpi;
+        const bool turned = picture.rotate == 90 or picture.rotate == 270;
+        const double shown_width = turned ? stored_height : stored_width;
+        const double shown_height = turned ? stored_width : stored_height;
+        double page_width = 0, page_height = 0, draw_width = shown_width, draw_height = shown_height;
+        if(not size)
+          {
+            page_width = shown_width + 2 * margin, page_height = shown_height + 2 * margin;
+          }
+        else
+          {
+            std::tie(page_width, page_height) = *size;
+            const double room_width = page_width - 2 * margin, room_height = page_height - 2 * margin;
+            if(not (room_width > 0 and room_height > 0)) { fail(DPDF_ERR_INVALID_ARGUMENT, "the margin leaves no room on the page"); }
+            const double scale = std::min(room_width / shown_width, room_height / shown_height);
+            draw_width = shown_width * scale, draw_height = shown_height * scale;
+          }
+        if(turned) // the page is stored unrotated and turned by /Rotate
+          {
+            std::swap(page_width, page_height);
+            std::swap(draw_width, draw_height);
+          }
+        if(picture.data == nullptr and picture.data_size > 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "picture data is NULL"); }
+        if(picture.alpha_or_null == nullptr and picture.alpha_size > 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "picture alpha is NULL"); }
+        prepared.emplace_back(picture.width, picture.height, text_arg(picture.colorspace, "colorspace"),
+                              bytes_of(picture.data, picture.data_size),
+                              picture.is_jpeg, picture.invert,
+                              bytes_of(picture.alpha_or_null, picture.alpha_size),
+                              page_width, page_height,
+                              std::array<double, 4>{(page_width - draw_width) / 2, (page_height - draw_height) / 2,
+                                                    draw_width, draw_height},
+                              picture.rotate);
+      }
+    if(prepared.empty()) { return DPDF_OK; }
+    const auto first = editor_call([&] { return ed.engine.insert_image_pages(at, prepared); });
+    new_views(editor, first, prepared.size(), views, view_count);
+    return DPDF_OK;
+  });
+}
+
+} // extern "C"

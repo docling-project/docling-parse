@@ -745,6 +745,51 @@ typedef struct dpdf_field_changes_t
 DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const char* name,
                                                    const dpdf_field_changes_t* changes, dpdf_error_t** err);
 
+/* Contents pages and images (4f.2, b11, b12), today's Python add_table_of_contents and add_image. Both insert
+ * before before_page_no (0: after the last page) and return views of the new pages, in order: an array of *count
+ * views owned by the caller (dpdf_page_views_release; none: NULL and 0). A page size is a name (page_size_name:
+ * "a3", "a4", "a5", "letter", "legal", any case) or page_size[0 ... 1] (width, height in points, finite and
+ * positive), not both (INVALID_ARGUMENT); neither is Python's None. */
+/* The outline as linked contents pages: every bookmark (deeper than *max_depth_or_null left out; NULL: none) a
+ * line indented by its depth, with its page's label on the right; title (Python's "Contents") above, in a
+ * standard font (Python's "Helvetica") at size (Python's 11). Characters outside WinAnsi are "?"; long titles are
+ * cut with U+2026. The pages take the page size given, else that of the page they precede (the last, at the end),
+ * else A4. No outline: no pages, before the size and page size are checked (as Python). */
+DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, int32_t before_page_no,
+                                                       const char* title, const char* font, double size,
+                                                       const int32_t* max_depth_or_null,
+                                                       const char* page_size_name_or_null,
+                                                       const double* page_size_or_null, dpdf_page_view_t*** views,
+                                                       size_t* count, dpdf_error_t** err);
+/* An image prepared for a page (Python's _pdf_images.Picture; no decoding here): width x height pixels in
+ * colorspace "gray", "rgb" or "cmyk"; data a JPEG file (is_jpeg) or width x height x components samples; invert:
+ * samples stored inverted (Adobe CMYK JPEG); alpha_or_null width x height opacity samples; dpi_or_null its x and y
+ * resolution (NULL, or not finite and positive: 72); rotate the clockwise page rotation that shows it upright. */
+typedef struct dpdf_picture_t
+{
+  int32_t width;
+  int32_t height;
+  const char* colorspace;
+  const uint8_t* data;
+  size_t data_size;
+  bool is_jpeg;
+  bool invert;
+  const uint8_t* alpha_or_null;
+  size_t alpha_size;
+  const double* dpi_or_null;
+  int32_t rotate;
+} dpdf_picture_t;
+/* One page per picture, in one edit (all or none). Without a page size a page is its image at dpi_or_null (else
+ * the picture's resolution, else 72) plus margin on every side; with one the image is centred and scaled to fill
+ * the page inside the margin. Python's defaults: margin 0, dpi None. No pictures: no pages, before the margin and
+ * dpi are checked (as Python). INVALID_ARGUMENT: a margin not finite and nonnegative, a dpi not finite and
+ * positive, a margin that leaves no room; what the engine refuses in a picture (sizes, colorspace) is INVALID_EDIT. */
+DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_picture_t* pictures, size_t count,
+                                            int32_t before_page_no, const char* page_size_name_or_null,
+                                            const double* page_size_or_null, double margin,
+                                            const double* dpi_or_null, dpdf_page_view_t*** views,
+                                            size_t* view_count, dpdf_error_t** err);
+
 /* JSON dictionaries (4f.2, L111; docs/api/schemas/pdf-dictionary.v1.schema.json): a JSON object (UTF-8,
  * NUL-terminated) keyed by PDF name ("/Subtype" or "Subtype"), written as PDF syntax as today's Python writes a
  * dict: a string starting with "/" is a name, except as the value of a text key (/Contents, /URI, /T, ...); other

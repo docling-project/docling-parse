@@ -655,6 +655,41 @@ static int list_token(char* token, double* nums, const char** items, int max)
     return n;
 }
 
+/* A picture token (4f.2 (c)): w/h/colorspace/fill/jpeg/invert/alpha/dpix/dpiy/rotate; the samples (16 bytes of a
+   JPEG's, else w x h x components) and the alpha ("-": none) are each one repeated byte; dpi "-": none. */
+static void picture_token(char* token, dpdf_picture_t* p, uint8_t* samples, size_t size, uint8_t* alpha,
+                          size_t alpha_size, double* dpi)
+{
+    const char* f[10] = {NULL};
+    size_t n, components;
+    list_token(token, NULL, f, 10);
+    memset(p, 0, sizeof *p);
+    p->width = atoi(f[0]);
+    p->height = atoi(f[1]);
+    p->colorspace = f[2];
+    components = strcmp(f[2], "gray") == 0 ? 1 : strcmp(f[2], "cmyk") == 0 ? 4 : 3;
+    p->is_jpeg = atoi(f[4]) != 0;
+    p->invert = atoi(f[5]) != 0;
+    n = p->is_jpeg ? 16 : (size_t)(p->width > 0 ? p->width : 0) * (size_t)(p->height > 0 ? p->height : 0) * components;
+    n = n < size ? n : size;
+    memset(samples, atoi(f[3]), n);
+    p->data = samples;
+    p->data_size = n;
+    if (strcmp(f[6], "-") != 0) {
+        size_t m = (size_t)(p->width > 0 ? p->width : 0) * (size_t)(p->height > 0 ? p->height : 0);
+        m = m < alpha_size ? m : alpha_size;
+        memset(alpha, atoi(f[6]), m);
+        p->alpha_or_null = alpha;
+        p->alpha_size = m;
+    }
+    if (strcmp(f[7], "-") != 0) {
+        dpi[0] = c_number(f[7]);
+        dpi[1] = c_number(f[8]);
+        p->dpi_or_null = dpi;
+    }
+    p->rotate = atoi(f[9]);
+}
+
 /* A typed outline item from texts[first ...]: title page url left top zoom color bold italic open ("-": not
    given, "none": None; color r/g/b). */
 static void outline_item(const char* const* texts, int first, int count, dpdf_outline_item_t* item, double* numbers)
@@ -739,7 +774,11 @@ static int32_t algorithm_of(const char* name)
      add_choice_field p name l b r t options value editable font_size read_only required tooltip
      add_radio_group p name states rects selected read_only required tooltip (rects: 4 numbers per state)
      add_signature_field p name l b r t required tooltip
-     update_form_field name new_name rect read_only required tooltip options */
+     update_form_field name new_name rect read_only required tooltip options
+   4f.2 (c), *result: the first new page's number (0: none):
+     add_table_of_contents before title font size max_depth page_size (before "-": 1, Python's default; 0 after
+       the last page; page_size a name or w/h)
+     add_images before page_size margin dpi picture ... (picture_token; before "-": after the last page) */
 static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* result, dpdf_error_t** err)
 {
     const char* op = e->tok[0];
@@ -914,6 +953,41 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
                                         a[6] != 0, a[7] != 0, texts[8], err);
     } else if (strcmp(op, "add_signature_field") == 0) {
         s = dpdf_editor_add_signature_field(ed, p, texts[2], &a[3], a[7] != 0, texts[8], err);
+    } else if (strcmp(op, "add_table_of_contents") == 0 || strcmp(op, "add_images") == 0) { /* 4f.2 (c) */
+        dpdf_page_view_t** views = NULL;
+        size_t count = 0;
+        double dims[2] = {0, 0};
+        const char* name = NULL;
+        const double* size = NULL;
+        int toc = op[4] == 't';
+        int size_at = toc ? 6 : 2;
+        if (texts[size_at] && strchr(texts[size_at], '/')) {
+            list_token(bufs[size_at], dims, NULL, 2);
+            size = dims;
+        } else {
+            name = texts[size_at];
+        }
+        if (toc) {
+            int32_t depth = (int32_t)a[5];
+            s = dpdf_editor_add_table_of_contents(ed, texts[1] ? p : 1, texts[2] ? texts[2] : "Contents",
+                                                  texts[3] ? texts[3] : "Helvetica", texts[4] ? a[4] : 11,
+                                                  texts[5] ? &depth : NULL, name, size, &views,
+                                                  &count, err);
+        } else {
+            dpdf_picture_t pictures[MAX_TOKENS];
+            static uint8_t samples[MAX_TOKENS][4096], alphas[MAX_TOKENS][1024];
+            double dpis[MAX_TOKENS][2], dpi = a[4];
+            for (i = 5; i < e->n && n < MAX_TOKENS; ++i, ++n) {
+                picture_token(bufs[i], &pictures[n], samples[n], sizeof samples[n], alphas[n], sizeof alphas[n],
+                              dpis[n]);
+            }
+            s = dpdf_editor_add_images(ed, pictures, (size_t)n, texts[1] ? p : 0, name, size,
+                                       texts[3] ? a[3] : 0, texts[4] ? &dpi : NULL, &views, &count, err);
+        }
+        if (s == DPDF_OK && count > 0) {
+            s = dpdf_page_view_page_no(views[0], result, err);
+        }
+        dpdf_page_views_release(views, count);
     } else if (strcmp(op, "update_form_field") == 0) {
         dpdf_field_changes_t c;
         const char* options[MAX_TOKENS];
@@ -2153,6 +2227,34 @@ static int editor_row(const row_t* r)
                     (shared != data || shared_size != size)) {
                     row_fail(r, "source() copies the bytes");
                 }
+            }
+        }
+    } else if (strcmp(v, "digest") == 0) {
+        /* 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array (random per write) */
+        const uint8_t* data = NULL;
+        size_t size = 0, i, id = 0, id_end = 0;
+        int32_t pages = -1;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
+            ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes") &&
+            ok(r, dpdf_page_count(out, &pages, &err), &err, "page_count")) {
+            char got[TOKEN_LEN];
+            unsigned long long h = 0xcbf29ce484222325ULL;
+            for (i = 0; i + 5 <= size; ++i) {
+                if (memcmp(data + i, "/ID [", 5) == 0) {
+                    id = i;
+                }
+            }
+            for (id_end = id; id && id_end < size && data[id_end] != ']'; ++id_end) {
+            }
+            for (i = 0; i < size; ++i) {
+                if (!id || i < id || i > id_end) {
+                    h = (h ^ data[i]) * 0x100000001b3ULL;
+                }
+            }
+            snprintf(got, sizeof got, "%d %016llx", (int)pages, h);
+            if (strcmp(got, r->exp_raw) != 0) {
+                row_fail(r, got);
             }
         }
     } else if (strcmp(v, "raw") == 0) {

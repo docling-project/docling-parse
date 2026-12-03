@@ -27,6 +27,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace docling_pdf
@@ -755,6 +756,23 @@ namespace docling_pdf
     std::optional<std::optional<double>> left, top, zoom;
     std::optional<std::optional<std::array<double, 3>>> color;
     std::optional<bool> bold, italic, is_open;
+  };
+
+  // A page size (4f.2): a name ("a3", "a4", "a5", "letter", "legal", any case) or (width, height) in points.
+  using PageSize = std::variant<std::string, std::array<double, 2>>;
+
+  // An image prepared for a page (4f.2, PdfEditor::add_images; Python's _pdf_images.Picture, no decoding):
+  // `data` a JPEG file (is_jpeg) or width x height x components samples of colorspace "gray", "rgb" or "cmyk";
+  // `alpha` width x height opacity samples or empty; `dpi` its resolution; rotate: clockwise, to show it upright.
+  struct Picture
+  {
+    int width = 0, height = 0;
+    std::string colorspace = "rgb";
+    std::vector<std::uint8_t> data;
+    bool is_jpeg = false, invert = false;
+    std::vector<std::uint8_t> alpha;
+    std::optional<std::array<double, 2>> dpi;
+    int rotate = 0;
   };
 
   // PdfEditor::update_form_field's changes: an unset member is not changed; a tooltip of nullopt removes it.
@@ -2000,6 +2018,43 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_remove_form_field(get(), name.c_str(), err); });
     }
+    // Linked contents pages made from the outline, before before_page_no (4f.2, b11; today's Python defaults);
+    // returns views of them, none without an outline. max_depth: bookmarks deeper are left out.
+    std::vector<PdfEditorPage> add_table_of_contents(int before_page_no = 1, const std::string& title = "Contents",
+                                                     const std::string& font = "Helvetica", double size = 11,
+                                                     std::optional<int> max_depth = std::nullopt,
+                                                     const std::optional<PageSize>& page_size = std::nullopt)
+    {
+      const auto [name, dimensions] = page_size_args(page_size);
+      const std::int32_t depth = max_depth.value_or(0);
+      return new_pages([&](dpdf_page_view_t*** views, std::size_t* count, dpdf_error_t** err) {
+        return dpdf_editor_add_table_of_contents(get(), before_page_no, title.c_str(), font.c_str(), size,
+                                                 max_depth ? &depth : nullptr, name, dimensions, views, count, err);
+      });
+    }
+    // One page per picture in one edit (4f.2, b12; Python's add_image after its decoding), before before_page_no
+    // (nullopt: after the last page); returns views of them.
+    std::vector<PdfEditorPage> add_images(const std::vector<Picture>& pictures,
+                                          std::optional<int> before_page_no = std::nullopt,
+                                          const std::optional<PageSize>& page_size = std::nullopt, double margin = 0,
+                                          std::optional<double> dpi = std::nullopt)
+    {
+      if(before_page_no == 0) { throw InvalidArgumentError("page number 0 out of range; pages start at 1"); }
+      const auto [name, dimensions] = page_size_args(page_size);
+      std::vector<dpdf_picture_t> c(pictures.size());
+      for(std::size_t i = 0; i < pictures.size(); ++i)
+        {
+          const Picture& p = pictures[i];
+          c[i] = dpdf_picture_t{p.width, p.height, p.colorspace.c_str(), p.data.data(), p.data.size(), p.is_jpeg,
+                                p.invert, p.alpha.empty() ? nullptr : p.alpha.data(), p.alpha.size(),
+                                p.dpi ? p.dpi->data() : nullptr, p.rotate};
+        }
+      return new_pages([&](dpdf_page_view_t*** views, std::size_t* count, dpdf_error_t** err) {
+        return dpdf_editor_add_images(get(), c.data(), c.size(), before_page_no.value_or(0), name, dimensions, margin,
+                                      dpi ? &*dpi : nullptr, views, count, err);
+      });
+    }
+
     // New form fields (4f.2, L111), today's Python add_* methods and defaults; rect: left, bottom, right, top.
     void add_text_field(int page_no, const std::string& name, const Rect& rect,
                         const std::optional<std::string>& value = std::nullopt, bool multiline = false,
@@ -2232,6 +2287,25 @@ namespace docling_pdf
 
   private:
     // A page number that may be absent: nullopt is C's 0 (an explicit 0 is out of range, as in Python).
+    static std::pair<const char*, const double*> page_size_args(const std::optional<PageSize>& page_size)
+    {
+      if(not page_size) { return {nullptr, nullptr}; }
+      if(const auto* name = std::get_if<std::string>(&*page_size)) { return {name->c_str(), nullptr}; }
+      return {nullptr, std::get<std::array<double, 2>>(*page_size).data()};
+    }
+    template<typename F>
+    std::vector<PdfEditorPage> new_pages(F&& call)
+    {
+      dpdf_page_view_t** views = nullptr;
+      std::size_t count = 0;
+      dpdf_error_t* err = nullptr;
+      detail::check(call(&views, &count, &err), err);
+      std::vector<PdfEditorPage> pages;
+      pages.reserve(count);
+      for(std::size_t i = 0; i < count; ++i) { pages.emplace_back(views[i]); } // each view's reference moves
+      dpdf_page_views_release(views, 0); // the array only
+      return pages;
+    }
     static std::vector<const char*> c_strings(const std::vector<std::string>& texts)
     {
       std::vector<const char*> out;
