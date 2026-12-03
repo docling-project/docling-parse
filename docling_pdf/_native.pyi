@@ -125,6 +125,17 @@ class EncryptionMethod(enum.Enum):
 
     unknown = 4
 
+class EncryptionAlgorithm(enum.Enum):
+    rc4_40 = 1
+
+    rc4_128 = 2
+
+    aes_128 = 3
+
+    aes_256_r5 = 4
+
+    aes_256 = 5
+
 class Error(RuntimeError):
     """A docling-pdf error: str(e) is the message."""
 
@@ -1387,6 +1398,10 @@ class EncodedImage:
         Read-only, contiguous memoryview of the bytes; it retains the encoded image.
         """
 
+    @property
+    def name(self) -> str:
+        """The resource name the page draws the image under (/Im1; 4f.1)."""
+
     def close(self) -> None:
         """Releases this wrapper's reference; later calls raise Error(closed)."""
 
@@ -1535,6 +1550,12 @@ class DocumentInfo:
         """
 
     @property
+    def xmp_text(self) -> str | None:
+        """
+        The XMP packet as text (4f.1: by its BOM or XML declaration, else UTF-8; invalid bytes U+FFFD), or None.
+        """
+
+    @property
     def marked(self) -> bool: ...
 
     @property
@@ -1589,12 +1610,15 @@ class DocumentInfo:
 
 class Source:
     @staticmethod
-    def from_file(utf8_path: str | os.PathLike, password: str | None = None) -> Source:
-        """The file is read once, now."""
+    def from_file(utf8_path: str | os.PathLike, password: bytes | str | None = None) -> Source:
+        """
+        The file is read once, now. password: str (text; an editor prepares it, a parser passes it on) or bytes
+        (used as given, 4f.4).
+        """
 
     @staticmethod
-    def from_bytes(data: bytes, password: str | None = None) -> Source:
-        """The bytes are copied once, now."""
+    def from_bytes(data: bytes, password: bytes | str | None = None) -> Source:
+        """The bytes are copied once, now. password: as from_file's."""
 
     @property
     def bytes(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]:
@@ -1775,6 +1799,13 @@ class PdfEditorPage:
 
     def __deepcopy__(self, memo: object) -> PdfEditorPage: ...
 
+class Picture:
+    def __init__(self, *, width: int, height: int, colorspace: str = 'rgb', data: bytes, is_jpeg: bool = False, invert: bool = False, alpha: bytes | None = None, dpi: Sequence[float] | None = None, rotate: int = 0) -> None:
+        """
+        data: a JPEG file (is_jpeg) or width x height x components samples of colorspace "gray", "rgb" or
+        "cmyk"; alpha: width x height opacity samples; dpi: (x, y); rotate: clockwise, to show it upright.
+        """
+
 class PdfEditor:
     def __init__(self, *, source: Source | None = None, strict: bool = False, read_only: bool = False, preserve_page_labels: bool = True) -> None:
         """
@@ -1873,8 +1904,11 @@ class PdfEditor:
     def add_metadata(self, *, infos: Mapping[str, str | None]) -> None:
         """/Info entries; None removes one."""
 
-    def set_xmp_metadata(self, *, packet: bytes | None) -> None:
-        """The XMP packet's bytes; None removes it."""
+    def set_xmp_metadata(self, *, packet: bytes | str | None) -> None:
+        """
+        The XMP packet: bytes as given; a str (4f.1) encoded as its XML declaration says (UTF-8/16/32, Latin-1,
+        ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.
+        """
 
     def set_page_layout(self, *, layout: str | None) -> None: ...
 
@@ -1923,6 +1957,65 @@ class PdfEditor:
 
     def remove_javascript(self) -> int:
         """Returns the number of scripts and scripted actions removed."""
+
+    def encrypt(self, *, user_password: bytes | str, owner_password: bytes | str | None = None, algorithm: EncryptionAlgorithm = EncryptionAlgorithm.aes_256, permissions: int = 3900) -> None:
+        """
+        Everything written from now on is encrypted. A str password is prepared for the algorithm, bytes are
+        written as given; no owner password: the user password. permissions: /P bits (0xF3C: all).
+        """
+
+    def remove_encryption(self) -> None:
+        """The output is written unencrypted again."""
+
+    def write_to_path(self, *, path: str | os.PathLike) -> None:
+        """
+        to_bytes()'s document written atomically to the file (4f.3): WriteError leaves the target unchanged; an
+        empty path is InvalidArgumentError.
+        """
+
+    def set_viewer_preferences(self, *, preferences: dict | None) -> None:
+        """Replaces /ViewerPreferences; None removes it."""
+
+    def add_annotation(self, *, page_no: int, annotation: dict) -> str:
+        """
+        Adds the annotation ("/Subtype" and "/Rect" required); returns it as JSON text, as a view's annotations.
+        """
+
+    def add_outline_item(self, *, title: str, page_no: int | None, parent: int | None = None, url: str | None = None, left: float | None = None, top: float | None = None, zoom: float | None = None, color: Sequence[float] | None = None, bold: bool = False, italic: bool = False, is_open: bool = True) -> int:
+        """
+        Returns the new item's id, the last child of parent (None: the top level); color: r, g, b in 0 ... 1.
+        """
+
+    def update_outline_item(self, *, item_id: int, title: str = ..., page_no: int | None = ..., url: str | None = ..., left: float | None = ..., top: float | None = ..., zoom: float | None = ..., color: Sequence[float] | None = ..., bold: bool = ..., italic: bool = ..., is_open: bool = ...) -> None:
+        """
+        Only the arguments given change (... is not given); a page_no or url replaces the target, None for it
+        removes it.
+        """
+
+    def add_text_field(self, *, page_no: int, name: str, rect: Sequence[float], value: str | None = None, multiline: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+        """rect: left, bottom, right, top."""
+
+    def add_checkbox(self, *, page_no: int, name: str, rect: Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+
+    def add_choice_field(self, *, page_no: int, name: str, rect: Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+
+    def add_radio_group(self, *, page_no: int, name: str, buttons: dict[str, Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+        """buttons: each state's rect, in order."""
+
+    def add_signature_field(self, *, page_no: int, name: str, rect: Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...
+
+    def update_form_field(self, *, name: str, new_name: str = ..., rect: Sequence[float] = ..., read_only: bool = ..., required: bool = ..., tooltip: str | None = ..., options: Sequence[str] = ...) -> None:
+        """
+        Only the arguments given change (... is not given); tooltip=None removes the tooltip.
+        """
+
+    def add_table_of_contents(self, *, before_page_no: int = 1, title: str = 'Contents', font: str = 'Helvetica', size: float = 11.0, max_depth: int | None = None, page_size: str | Sequence[float] | None = None) -> list[PdfEditorPage]:
+        """Linked contents pages made from the outline; none without one."""
+
+    def add_images(self, *, pictures: Sequence[Picture], before_page_no: int | None = None, page_size: str | Sequence[float] | None = None, margin: float = 0.0, dpi: float | None = None) -> list[PdfEditorPage]:
+        """
+        One page per picture, in one edit (a refused picture adds none), before before_page_no (None: after the last).
+        """
 
     def get_fields(self) -> str:
         """JSON text: the form fields by fully qualified name, "pages" 1-based."""

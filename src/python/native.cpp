@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// docling_pdf._native (plan §9.3, steps 3c, 4a.3, 4d.3 and 4e.3): nanobind over the C++ SDK
-// (include/docling_pdf.hpp) only, 1:1 under the spec names. No core header.
+// docling_pdf._native (plan §9.3, steps 3c, 4a.3, 4d.3, 4e.3 and 4f.4): nanobind over the C++ SDK
+// (include/docling_pdf.hpp) only, 1:1 under the spec names. No core header. 4f.4: passwords are str or
+// bytes, the two open dictionaries dicts (json.dumps here), the update calls' "not given" is Ellipsis.
 //
 // - Columns and image pixels are read-only memoryviews whose owner capsule holds
 //   an SDK column, which retains its table or image (plan §3 rule 2).
@@ -646,6 +647,46 @@ namespace
       .def("__copy__", [msg](const G&) { throw nb::type_error(msg.c_str()); })
       .def("__deepcopy__", [msg](const G&, nb::handle) { throw nb::type_error(msg.c_str()); }, nb::arg("memo"));
   }
+
+  // ---- 4f.4 argument shapes ----------------------------------------------------
+
+  // A password (4f.1, spec §4): a str is text, which an editor prepares; bytes are used as given. Bytes are
+  // immutable, so the copy may be taken now and used without the GIL.
+  using password_arg = std::variant<nb::bytes, std::string>;
+  dp::Password password_of(const password_arg& p)
+  {
+    if(const auto* text = std::get_if<std::string>(&p)) { return dp::Password::text(*text); }
+    const auto& data = std::get<nb::bytes>(p);
+    return dp::Password::bytes(std::span(static_cast<const std::byte*>(data.data()), data.size()));
+  }
+
+  // A str or os.PathLike as UTF-8 (spec §1.9 Paths).
+  std::string utf8_path(const std::filesystem::path& path)
+  {
+    const std::u8string u8 = path.u8string();
+    return std::string(u8.begin(), u8.end());
+  }
+
+  // A dict as the JSON text the C layer converts to PDF syntax (L111): json.dumps, under the GIL.
+  std::string json_text(const nb::dict& d) { return nb::cast<std::string>(nb::module_::import_("json").attr("dumps")(d)); }
+
+  // An update's argument (4f.2, today's _UNSET): Ellipsis, the default, is not given; None is Python's None.
+  bool given(nb::handle h) { return not h.is(nb::ellipsis()); }
+  // An argument of the wrong type is TypeError, as for a typed parameter.
+  template<typename T>
+  T arg_of(nb::handle h, const char* name)
+  {
+    T out{};
+    if(not nb::try_cast(h, out)) { throw nb::type_error((std::string("incompatible argument ") + name).c_str()); }
+    return out;
+  }
+  template<typename T>
+  std::optional<T> maybe(nb::handle h, const char* name)
+  {
+    if(h.is_none()) { return std::nullopt; }
+    return arg_of<T>(h, name);
+  }
+  dp::Rect rect_of(const std::array<double, 4>& r) { return {r[0], r[1], r[2], r[3]}; }
 }
 
 NB_MODULE(_native, m)
@@ -726,6 +767,13 @@ NB_MODULE(_native, m)
     .value("aes", dp::EncryptionMethod::aes)
     .value("aesv3", dp::EncryptionMethod::aesv3)
     .value("unknown", dp::EncryptionMethod::unknown);
+
+  nb::enum_<dp::EncryptionAlgorithm>(m, "EncryptionAlgorithm") // 4f.1: by the security revision they write
+    .value("rc4_40", dp::EncryptionAlgorithm::rc4_40)
+    .value("rc4_128", dp::EncryptionAlgorithm::rc4_128)
+    .value("aes_128", dp::EncryptionAlgorithm::aes_128)
+    .value("aes_256_r5", dp::EncryptionAlgorithm::aes_256_r5)
+    .value("aes_256", dp::EncryptionAlgorithm::aes_256);
 
   // ---- Error -----------------------------------------------------------------
 
@@ -938,7 +986,8 @@ NB_MODULE(_native, m)
     .def_prop_ro("box", &dp::EncodedImage::box, "The placement, as the IMAGES row's x0 ... y1.")
     .def_prop_ro(
       "bytes", [](const dp::EncodedImage& e) { return column_view(e.bytes()); }, nb::rv_policy::automatic,
-      "Read-only, contiguous memoryview of the bytes; it retains the encoded image.");
+      "Read-only, contiguous memoryview of the bytes; it retains the encoded image.")
+    .def_prop_ro("name", &dp::EncodedImage::name, "The resource name the page draws the image under (/Im1; 4f.1).");
   handle_idioms(encoded_image);
 
   // ---- Page ------------------------------------------------------------------
@@ -1035,6 +1084,8 @@ NB_MODULE(_native, m)
         return column_view(std::move(*xmp));
       },
       nb::rv_policy::automatic, "The raw XMP packet as a read-only, contiguous memoryview (B) that retains the info, or None.")
+    .def_prop_ro("xmp_text", &dp::DocumentInfo::xmp_text,
+                 "The XMP packet as text (4f.1: by its BOM or XML declaration, else UTF-8; invalid bytes U+FFFD), or None.")
     .def_prop_ro("marked", &dp::DocumentInfo::marked)
     .def_prop_ro("pdf_version", &dp::DocumentInfo::pdf_version)
     .def_prop_ro("extension_level", &dp::DocumentInfo::extension_level)
@@ -1058,22 +1109,28 @@ NB_MODULE(_native, m)
   source
     .def_static(
       "from_file",
-      [](const std::filesystem::path& path, const std::optional<std::string>& password) {
-        const std::u8string u8 = path.u8string();
-        const std::string utf8(u8.begin(), u8.end());
+      [](const std::filesystem::path& path, const std::optional<password_arg>& password) {
+        const std::string utf8 = utf8_path(path);
+        std::optional<dp::Password> local;
+        if(password) { local = password_of(*password); }
         release_gil r;
-        return dp::Source::from_file(utf8, password);
+        return local ? dp::Source::from_file(utf8, *local) : dp::Source::from_file(utf8);
       },
-      nb::arg("utf8_path"), nb::arg("password") = nb::none(), "The file is read once, now.")
+      nb::arg("utf8_path"), nb::arg("password") = nb::none(),
+      "The file is read once, now. password: str (text; an editor prepares it, a parser passes it on) or bytes\n"
+      "(used as given, 4f.4).")
     .def_static(
       "from_bytes",
-      [](nb::bytes data, const std::optional<std::string>& password) {
+      [](nb::bytes data, const std::optional<password_arg>& password) {
         // bytes are immutable, so they may be read without the GIL
         const std::span<const std::byte> bytes(static_cast<const std::byte*>(data.data()), data.size());
+        std::optional<dp::Password> local;
+        if(password) { local = password_of(*password); }
         release_gil r;
-        return dp::Source::from_bytes(bytes, password);
+        return local ? dp::Source::from_bytes(bytes, *local) : dp::Source::from_bytes(bytes);
       },
-      nb::arg("data"), nb::arg("password") = nb::none(), "The bytes are copied once, now.")
+      nb::arg("data"), nb::arg("password") = nb::none(),
+      "The bytes are copied once, now. password: as from_file's.")
     .def_prop_ro(
       "bytes", [](const dp::Source& s) { return column_view(s.bytes()); }, nb::rv_policy::automatic,
       "The source's bytes: a read-only, contiguous memoryview (B) that retains the source.");
@@ -1220,6 +1277,25 @@ NB_MODULE(_native, m)
     .def_prop_ro("annotations", view_read([](const dp::PdfEditorPage& v) { return v.annotations(); }),
                  "JSON text: one object per annotation; a link into the document has \"page\" (1-based).");
   handle_idioms(editor_page);
+
+  // An image prepared for a page (4f.2, spec §11; today's _pdf_images.Picture): the caller decodes (Pillow).
+  nb::class_<dp::Picture>(m, "Picture")
+    .def(
+      "__init__",
+      [](dp::Picture* self, int width, int height, std::string colorspace, nb::bytes data, bool is_jpeg, bool invert,
+         std::optional<nb::bytes> alpha, std::optional<std::array<double, 2>> dpi, int rotate) {
+        const auto bytes = [](const nb::bytes& b) {
+          const auto* p = static_cast<const std::uint8_t*>(b.data());
+          return std::vector<std::uint8_t>(p, p + b.size());
+        };
+        new(self) dp::Picture{width, height, std::move(colorspace), bytes(data), is_jpeg, invert,
+                              alpha ? bytes(*alpha) : std::vector<std::uint8_t>{}, dpi, rotate};
+      },
+      nb::kw_only(), nb::arg("width"), nb::arg("height"), nb::arg("colorspace") = "rgb", nb::arg("data"),
+      nb::arg("is_jpeg") = false, nb::arg("invert") = false, nb::arg("alpha").none() = nb::none(),
+      nb::arg("dpi").none() = nb::none(), nb::arg("rotate") = 0,
+      "data: a JPEG file (is_jpeg) or width x height x components samples of colorspace \"gray\", \"rgb\" or\n"
+      "\"cmyk\"; alpha: width x height opacity samples; dpi: (x, y); rotate: clockwise, to show it upright.");
 
   using py_editor = guarded<dp::PdfEditor>;
   nb::class_<py_editor> editor(m, "PdfEditor");
@@ -1391,12 +1467,24 @@ NB_MODULE(_native, m)
       nb::kw_only(), nb::arg("infos"), "/Info entries; None removes one.")
     .def(
       "set_xmp_metadata",
-      [](py_editor& e, std::optional<nb::bytes> packet) {
+      [](py_editor& e, std::optional<std::variant<nb::bytes, std::string>> packet) {
+        if(packet and std::holds_alternative<std::string>(*packet)) // 4f.1: text, written as it declares
+          {
+            const std::string& text = std::get<std::string>(*packet);
+            e.call([&](dp::PdfEditor& o) { o.set_xmp_metadata_text(text); });
+            return;
+          }
         std::optional<std::span<const std::byte>> bytes; // bytes are immutable: read without the GIL
-        if(packet) { bytes.emplace(static_cast<const std::byte*>(packet->data()), packet->size()); }
+        if(packet)
+          {
+            const auto& data = std::get<nb::bytes>(*packet);
+            bytes.emplace(static_cast<const std::byte*>(data.data()), data.size());
+          }
         e.call([&](dp::PdfEditor& o) { o.set_xmp_metadata(bytes); });
       },
-      nb::kw_only(), nb::arg("packet").none(), "The XMP packet's bytes; None removes it.")
+      nb::kw_only(), nb::arg("packet").none(),
+      "The XMP packet: bytes as given; a str (4f.1) encoded as its XML declaration says (UTF-8/16/32, Latin-1,\n"
+      "ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.")
     .def(
       "set_page_layout",
       [](py_editor& e, std::optional<std::string> layout) { e.call([&](dp::PdfEditor& o) { o.set_page_layout(layout); }); },
@@ -1498,6 +1586,197 @@ NB_MODULE(_native, m)
       nb::kw_only(), nb::arg("javascript"), nb::arg("name").none() = nb::none())
     .def("remove_javascript", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.remove_javascript(); }); },
          "Returns the number of scripts and scripted actions removed.");
+
+  // Output encryption (4f.1, spec §11): permissions are the DPDF_PERMIT_* bits (the /P bits; b7).
+  editor
+    .def(
+      "encrypt",
+      [](py_editor& e, const password_arg& user_password, const std::optional<password_arg>& owner_password,
+         dp::EncryptionAlgorithm algorithm, std::uint32_t permissions) {
+        const dp::Password user = password_of(user_password);
+        std::optional<dp::Password> owner;
+        if(owner_password) { owner = password_of(*owner_password); }
+        e.call([&](dp::PdfEditor& o) { o.encrypt(user, owner, algorithm, permissions); });
+      },
+      nb::kw_only(), nb::arg("user_password"), nb::arg("owner_password").none() = nb::none(),
+      nb::arg("algorithm") = dp::EncryptionAlgorithm::aes_256, nb::arg("permissions") = std::uint32_t(DPDF_PERMIT_ALL),
+      "Everything written from now on is encrypted. A str password is prepared for the algorithm, bytes are\n"
+      "written as given; no owner password: the user password. permissions: /P bits (0xF3C: all).")
+    .def("remove_encryption", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.remove_encryption(); }); },
+         "The output is written unencrypted again.")
+    .def(
+      "write_to_path",
+      [](py_editor& e, const std::filesystem::path& path) {
+        const std::string utf8 = utf8_path(path);
+        e.call([&](dp::PdfEditor& o) { o.write_to_path(utf8); });
+      },
+      nb::kw_only(), nb::arg("path"),
+      "to_bytes()'s document written atomically to the file (4f.3): WriteError leaves the target unchanged; an\n"
+      "empty path is InvalidArgumentError.");
+
+  // JSON dictionaries (4f.2, L111): a dict, serialized by json.dumps here, written as today's _pdf_syntax.
+  editor
+    .def(
+      "set_viewer_preferences",
+      [](py_editor& e, std::optional<nb::dict> preferences) {
+        std::optional<std::string> json;
+        if(preferences) { json = json_text(*preferences); }
+        e.call([&](dp::PdfEditor& o) { o.set_viewer_preferences(json); });
+      },
+      nb::kw_only(), nb::arg("preferences").none(), "Replaces /ViewerPreferences; None removes it.")
+    .def(
+      "add_annotation",
+      [](py_editor& e, int page_no, const nb::dict& annotation) {
+        const std::string json = json_text(annotation);
+        return e.call([&](dp::PdfEditor& o) { return o.add_annotation(page_no, json); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("annotation"),
+      "Adds the annotation (\"/Subtype\" and \"/Rect\" required); returns it as JSON text, as a view's annotations.");
+
+  // Typed outline items and form fields (4f.2, L111): today's Python parameters and defaults.
+  editor
+    .def(
+      "add_outline_item",
+      [](py_editor& e, const std::string& title, std::optional<int> page_no, std::optional<int> parent,
+         std::optional<std::string> url, std::optional<double> left, std::optional<double> top,
+         std::optional<double> zoom, std::optional<std::array<double, 3>> color, bool bold, bool italic, bool is_open) {
+        const dp::OutlineItem item{title, page_no, std::move(url), left, top, zoom, color, bold, italic, is_open};
+        return e.call([&](dp::PdfEditor& o) { return o.add_outline_item(item, parent); });
+      },
+      nb::kw_only(), nb::arg("title"), nb::arg("page_no").none(), nb::arg("parent").none() = nb::none(),
+      nb::arg("url").none() = nb::none(), nb::arg("left").none() = nb::none(), nb::arg("top").none() = nb::none(),
+      nb::arg("zoom").none() = nb::none(), nb::arg("color").none() = nb::none(), nb::arg("bold") = false,
+      nb::arg("italic") = false, nb::arg("is_open") = true,
+      "Returns the new item's id, the last child of parent (None: the top level); color: r, g, b in 0 ... 1.")
+    .def(
+      "update_outline_item",
+      [](py_editor& e, int item_id, nb::handle title, nb::handle page_no, nb::handle url, nb::handle left,
+         nb::handle top, nb::handle zoom, nb::handle color, nb::handle bold, nb::handle italic, nb::handle is_open) {
+        dp::OutlineChanges c;
+        if(given(title)) { c.title = arg_of<std::string>(title, "title"); }
+        if(given(page_no)) { c.page_no = maybe<int>(page_no, "page_no"); }
+        if(given(url)) { c.url = maybe<std::string>(url, "url"); }
+        if(given(left)) { c.left = maybe<double>(left, "left"); }
+        if(given(top)) { c.top = maybe<double>(top, "top"); }
+        if(given(zoom)) { c.zoom = maybe<double>(zoom, "zoom"); }
+        if(given(color)) { c.color = maybe<std::array<double, 3>>(color, "color"); }
+        if(given(bold)) { c.bold = arg_of<bool>(bold, "bold"); }
+        if(given(italic)) { c.italic = arg_of<bool>(italic, "italic"); }
+        if(given(is_open)) { c.is_open = arg_of<bool>(is_open, "is_open"); }
+        e.call([&](dp::PdfEditor& o) { o.update_outline_item(item_id, c); });
+      },
+      nb::kw_only(), nb::arg("item_id"), nb::arg("title").none() = nb::ellipsis(), nb::arg("page_no").none() = nb::ellipsis(),
+      nb::arg("url").none() = nb::ellipsis(), nb::arg("left").none() = nb::ellipsis(), nb::arg("top").none() = nb::ellipsis(),
+      nb::arg("zoom").none() = nb::ellipsis(), nb::arg("color").none() = nb::ellipsis(), nb::arg("bold").none() = nb::ellipsis(),
+      nb::arg("italic").none() = nb::ellipsis(), nb::arg("is_open").none() = nb::ellipsis(),
+      nb::sig("def update_outline_item(self, *, item_id: int, title: str = ..., page_no: int | None = ..., "
+              "url: str | None = ..., left: float | None = ..., top: float | None = ..., zoom: float | None = ..., "
+              "color: collections.abc.Sequence[float] | None = ..., bold: bool = ..., italic: bool = ..., "
+              "is_open: bool = ...) -> None"),
+      "Only the arguments given change (... is not given); a page_no or url replaces the target, None for it\n"
+      "removes it.")
+    .def(
+      "add_text_field",
+      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect,
+         std::optional<std::string> value, bool multiline, double font_size, bool read_only, bool required,
+         std::optional<std::string> tooltip) {
+        e.call([&](dp::PdfEditor& o) {
+          o.add_text_field(page_no, name, rect_of(rect), value, multiline, font_size, read_only, required, tooltip);
+        });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("value").none() = nb::none(),
+      nb::arg("multiline") = false, nb::arg("font_size") = 12.0, nb::arg("read_only") = false,
+      nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(), "rect: left, bottom, right, top.")
+    .def(
+      "add_checkbox",
+      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect, bool checked,
+         bool read_only, bool required, std::optional<std::string> tooltip) {
+        e.call([&](dp::PdfEditor& o) { o.add_checkbox(page_no, name, rect_of(rect), checked, read_only, required, tooltip); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("checked") = false,
+      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
+    .def(
+      "add_choice_field",
+      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect,
+         const std::vector<std::string>& options, std::optional<std::string> value, bool editable, double font_size,
+         bool read_only, bool required, std::optional<std::string> tooltip) {
+        e.call([&](dp::PdfEditor& o) {
+          o.add_choice_field(page_no, name, rect_of(rect), options, value, editable, font_size, read_only, required,
+                             tooltip);
+        });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("options"),
+      nb::arg("value").none() = nb::none(), nb::arg("editable") = false, nb::arg("font_size") = 12.0,
+      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
+    .def(
+      "add_radio_group",
+      [](py_editor& e, int page_no, const std::string& name, const nb::dict& buttons, std::optional<std::string> selected,
+         bool read_only, bool required, std::optional<std::string> tooltip) {
+        std::vector<std::pair<std::string, dp::Rect>> b; // a dict keeps its order: the buttons in order
+        for(const auto& [state, rect] : buttons)
+          {
+            b.emplace_back(arg_of<std::string>(state, "state"), rect_of(arg_of<std::array<double, 4>>(rect, "rect")));
+          }
+        e.call([&](dp::PdfEditor& o) { o.add_radio_group(page_no, name, b, selected, read_only, required, tooltip); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("buttons"), nb::arg("selected").none() = nb::none(),
+      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
+      nb::sig("def add_radio_group(self, *, page_no: int, name: str, buttons: dict[str, collections.abc.Sequence[float]], "
+              "selected: str | None = None, read_only: bool = False, required: bool = False, "
+              "tooltip: str | None = None) -> None"),
+      "buttons: each state's rect, in order.")
+    .def(
+      "add_signature_field",
+      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect, bool required,
+         std::optional<std::string> tooltip) {
+        e.call([&](dp::PdfEditor& o) { o.add_signature_field(page_no, name, rect_of(rect), required, tooltip); });
+      },
+      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("required") = false,
+      nb::arg("tooltip").none() = nb::none())
+    .def(
+      "update_form_field",
+      [](py_editor& e, const std::string& name, nb::handle new_name, nb::handle rect, nb::handle read_only,
+         nb::handle required, nb::handle tooltip, nb::handle options) {
+        dp::FieldChanges c;
+        if(given(new_name)) { c.new_name = arg_of<std::string>(new_name, "new_name"); }
+        if(given(rect)) { c.rect = rect_of(arg_of<std::array<double, 4>>(rect, "rect")); }
+        if(given(read_only)) { c.read_only = arg_of<bool>(read_only, "read_only"); }
+        if(given(required)) { c.required = arg_of<bool>(required, "required"); }
+        if(given(tooltip)) { c.tooltip = maybe<std::string>(tooltip, "tooltip"); }
+        if(given(options)) { c.options = arg_of<std::vector<std::string>>(options, "options"); }
+        e.call([&](dp::PdfEditor& o) { o.update_form_field(name, c); });
+      },
+      nb::kw_only(), nb::arg("name"), nb::arg("new_name").none() = nb::ellipsis(), nb::arg("rect").none() = nb::ellipsis(),
+      nb::arg("read_only").none() = nb::ellipsis(), nb::arg("required").none() = nb::ellipsis(),
+      nb::arg("tooltip").none() = nb::ellipsis(), nb::arg("options").none() = nb::ellipsis(),
+      nb::sig("def update_form_field(self, *, name: str, new_name: str = ..., "
+              "rect: collections.abc.Sequence[float] = ..., read_only: bool = ..., required: bool = ..., "
+              "tooltip: str | None = ..., options: collections.abc.Sequence[str] = ...) -> None"),
+      "Only the arguments given change (... is not given); tooltip=None removes the tooltip.");
+
+  // Contents pages and images (4f.2): views of the new pages. page_size: a name (a3, a4, a5, letter, legal) or
+  // (width, height) in points.
+  editor
+    .def(
+      "add_table_of_contents",
+      [](py_editor& e, int before_page_no, const std::string& title, const std::string& font, double size,
+         std::optional<int> max_depth, std::optional<dp::PageSize> page_size) {
+        return e.call([&](dp::PdfEditor& o) {
+          return o.add_table_of_contents(before_page_no, title, font, size, max_depth, page_size);
+        });
+      },
+      nb::kw_only(), nb::arg("before_page_no") = 1, nb::arg("title") = "Contents", nb::arg("font") = "Helvetica",
+      nb::arg("size") = 11.0, nb::arg("max_depth").none() = nb::none(), nb::arg("page_size").none() = nb::none(),
+      "Linked contents pages made from the outline; none without one.")
+    .def(
+      "add_images",
+      [](py_editor& e, const std::vector<dp::Picture>& pictures, std::optional<int> before_page_no,
+         std::optional<dp::PageSize> page_size, double margin, std::optional<double> dpi) {
+        return e.call([&](dp::PdfEditor& o) { return o.add_images(pictures, before_page_no, page_size, margin, dpi); });
+      },
+      nb::kw_only(), nb::arg("pictures"), nb::arg("before_page_no").none() = nb::none(),
+      nb::arg("page_size").none() = nb::none(), nb::arg("margin") = 0.0, nb::arg("dpi").none() = nb::none(),
+      "One page per picture, in one edit (a refused picture adds none), before before_page_no (None: after the last).");
 
   // Editor reads and page views (spec §11).
   editor
