@@ -49,7 +49,6 @@ not hidden: a link's reversed /Rect, which the parser's one-page copy normalizes
 /DR font timing keys, which only the editor's page has on a page without its own fonts.
 """
 
-import codecs
 import glob
 import hashlib
 import json
@@ -859,75 +858,6 @@ def test_native_document_info_matches_legacy_on_the_corpus() -> None:
         print(f"  {key_}: {count} values")
     for m in t.mismatches:
         print(f"  MISMATCH {m}")
-    assert not t.mismatches, f"{len(t.mismatches)} mismatches"
-
-
-# ---- 4f.4: the XMP text against today's _decode_xmp ----------------------------
-
-# b6: the codecs the native decoder knows (codecs.lookup names); another declared codec reads as UTF-8
-XMP_CODECS = {
-    "utf-8",
-    "utf-16",
-    "utf-16-le",
-    "utf-16-be",
-    "utf-32",
-    "utf-32-le",
-    "utf-32-be",
-    "iso8859-1",
-    "ascii",
-}
-
-
-def test_native_xmp_text_matches_python_on_the_corpus() -> None:
-    """4f.4 (step4f-scoping.md §5, b19): DocumentInfo.xmp_text of every regression PDF with an XMP
-    packet equals today's docling_pdf._pdf_document._decode_xmp of the raw packet (DocumentInfo.xmp),
-    document-level, no page decoded. A packet declaring a codec outside b6's nine would differ by
-    design (native reads it as UTF-8) and is counted, not compared."""
-    from docling_pdf._pdf_document import _declared_xml_encoding, _decode_xmp
-
-    pdfs = sorted(glob.glob(REGRESSION_FOLDER))
-    assert pdfs, "no regression corpus"
-    dp.set_log_level(dp.LogLevel.fatal)
-    native = dp.Parser(threads=1, max_pending_results=1)
-    t = Tally()
-    start = time.monotonic()
-    for path in pdfs:
-        try:
-            doc = native.load(dp.Source.from_file(path))
-        except dp.Error:
-            t.counts["documents that fail to load"] += 1
-            continue
-        info = native.document_info(doc)
-        native.unload(doc)
-        t.counts["documents"] += 1
-        if info.xmp is None:
-            assert info.xmp_text is None
-            continue
-        raw = info.xmp.tobytes()
-        t.counts["documents with XMP"] += 1
-        try:
-            raw.decode("utf-8")
-        except UnicodeDecodeError:
-            t.counts["packets that are not valid UTF-8"] += 1
-        declared = _declared_xml_encoding(raw[:256].decode("ascii", errors="replace"))
-        try:
-            known = codecs.lookup(declared).name in XMP_CODECS
-        except LookupError:
-            known = False
-        if not known:
-            t.counts[f"packets declaring {declared} (outside b6, counted)"] += 1
-            continue
-        t.check(os.path.basename(path), "xmp_text", [info.xmp_text], [_decode_xmp(raw)])
-    native.close()
-
-    print(
-        f"\nXMP text parity: {time.monotonic() - start:.0f} s, "
-        f"{sum(t.values.values())} values compared"
-    )
-    for key_, count in sorted(t.counts.items()):
-        print(f"  {key_}: {count}")
-    for m in t.mismatches:
-        print(f"  MISMATCH {m[:300]}")
     assert not t.mismatches, f"{len(t.mismatches)} mismatches"
 
 

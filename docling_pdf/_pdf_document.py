@@ -12,11 +12,9 @@ Nothing here imports docling-core, pydantic or PIL, and nothing imports
 
 from __future__ import annotations
 
-import codecs
 import json
 import math
 import os
-import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from io import FileIO
@@ -243,34 +241,6 @@ def _permission_flags(print_level: int, allowed: dict[str, bool]) -> int:
     return sum(
         1 << (bit - 1) for name, bit in _PERMISSION_BITS.items() if granted[name]
     )
-
-
-_XML_ENCODING = re.compile(r"""^<\?xml\s+[^?]*?\bencoding\s*=\s*["']([\w.-]+)["']""")
-
-
-def _declared_xml_encoding(text: str) -> str:
-    declaration = _XML_ENCODING.match(text.removeprefix("\ufeff"))
-    return declaration[1] if declaration else "utf-8"
-
-
-def _decode_xmp(data: bytes) -> str:
-    for signatures, encoding in (
-        ((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE), "utf-32"),
-        ((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE), "utf-16"),
-        ((codecs.BOM_UTF8,), "utf-8-sig"),
-        ((b"\x00\x00\x00<",), "utf-32-be"),
-        ((b"<\x00\x00\x00",), "utf-32-le"),
-        ((b"\x00<",), "utf-16-be"),
-        ((b"<\x00",), "utf-16-le"),
-    ):
-        if data.startswith(signatures):
-            return data.decode(encoding, errors="replace")
-    # XML declarations in ASCII-compatible encodings are ASCII.
-    declared = _declared_xml_encoding(data[:256].decode("ascii", errors="replace"))
-    try:
-        return data.decode(declared, errors="replace")
-    except LookupError:
-        return data.decode("utf-8", errors="replace")
 
 
 # /P of an encryption dictionary: bit positions are 1-based (ISO 32000-1,
