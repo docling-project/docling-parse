@@ -1525,7 +1525,7 @@ fn edit_row(row: &Row) -> Check {
     match row.exp.get(2).map(String::as_str) {
         Some("unchanged") => {
             let fresh = open_editor(row, source.as_ref())?;
-            // without /ID, which differs once a second passes between the writes (B52)
+            // without /ID, which differs once a second passes between the writes (4f.5 F1)
             ensure!(
                 without_id(editor.to_bytes()?.bytes()) == without_id(fresh.to_bytes()?.bytes())
                     && editor.page_count()? == fresh.page_count()?,

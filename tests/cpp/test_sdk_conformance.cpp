@@ -1088,7 +1088,19 @@ namespace
           {
             const auto fresh = open_editor(r, source_of(r));
             const auto got = editor.to_bytes(), want_bytes = fresh.to_bytes();
-            expect(r, std::ranges::equal(bytes_of(got), bytes_of(want_bytes)) and editor.page_count() == fresh.page_count(),
+            // without the trailer's /ID, which qpdf seeds with the current second (4f.5 F1)
+            const auto without_id = [&](const auto& bytes) {
+              const auto data = bytes_of(bytes);
+              std::string text(reinterpret_cast<const char*>(data.data()), data.size());
+              const auto id = text.rfind("/ID [");
+              if(id != std::string::npos)
+                {
+                  const auto end = text.find(']', id);
+                  text.erase(id, end == std::string::npos ? std::string::npos : end - id + 1);
+                }
+              return text;
+            };
+            expect(r, without_id(got) == without_id(want_bytes) and editor.page_count() == fresh.page_count(),
                    "a refused edit changed the document");
           }
         else if(r.exp.size() > 2) { expect_near(r, page_no, r.expn[2], 0); }

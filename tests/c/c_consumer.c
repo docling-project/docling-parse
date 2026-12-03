@@ -1926,8 +1926,35 @@ static size_t file_bytes(const row_t* r, uint8_t* buffer, size_t capacity)
     return size;
 }
 
-/* Scoping §3.6 (a): after a refused edit, the written bytes and the page count equal those of a second
-   editor opened with the row's options and edits, without the refused one (writes are deterministic), and
+/* The trailer's /ID array [*id, *end) of written bytes (the last "/ID [" to its "]"; *id = *end = size without
+   one): qpdf seeds it with the current second, so two writes differ in it once a second passes (4f.5 F1). */
+static void id_span(const uint8_t* data, size_t size, size_t* id, size_t* end)
+{
+    size_t i;
+    *id = size;
+    for (i = 0; i + 5 <= size; ++i) {
+        if (memcmp(data + i, "/ID [", 5) == 0) {
+            *id = i;
+        }
+    }
+    for (*end = *id; *end < size && data[*end] != ']'; ++*end) {
+    }
+    if (*end < size) {
+        ++*end;
+    }
+}
+
+/* Two writes equal without their /ID arrays. */
+static bool same_without_id(const uint8_t* a, size_t na, const uint8_t* b, size_t nb)
+{
+    size_t ia, ea, ib, eb;
+    id_span(a, na, &ia, &ea);
+    id_span(b, nb, &ib, &eb);
+    return ia == ib && na - ea == nb - eb && memcmp(a, b, ia) == 0 && memcmp(a + ea, b + eb, na - ea) == 0;
+}
+
+/* Scoping §3.6 (a): after a refused edit, the written bytes (without /ID) and the page count equal those of a
+   second editor opened with the row's options and edits, without the refused one (writes are deterministic), and
    `held`, a view taken before the edit (NULL without pages), is not stale: the generation is unchanged. */
 static void expect_unchanged(const row_t* r, dpdf_editor_t* editor, const dpdf_page_view_t* held)
 {
@@ -1944,7 +1971,7 @@ static void expect_unchanged(const row_t* r, dpdf_editor_t* editor, const dpdf_p
         ok(r, dpdf_source_bytes(want, &b, &nb), NULL, "source_bytes") &&
         ok(r, dpdf_editor_page_count(editor, &ca, &err), &err, "page_count") &&
         ok(r, dpdf_editor_page_count(fresh, &cb, &err), &err, "page_count") &&
-        (na != nb || memcmp(a, b, na) != 0 || ca != cb)) {
+        (!same_without_id(a, na, b, nb) || ca != cb)) {
         row_fail(r, "a refused edit changed the document");
     }
     if (held && dpdf_page_view_page_no(held, &ca, &err) != DPDF_OK) {

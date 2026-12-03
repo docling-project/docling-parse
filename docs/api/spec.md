@@ -1010,8 +1010,7 @@ the same view made stale (a blank page inserted before its page 1); an op that r
 4f.5; Python passes a row's input that it cannot express, a `str` that is not UTF-8, an algorithm outside the enum,
 JSON that is not a `dict`, as a value the binding refuses with `TypeError`, and repeated radio states not at all; Rust
 refuses a `t+` token that is not UTF-8 (a `&str`) and an algorithm outside `EncryptionAlgorithm` as
-`invalid_argument` in its runner, which counts them (5 inputs), and compares `unchanged` without the trailer's `/ID`,
-which qpdf seeds with the current second); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
+`invalid_argument` in its runner, which counts them (5 inputs)); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
 `x+HEX` (bytes); the ops `encrypt algorithm user owner permissions` (owner `-`: none; permissions decimal, `-`:
 all), `remove_encryption`, `set_xmp_metadata x+HEX` (the packet's bytes) and `set_xmp_metadata_text` token. The
 editor verbs:
@@ -1021,7 +1020,7 @@ editor verbs:
 | `editor_open` | editor options | status | the open's load errors, `strict` (C++: the category's type, `password_supplied()`) |
 | `editor_empty` | — | page count, `is_modified`, the page count of `to_bytes` | `create_empty` (C++ also: `strict` refused) |
 | `editor_page` | page [, `eager`] | status | the 1-based range, the decode options' checks, the eager refusal, a page's load error |
-| `edit` | an op and its args (4e.1: `set_output_options` compress object_streams linearize; 4e.2a: every page edit, `append`, `overlay_page`) | status, then `is_modified`, then `unchanged` or the returned page number | the edit's status and category; `unchanged`: the written bytes and page count equal those of a second editor opened the same way without it (scoping §3.6 (a)); `read_only` |
+| `edit` | an op and its args (4e.1: `set_output_options` compress object_streams linearize; 4e.2a: every page edit, `append`, `overlay_page`) | status, then `is_modified`, then `unchanged` or the returned page number | the edit's status and category; `unchanged`: the written bytes, without the trailer's `/ID` array (qpdf seeds it with the current second, 4f.5 F1), and the page count equal those of a second editor opened the same way without it (scoping §3.6 (a)); `read_only` |
 | `is_modified` | — | 0 or 1 | |
 | `output` | `source` \| `to_bytes` | page count, has_password, `file` \| `rewritten` | the returned bytes parse; `file` is byte-equal to the fixture; `source()` shares its bytes (the opened source's while unmodified, `to_bytes`'s after an edit) (C++: has_password is whether the bytes need one) |
 | `reopen` (4f.1, `editor4f.tsv`) | `open` \| `append`, a password token | `ok`, the page count, then (`open`) the /R and /P it reads \| status | `to_bytes()` as a new source with the token (`-`: none), opened by an editor or appended to an empty one: the encrypted round trip, the password candidates on both routes |

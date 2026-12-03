@@ -1130,6 +1130,15 @@ def _picture(token: str) -> dp.Picture:
     )
 
 
+def _without_id(data: bytes) -> bytes:
+    """Written bytes without the trailer's /ID array (the last "/ID [" to its "]")."""
+    at = data.rfind(b"/ID [")
+    if at < 0:
+        return data
+    end = data.find(b"]", at)
+    return data[:at] if end < 0 else data[:at] + data[end + 1 :]
+
+
 def _first_page(pages: list[dp.PdfEditorPage]) -> int:
     return pages[0].page_no if pages else 0
 
@@ -1393,7 +1402,10 @@ def _editor_row(row: Row) -> None:
         assert int(editor.is_modified) == int(row.exp[1])
         if row.exp[2:] == ["unchanged"]:
             fresh = _open_editor(row)
-            assert editor.to_bytes().tobytes() == fresh.to_bytes().tobytes()
+            # without the trailer's /ID, which qpdf seeds with the current second (4f.5 F1)
+            assert _without_id(editor.to_bytes().tobytes()) == _without_id(
+                fresh.to_bytes().tobytes()
+            )
             assert editor.page_count() == fresh.page_count()
         elif len(row.exp) > 2:
             assert number == [int(row.exp[2])]
