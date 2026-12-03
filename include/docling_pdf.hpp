@@ -1931,6 +1931,21 @@ namespace docling_pdf
       const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
       edit([&](dpdf_error_t** err) { return dpdf_editor_add_link(get(), page_no, r, target_page_no, err); });
     }
+    // JSON dictionaries (4f.2, L111; docs/api/schemas/pdf-dictionary.v1.schema.json): a JSON object keyed by PDF
+    // name, written as today's Python writes a dict (a "/" string is a name, except under a text key). Text that is
+    // not such an object is InvalidArgumentError. nullopt removes the viewer preferences.
+    void set_viewer_preferences(const std::optional<std::string>& json)
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_viewer_preferences(get(), json ? json->c_str() : nullptr, err); });
+    }
+    // Adds the annotation ("/Subtype" and "/Rect" required) to page_no; returns it as JSON text, in the shape of
+    // PdfEditorPage::annotations (F5).
+    std::string add_annotation(int page_no, const std::string& json)
+    {
+      return text([&](char** created, dpdf_error_t** err) {
+        return dpdf_editor_add_annotation(get(), page_no, json.c_str(), created, err);
+      });
+    }
     // From every page; empty: all but form widgets. Returns the number removed.
     int remove_annotations(const std::vector<std::string>& subtypes = {})
     {

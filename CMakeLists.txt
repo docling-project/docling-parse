@@ -368,6 +368,10 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         COMMAND c_consumer "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}" locale)
     set_tests_properties(c_consumer_comma_locale PROPERTIES
         TIMEOUT 120 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=;LC_ALL=de_DE.UTF-8")
+    # 4f.2: the JSON dictionary converter against today's Python (_pdf_syntax).
+    add_executable(pdf_syntax tests/cpp/test_pdf_syntax.cpp)
+    target_link_libraries(pdf_syntax PRIVATE docling_pdf_core)
+    add_test(NAME pdf_syntax COMMAND pdf_syntax)
     add_test(NAME check_exports
         COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DAPPLE=${APPLE} -DMSVC=${MSVC} "-DLINKER=${CMAKE_LINKER}"
                 -DLIBRARY=$<TARGET_FILE:docling_pdf>

@@ -24,7 +24,7 @@
 #define MAX_PAGES 8
 #define MAX_RESULTS 32
 #define MAX_EDITS 4
-#define EDIT_TOKEN_LEN 64 /* 4f.1: an x+HEX XMP packet of 30 bytes */
+#define EDIT_TOKEN_LEN TOKEN_LEN /* 4f.1: an x+HEX XMP packet; 4f.2: a JSON token */
 
 /* An edit of editor.tsv (4e.2): the op and its args, as the edit verb's args or a do=op:arg:... option. */
 typedef struct {
@@ -588,6 +588,19 @@ static dpdf_status token_source(const char* path, const uint8_t* data, size_t si
                 : dpdf_source_from_file(path, token, source, err);
 }
 
+/* A JSON token (4f.2): JSON text with ; for a comma, ~ for a colon and _ for a space (the TSV splits on spaces and
+   commas, do= on colons, and a = makes an option); \u escapes give those characters. */
+static const char* json_token(const char* token, char* buf, size_t size)
+{
+    size_t n = 0;
+    for (; token[n] && n + 1 < size; ++n) {
+        char c = token[n];
+        buf[n] = c == ';' ? ',' : c == '~' ? ':' : c == '_' ? ' ' : c;
+    }
+    buf[n] = '\0';
+    return buf;
+}
+
 /* DPDF_ENCRYPT_* of an algorithm name (the engine's), 99 for another name. */
 static int32_t algorithm_of(const char* name)
 {
@@ -621,7 +634,8 @@ static int32_t algorithm_of(const char* name)
      remove_javascript
    4f.1: set_xmp_metadata x+HEX (the bytes) | set_xmp_metadata_text token (plain text, _ a space, t+HEX or x+HEX)
      | encrypt algorithm user owner permissions (password tokens, owner "-": none; permissions decimal
-     DPDF_PERMIT_* bits, "-": all) | remove_encryption */
+     DPDF_PERMIT_* bits, "-": all) | remove_encryption
+   4f.2: add_annotation p json | set_viewer_preferences json ("-": remove; json_token) */
 static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* result, dpdf_error_t** err)
 {
     const char* op = e->tok[0];
@@ -764,6 +778,12 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
                                 err);
     } else if (strcmp(op, "remove_encryption") == 0) {
         s = dpdf_editor_remove_encryption(ed, err);
+    } else if (strcmp(op, "add_annotation") == 0) { /* 4f.2 */
+        char json[EDIT_TOKEN_LEN];
+        s = dpdf_editor_add_annotation(ed, p, json_token(e->tok[2], json, sizeof json), NULL, err);
+    } else if (strcmp(op, "set_viewer_preferences") == 0) {
+        char json[EDIT_TOKEN_LEN];
+        s = dpdf_editor_set_viewer_preferences(ed, texts[1] ? json_token(e->tok[1], json, sizeof json) : NULL, err);
     } else {
         s = DPDF_ERR_INTERNAL; /* an unknown op: no error object, the caller's ok() names it */
     }
@@ -1726,6 +1746,7 @@ static void expect_unchanged(const row_t* r, dpdf_editor_t* editor, const dpdf_p
      view p what: get_page(p) (its status when refused), then the then= edit, then (except for get_page_no) the
        editor is released and the view read: page_no | rotation | user_unit (a number) | box name (left bottom right top) | annotations (a
        substring) | get_page_no (the editor's) | get_page_no_other (another editor's) | a status
+     4f.2: annotate p json: add_annotation's created annotation (a substring) | a status
      4f.1: reopen open|append password: to_bytes() as a new source with the password token ("-": none), opened by
        an editor (ok, its page count, the /R and /P it reads) or appended to an empty editor (ok, the page count) |
        a status */
@@ -1835,6 +1856,15 @@ static int editor_row(const row_t* r)
             }
         }
         dpdf_page_view_release(held);
+    } else if (strcmp(v, "annotate") == 0) { /* 4f.2: add_annotation's created annotation */
+        char json[TOKEN_LEN];
+        char* created = NULL;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {
+            dpdf_status s = dpdf_editor_add_annotation(editor, (int32_t)r->argn[0],
+                                                       json_token(r->args[1], json, sizeof json), &created, &err);
+            expect_text(r, s, &err, created, created ? strlen(created) : 0);
+        }
+        dpdf_text_release(created);
     } else if (strcmp(v, "read") == 0) {
         const char* what = r->args[0];
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open")) {

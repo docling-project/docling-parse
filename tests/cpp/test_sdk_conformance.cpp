@@ -417,6 +417,13 @@ namespace
     return dp::Source::from_file(path, token);
   }
 
+  // A JSON token (4f.2), as c_consumer.c json_token: ; is a comma, ~ a colon, _ a space.
+  std::string json_token(std::string t)
+  {
+    for(char& c : t) { c = c == ';' ? ',' : c == '~' ? ':' : c == '_' ? ' ' : c; }
+    return t;
+  }
+
   // The encryption algorithm of an engine name; another name is a value outside the enum.
   dp::EncryptionAlgorithm algorithm_of(const std::string& name)
   {
@@ -560,6 +567,11 @@ namespace
         ed.encrypt(password(2), owner, algorithm_of(e.at(1)), e.at(4) == "-" ? DPDF_PERMIT_ALL : std::uint32_t(a.at(4)));
       }
     else if(op == "remove_encryption") { ed.remove_encryption(); }
+    else if(op == "add_annotation") { (void)ed.add_annotation(p, json_token(e.at(2))); } // 4f.2
+    else if(op == "set_viewer_preferences")
+      {
+        ed.set_viewer_preferences(e.at(1) == "-" ? std::nullopt : std::optional<std::string>(json_token(e[1])));
+      }
     else { throw std::logic_error("unknown edit " + op); }
     return 0;
   }
@@ -945,6 +957,18 @@ namespace
                    "a refused edit changed the document");
           }
         else if(r.exp.size() > 2) { expect_near(r, page_no, r.expn[2], 0); }
+      }
+    else if(v == "annotate") // 4f.2: add_annotation's created annotation, a substring, or a status
+      {
+        auto editor = open_editor(r, source_of(r));
+        std::string got;
+        const auto call = [&] { got = editor.add_annotation(int(r.argn[0]), json_token(r.args[1])); };
+        if(is_status_name(want)) { expect_status(r, want, call); }
+        else
+          {
+            call();
+            expect(r, got.find(r.exp_raw) != std::string::npos, got);
+          }
       }
     else if(v == "read")
       {

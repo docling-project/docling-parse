@@ -28,6 +28,7 @@
 #include <edit/document_info.h>
 #include <edit/text_layout.h>
 #include <capi/pdf_password.h>
+#include <capi/pdf_syntax.h>
 #include <capi/xmp_text.h>
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
@@ -3462,5 +3463,60 @@ DPDF_API dpdf_status dpdf_page_view_annotations(const dpdf_page_view_t* view, ch
 
 DPDF_API void dpdf_page_view_retain(dpdf_page_view_t* view) { retain(view); }
 DPDF_API void dpdf_page_view_release(dpdf_page_view_t* view) { release(view); }
+
+} // extern "C"
+
+// ---- editor: JSON dictionaries (4f.2 (a); L111, b9, b10) --------------------------------------------------------
+
+namespace
+{
+  // A JSON dictionary as PDF syntax (the port of Python's _pdf_syntax); what it refuses is INVALID_ARGUMENT.
+  std::string pdf_dictionary(const char* json, const char* what)
+  {
+    try
+      {
+        return dpdf_syntax::dictionary(text_arg(json, what));
+      }
+    catch(const dpdf_syntax::refused& exc)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, std::string(what) + ": " + exc.what());
+      }
+  }
+}
+
+extern "C" {
+
+DPDF_API dpdf_status dpdf_editor_set_viewer_preferences(dpdf_editor_t* editor, const char* json_or_null,
+                                                        dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = editable(editor);
+    const std::string dictionary = json_or_null == nullptr ? std::string() : pdf_dictionary(json_or_null, "preferences");
+    editor_call([&] { ed.engine.set_viewer_preferences(dictionary); });
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_annotation(dpdf_editor_t* editor, int32_t page_no, const char* json,
+                                                char** created_or_null, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    if(created_or_null != nullptr) { *created_or_null = nullptr; }
+    auto& ed = editable(editor);
+    require(json, "annotation");
+    const int page = page_index(ed, page_no); // as Python: the page first, then the dictionary
+    const std::string dictionary = pdf_dictionary(json, "annotation");
+    auto created = editor_call([&] {
+      return ed.engine.add_annotation(page, any_generation, dictionary, created_or_null != nullptr);
+    });
+    if(created_or_null != nullptr)
+      {
+        nlohmann::json items = nlohmann::json::array({std::move(created)});
+        one_based_pages(items, "page");
+        *created_or_null = json_text(items[0]);
+      }
+    return DPDF_OK;
+  });
+}
 
 } // extern "C"

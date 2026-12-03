@@ -1097,6 +1097,27 @@ as given. The output is written encrypted from then on, by `to_bytes` and `sourc
 | `encrypt(dpdf_editor_t*, int32_t user_kind, const uint8_t* user_password, size_t user_size, int32_t owner_kind, const uint8_t* owner_password_or_null, size_t owner_size, int32_t algorithm, uint32_t permissions, err)` | `void encrypt(const Password& user_password, const std::optional<Password>& owner_password = std::nullopt, EncryptionAlgorithm algorithm = EncryptionAlgorithm::aes_256, std::uint32_t permissions = DPDF_PERMIT_ALL)`; `enum class EncryptionAlgorithm { rc4_40, rc4_128, aes_128, aes_256_r5, aes_256 }` (the C values) | (4f.5) | `algorithm`: `DPDF_ENCRYPT_RC4_40` (/R 2), `RC4_128` (3), `AES_128` (4), `AES_256_R5` (5, deprecated), `AES_256` (6); an empty user password opens without one; no owner password (NULL / `nullopt`): the user password. `permissions`: `DPDF_PERMIT_*` bits, the /P bits of ISO 32000-1 table 22 (`PRINT` 3, `MODIFY` 4, `EXTRACT` 5, `ANNOTATE` 6, `FILL_FORMS` 9, `ACCESSIBILITY` 10, `ASSEMBLE` 11, `PRINT_HIGH_QUALITY` 12; `ALL`), as Python's `allow_*` (print without high quality is Python's `"low"`); /R 2 has no bits 9–12, and /R 4 and later keep bit 10 set (as qpdf writes it) | `INVALID_ARGUMENT` (another algorithm, a bit outside `ALL`, `PRINT_HIGH_QUALITY` without `PRINT`, an unknown kind, a NUL byte, text that is not UTF-8, NULL), `INVALID_EDIT` (`read_only`; neither password set, both empty); nothing changes |
 | `remove_encryption(dpdf_editor_t*, err)` | `void remove_encryption()` | (4f.5) | the output is written unencrypted again | `INVALID_EDIT` (`read_only`) |
 
+**JSON dictionaries** (4f.2; L111, b9, b10). The two open dictionaries, an annotation and the viewer preferences,
+are JSON text: a JSON object keyed by PDF name (with or without the slash), the shape of
+[`docs/api/schemas/pdf-dictionary.v1.schema.json`](schemas/pdf-dictionary.v1.schema.json) (`$id` ends in
+`.v1.schema.json`; the converter is its validator, no validator library, b10). This deviates from plan §9.1's
+"typed builders, never raw JSON" for these two only (L111). The C layer writes it as PDF syntax by a port of today's
+Python `_pdf_syntax` (`docling_pdf/_pdf_document.py`), rule for rule, so the written dictionary is the one Python
+writes for the same dict: a string starting with `/` is a name, except as the direct value of a text key
+(`/Contents`, `/URI`, `/T`, `/TU`, `/TM`, `/Subj`, `/RC`, `/M`, `/NM`, `/DA`, `/DS`, `/JS`, `/Lang`, `/F`, `/UF`,
+`/Desc`, `/Reason`, `/ContactInfo`, `/Location`), where it is a string; other strings are hexadecimal strings (their
+ASCII bytes, else UTF-16BE with a BOM); an integer is written in full (also past 64 bits, as Python's `int`); another
+number with up to six decimals, trailing zeros dropped, whatever `LC_NUMERIC` says; a repeated key keeps its first
+place and its last value (Python's `dict`). Pinned against today's Python on the same inputs by
+`tests/cpp/test_pdf_syntax.cpp` (ctest `pdf_syntax`). Differences, all refusals: the top level is a JSON object
+(Python's `dict()` also takes a list of pairs), and nesting past 499 containers (qpdf's parser limit) is refused
+before the engine. Python keeps passing dicts (4f.4).
+
+| C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust | Parameters | Errors |
+|---|---|---|---|---|
+| `set_viewer_preferences(dpdf_editor_t*, const char* json_or_null, err)` | `void set_viewer_preferences(const std::optional<std::string>& json)` | (4f.5) | replaces the catalog's `/ViewerPreferences` (read back by `info()`'s `viewer_preferences`, §5.1); NULL / `nullopt` removes it | `INVALID_ARGUMENT` (not a JSON object, a value the converter refuses: an empty name, a number that is not finite, a lone surrogate; nothing changes), `INVALID_EDIT` (`read_only`) |
+| `add_annotation(dpdf_editor_t*, int32_t page_no, const char* json, char** created_or_null, err)` | `std::string add_annotation(int page_no, const std::string& json)` | (4f.5) | adds the annotation to the page (`/Type /Annot` set); returns (F5) the created annotation as JSON text in the shape of a view's `annotations` (a link into the document has `"page"`, 1-based); C: `*created_or_null` (`dpdf_text_release`; NULL: not read) | `INVALID_ARGUMENT` (range, checked first as Python; then the converter's refusals, nothing changes), `INVALID_EDIT` (`read_only`; no `/Subtype` name or no `/Rect` of four numbers: the engine's) |
+
 **Document edits, forms, annotations, attachments, scripts** (4e.2b; L99 Q22, Q24: today's Python names, plain
 values only). Page numbers as for the page edits (1-based, at the call, `INVALID_ARGUMENT` checked first); what the
 engine refuses is `INVALID_EDIT`; `read_only` refuses each. C: NULL for an `_or_null` argument is Python's `None`;

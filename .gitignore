@@ -14,6 +14,7 @@ perf/*.bin
 tests/data/**
 *.pdf
 *.json
+!docs/api/schemas/*.json
 *.png
 *.csv
 # Source documents and comparison panels retained for this PR's evidence.

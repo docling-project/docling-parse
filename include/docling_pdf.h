@@ -661,6 +661,19 @@ DPDF_API dpdf_status dpdf_editor_set_need_appearances_writer(dpdf_editor_t* edit
 DPDF_API dpdf_status dpdf_editor_flatten_annotations(dpdf_editor_t* editor, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_remove_form_field(dpdf_editor_t* editor, const char* name, dpdf_error_t** err);
 
+/* JSON dictionaries (4f.2, L111; docs/api/schemas/pdf-dictionary.v1.schema.json): a JSON object (UTF-8,
+ * NUL-terminated) keyed by PDF name ("/Subtype" or "Subtype"), written as PDF syntax as today's Python writes a
+ * dict: a string starting with "/" is a name, except as the value of a text key (/Contents, /URI, /T, ...); other
+ * strings, null, booleans, numbers, arrays and objects are their PDF counterparts. Text that is not such an object
+ * is DPDF_ERR_INVALID_ARGUMENT, before any change. set_viewer_preferences replaces /ViewerPreferences (NULL removes
+ * it). add_annotation adds an annotation to page_no ("/Subtype" and "/Rect" required: DPDF_ERR_INVALID_EDIT
+ * without); *created_or_null (NULL: not read) is the created annotation as JSON text (dpdf_text_release), in the
+ * shape of dpdf_page_view_annotations. */
+DPDF_API dpdf_status dpdf_editor_set_viewer_preferences(dpdf_editor_t* editor, const char* json_or_null,
+                                                        dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_annotation(dpdf_editor_t* editor, int32_t page_no, const char* json,
+                                                char** created_or_null, dpdf_error_t** err);
+
 /* Annotations: a link over rect (left, bottom, right, top) on page_no to page target_page_no. */
 DPDF_API dpdf_status dpdf_editor_add_link(dpdf_editor_t* editor, int32_t page_no, const double rect[4],
                                           int32_t target_page_no, dpdf_error_t** err);

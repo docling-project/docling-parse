@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/docling-project/docling-pdf/main/docs/api/schemas/pdf-dictionary.v1.schema.json",
+  "title": "PDF dictionary, version 1",
+  "description": "A PDF dictionary as JSON text: the input of add_annotation and set_viewer_preferences (docs/api/spec.md §11; 4f.2, L111). The C layer's converter (src/capi/pdf_syntax.h, a port of today's Python _pdf_syntax) is the validator; no validator library checks this schema at run time (b10). A key is a PDF name with or without its slash; its bytes outside the regular characters are written as #xx.",
+  "$ref": "#/$defs/dictionary",
+  "$defs": {
+    "dictionary": {
+      "type": "object",
+      "propertyNames": {
+        "description": "A PDF name, with or without its leading slash; not empty without it.",
+        "type": "string",
+        "not": { "enum": ["", "/"] }
+      },
+      "additionalProperties": { "$ref": "#/$defs/value" }
+    },
+    "value": {
+      "description": "null, true and false are PDF null and booleans; an integer is a PDF integer (written in full); another number is a PDF real with up to six decimals (trailing zeros dropped), finite. An array is a PDF array, an object a PDF dictionary. A string starting with \"/\" is a PDF name (not \"/\" alone), unless it is directly the value of a text key (Contents, URI, T, TU, TM, Subj, RC, M, NM, DA, DS, JS, Lang, F, UF, Desc, Reason, ContactInfo, Location; with or without the slash): an item of an array is a name even there. Any other string is a PDF text string: its ASCII bytes, else UTF-16BE with a byte order mark. Nesting deeper than 499 containers is refused.",
+      "anyOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "number" },
+        { "type": "string" },
+        { "type": "array", "items": { "$ref": "#/$defs/value" } },
+        { "$ref": "#/$defs/dictionary" }
+      ]
+    }
+  }
+}
