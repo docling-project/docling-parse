@@ -1,6 +1,6 @@
-"""docling_pdf._native (steps 3c, 4a.3, 4d.3, 4e.3): the conformance rows and the lifetime rules.
+"""docling_pdf._native (steps 3c, 4a.3, 4d.3, 4e.3, 4f.4): the conformance rows and the lifetime rules.
 
-Every row of tests/conformance/slice.tsv, docinfo.tsv and editor.tsv runs through the nanobind
+Every row of tests/conformance/slice.tsv, docinfo.tsv, editor.tsv and editor4f.tsv runs through the nanobind
 binding, as tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them
 through C and C++ (docs/api/spec.md §10). test_view_after_release is plan §14 3c's exit
 proof: a column read after its page is closed and every other wrapper is gone.
@@ -9,15 +9,19 @@ proof: a column read after its page is closed and every other wrapper is gone.
 import copy
 import gc
 import hashlib
+import json
 import os
 import pickle
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Union
+from typing import Any, NoReturn, Union
 
 import pytest
 
@@ -32,7 +36,7 @@ dp.set_log_level(dp.LogLevel.fatal)  # first (L53)
 
 @dataclass
 class Row:
-    tsv: str  # slice, docinfo (4d.3) or editor (4e.3)
+    tsv: str  # slice, docinfo (4d.3), editor (4e.3) or editor4f (4f.4)
     line: int
     file: str
     verb: str
@@ -67,7 +71,7 @@ def _split(f: str) -> list[str]:
 
 def _rows() -> list[Row]:
     rows: list[Row | None] = []
-    for tsv in ("slice", "docinfo", "editor"):  # each its own file (L91 D1)
+    for tsv in ("slice", "docinfo", "editor", "editor4f"):  # each its own file (L91 D1)
         lines = (CONFORMANCE / f"{tsv}.tsv").read_text(encoding="utf-8").splitlines()
         rows += [_row(tsv, lineno, line) for lineno, line in enumerate(lines, 1)]
     return [r for r in rows if r is not None]
@@ -113,6 +117,33 @@ ERROR_TYPES = {
 }
 
 
+class _BindingRefused(Exception):
+    """A row's input that Python cannot pass (4f.4): a str that is not UTF-8, an algorithm outside the
+    enum, JSON that is not a dict. The binding refuses it with TypeError before the library; the row's
+    invalid_argument stands for that, as for log_level."""
+
+
+def _refused(call: Any, *args: Any, **kwargs: Any) -> NoReturn:
+    with pytest.raises(TypeError):
+        call(*args, **kwargs)
+    raise _BindingRefused
+
+
+def _utf8(value: Any) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _passing(call: Any, *args: Any, **kwargs: Any) -> Any:
+    """call(...), or a str argument that is not UTF-8 (lone surrogates) refused by the binding."""
+    if not all(_utf8(v) for v in (*args, *kwargs.values()) if isinstance(v, str)):
+        _refused(call, *args, **kwargs)
+    return call(*args, **kwargs)
+
+
 def _status(call: Any, password_supplied: bool | None = None) -> str:
     """Runs `call`; "ok" or the error's category name.
 
@@ -121,6 +152,8 @@ def _status(call: Any, password_supplied: bool | None = None) -> str:
     """
     try:
         call()
+    except _BindingRefused:
+        return "invalid_argument"
     except dp.Error as e:
         assert str(e), "an error without a message"
         assert type(e) is ERROR_TYPES.get(e.category, dp.Error), type(e)
@@ -762,6 +795,11 @@ def _info_row(row: Row, d: AnyDoc) -> None:
         got = " ".join(str(int(x)) for x in values + [m.value for m in methods])
     elif what == "page_label":
         got = info.page_label(int(row.args[1]))
+    elif what == "xmp_text":  # 4f.1: the UTF-8 byte count, then the first 48 bytes
+        text = info.xmp_text
+        if text is not None:
+            data = text.encode()
+            got = f"{len(data)} {data[:48].decode()}"
     elif what == "xmp":
         xmp = info.xmp
         if xmp is not None:
@@ -790,6 +828,22 @@ def _flag(row: Row, name: str, default: bool) -> bool:
     return row.opts.get(name, "1" if default else "0") != "0"
 
 
+def _token(token: str) -> str | bytes:
+    """A password or text token (4f.1): plain text (_ a space), t+HEX (text by its UTF-8 bytes; bytes
+    that are not UTF-8 become lone surrogates, which the binding refuses) or x+HEX (bytes)."""
+    if token.startswith("x+"):
+        return bytes.fromhex(token[2:])
+    if token.startswith("t+"):
+        return bytes.fromhex(token[2:]).decode("utf-8", "surrogateescape")
+    return token.replace("_", " ")
+
+
+def _text_token(token: str) -> str:
+    """A token as text: an x+HEX one is its bytes read as UTF-8 (lone surrogates where they are not)."""
+    t = _token(token)
+    return t.decode("utf-8", "surrogateescape") if isinstance(t, bytes) else t
+
+
 def _editor_source(row: Row) -> dp.Source | None:
     """The row's file ("-": an empty editor); `info encryption <password>` or password= opens it."""
     if row.file == "-":
@@ -797,7 +851,8 @@ def _editor_source(row: Row) -> dp.Source | None:
     password = row.opts.get("password")
     if row.verb == "info" and row.args[:1] == ["encryption"] and row.args[1] != "-":
         password = row.args[1]
-    return dp.Source.from_file(CONFORMANCE / row.file, password)
+    token = None if password is None else _token(password)
+    return _passing(dp.Source.from_file, CONFORMANCE / row.file, token)
 
 
 def _open_editor(row: Row, source: dp.Source | None = None) -> dp.PdfEditor:
@@ -849,6 +904,10 @@ def _apply_edit(ed: dp.PdfEditor, e: list[str]) -> int:
     returns (a page number, a count, remove_attachment 1 or 0), else 0."""
     t = Edit(e)
     number = _page_edit(ed, t)
+    if number is None:
+        number = _edit_4f(ed, t)
+    if number is None:
+        number = _form_edit(ed, t)
     return _document_edit(ed, t) if number is None else number
 
 
@@ -1003,6 +1062,273 @@ def _document_edit(ed: dp.PdfEditor, t: Edit) -> int:
     return 0
 
 
+# ---- editor4f.tsv's ops (4f.4; tests/cpp/test_sdk_conformance.cpp apply_edit says what they are) ----
+
+ALGORITHMS = {
+    "RC4-40": dp.EncryptionAlgorithm.rc4_40,
+    "RC4-128": dp.EncryptionAlgorithm.rc4_128,
+    "AES-128": dp.EncryptionAlgorithm.aes_128,
+    "AES-256-R5": dp.EncryptionAlgorithm.aes_256_r5,
+    "AES-256": dp.EncryptionAlgorithm.aes_256,
+}
+
+
+def _given(t: Edit, i: int) -> bool:
+    return i < len(t.e) and t.e[i] != "-"
+
+
+def _on(t: Edit, i: int) -> bool:
+    """A flag token: given and not 0 (the C++ runner's flag_at)."""
+    return _given(t, i) and t.a[i] != 0
+
+
+def _list(t: Edit, i: int) -> list[str]:
+    """A /-separated token; _ is a space."""
+    return t.e[i].replace("_", " ").split("/")
+
+
+def _numbers(t: Edit, i: int) -> list[float]:
+    return [_number(x) for x in _list(t, i)]
+
+
+def _json(call: Any, token: str, **kwargs: Any) -> Any:
+    """A JSON token (4f.2): ; a comma, ~ a colon, _ a space, given to `call` as a dict. JSON that is
+    not an object, or no JSON at all, is passed as it is, and the binding refuses it."""
+    text = token.replace(";", ",").replace("~", ":").replace("_", " ")
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = text
+    if not isinstance(value, dict):
+        _refused(call, value, **kwargs)
+    return call(value, **kwargs)
+
+
+def _page_size(t: Edit, i: int) -> str | list[float] | None:
+    if not _given(t, i):
+        return None
+    return _numbers(t, i) if "/" in t.e[i] else t.e[i]
+
+
+def _picture(token: str) -> dp.Picture:
+    """w/h/colorspace/fill/jpeg/invert/alpha/dpix/dpiy/rotate: each sample one repeated byte, a "JPEG"
+    16 such bytes."""
+    f = token.split("/")
+    w, h, fill = int(f[0]), int(f[1]), int(f[3])
+    components = {"gray": 1, "cmyk": 4}.get(f[2], 3)
+    jpeg = f[4] == "1"
+    return dp.Picture(
+        width=w,
+        height=h,
+        colorspace=f[2],
+        data=bytes([fill]) * (16 if jpeg else max(w, 0) * max(h, 0) * components),
+        is_jpeg=jpeg,
+        invert=f[5] == "1",
+        alpha=None if f[6] == "-" else bytes([int(f[6])]) * (max(w, 0) * max(h, 0)),
+        dpi=None if f[7] == "-" else (float(f[7]), float(f[8])),
+        rotate=int(f[9]),
+    )
+
+
+def _first_page(pages: list[dp.PdfEditorPage]) -> int:
+    return pages[0].page_no if pages else 0
+
+
+def _edit_4f(ed: dp.PdfEditor, t: Edit) -> int | None:
+    """Encryption, XMP text, JSON dictionaries, outline items, contents pages and images (4f.1, 4f.2), or
+    None for another op."""
+    if t.op == "encrypt":
+        algorithm = ALGORITHMS.get(t.e[1])
+        kw: dict[str, Any] = {
+            "user_password": _token(t.e[2]),
+            "owner_password": None if t.e[3] == "-" else _token(t.e[3]),
+        }
+        if t.e[4] != "-":
+            kw["permissions"] = t.n(4)
+        if algorithm is None:  # a value outside the enum
+            _refused(ed.encrypt, algorithm=99, **kw)
+        _passing(ed.encrypt, algorithm=algorithm, **kw)
+    elif t.op == "remove_encryption":
+        ed.remove_encryption()
+    elif t.op == "set_xmp_metadata" and t.e[1].startswith("x+"):
+        ed.set_xmp_metadata(packet=_token(t.e[1]))
+    elif t.op == "set_xmp_metadata_text":
+        _passing(ed.set_xmp_metadata, packet=_text_token(t.e[1]))
+    elif t.op == "add_annotation":
+        _json(
+            lambda a, **kw: ed.add_annotation(annotation=a, **kw),
+            t.e[2],
+            page_no=t.n(1),
+        )
+    elif t.op == "set_viewer_preferences":
+        if t.e[1] == "-":
+            ed.set_viewer_preferences(preferences=None)
+        else:
+            _json(lambda p: ed.set_viewer_preferences(preferences=p), t.e[1])
+    elif t.op == "add_outline_item":
+        kw = {"title": t.text(1) or "", "page_no": t.n(2) if _given(t, 2) else None}
+        for i, name in ((3, "url"), (4, "left"), (5, "top"), (6, "zoom"), (7, "color")):
+            if _given(t, i):
+                kw[name] = (
+                    t.text(i)
+                    if name == "url"
+                    else _numbers(t, i)
+                    if name == "color"
+                    else t.a[i]
+                )
+        for i, name in ((8, "bold"), (9, "italic"), (10, "is_open"), (11, "parent")):
+            if _given(t, i):
+                kw[name] = t.n(i) if name == "parent" else t.a[i] != 0
+        return ed.add_outline_item(**kw)
+    elif t.op == "update_outline_item":
+        kw = {}
+        names = (
+            "title",
+            "page_no",
+            "url",
+            "left",
+            "top",
+            "zoom",
+            "color",
+            "bold",
+            "italic",
+            "is_open",
+        )
+        for i, name in enumerate(names, 2):
+            if not _given(t, i):
+                continue
+            if t.e[i] == "none" and name in (
+                "page_no",
+                "url",
+                "left",
+                "top",
+                "zoom",
+                "color",
+            ):
+                kw[name] = None  # Python's None
+            elif name in ("title", "url"):
+                kw[name] = t.text(i)
+            elif name == "page_no":
+                kw[name] = t.n(i)
+            elif name == "color":
+                kw[name] = _numbers(t, i)
+            else:
+                kw[name] = t.a[i] != 0 if i >= 9 else t.a[i]
+        ed.update_outline_item(item_id=t.n(1), **kw)
+    elif t.op == "add_table_of_contents":
+        kw = {"page_size": _page_size(t, 6)}
+        for i, name in (
+            (1, "before_page_no"),
+            (2, "title"),
+            (3, "font"),
+            (4, "size"),
+            (5, "max_depth"),
+        ):
+            if _given(t, i):
+                kw[name] = (
+                    t.text(i)
+                    if name in ("title", "font")
+                    else t.a[i]
+                    if name == "size"
+                    else t.n(i)
+                )
+        return _first_page(ed.add_table_of_contents(**kw))
+    elif t.op == "add_images":
+        return _first_page(
+            ed.add_images(
+                pictures=[_picture(x) for x in t.e[5:]],
+                before_page_no=t.n(1) if _given(t, 1) else None,
+                page_size=_page_size(t, 2),
+                margin=t.a[3] if _given(t, 3) else 0,
+                dpi=t.a[4] if _given(t, 4) else None,
+            )
+        )
+    else:
+        return None
+    return 0
+
+
+TOOLTIP_AT = {  # the form adds, by where their tooltip token is
+    "add_text_field": 12,
+    "add_checkbox": 10,
+    "add_choice_field": 13,
+    "add_radio_group": 8,
+    "add_signature_field": 8,
+}
+
+
+def _form_edit(ed: dp.PdfEditor, t: Edit) -> int | None:
+    """The typed form fields (4f.2 (b)), or None for another op; rect: four numbers at e[3:7]."""
+    if t.op not in TOOLTIP_AT and t.op != "update_form_field":
+        return None
+    if t.op == "update_form_field":
+        kw: dict[str, Any] = {}
+        if _given(t, 2):
+            kw["new_name"] = t.text(2)
+        if _given(t, 3):
+            kw["rect"] = _numbers(t, 3)
+        if _given(t, 4):
+            kw["read_only"] = t.a[4] != 0
+        if _given(t, 5):
+            kw["required"] = t.a[5] != 0
+        if _given(t, 6):
+            kw["tooltip"] = None if t.e[6] == "none" else t.text(6)
+        if _given(t, 7):
+            kw["options"] = _list(t, 7)
+        ed.update_form_field(name=t.e[1].replace("_", " "), **kw)
+        return 0
+    kw = {
+        "page_no": t.n(1),
+        "name": t.e[2].replace("_", " "),
+        "tooltip": t.text(TOOLTIP_AT[t.op]),
+    }
+    if t.op == "add_radio_group":
+        states = _list(t, 3) if _given(t, 3) else []
+        rects = _numbers(t, 4) if _given(t, 4) else []
+        if len(set(states)) < len(states):
+            # repeated states: a dict cannot hold them (C and C++: INVALID_ARGUMENT)
+            raise _BindingRefused
+        buttons: dict[str, Sequence[float]] = {
+            s: (rects + [0.0] * 4 * len(states))[4 * k : 4 * k + 4]
+            for k, s in enumerate(states)
+        }
+        ed.add_radio_group(
+            buttons=buttons,
+            selected=t.text(5),
+            read_only=_on(t, 6),
+            required=_on(t, 7),
+            **kw,
+        )
+        return 0
+    kw["rect"] = t.a[3:7]
+    if t.op == "add_text_field":
+        ed.add_text_field(
+            value=t.text(7),
+            multiline=_on(t, 8),
+            font_size=t.a[9] if _given(t, 9) else 12,
+            read_only=_on(t, 10),
+            required=_on(t, 11),
+            **kw,
+        )
+    elif t.op == "add_checkbox":
+        ed.add_checkbox(
+            checked=_on(t, 7), read_only=_on(t, 8), required=_on(t, 9), **kw
+        )
+    elif t.op == "add_choice_field":
+        ed.add_choice_field(
+            options=_list(t, 7) if _given(t, 7) else [],
+            value=t.text(8),
+            editable=_on(t, 9),
+            font_size=t.a[10] if _given(t, 10) else 12,
+            read_only=_on(t, 11),
+            required=_on(t, 12),
+            **kw,
+        )
+    else:
+        ed.add_signature_field(required=_on(t, 7), **kw)
+    return 0
+
+
 def _editor_doc(row: Row) -> EditorDoc:
     """Every page of the row's editor by page(n), renderable unless the row says otherwise."""
     source = _editor_source(row)
@@ -1020,6 +1346,10 @@ def _checksum(image: dp.Image) -> str:
 
 
 EDITOR_VERBS = {
+    "reopen",
+    "write_path",
+    "digest",
+    "annotate",
     "editor_open",
     "editor_empty",
     "editor_page",
@@ -1073,6 +1403,8 @@ def _editor_row(row: Row) -> None:
         assert int(_open_editor(row).is_modified) == int(row.exp[0])
     elif v in ("output", "raw"):
         _editor_output_row(row)
+    elif v in ("reopen", "write_path", "digest", "annotate"):
+        _editor_4f_row(row)
     elif v == "editor_lifetime":
         # the page, its table, a render, info() and source() outlive the editor and everything else (b5)
         d = _editor_doc(row)
@@ -1176,8 +1508,12 @@ def _editor_output_row(row: Row) -> None:
         editor = _open_editor(row, source)
         file = b"" if source is None else (CONFORMANCE / row.file).read_bytes()
         if row.args[0] == "to_bytes":
+            # 4f.1: encrypted bytes need the output password, which source() carries
             data = editor.to_bytes().tobytes()
-            got = f"{dp.page_count(dp.Source.from_bytes(data))} 0"
+            try:
+                got = f"{dp.page_count(dp.Source.from_bytes(data))} 0"
+            except dp.PasswordError:
+                got = f"{dp.page_count(editor.source())} 1"
         else:
             out = editor.source()
             data = out.bytes.tobytes()
@@ -1215,6 +1551,94 @@ def _editor_output_row(row: Row) -> None:
             assert row.exp_raw in raw()
 
 
+def _fnv1a64(data: bytes) -> str:
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def _editor_4f_row(row: Row) -> None:
+    """reopen, write_path, digest and annotate (4f.1-4f.3; the C++ runner says what the tokens are)."""
+    v = row.verb
+    if v == "reopen":
+        # to_bytes() as a new source with the password token ("-": none), opened by an editor (ok, pages,
+        # /R, /P) or appended to an empty editor (ok, pages)
+        data = _open_editor(row).to_bytes().tobytes()
+        token = None if row.args[1] == "-" else _token(row.args[1])
+        got: list[str] = []
+
+        def reopen() -> None:
+            again = _passing(dp.Source.from_bytes, data, token)
+            if row.args[0] == "open":
+                other = dp.PdfEditor(source=again)
+                e = other.info().encryption
+                got.extend(
+                    str(x) for x in (other.page_count(), e.revision, e.permissions)
+                )
+            else:
+                other = dp.PdfEditor()
+                other.append(source=again)
+                got.append(str(other.page_count()))
+
+        assert " ".join([_status(reopen), *got]) == row.exp_raw
+    elif v == "write_path":
+        # write_to_path to a target (new, replace: over a file; dir, missing, empty: refused), then the file
+        # read back with the password token: ok and its pages, or the status. An os.PathLike target.
+        folder = Path(tempfile.mkdtemp(prefix="dpdf-write-row-"))
+        file = folder / "out.pdf"
+        targets: dict[str, str | Path] = {
+            "dir": folder,
+            "missing": folder / "no-such-dir" / "out.pdf",
+            "empty": "",
+        }
+        target = targets.get(row.args[0], file)
+        if row.args[0] == "replace":
+            file.write_bytes(b"original")
+        token = None if row.args[1] == "-" else _token(row.args[1])
+        pages: list[int] = []
+
+        def write() -> None:
+            _open_editor(row).write_to_path(path=target)
+            pages.append(dp.page_count(dp.Source.from_file(target, token)))
+
+        got_status = _status(write)
+        assert " ".join([got_status, *map(str, pages)]) == row.exp_raw
+        assert all(p.name == "out.pdf" for p in folder.iterdir()), (
+            "a temporary file was left"
+        )
+        shutil.rmtree(folder)
+    elif v == "digest":
+        # the page count and FNV-1a 64 of to_bytes, uncompressed (W2), without the trailer's /ID array
+        editor = _open_editor(row)
+        editor.set_output_options(compress_streams=False, object_streams="disable")
+        data = editor.to_bytes().tobytes()
+        at = data.rfind(b"/ID [")
+        if at >= 0:
+            data = data[:at] + data[data.index(b"]", at) + 1 :]
+        assert (
+            f"{dp.page_count(dp.Source.from_bytes(data))} {_fnv1a64(data)}"
+            == row.exp_raw
+        )
+    else:
+        # annotate: add_annotation's created annotation (JSON text), a substring, or a status
+        editor = _open_editor(row)
+        created: list[str] = []
+        status = _status(
+            lambda: created.append(
+                _json(
+                    lambda a, **kw: editor.add_annotation(annotation=a, **kw),
+                    row.args[1],
+                    page_no=int(row.args[0]),
+                )
+            )
+        )
+        if row.exp_raw in STATUS_NAMES:
+            assert status == row.exp_raw
+        else:
+            assert status == "ok" and row.exp_raw in created[0]
+
+
 @pytest.mark.parametrize(
     "row",
     _rows(),
@@ -1230,7 +1654,7 @@ def test_conformance_row(row: Row) -> None:
     if v in CONTRACT_VERBS:
         _contract_row(row)
         return
-    if row.tsv == "editor" and v in EDITOR_VERBS:
+    if row.tsv.startswith("editor") and v in EDITOR_VERBS:
         _editor_row(row)
         return
 
@@ -1313,7 +1737,7 @@ def test_conformance_row(row: Row) -> None:
     password = row.args[1] if row.args[:1] == ["encryption"] else "-"
     d: AnyDoc = (
         _editor_doc(row)
-        if row.tsv == "editor"
+        if row.tsv.startswith("editor")
         else _doc(
             path,
             int(row.args[0]) if v == "run_order" else 2,
@@ -1346,6 +1770,9 @@ def test_conformance_row(row: Row) -> None:
     elif v == "bad_field":
         table = _table_of(row, d, page)
         assert _status(lambda: table.column(row.args[2])) == want
+    elif v == "encoded_name":  # 4f.1: page, IMAGES row -> the resource name
+        assert page is not None
+        assert page.encoded_image(int(row.args[1])).name == row.exp_raw
     elif v in ("render", "pixel", "encoded"):
         assert page is not None
         _image_row(row, page)

@@ -1001,8 +1001,9 @@ the view is taken; a text arg's `_` is a space. 4e.2c: an op's source page is a 
 `overlay_page p file source_page …`, `insert_page file source_page before` (`-`: `add_page`); file `self` is a view
 of the row's editor, another file a view of another editor that is released at once (the view keeps it), `!file`
 the same view made stale (a blank page inserted before its page 1); an op that returns a view gives its `page_no`.
-4f.1: `editor4f.tsv`, the same format, holds the rows of 4f (C and C++ until Python and Rust run them in 4f.4,
-4f.5); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
+4f.1: `editor4f.tsv`, the same format, holds the rows of 4f (C, C++ and, from 4f.4, Python; Rust from
+4f.5; Python passes a row's input that it cannot express, a `str` that is not UTF-8, an algorithm outside the enum,
+JSON that is not a `dict`, as a value the binding refuses with `TypeError`, and repeated radio states not at all); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
 `x+HEX` (bytes); the ops `encrypt algorithm user owner permissions` (owner `-`: none; permissions decimal, `-`:
 all), `remove_encryption`, `set_xmp_metadata x+HEX` (the packet's bytes) and `set_xmp_metadata_text` token. The
 editor verbs:
