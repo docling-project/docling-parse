@@ -78,15 +78,6 @@ def _rect(value: Sequence[float]) -> list[float]:
     return numbers
 
 
-def _win_ansi(text: str) -> str:
-    """`text` with every character the standard fonts cannot show replaced
-    by "?". cp1252 is WinAnsiEncoding up to five unassigned codes."""
-    return "".join(
-        character if character.encode("cp1252", errors="ignore") else "?"
-        for character in text
-    )
-
-
 _ERROR_TYPES: dict[PdfEditErrorCategory, type[PdfEditError]] = {
     PdfEditErrorCategory.STALE_HANDLE: PdfStaleHandleError,
     PdfEditErrorCategory.WRITE: PdfWriteError,
@@ -1172,8 +1163,10 @@ class _PdfEditing(_PdfDocument):
         the margin. Pages turned by the image's EXIF orientation show it
         upright.
         """
-        # Checked before decoding, as always: a bad size is refused first.
-        _pdf_images.page_size_of(page_size)
+        # Checked before decoding, as always: a bad size is refused first
+        # (without pictures the native call checks the size and adds nothing).
+        with _native_errors(ValueError):
+            self._native.add_images(pictures=[], page_size=page_size)
         pictures = [
             _native.Picture(**picture._asdict())
             for picture in _pdf_images.pictures(image)
@@ -1524,16 +1517,6 @@ class _PdfEditing(_PdfDocument):
                 page_size=page_size,
             )
         return [self._edit_result(view) for view in views]
-
-    @staticmethod
-    def _outline_entries(
-        items: list[dict[str, Any]], depth: int
-    ) -> list[tuple[int, str, int | None]]:
-        result: list[tuple[int, str, int | None]] = []
-        for item in items:
-            result.append((depth, item["title"], item["page"]))
-            result.extend(_PdfEditing._outline_entries(item["children"], depth + 1))
-        return result
 
     # ---- forms ----
 

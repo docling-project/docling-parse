@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import nullcontext
 from io import BytesIO
 from typing import Any, BinaryIO, NamedTuple, Union
@@ -18,15 +18,6 @@ from typing import Any, BinaryIO, NamedTuple, Union
 ImageSource = Union[
     str, "os.PathLike[str]", bytes, bytearray, memoryview, BinaryIO, Any
 ]
-
-# Page sizes in points (1/72 inch), portrait.
-PAGE_SIZES: dict[str, tuple[float, float]] = {
-    "a3": (841.89, 1190.55),
-    "a4": (595.28, 841.89),
-    "a5": (419.53, 595.28),
-    "letter": (612.0, 792.0),
-    "legal": (612.0, 1008.0),
-}
 
 # EXIF orientation (tag 0x0112) to the clockwise page rotation that shows the
 # stored image upright. The mirrored orientations (2, 4, 5, 7) have no page
@@ -173,94 +164,3 @@ def pictures(source: ImageSource) -> Iterator[Picture]:
             dpi = _dpi_of(frame.info) or _dpi_of(image.info)
             upright = ImageOps.exif_transpose(frame)
             yield _from_pil(upright if upright is not None else frame, dpi)
-
-
-class PageLayout(NamedTuple):
-    """Where an image goes, in the page's unrotated coordinates."""
-
-    page_width: float
-    page_height: float
-    placement: tuple[float, float, float, float]  # x, y, width, height
-
-
-def page_size_of(page_size: str | Sequence[float] | None) -> tuple[float, float] | None:
-    if page_size is None:
-        return None
-    if isinstance(page_size, str):
-        size = PAGE_SIZES.get(page_size.lower())
-        if size is None:
-            names = ", ".join(sorted(PAGE_SIZES))
-            raise ValueError(
-                f"unknown page size {page_size!r}: expected one of {names}"
-            )
-        return size
-    width, height = (float(value) for value in page_size)
-    if not (
-        width > 0 and height > 0 and math.isfinite(width) and math.isfinite(height)
-    ):
-        raise ValueError("a page size has a finite positive width and height")
-    return (width, height)
-
-
-def layout(
-    picture: Picture,
-    page_size: tuple[float, float] | None,
-    dpi: float | None,
-    margin: float,
-) -> PageLayout:
-    """Page size and image placement.
-
-    Without a page size the page is the image at its resolution (`dpi`, the
-    image's own, or 72 so that a pixel is a point), plus the margin. With a
-    page size the image is centered and scaled to fill the page inside the
-    margin, keeping its proportions.
-    """
-    if not (margin >= 0 and math.isfinite(margin)):
-        raise ValueError("the margin must be finite and nonnegative")
-
-    if dpi is not None:
-        if not (dpi > 0 and math.isfinite(dpi)):
-            raise ValueError("dpi must be finite and positive")
-        x_dpi = y_dpi = float(dpi)
-    else:
-        x_dpi, y_dpi = picture.dpi or (72.0, 72.0)
-
-    # the image's natural size as stored, then as displayed
-    stored_width = picture.width * 72.0 / x_dpi
-    stored_height = picture.height * 72.0 / y_dpi
-
-    turned = picture.rotate in (90, 270)
-    shown_width, shown_height = (
-        (stored_height, stored_width) if turned else (stored_width, stored_height)
-    )
-
-    if page_size is None:
-        page_width = shown_width + 2 * margin
-        page_height = shown_height + 2 * margin
-        draw_width, draw_height = shown_width, shown_height
-    else:
-        page_width, page_height = page_size
-        room_width = page_width - 2 * margin
-        room_height = page_height - 2 * margin
-        if not (room_width > 0 and room_height > 0):
-            raise ValueError("the margin leaves no room on the page")
-        scale = min(room_width / shown_width, room_height / shown_height)
-        draw_width, draw_height = shown_width * scale, shown_height * scale
-
-    # The page is stored unrotated and turned by /Rotate, so for a quarter
-    # turn its stored width is the height it is shown with. The image is
-    # centered, which is the same in both frames.
-    if turned:
-        page_width, page_height = page_height, page_width
-        draw_width, draw_height = draw_height, draw_width
-
-    return PageLayout(
-        page_width=page_width,
-        page_height=page_height,
-        placement=(
-            (page_width - draw_width) / 2,
-            (page_height - draw_height) / 2,
-            draw_width,
-            draw_height,
-        ),
-    )
