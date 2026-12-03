@@ -204,3 +204,24 @@ The host decided both findings are fixed now (L123, `0e3d692`), in C/C++/Python 
 
 Before the fix the flake showed once in about ten Rust runs (§6), so about three failures were to be expected over
 30 runs per runner.
+
+## Fix-up F3 (L130 (3))
+
+The 4f.7 agent found a test-order race in the Rust conformance tests. Tests run as threads of one process. If
+`write_to_path_refuses_a_path_that_is_not_utf8` ran first, its `PdfEditor::new` loaded the assets from the default
+folder, and `conformance_rows`'s `set_resources_dir` was then refused ("assets are loaded once per process") and
+panicked at `conformance.rs:2357`. This is the likely cause of the unexplained Rust failure in the F1 loop above.
+
+Fix (`807d658`, Rust tests only, no library change): one `setup()` guarded by a `std::sync::Once`, the same pattern as
+`threads.rs`, sets the log level (still first, L53) and then the assets folder. Both tests call it before touching
+the library. `log_callback.rs` runs in its own process and needs no assets; every test in `threads.rs` that touches
+the library already calls its own `setup()`.
+
+| Check | Result |
+|---|---|
+| **Bite**: `RUSTC_BOOTSTRAP=1 cargo test --locked --test conformance -- -Z unstable-options --shuffle-seed 2 --test-threads=1` (runs the path test first) | before the fix: `conformance_rows FAILED`, panic at `conformance.rs:2357:36`; after: 2 passed. Seeds 1 and 3 (`conformance_rows` first) pass both before and after |
+| Loop after the fix: 30 plain runs and 30 with `--nocapture`, default threads, every log kept (`/tmp/f3-loop/`) | **0 failures of 60** |
+| The same 30 `--nocapture` runs before the fix (`/tmp/f3-loop-before/`) | 0 of 30: the bad order is rare under libtest's normal scheduling, so the seed bite is the proof, not the loop |
+| `cargo test --locked`, 1.100.1 and 1.75.0 | **27 passed** each; 1019 rows, 0 failures |
+| `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` | clean |
+| `uv run pre-commit run --all-files` | all passed |
