@@ -1,5 +1,6 @@
 """Check the public migration API against pypdf 6.21.1 from the dev group."""
 
+import ast
 import inspect
 import re
 from io import BytesIO
@@ -402,3 +403,56 @@ def test_integer_destination_page_is_a_zero_based_index():
             ("Index", 1),
             ("Action", 0),
         ]
+
+
+def test_compat_uses_only_the_public_api():
+    # Plan §14 "4f" exit: the compat module is built on public docling_pdf
+    # names only, and reaches into no editor object's private attributes.
+    import docling_pdf
+    import docling_pdf.pdf_editor
+    import docling_pdf.pdf_errors
+
+    public = {
+        "docling_pdf": {name for name in dir(docling_pdf) if not name.startswith("_")},
+        "docling_pdf.pdf_editor": set(docling_pdf.pdf_editor.__all__),
+        "docling_pdf.pdf_errors": {
+            name for name in dir(docling_pdf.pdf_errors) if not name.startswith("_")
+        },
+    }
+    hooks = {"_pdf_editor", "_pdf_editor_page"}  # what the editor accepts compat by
+    with PdfEditor(source=THREE) as editor:
+        private = {
+            name
+            for target in (editor, editor.get_page(page_no=1))
+            for name in dir(target)
+            if name.startswith("_") and not name.startswith("__")
+        }
+    assert not hooks & private
+
+    files = sorted((Path(docling_pdf.__file__).parent / "compat").rglob("*.py"))
+    assert len(files) == 6
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert "_native" not in text and "pdf_parsers" not in text, path
+        for node in ast.walk(ast.parse(text)):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+                assert not any(n.startswith("docling_pdf") for n in names), path
+            elif isinstance(node, ast.ImportFrom) and node.module.startswith(
+                "docling_pdf"
+            ):
+                if node.module.startswith("docling_pdf.compat"):
+                    continue
+                assert node.module in public, (path, node.module)
+                for alias in node.names:
+                    assert alias.name in public[node.module], (path, alias.name)
+            names = []
+            if isinstance(node, ast.Attribute):
+                names = [node.attr]
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                names = re.findall(r"^_[a-z]\w*$", node.value)
+            for name in names:
+                if name.startswith("_") and not name.startswith("__"):
+                    # compat's own attributes, none of them an editor's
+                    assert name.startswith("_compat_") or name in hooks, (path, name)
+                    assert name not in private, (path, name)
