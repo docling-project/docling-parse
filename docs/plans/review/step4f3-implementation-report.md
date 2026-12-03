@@ -326,3 +326,65 @@ Upstream: none.
   pywin32 only as a test reader (or `ctypes`) once the runtime dependency goes.
 - **4f.7**: nothing from 4f.3.
 - B42 can be closed for the import too: with (0) no reading of the editor engine drops an integer destination.
+
+## 10. Windows fix-up (L120)
+
+After L119/L120 (the user: fix W1 now), three more commits on `main`: `de241c4` (W1), `73ea2cf` (W2), `944ba62` (W3).
+
+### Root causes and fixes
+
+- **W1, the crash (library).** Three anonymous namespaces of helpers in `src/capi/docling_pdf.cpp` sat inside
+  `extern "C" { … }` blocks (`optional_text`; `json_text`, `object_text`, `source_of`; the insert-page helper). Their
+  functions therefore had C language linkage, and MSVC's `/EHsc` assumes a function with C linkage never throws. So
+  the compiler dropped the `try` of the C layer's `guarded()` around the call to `object_text`. The `dpdf_failure`
+  thrown by `editor_call` for a refused read then reached the `extern "C"` entry point, and `std::terminate` ended
+  the process with 0xc0000409. That is why only `get_object` / `trailer` / `root_object` crashed. `set_output_options`
+  (`:42`) calls `editor_call` inline in its lambda, and the standalone copy of session 5 had no such helper. The
+  project's CMake does not set `/EH` itself (MSVC's default `/EHsc`; qpdf's `/EHsc` in `extlib_qpdf_v12.cmake`),
+  and nothing on the path is `noexcept`. **Fix:** the `extern "C"` blocks now close before those three namespaces and
+  reopen after them, so every helper has C++ linkage. The file's head comment says why. No ABI change: only the API
+  functions are exported, and they are unchanged. No bite: clang on the Mac does not make this optimisation, so only
+  the Windows run can show it (`editor.tsv:57`, `:59`, `:60`, `:121` pass there now).
+- **W2, the digest rows: encoding only, not content.** The Mac's library links the system zlib (`/usr/lib/libz.1.dylib`,
+  Apple's 1.2.12); the Windows build links zlib-ng 2.3.3 (as `wheels.yml`). The written PDFs deflate new streams
+  (and, by default, any stream left uncompressed) with whichever zlib is linked. The two libraries' deflate output
+  differs, and so the hashes differ. Evidence:
+  - The 14 rows had the right page counts on Windows; 3 of the 17 digest rows (`:285`, `:290`, `:293`) already matched.
+  - The conformance sources hold no `/FlateDecode` and no object streams. With the default output options, `to_bytes`
+    holds 32 (docinfo.pdf + contents page), 2 (slice.pdf) and 18 (destinations.pdf + contents pages) `/FlateDecode`
+    streams. With `set_output_options(compress_streams=False, object_streams="disable")` it holds none, so that
+    output never passes through zlib.
+  - Written that way, all 17 digests are the same on macOS and on Windows ARM64 (the VM run below: no digest
+    failures).
+
+  **Fix:** the `digest` verb of both runners calls `set_output_options(false, "disable", false)` before `to_bytes`.
+  The 17 expected digests were recomputed. Each equals today's Python `PdfEditor` with the same edits and the same
+  output options (4f.2's two probes in `/tmp/step4f3/w2/`, with that one call added): default `406439b6…`, options
+  `f961b517…`, …, jpeg `c63a5ec1…`, 17 of 17 equal. So the rows still pin every byte of every new page, its content
+  stream, image and link against Python, just uncompressed. The default-option path through `to_bytes` stays pinned
+  by the `output` rows. TSV comment and spec §11 updated.
+- **W3 (test).** `near` is a macro in the Windows headers. The lambda in `test_page_finalization.cpp:310` is now
+  `close_to`.
+
+### Commands and results
+
+| Where | What | Result |
+|---|---|---|
+| Mac | `cmake --build /tmp/step3b1/build-native` (library, both runners, `page_finalization`), `ctest` | **14/14** |
+| Mac | `cmake --build /tmp/step3b1/build-py`, `ctest` | **22/22** |
+| Mac | `c_consumer tests/conformance docling_pdf/pdf_resources` | **1018 rows, 0 failures** |
+| Mac | `LC_ALL=de_DE.UTF-8 c_consumer … locale` | **1018 rows, 0 failures (comma-decimal locale)** |
+| Mac | `sdk_conformance …` | **1018 rows + closed, 0 failures** |
+| Mac | `uv run pre-commit run --all-files` | exit 0 |
+| VM | `ssh windows-vm` | still `No route to host`; the `utmctl` fallback as `SYSTEM` again |
+| VM | disk first | 9.48 GB free (threshold 4 GB); 7.83 GB at the lowest; 9.46 GB after the cleanup |
+| VM | `git archive 944ba62` without `tests/data`, `docs`, `rust`, plus the six corpus files `page_finalization` reads (4 MB; 35 MB tar, sha256 `8408867e9c565ec5…`) | unpacked into `C:\Users\<user>\s4f3` |
+| VM | configure as before (MSVC 19.44 ARM64, zlib-ng 2.3.3, `checks.yml`'s no-Python options); `cmake --build --config Release` (ALL) | exit 0 each (11.2 min); `dumpbin`: `docling_pdf.dll`, `c_consumer.exe`, `page_finalization.exe` ARM64 |
+| VM | `ctest -C Release --no-tests=error --output-on-failure` (nothing excluded) | 14 tests: **11 passed**, including `page_finalization` (with the six corpus files) and `write_path`. `c_consumer` and `sdk_conformance` fail only B51's row (below). `c_consumer_comma_locale` skipped (exit 77: UCRT's `setlocale(LC_ALL, "")` does not read `LC_ALL`, as in §3) |
+| VM | `c_consumer.exe tests\conformance docling_pdf\pdf_resources` | **1018 rows, 3 failures**, all `slice.tsv:294` (the B51 crop-render pixel, 0 instead of 14 ± 2, as on Linux); no crash, no row skipped; every `digest`, `raw` and `write_path` row passes |
+| VM | `sdk_conformance.exe …` | **1018 rows + closed, 3 failures**, the same `slice.tsv:294` |
+| VM | cleanup | `s4f3 exists: False`; the scripts in `C:\Windows\Temp` removed; nothing else touched |
+
+Left over: B51 (`slice.tsv:294`, font-dependent, on Linux and Windows); the comma-locale runner cannot run on Windows
+the way ctest starts it (pre-existing, unchanged); a `write_path` run as the user `Christoph` still needs SSH back.
+B52 (W1), B53 (W2) and B54 (W3) are not needed any more.
