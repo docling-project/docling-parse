@@ -30,16 +30,17 @@ from docling_pdf._pdf_document import (
     _UNSET,
     STANDARD_FONTS,
     PdfBox,
-    PdfEditablePage,
     PdfImage,
-    PdfPage,
     PdfSource,
+    _color,
     _json,
     _native_errors,
+    _page_view_of,
     _PageView,
     _pdf_images,
     _PdfDocument,
     _PdfEditing,
+    _transformation_matrix,
 )
 from docling_pdf.pdf_errors import (
     PdfEditError,
@@ -122,6 +123,8 @@ class PdfEditor(_PdfEditing):
 
     One editor may be shared between threads: calls are serialized.
     """
+
+    _page_class = PdfEditorPage
 
     def __init__(
         self,
@@ -214,7 +217,7 @@ class PdfEditor(_PdfEditing):
         """
         if not isinstance(extraction_mode, PdfExtractionMode):
             raise TypeError("extraction_mode must be a PdfExtractionMode")
-        page = self._get_page(self._page_no_index(page_no=page_no))
+        page = self._view(self._page_no_index(page_no=page_no))
         return page._extract_text(layout=extraction_mode is PdfExtractionMode.LAYOUT)
 
     def render_page(self, *, page_no: int, scale: float = 1.0) -> Any:
@@ -311,13 +314,9 @@ class PdfEditor(_PdfEditing):
             result.append(value - 1)
         return result
 
-    @staticmethod
-    def _page_view(page: _PageView) -> PdfEditorPage:
-        return PdfEditorPage(page._owner, page._view)
-
     def get_page(self, *, page_no: int) -> PdfEditorPage:
         """Inspect the page with the given one-based number."""
-        return self._page_view(self._get_page(self._page_no_index(page_no=page_no)))
+        return self._view(self._page_no_index(page_no=page_no))
 
     def get_page_no(self, *, page: _PageView) -> int:
         """The one-based number of a page belonging to this document."""
@@ -325,7 +324,7 @@ class PdfEditor(_PdfEditing):
 
     def get_pages_showing_field(self, *, name: str) -> list[PdfEditorPage]:
         """Inspect pages showing the field with the given fully qualified name."""
-        return [self._page_view(page) for page in self._get_pages_showing_field(name)]
+        return self._get_pages_showing_field(name)
 
     @property
     def outline(self) -> list[dict[str, Any]]:
@@ -369,18 +368,16 @@ class PdfEditor(_PdfEditing):
             for name, field in self._fields().items()
         }
 
-    def _editable_page(self, page_no: int) -> PdfEditablePage:
-        page = self._get_page(self._page_no_index(page_no=page_no))
-        assert isinstance(page, PdfEditablePage)
-        return page
-
     def rotate_page(self, *, page_no: int, angle: int) -> None:
         """Add clockwise display rotation in multiples of 90 degrees."""
-        self._editable_page(page_no).rotate(angle)
+        self._edit_page(
+            self._page_no_index(page_no=page_no), "rotate_page", angle=angle
+        )
 
     def set_page_rotation(self, *, page_no: int, angle: int) -> None:
         """Set clockwise display rotation in multiples of 90 degrees."""
-        self._editable_page(page_no).rotation = angle
+        index = self._page_no_index(page_no=page_no)
+        self._edit_page(index, "set_page_rotation", angle=angle)
 
     def set_page_box(
         self,
@@ -390,23 +387,38 @@ class PdfEditor(_PdfEditing):
         bounds: Sequence[float],
     ) -> None:
         """Set a page boundary in left, bottom, right, top order."""
-        self._editable_page(page_no)._set_box(box, bounds)
+        index = self._page_no_index(page_no=page_no)
+        left, bottom, right, top = (float(value) for value in bounds)
+        self._edit_page(
+            index, "set_page_box", box=box, bounds=[left, bottom, right, top]
+        )
 
     def scale_page(self, *, page_no: int, sx: float, sy: float) -> None:
         """Scale page content, annotations and boxes by the given factors."""
-        self._editable_page(page_no).scale(sx, sy)
+        index = self._page_no_index(page_no=page_no)
+        self._edit_page(index, "scale_page", sx=float(sx), sy=float(sy))
 
     def scale_page_to(self, *, page_no: int, width: float, height: float) -> None:
         """Scale a page to the given media box size in points."""
-        self._editable_page(page_no).scale_to(width, height)
+        index = self._page_no_index(page_no=page_no)
+        box = self._view(index).mediabox
+        if not (box.width > 0 and box.height > 0):
+            raise PdfEditError(
+                PdfEditErrorCategory.INVALID_EDIT, "the page has an empty media box"
+            )
+        self._edit_page(
+            index, "scale_page", sx=width / box.width, sy=height / box.height
+        )
 
     def transform_page(self, *, page_no: int, ctm: Sequence[float]) -> None:
         """Apply an affine transform to the page content and annotations."""
-        self._editable_page(page_no).add_transformation(ctm)
+        index = self._page_no_index(page_no=page_no)
+        self._edit_page(index, "transform_page", ctm=_transformation_matrix(ctm))
 
     def transfer_page_rotation_to_content(self, *, page_no: int) -> None:
         """Apply display rotation to the content, geometry and boxes."""
-        self._editable_page(page_no).transfer_rotation_to_content()
+        index = self._page_no_index(page_no=page_no)
+        self._edit_page(index, "transfer_page_rotation_to_content")
 
     def overlay_page(
         self,
@@ -427,9 +439,19 @@ class PdfEditor(_PdfEditing):
         """
         if fit and ctm is not None:
             raise ValueError("choose either fit or ctm for overlay placement")
-        matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0) if ctm is None else ctm
-        self._editable_page(page_no)._overlay(
-            source_page, over, fit, matrix, crop=crop, expand=expand
+        index = self._page_no_index(page_no=page_no)
+        matrix = _transformation_matrix(
+            (1.0, 0.0, 0.0, 1.0, 0.0, 0.0) if ctm is None else ctm
+        )
+        self._edit_page(
+            index,
+            "overlay_page",
+            source_page=_page_view_of(source_page)._live(),
+            over=over,
+            fit=fit,
+            ctm=None if fit else matrix,
+            crop=crop,
+            expand=expand,
         )
 
     def draw_text(
@@ -443,9 +465,23 @@ class PdfEditor(_PdfEditing):
         font: str = "Helvetica",
         color: Sequence[float] | str = (0, 0, 0),
     ) -> None:
-        """Draw text starting at the given baseline in PDF coordinates."""
-        self._editable_page(page_no)._draw_text(
-            text, x, y, size=size, font=font, color=color
+        """Draw text starting at the given baseline in PDF coordinates.
+
+        `font` is one of `STANDARD_FONTS`, which every viewer has, so nothing
+        is embedded. Those fonts hold Latin text (WinAnsiEncoding); other
+        characters raise `PdfUnsupportedError`. A newline starts a new line
+        1.2 x `size` lower. `color` is (r, g, b) in 0..1, or "#rrggbb".
+        """
+        index = self._page_no_index(page_no=page_no)
+        self._edit_page(
+            index,
+            "draw_text",
+            text=text,
+            x=float(x),
+            y=float(y),
+            size=float(size),
+            font=font,
+            color=_color(color),
         )
 
     def get_form_text_fields(self) -> dict[str, str]:
@@ -507,7 +543,7 @@ class PdfEditor(_PdfEditing):
 
     def add_page(self, *, page: _PageView) -> PdfEditorPage:
         "Append a copy of a page of any reader, writer or editor."
-        return self._page_view(self._add_page(page))
+        return self._add_page(page)
 
     def insert_page(self, *, page: _PageView, before_page_no: int = 1) -> PdfEditorPage:
         """Copy a page before the given one-based position.
@@ -515,15 +551,13 @@ class PdfEditor(_PdfEditing):
         Returns a view of the inserted page. A stale source view raises
         `PdfStaleHandleError`.
         """
-        return self._page_view(
-            self._insert_page(
-                page, self._page_no_index(page_no=before_page_no, insertion=True)
-            )
+        return self._insert_page(
+            page, self._page_no_index(page_no=before_page_no, insertion=True)
         )
 
     def add_blank_page(self, *, width: float, height: float) -> PdfEditorPage:
         "Add an empty page at the end. Sizes are in points (1/72 inch)."
-        return self._page_view(self._add_blank_page(width, height))
+        return self._add_blank_page(width, height)
 
     def insert_blank_page(
         self, *, before_page_no: int, width: float, height: float
@@ -532,12 +566,8 @@ class PdfEditor(_PdfEditing):
 
         Supply finite, positive dimensions in PDF points.
         """
-        return self._page_view(
-            self._insert_blank_page(
-                self._page_no_index(page_no=before_page_no, insertion=True),
-                width,
-                height,
-            )
+        return self._insert_blank_page(
+            self._page_no_index(page_no=before_page_no, insertion=True), width, height
         )
 
     def add_image(
@@ -554,7 +584,7 @@ class PdfEditor(_PdfEditing):
         Multi-frame images produce one page per frame. Omit
         `before_page_no` to append the pages.
         """
-        pages = self._add_image(
+        return self._add_image(
             image=image,
             index=(
                 before_page_no
@@ -565,7 +595,6 @@ class PdfEditor(_PdfEditing):
             margin=margin,
             dpi=dpi,
         )
-        return [self._page_view(page) for page in pages]
 
     @classmethod
     def from_images(
@@ -585,7 +614,7 @@ class PdfEditor(_PdfEditing):
         self, *, page_no: int, before_page_no: int | None = None
     ) -> PdfEditorPage:
         """Copy a page within this document and return the new page view."""
-        page = self._duplicate_page(
+        return self._duplicate_page(
             index=self._page_no_index(page_no=page_no, insertion=False),
             to=(
                 before_page_no
@@ -593,7 +622,6 @@ class PdfEditor(_PdfEditing):
                 else self._page_no_index(page_no=before_page_no, insertion=True)
             ),
         )
-        return self._page_view(page)
 
     def remove_page(
         self, *, page_no: int, clean: bool = False, detach_references: bool = True
@@ -799,7 +827,7 @@ class PdfEditor(_PdfEditing):
         Returns the inserted page views. Text must be encodable by the
         selected standard font.
         """
-        pages = self._add_table_of_contents(
+        return self._add_table_of_contents(
             index=self._page_no_index(page_no=before_page_no, insertion=True),
             title=title,
             font=font,
@@ -807,7 +835,6 @@ class PdfEditor(_PdfEditing):
             max_depth=max_depth,
             page_size=page_size,
         )
-        return [self._page_view(page) for page in pages]
 
     def update_form_field_values(
         self, *, fields: dict[str, str | bool], flatten: bool = False

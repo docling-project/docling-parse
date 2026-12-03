@@ -17,16 +17,11 @@ writer.write("changed.pdf")
 
 from __future__ import annotations
 
-from docling_pdf._pdf_document import (
-    STANDARD_FONTS,
-    PdfBox,
-    PdfEditablePage,
-    PdfImage,
-    PdfPages,
-    PdfSource,
-    _PdfDocument,
-)
+from typing import Any
+
 from docling_pdf.compat.pypdf._compat import _PdfWriterCompat
+from docling_pdf.compat.pypdf._page import PdfEditablePage, PdfPages
+from docling_pdf.pdf_editor import STANDARD_FONTS, PdfBox, PdfImage
 
 __all__ = [
     "STANDARD_FONTS",
@@ -52,13 +47,10 @@ class PdfWriter(_PdfWriterCompat):
     One writer may be shared between threads: calls are serialized.
     """
 
-    # As pypdf: page edits leave /PageLabels alone.
-    _preserve_page_labels = False
-
     def __init__(
         self,
-        fileobj: PdfSource | _PdfDocument | None = "",
-        clone_from: PdfSource | _PdfDocument | None = None,
+        fileobj: Any = "",
+        clone_from: Any = None,
         incremental: bool = False,
         full: bool = False,
         strict: bool = False,
@@ -67,7 +59,6 @@ class PdfWriter(_PdfWriterCompat):
         incremental_clone_object_count_limit: int | None = 500000,
         incremental_clone_object_id_limit: int | None = 1000000,
     ):
-        super().__init__()
         cloned = self._compat_init_writer(
             fileobj=fileobj,
             clone_from=clone_from,
@@ -78,11 +69,14 @@ class PdfWriter(_PdfWriterCompat):
             incremental_clone_object_count_limit=incremental_clone_object_count_limit,
             incremental_clone_object_id_limit=incremental_clone_object_id_limit,
         )
-        self._context_target = None if cloned else fileobj
+        self._compat_context_target = None if cloned else fileobj
 
     def __exit__(self, *exc_info: object) -> None:
         try:
-            if self._context_target is not None and self._context_target != "":
-                self.write(self._context_target)
+            if (
+                self._compat_context_target is not None
+                and self._compat_context_target != ""
+            ):
+                self.write(self._compat_context_target)
         finally:
             super().__exit__(*exc_info)

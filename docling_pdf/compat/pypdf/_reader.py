@@ -12,15 +12,11 @@ with PdfReader("document.pdf") as reader:
 
 from __future__ import annotations
 
-from docling_pdf._pdf_document import (
-    PdfBox,
-    PdfImage,
-    PdfPage,
-    PdfPages,
-    PdfSource,
-    _PdfDocument,
-)
+from typing import Any
+
 from docling_pdf.compat.pypdf._compat import _PdfReaderCompat
+from docling_pdf.compat.pypdf._page import PdfPage, PdfPages
+from docling_pdf.pdf_editor import PdfBox, PdfImage
 
 __all__ = ["PdfBox", "PdfImage", "PdfPage", "PdfPages", "PdfReader"]
 
@@ -35,20 +31,18 @@ class PdfReader(_PdfReaderCompat):
     One reader may be shared between threads: calls are serialized.
     """
 
-    _read_only = True
-
     def __init__(
         self,
-        stream: PdfSource | _PdfDocument,
+        stream: Any,
         strict: bool = False,
         password: str | bytes | None = None,
         *,
         root_object_recovery_limit: int | None = 10000,
     ):
-        super().__init__()
         self._compat_open(
             stream=stream,
             strict=strict,
             password=password,
             root_object_recovery_limit=root_object_recovery_limit,
+            read_only=True,
         )

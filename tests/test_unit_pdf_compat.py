@@ -3,6 +3,7 @@
 import inspect
 import re
 from io import BytesIO
+from pathlib import Path
 
 import pypdf
 import pytest
@@ -375,3 +376,29 @@ def test_remove_page_clean_controls_stray_references(clean):
         assert isinstance(target, pypdf.generic.NullObject)
     else:
         assert target["/Type"] == "/Page"
+
+
+DESTINATIONS = Path(__file__).parent / "conformance" / "destinations.pdf"
+
+
+def test_integer_destination_page_is_a_zero_based_index():
+    # L114: a bare integer in a destination's page slot is a page index, so
+    # compat reports that page 0-based (pypdf would read an object number);
+    # the fixture's rows are in tests/conformance/editor4f.tsv
+    with PdfReader(DESTINATIONS) as reader:
+        assert [(item["title"], item["page"]) for item in reader.outline] == [
+            ("Index", 1),
+            ("Action", 2),
+            ("Negative", None),
+        ]
+        assert reader.named_destinations["n0"]["page"] == 0
+        assert reader.named_destinations["past"]["page"] is None
+        assert reader.open_destination["page"] == 2
+        links = reader.pages[0].annotations
+        assert [link.get("page") for link in links] == [1, 2, None]
+    with PdfWriter() as writer:
+        writer.append(DESTINATIONS, pages=[2, 1])
+        assert [(item["title"], item["page"]) for item in writer.outline] == [
+            ("Index", 1),
+            ("Action", 0),
+        ]
