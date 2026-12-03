@@ -81,6 +81,38 @@ pub const DPDF_CRYPT_RC4: i32 = 1;
 pub const DPDF_CRYPT_AES: i32 = 2;
 pub const DPDF_CRYPT_AESV3: i32 = 3;
 pub const DPDF_CRYPT_UNKNOWN: i32 = 4;
+pub const DPDF_PASSWORD_TEXT: i32 = 1;
+pub const DPDF_PASSWORD_BYTES: i32 = 2;
+pub const DPDF_ENCRYPT_RC4_40: i32 = 1;
+pub const DPDF_ENCRYPT_RC4_128: i32 = 2;
+pub const DPDF_ENCRYPT_AES_128: i32 = 3;
+pub const DPDF_ENCRYPT_AES_256_R5: i32 = 4;
+pub const DPDF_ENCRYPT_AES_256: i32 = 5;
+pub const DPDF_PERMIT_PRINT: i32 = 4;
+pub const DPDF_PERMIT_MODIFY: i32 = 8;
+pub const DPDF_PERMIT_EXTRACT: i32 = 16;
+pub const DPDF_PERMIT_ANNOTATE: i32 = 32;
+pub const DPDF_PERMIT_FILL_FORMS: i32 = 256;
+pub const DPDF_PERMIT_ACCESSIBILITY: i32 = 512;
+pub const DPDF_PERMIT_ASSEMBLE: i32 = 1024;
+pub const DPDF_PERMIT_PRINT_HIGH_QUALITY: i32 = 2048;
+pub const DPDF_PERMIT_ALL: i32 = 3900;
+pub const DPDF_OUTLINE_TITLE: i32 = 1;
+pub const DPDF_OUTLINE_PAGE: i32 = 2;
+pub const DPDF_OUTLINE_URL: i32 = 4;
+pub const DPDF_OUTLINE_LEFT: i32 = 8;
+pub const DPDF_OUTLINE_TOP: i32 = 16;
+pub const DPDF_OUTLINE_ZOOM: i32 = 32;
+pub const DPDF_OUTLINE_COLOR: i32 = 64;
+pub const DPDF_OUTLINE_BOLD: i32 = 128;
+pub const DPDF_OUTLINE_ITALIC: i32 = 256;
+pub const DPDF_OUTLINE_OPEN: i32 = 512;
+pub const DPDF_FIELD_NAME: i32 = 1;
+pub const DPDF_FIELD_RECT: i32 = 2;
+pub const DPDF_FIELD_READ_ONLY: i32 = 4;
+pub const DPDF_FIELD_REQUIRED: i32 = 8;
+pub const DPDF_FIELD_TOOLTIP: i32 = 16;
+pub const DPDF_FIELD_OPTIONS: i32 = 32;
 pub type dpdf_status = i32;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -337,6 +369,27 @@ extern "C" {
         data: *const ::std::os::raw::c_void,
         size: usize,
         password_or_null: *const ::std::os::raw::c_char,
+        out: *mut *mut dpdf_source_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_source_from_file_with_password(
+        utf8_path: *const ::std::os::raw::c_char,
+        password_kind: i32,
+        password: *const u8,
+        password_size: usize,
+        out: *mut *mut dpdf_source_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_source_from_bytes_with_password(
+        data: *const ::std::os::raw::c_void,
+        size: usize,
+        password_kind: i32,
+        password: *const u8,
+        password_size: usize,
         out: *mut *mut dpdf_source_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
@@ -889,6 +942,12 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_encoded_image_name(
+        image: *const dpdf_encoded_image_t,
+        name: *mut dpdf_span_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_encoded_image_retain(image: *mut dpdf_encoded_image_t);
 }
 extern "C" {
@@ -907,6 +966,13 @@ extern "C" {
         has_xmp: *mut bool,
         data: *mut *const u8,
         size: *mut usize,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_document_info_xmp_text(
+        info: *const dpdf_document_info_t,
+        has_xmp: *mut bool,
+        text: *mut dpdf_span_t,
     ) -> dpdf_status;
 }
 extern "C" {
@@ -1034,6 +1100,13 @@ extern "C" {
     pub fn dpdf_editor_to_bytes(
         editor: *const dpdf_editor_t,
         out: *mut *mut dpdf_source_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_write_to_path(
+        editor: *const dpdf_editor_t,
+        utf8_path: *const ::std::os::raw::c_char,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
@@ -1246,6 +1319,14 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_editor_set_xmp_metadata_text(
+        editor: *mut dpdf_editor_t,
+        text: *const ::std::os::raw::c_char,
+        size: usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_editor_set_page_layout(
         editor: *mut dpdf_editor_t,
         layout_or_null: *const ::std::os::raw::c_char,
@@ -1307,6 +1388,163 @@ extern "C" {
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct dpdf_outline_item_t {
+    pub fields: u32,
+    pub title: *const ::std::os::raw::c_char,
+    pub page_no: i32,
+    pub url_or_null: *const ::std::os::raw::c_char,
+    pub left_or_null: *const f64,
+    pub top_or_null: *const f64,
+    pub zoom_or_null: *const f64,
+    pub color_or_null: *const f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub is_open: bool,
+}
+#[test]
+fn bindgen_test_layout_dpdf_outline_item_t() {
+    const UNINIT: ::std::mem::MaybeUninit<dpdf_outline_item_t> = ::std::mem::MaybeUninit::uninit();
+    let ptr = UNINIT.as_ptr();
+    assert_eq!(
+        ::std::mem::size_of::<dpdf_outline_item_t>(),
+        72usize,
+        concat!("Size of: ", stringify!(dpdf_outline_item_t))
+    );
+    assert_eq!(
+        ::std::mem::align_of::<dpdf_outline_item_t>(),
+        8usize,
+        concat!("Alignment of ", stringify!(dpdf_outline_item_t))
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).fields) as usize - ptr as usize },
+        0usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(fields)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).title) as usize - ptr as usize },
+        8usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(title)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).page_no) as usize - ptr as usize },
+        16usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(page_no)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).url_or_null) as usize - ptr as usize },
+        24usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(url_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).left_or_null) as usize - ptr as usize },
+        32usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(left_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).top_or_null) as usize - ptr as usize },
+        40usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(top_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).zoom_or_null) as usize - ptr as usize },
+        48usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(zoom_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).color_or_null) as usize - ptr as usize },
+        56usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(color_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).bold) as usize - ptr as usize },
+        64usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(bold)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).italic) as usize - ptr as usize },
+        65usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(italic)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).is_open) as usize - ptr as usize },
+        66usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(is_open)
+        )
+    );
+}
+extern "C" {
+    pub fn dpdf_editor_add_outline_item(
+        editor: *mut dpdf_editor_t,
+        item: *const dpdf_outline_item_t,
+        parent: i32,
+        item_id: *mut i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_update_outline_item(
+        editor: *mut dpdf_editor_t,
+        item_id: i32,
+        changes: *const dpdf_outline_item_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
 extern "C" {
     pub fn dpdf_editor_update_form_field_values(
         editor: *mut dpdf_editor_t,
@@ -1335,6 +1573,378 @@ extern "C" {
     pub fn dpdf_editor_remove_form_field(
         editor: *mut dpdf_editor_t,
         name: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_text_field(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        name: *const ::std::os::raw::c_char,
+        rect: *const f64,
+        value_or_null: *const ::std::os::raw::c_char,
+        multiline: bool,
+        font_size: f64,
+        read_only: bool,
+        required: bool,
+        tooltip_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_checkbox(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        name: *const ::std::os::raw::c_char,
+        rect: *const f64,
+        checked: bool,
+        read_only: bool,
+        required: bool,
+        tooltip_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_choice_field(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        name: *const ::std::os::raw::c_char,
+        rect: *const f64,
+        options: *const *const ::std::os::raw::c_char,
+        count: usize,
+        value_or_null: *const ::std::os::raw::c_char,
+        editable: bool,
+        font_size: f64,
+        read_only: bool,
+        required: bool,
+        tooltip_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_radio_group(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        name: *const ::std::os::raw::c_char,
+        states: *const *const ::std::os::raw::c_char,
+        rects: *const f64,
+        count: usize,
+        selected_or_null: *const ::std::os::raw::c_char,
+        read_only: bool,
+        required: bool,
+        tooltip_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_signature_field(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        name: *const ::std::os::raw::c_char,
+        rect: *const f64,
+        required: bool,
+        tooltip_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct dpdf_field_changes_t {
+    pub fields: u32,
+    pub new_name: *const ::std::os::raw::c_char,
+    pub rect: [f64; 4usize],
+    pub read_only: bool,
+    pub required: bool,
+    pub tooltip_or_null: *const ::std::os::raw::c_char,
+    pub options: *const *const ::std::os::raw::c_char,
+    pub option_count: usize,
+}
+#[test]
+fn bindgen_test_layout_dpdf_field_changes_t() {
+    const UNINIT: ::std::mem::MaybeUninit<dpdf_field_changes_t> = ::std::mem::MaybeUninit::uninit();
+    let ptr = UNINIT.as_ptr();
+    assert_eq!(
+        ::std::mem::size_of::<dpdf_field_changes_t>(),
+        80usize,
+        concat!("Size of: ", stringify!(dpdf_field_changes_t))
+    );
+    assert_eq!(
+        ::std::mem::align_of::<dpdf_field_changes_t>(),
+        8usize,
+        concat!("Alignment of ", stringify!(dpdf_field_changes_t))
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).fields) as usize - ptr as usize },
+        0usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(fields)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).new_name) as usize - ptr as usize },
+        8usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(new_name)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).rect) as usize - ptr as usize },
+        16usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(rect)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).read_only) as usize - ptr as usize },
+        48usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(read_only)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).required) as usize - ptr as usize },
+        49usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(required)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).tooltip_or_null) as usize - ptr as usize },
+        56usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(tooltip_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).options) as usize - ptr as usize },
+        64usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(options)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).option_count) as usize - ptr as usize },
+        72usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(option_count)
+        )
+    );
+}
+extern "C" {
+    pub fn dpdf_editor_update_form_field(
+        editor: *mut dpdf_editor_t,
+        name: *const ::std::os::raw::c_char,
+        changes: *const dpdf_field_changes_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_table_of_contents(
+        editor: *mut dpdf_editor_t,
+        before_page_no: i32,
+        title: *const ::std::os::raw::c_char,
+        font: *const ::std::os::raw::c_char,
+        size: f64,
+        max_depth_or_null: *const i32,
+        page_size_name_or_null: *const ::std::os::raw::c_char,
+        page_size_or_null: *const f64,
+        views: *mut *mut *mut dpdf_page_view_t,
+        count: *mut usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct dpdf_picture_t {
+    pub width: i32,
+    pub height: i32,
+    pub colorspace: *const ::std::os::raw::c_char,
+    pub data: *const u8,
+    pub data_size: usize,
+    pub is_jpeg: bool,
+    pub invert: bool,
+    pub alpha_or_null: *const u8,
+    pub alpha_size: usize,
+    pub dpi_or_null: *const f64,
+    pub rotate: i32,
+}
+#[test]
+fn bindgen_test_layout_dpdf_picture_t() {
+    const UNINIT: ::std::mem::MaybeUninit<dpdf_picture_t> = ::std::mem::MaybeUninit::uninit();
+    let ptr = UNINIT.as_ptr();
+    assert_eq!(
+        ::std::mem::size_of::<dpdf_picture_t>(),
+        72usize,
+        concat!("Size of: ", stringify!(dpdf_picture_t))
+    );
+    assert_eq!(
+        ::std::mem::align_of::<dpdf_picture_t>(),
+        8usize,
+        concat!("Alignment of ", stringify!(dpdf_picture_t))
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).width) as usize - ptr as usize },
+        0usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(width)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).height) as usize - ptr as usize },
+        4usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(height)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).colorspace) as usize - ptr as usize },
+        8usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(colorspace)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).data) as usize - ptr as usize },
+        16usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(data)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).data_size) as usize - ptr as usize },
+        24usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(data_size)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).is_jpeg) as usize - ptr as usize },
+        32usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(is_jpeg)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).invert) as usize - ptr as usize },
+        33usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(invert)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).alpha_or_null) as usize - ptr as usize },
+        40usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(alpha_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).alpha_size) as usize - ptr as usize },
+        48usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(alpha_size)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).dpi_or_null) as usize - ptr as usize },
+        56usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(dpi_or_null)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).rotate) as usize - ptr as usize },
+        64usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(rotate)
+        )
+    );
+}
+extern "C" {
+    pub fn dpdf_editor_add_images(
+        editor: *mut dpdf_editor_t,
+        pictures: *const dpdf_picture_t,
+        count: usize,
+        before_page_no: i32,
+        page_size_name_or_null: *const ::std::os::raw::c_char,
+        page_size_or_null: *const f64,
+        margin: f64,
+        dpi_or_null: *const f64,
+        views: *mut *mut *mut dpdf_page_view_t,
+        view_count: *mut usize,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_set_viewer_preferences(
+        editor: *mut dpdf_editor_t,
+        json_or_null: *const ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_add_annotation(
+        editor: *mut dpdf_editor_t,
+        page_no: i32,
+        json: *const ::std::os::raw::c_char,
+        created_or_null: *mut *mut ::std::os::raw::c_char,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
@@ -1386,6 +1996,26 @@ extern "C" {
 }
 extern "C" {
     pub fn dpdf_bytes_release(data: *mut u8);
+}
+extern "C" {
+    pub fn dpdf_editor_encrypt(
+        editor: *mut dpdf_editor_t,
+        user_kind: i32,
+        user_password: *const u8,
+        user_size: usize,
+        owner_kind: i32,
+        owner_password_or_null: *const u8,
+        owner_size: usize,
+        algorithm: i32,
+        permissions: u32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_editor_remove_encryption(
+        editor: *mut dpdf_editor_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
 }
 extern "C" {
     pub fn dpdf_editor_add_js(
