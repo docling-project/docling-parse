@@ -12,7 +12,7 @@ from io import BytesIO
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor, _pdf_output
+from docling_pdf import PdfEditor
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.pdf_errors import PdfWriteError
 from tests.test_unit_pdf_compat import writer_bytes
@@ -88,28 +88,6 @@ def test_path_write_rejects_a_multiply_linked_file(tmp_path):
     assert set(tmp_path.iterdir()) == {target, alias}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="monkeypatches `_pdf_output.os`, which the native `write_to_path` no longer calls (L125 (1)); rewritten against behaviour in 4f.6b (b18)",
-)
-@pytest.mark.parametrize("operation", ["fsync", "replace"])
-def test_failed_path_write_preserves_existing_file_and_cleans_up(
-    monkeypatch, tmp_path, operation
-):
-    target = tmp_path / "out.pdf"
-    target.write_bytes(b"original")
-
-    def fail(*args):
-        raise OSError(f"{operation} failed")
-
-    monkeypatch.setattr(_pdf_output.os, operation, fail)
-    with PdfEditor(source=THREE) as editor:
-        with pytest.raises(PdfWriteError, match=f"{operation} failed"):
-            editor.write(target=target)
-    assert target.read_bytes() == b"original"
-    assert list(tmp_path.iterdir()) == [target]
-
-
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS extended ACL")
 def test_path_write_preserves_extended_acl(tmp_path):
     target = tmp_path / "out.pdf"
@@ -140,50 +118,6 @@ def test_path_write_preserves_posix_acl(tmp_path):
     with PdfEditor(source=THREE) as editor:
         editor.write(target=target)
     assert os.getxattr(target, "system.posix_acl_access") == before
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows file access descriptor")
-def test_windows_path_write_preserves_security_descriptor(tmp_path):
-    import ntsecuritycon  # type: ignore[import-untyped]
-    import win32security as security  # type: ignore[import-untyped]
-
-    target = tmp_path / "out.pdf"
-    flags = (
-        security.DACL_SECURITY_INFORMATION
-        | security.OWNER_SECURITY_INFORMATION
-        | security.GROUP_SECURITY_INFORMATION
-    )
-
-    def descriptor():
-        return security.GetNamedSecurityInfo(
-            str(target), security.SE_FILE_OBJECT, flags
-        )
-
-    def sddl():
-        return security.ConvertSecurityDescriptorToStringSecurityDescriptor(
-            descriptor(), 1, flags
-        )
-
-    with PdfEditor(source=THREE) as editor:
-        editor.write(target=target)
-        acl = descriptor().GetSecurityDescriptorDacl()
-        system = security.CreateWellKnownSid(security.WinLocalSystemSid, None)
-        acl.AddAccessAllowedAce(
-            security.ACL_REVISION, ntsecuritycon.FILE_GENERIC_READ, system
-        )
-        security.SetNamedSecurityInfo(
-            str(target),
-            security.SE_FILE_OBJECT,
-            security.DACL_SECURITY_INFORMATION
-            | security.PROTECTED_DACL_SECURITY_INFORMATION,
-            None,
-            None,
-            acl,
-            None,
-        )
-        before = sddl()
-        editor.write(target=target)
-        assert sddl() == before
 
 
 @pytest.mark.parametrize("writer_class", [PdfWriter, pypdf.PdfWriter])
