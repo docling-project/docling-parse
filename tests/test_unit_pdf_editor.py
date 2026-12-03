@@ -2087,6 +2087,26 @@ def test_image_on_a_fixed_page_size():
         document.add_image(image=jpeg, page_size="A4", margin=400)
 
 
+def test_page_size_takes_numeric_strings_and_refuses_a_wrong_length():
+    # as before 4f (L129): each number goes through float(), the pair is unpacked
+    jpeg = image_bytes("RGB", (30, 20), (30, 200, 30), "JPEG")
+    document = PdfEditor(source=THREE)
+    (page,) = document.add_image(image=jpeg, page_size=("100", "200"))
+    assert page.mediabox == pytest.approx((0, 0, 100, 200))
+    for size in ((100,), (1, 2, 3)):
+        with pytest.raises(ValueError, match="values to unpack"):
+            document.add_image(image=jpeg, page_size=size)
+        # a document without an outline gets no contents pages, as always
+        assert document.add_table_of_contents(page_size=size) == []
+    document.add_outline_item(title="Start", page_no=1)
+    for size in ((100,), (1, 2, 3)):
+        with pytest.raises(ValueError, match="values to unpack"):
+            document.add_table_of_contents(page_size=size)
+    (contents,) = document.add_table_of_contents(page_size=("595", "842"))
+    assert contents.mediabox == pytest.approx((0, 0, 595, 842))
+    assert document.page_count() == 5
+
+
 def test_image_orientation_frames_and_cmyk():
     from PIL import Image
 

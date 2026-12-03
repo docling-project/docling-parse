@@ -71,6 +71,19 @@ def _color(value: Sequence[float] | str | None) -> list[float] | None:
     return components
 
 
+def _page_size(
+    value: str | Sequence[float] | None,
+) -> str | tuple[float, float] | None:
+    """A (width, height) page size as two floats, as `add_image` and
+    `add_table_of_contents` have always taken it: numeric strings work and a
+    sequence of the wrong length raises ValueError (L129). Names and the
+    values themselves are checked natively."""
+    if value is None or isinstance(value, str):
+        return value
+    width, height = (float(number) for number in value)
+    return (width, height)
+
+
 def _rect(value: Sequence[float]) -> list[float]:
     numbers = [float(v) for v in value]
     if len(numbers) != 4:
@@ -1165,6 +1178,7 @@ class _PdfEditing(_PdfDocument):
         """
         # Checked before decoding, as always: a bad size is refused first
         # (without pictures the native call checks the size and adds nothing).
+        page_size = _page_size(page_size)
         with _native_errors(ValueError):
             self._native.add_images(pictures=[], page_size=page_size)
         pictures = [
@@ -1507,6 +1521,14 @@ class _PdfEditing(_PdfDocument):
         average character width.
         """
         before = self._position(index) + 1
+        try:
+            page_size = _page_size(page_size)
+        except ValueError:
+            # As always, a document without an outline gets no contents
+            # pages before the size is looked at (so does the native call).
+            if not self._outline():
+                return []
+            raise
         with _native_errors(ValueError):
             views = self._native.add_table_of_contents(
                 before_page_no=before,
