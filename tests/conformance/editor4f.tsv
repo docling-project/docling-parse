@@ -183,6 +183,15 @@ destinations.pdf	view	1 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link","
 destinations.pdf	view	1 annotations	"/A":{"/S":"/GoTo"},"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","page":3}	-
 destinations.pdf	view	1 annotations	"/Subtype":"/Link","/Type":"/Annot"}]	-
 destinations.pdf	view	do=add_link:1:10:10:50:50:3 1 annotations	"page":3}]	-
+# L118 (1): append's outline import follows L114: an integer is an index into the source's pages, then mapped to
+# where that page was copied (Index -> page 2, Action -> page 3; Negative, and a page not copied, are dropped)
+-	rows	do=append:destinations.pdf:-:1:- doc outline	2	-
+-	i32	do=append:destinations.pdf:-:1:- doc outline 0 page	2	-
+-	i32	do=append:destinations.pdf:-:1:- doc outline 1 page	3	-
+-	rows	do=append:destinations.pdf:-:1:-:3 doc outline	1	-
+-	i32	do=append:destinations.pdf:-:1:-:3 doc outline 0 page	1	-
+-	i32	do=append:slice.pdf:-:0:- do=append:destinations.pdf:-:1:-:3:1:2 doc outline 0 page	5	-
+-	i32	do=append:slice.pdf:-:0:- do=append:destinations.pdf:-:1:-:3:1:2 doc outline 1 page	3	-
 # 4f.2 (b) typed outline items (L111): add_outline_item title page url left top zoom color bold italic open parent
 # and update_outline_item id ... ("-" not given: Python's default or _UNSET; "none" Python's None; color r/g/b).
 # The values agree with today's PdfEditor.add_outline_item/update_outline_item on the same files (ids, the item

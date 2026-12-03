@@ -155,15 +155,16 @@ pages.pdf	text	do=insert_blank_page:-:300:400 1 word 0	P1	-
 pages.pdf	text	do=draw_text:1:Zed:100:50:12:Helvetica:1:0:0 1 word 1	Zed	-
 pages.pdf	page_text	do=draw_text:1:Big_Zed:100:50:12:Courier:0:0:0 1 plain	P1\nBig Zed	-
 # append: file before import_outline outline_item [pages | none] (F2); the source's bookmarks to copied pages
+# (L118 (1): docinfo.pdf's integer "Index" bookmark is imported too, as L114 reads it)
 pages.pdf	output	do=append:slice.pdf:-:1:- to_bytes	7 0 rewritten	-
 pages.pdf	text	do=append:slice.pdf:1:1:-:2 1 word 0	Rotated	-
 pages.pdf	text	do=append:slice.pdf:1:1:-:2:2:1 3 word 0	Hello	-
 pages.pdf	output	do=append:slice.pdf:-:1:-:none to_bytes	5 0 rewritten	-
 -	output	do=append:pages.pdf:-:1:- do=append:slice.pdf:-:1:- to_bytes	7 0 rewritten	-
--	rows	do=append:docinfo.pdf:-:1:- doc outline	5	-
+-	rows	do=append:docinfo.pdf:-:1:- doc outline	6	-
 -	rows	do=append:docinfo.pdf:-:0:- doc outline	0	-
 -	i32	do=append:docinfo.pdf:-:1:-:2 doc outline 0 page	1	-
--	rows	do=append:docinfo.pdf:-:1:Appendix doc outline	6	-
+-	rows	do=append:docinfo.pdf:-:1:Appendix doc outline	7	-
 -	text	do=append:docinfo.pdf:-:1:Appendix doc outline 0 title	Appendix	-
 -	rows	do=append:docinfo.pdf:-:0:Appendix doc outline	1	-
 -	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 0 page	6	-
