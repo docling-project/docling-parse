@@ -31,7 +31,7 @@ use docling_pdf::{
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 
 struct Row {
     line: String, // file:line
@@ -89,6 +89,16 @@ fn asset_dir() -> PathBuf {
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docling_pdf/pdf_resources")
         })
+}
+
+/// Every test that touches the library calls this first: tests share one process, and the
+/// first parser or editor loads the assets, after which the folder is refused (4f.5 F3).
+fn setup() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        set_log_level(LogLevel::Fatal).unwrap(); // first (L53)
+        set_resources_dir(asset_dir()).unwrap();
+    });
 }
 
 fn split(field: &str) -> Vec<String> {
@@ -2353,8 +2363,7 @@ fn render_row(row: &Row) -> Check {
 
 #[test]
 fn conformance_rows() {
-    set_log_level(LogLevel::Fatal).unwrap(); // first (L53)
-    set_resources_dir(asset_dir()).unwrap();
+    setup();
     let rows = rows();
     let mut failures = Vec::new();
     for row in &rows {
@@ -2377,6 +2386,7 @@ fn conformance_rows() {
 #[test]
 fn write_to_path_refuses_a_path_that_is_not_utf8() {
     use std::os::unix::ffi::OsStrExt;
+    setup();
     let dir = std::env::temp_dir().join(format!("dpdf-not-utf8-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let target = dir.join(std::ffi::OsStr::from_bytes(b"out-\xff.pdf"));
