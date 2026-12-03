@@ -3,7 +3,8 @@
 // The C ABI (include/docling_pdf.h, docs/api/spec.md). The whole of it is this
 // one translation unit: the header-only core defines statics and functions out
 // of line in its headers, so a second TU including it would not link.
-// Nothing throws across extern "C": every entry point catches everything.
+// Nothing throws across extern "C": every entry point catches everything. Helpers stay outside extern "C"
+// blocks: MSVC's /EHsc assumes a function with C linkage never throws and drops the try around its call (W1).
 
 #include <docling_pdf.h>
 
@@ -2348,6 +2349,7 @@ DPDF_API dpdf_status dpdf_document_info_page_label(const dpdf_document_info_t* i
   });
 }
 
+} // extern "C"
 namespace
 {
   // `text` is a member of the info, NULL with a NULL info; the span points into it.
@@ -2359,6 +2361,7 @@ namespace
     return DPDF_OK;
   }
 }
+extern "C" {
 
 DPDF_API dpdf_status dpdf_document_info_page_layout(const dpdf_document_info_t* info, bool* has_layout,
                                                     dpdf_span_t* layout)
@@ -2411,6 +2414,7 @@ DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info) { release(i
 
 // ---- editor (spec §11) ---------------------------------------------------------
 
+} // extern "C"
 namespace
 {
   // The bounded JSON view of an object as caller-owned text (b10).
@@ -2443,6 +2447,7 @@ namespace
     return source.release();
   }
 }
+extern "C" {
 
 DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, bool read_only,
                                       bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err)
@@ -2863,6 +2868,7 @@ DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_
   });
 }
 
+} // extern "C"
 namespace
 {
   // Python's _insert_page: a copy of the view's page at `at` (negative: after the last, under the lock).
@@ -2883,6 +2889,7 @@ namespace
     });
   }
 }
+extern "C" {
 
 DPDF_API dpdf_status dpdf_editor_insert_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
                                              int32_t before_page_no, dpdf_page_view_t** out, dpdf_error_t** err)
