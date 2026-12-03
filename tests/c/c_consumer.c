@@ -24,7 +24,7 @@
 #define MAX_PAGES 8
 #define MAX_RESULTS 32
 #define MAX_EDITS 4
-#define EDIT_TOKEN_LEN 40
+#define EDIT_TOKEN_LEN 64 /* 4f.1: an x+HEX XMP packet of 30 bytes */
 
 /* An edit of editor.tsv (4e.2): the op and its args, as the edit verb's args or a do=op:arg:... option. */
 typedef struct {
@@ -619,7 +619,8 @@ static int32_t algorithm_of(const char* name)
      flatten_annotations | remove_form_field name | add_link p l b r t target | remove_annotations [subtype ...]
      add_attachment filename data description mime_type | remove_attachment name | add_js javascript name
      remove_javascript
-   4f.1: encrypt algorithm user owner permissions (password tokens, owner "-": none; permissions decimal
+   4f.1: set_xmp_metadata x+HEX (the bytes) | set_xmp_metadata_text token (plain text, _ a space, t+HEX or x+HEX)
+     | encrypt algorithm user owner permissions (password tokens, owner "-": none; permissions decimal
      DPDF_PERMIT_* bits, "-": all) | remove_encryption */
 static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* result, dpdf_error_t** err)
 {
@@ -701,8 +702,18 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         }
         s = first == 1 ? dpdf_editor_add_metadata(ed, names, values, (size_t)n, err)
                        : dpdf_editor_update_form_field_values(ed, names, values, (size_t)n, a[1] != 0, result, err);
+    } else if (strcmp(op, "set_xmp_metadata") == 0 && strncmp(e->tok[1], "x+", 2) == 0) { /* 4f.1: bytes */
+        uint8_t packet[EDIT_TOKEN_LEN];
+        int32_t kind = 0;
+        size_t size = password_token(e->tok[1], &kind, packet, sizeof packet);
+        s = dpdf_editor_set_xmp_metadata(ed, packet, size, err);
     } else if (strcmp(op, "set_xmp_metadata") == 0) {
         s = dpdf_editor_set_xmp_metadata(ed, (const uint8_t*)texts[1], texts[1] ? strlen(texts[1]) : 0, err);
+    } else if (strcmp(op, "set_xmp_metadata_text") == 0) { /* 4f.1: a token, as a password's */
+        uint8_t text[EDIT_TOKEN_LEN];
+        int32_t kind = 0;
+        size_t size = password_token(e->tok[1], &kind, text, sizeof text);
+        s = dpdf_editor_set_xmp_metadata_text(ed, (const char*)text, size, err);
     } else if (strcmp(op, "set_page_layout") == 0) {
         s = dpdf_editor_set_page_layout(ed, texts[1], err);
     } else if (strcmp(op, "set_page_mode") == 0) {
@@ -2266,7 +2277,8 @@ static void run_row(const row_t* r)
            four bytes in hex | absent), marked (0 | 1); unknown_doc, call: the status of document_info for
            another document id, for this one (L97). 4d.2:
            version (version, extension level), encryption (encrypted, R, V, P, the three methods),
-           page_label n (the label | status), page_layout, page_mode, viewer_preferences (text | absent) */
+           page_label n (the label | status), page_layout, page_mode, viewer_preferences (text | absent);
+           4f.1: xmp_text (the byte count, then the first 48 bytes of the text | absent) */
         dpdf_document_info_t* info = NULL;
         if (strcmp(r->args[0], "unknown_doc") == 0) {
             expect_status(r, dpdf_parser_document_info(d.parser, d.doc + 1, &info, &err), &err);
@@ -2319,6 +2331,11 @@ static void run_row(const row_t* r)
                     } else {
                         snprintf(got, sizeof got, "%u %02x%02x%02x%02x", (unsigned)size, b[0], b[1], b[2], b[3]);
                     }
+                }
+            } else if (strcmp(r->args[0], "xmp_text") == 0) { /* 4f.1: the byte count, the first 48 bytes */
+                if (ok(r, dpdf_document_info_xmp_text(info, &has, &span), NULL, "xmp_text") && has) {
+                    snprintf(got, sizeof got, "%u %.*s", (unsigned)span.length,
+                             (int)(span.length < 48 ? span.length : 48), (const char*)span.data);
                 }
             } else if (strcmp(r->args[0], "marked") == 0) {
                 if (ok(r, dpdf_document_info_marked(info, &has), NULL, "marked")) {
@@ -2551,6 +2568,20 @@ static void run_row(const row_t* r)
             expect_status(r, dpdf_page_render(page, r->argn[1], &image, &err), &err);
         }
         dpdf_image_release(image);
+    } else if (strcmp(v, "encoded_name") == 0) {
+        /* 4f.1: page, IMAGES row -> the image's resource name */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_encoded_image_t* image = NULL;
+        dpdf_span_t name = {NULL, 0};
+        if (page && ok(r, dpdf_page_encoded_image(page, (size_t)r->argn[1], &image, &err), &err, "encoded_image") &&
+            ok(r, dpdf_encoded_image_name(image, &name), NULL, "name")) {
+            char got[TOKEN_LEN];
+            snprintf(got, sizeof got, "%.*s", (int)name.length, (const char*)name.data);
+            if (strcmp(got, r->exp_raw) != 0) {
+                row_fail(r, got);
+            }
+        }
+        dpdf_encoded_image_release(image);
     } else if (strcmp(v, "encoded") == 0) {
         /* page, IMAGES row -> format, colour model, width, height, bits per component, byte count
            (within the tolerance), the first bytes in hex; the box is the IMAGES row's (4c.2) */

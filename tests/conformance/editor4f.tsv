@@ -90,3 +90,52 @@ slice.pdf	reopen	append t+efac81 do=encrypt:AES-256:x+efac81:owner:-	ok 2	-
 slice.pdf	reopen	open t+efac81 do=encrypt:AES-256:x+6669:owner:-	ok 2 6 -4	-
 slice.pdf	reopen	open t+c3a9 do=encrypt:AES-256:x+c3a9:owner:-	ok 2 6 -4	-
 slice.pdf	reopen	open x+c3a9 do=encrypt:AES-256:x+e9:owner:-	password	-
+# 4f.1 (c) XMP text (b6), as today's _decode_xmp: info xmp_text gives the text's byte count and its first 48
+# bytes. Read: a BOM (UTF-8, UTF-16 and UTF-32 either way), a first '<' in UTF-16/32 without one, an XML
+# declaration (Python's codec names and aliases), else UTF-8; one U+FFFD per maximal invalid subpart
+docinfo.pdf	info	xmp_text	342 <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"	-
+slice.pdf	info	xmp_text	absent	-
+slice.pdf	info	do=set_xmp_metadata:x+efbbbf3c782f3e xmp_text	4 <x/>	-
+slice.pdf	info	do=set_xmp_metadata:x+fffe3c0078002f003e00 xmp_text	4 <x/>	-
+slice.pdf	info	do=set_xmp_metadata:x+feff003c0078002f003e xmp_text	4 <x/>	-
+slice.pdf	info	do=set_xmp_metadata:x+fffe00003c00000078000000 xmp_text	2 <x	-
+slice.pdf	info	do=set_xmp_metadata:x+0000feff0000003c00000078 xmp_text	2 <x	-
+slice.pdf	info	do=set_xmp_metadata:x+3c0078002f003e00 xmp_text	4 <x/>	-
+slice.pdf	info	do=set_xmp_metadata:x+003c0078002f003e xmp_text	4 <x/>	-
+slice.pdf	info	do=set_xmp_metadata:x+3c00000078000000 xmp_text	2 <x	-
+slice.pdf	info	do=set_xmp_metadata:x+0000003c00000078 xmp_text	2 <x	-
+slice.pdf	info	do=set_xmp_metadata:x+61f09f9862c0af63eda08064 xmp_text	22 a�b��c���d	-
+slice.pdf	info	do=set_xmp_metadata:x+fffe00d8410041 xmp_text	7 �A�	-
+slice.pdf	info	do=set_xmp_metadata:x+fffe000000001100 xmp_text	3 �	-
+slice.pdf	info	do=set_xmp_metadata:x+3c3f786d6c20656e636f64696e673d276c31273f3ee9 xmp_text	23 <?xml encoding='l1'?>é	-
+slice.pdf	info	do=set_xmp_metadata:x+3c3f786d6c20656e636f64696e673d2249534f2d383835392d31223f3ee9 xmp_text	31 <?xml encoding="ISO-8859-1"?>é	-
+slice.pdf	info	do=set_xmp_metadata:x+3c3f786d6c20656e636f64696e673d276173636969273f3ee9 xmp_text	27 <?xml encoding='ascii'?>�	-
+# another declared codec reads as UTF-8 (b6; Python decodes cp1252 as cp1252: é)
+slice.pdf	info	do=set_xmp_metadata:x+3c3f786d6c20656e636f64696e673d27637031323532273f3ee9 xmp_text	28 <?xml encoding='cp1252'?>�	-
+# Write (Python's str form): a leading U+FEFF dropped, then the declared encoding (UTF-16 and UTF-32 with a
+# little-endian BOM), else UTF-8; xmp gives the written bytes' count and first four bytes
+slice.pdf	info	do=set_xmp_metadata_text:<x/> xmp	4 3c782f3e	-
+slice.pdf	info	do=set_xmp_metadata_text:t+efbbbf3c782f3e xmp	4 3c782f3e	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-16"?><x/> xmp	60 fffe3c00	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-16"?><x/> xmp_text	29 <?xml encoding="utf-16"?><x/>	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-16-be"?><x/> xmp	64 003c003f	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-16-le"?><x/> xmp	64 3c003f00	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-32"?><x/> xmp	120 fffe0000	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-32-be"?><x/> xmp	128 0000003c	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="utf-32-be"?><x/> xmp_text	32 <?xml encoding="utf-32-be"?><x/>	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="iso-8859-1"?>é xmp	30 3c3f786d	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="iso-8859-1"?>é xmp_text	31 <?xml encoding="iso-8859-1"?>é	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="Latin"?>é xmp	25 3c3f786d	-
+slice.pdf	info	do=set_xmp_metadata_text:<?xml_encoding="us.ascii"?><x/> xmp	31 3c3f786d	-
+# refused, nothing changed: another declared codec (b6; Python writes cp1252), a character the declared one
+# cannot hold, text that is not UTF-8, read_only
+slice.pdf	edit	set_xmp_metadata_text t+3c3f786d6c20656e636f64696e673d22637031323532223f3e	invalid_argument 0 unchanged	-
+slice.pdf	edit	set_xmp_metadata_text t+3c3f786d6c20656e636f64696e673d226c6174696e2d31223f3ee282ac	invalid_argument 0 unchanged	-
+slice.pdf	edit	set_xmp_metadata_text t+3c3f786d6c20656e636f64696e673d226173636969223f3ec3a9	invalid_argument 0 unchanged	-
+slice.pdf	edit	set_xmp_metadata_text x+3cff	invalid_argument 0 unchanged	-
+slice.pdf	edit	read_only=1 set_xmp_metadata_text <x/>	invalid_edit 0 unchanged	-
+slice.pdf	edit	set_xmp_metadata_text <x/>	ok 1	-
+# EncodedImage.name (b8): the resource name the page draws the image under, as Python's PdfImage.name
+images.pdf	encoded_name	keep_image_bytes=1 1 0	/Im1	-
+images.pdf	encoded_name	keep_image_bytes=1 2 0	/Im2	-
+images.pdf	encoded_name	keep_image_bytes=1 2 3	/Im5	-

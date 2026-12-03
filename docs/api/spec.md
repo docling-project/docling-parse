@@ -12,7 +12,8 @@ editor-read sections (version, encryption, page labels, viewer settings, the inf
 destinations, attachments, scripts) in C and C++ (§5.1, §8.8–§8.12), 4d.3 all of `DocumentInfo` in Python, 4d.4 in
 Rust, 4e.1 the `PdfEditor` handle without its edits (open, `page(n)`, `info()`, `source()`, `to_bytes()`, the output
 options, raw objects) in C and C++ (§11), 4e.2a its page edits, `append` and `overlay_page` in C and C++ (§11),
-4e.2b and 4e.2c its other edits, reads and page views in C and C++, 4e.3 the editor in Python, 4e.4 in Rust (§11);
+4e.2b and 4e.2c its other edits, reads and page views in C and C++, 4e.3 the editor in Python, 4e.4 in Rust (§11),
+4f.1 passwords (§4), output encryption (§11), XMP text (§5.1, §11) and the encoded image's name (§9) in C and C++;
 §12 lists what is not specified yet.
 
 ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
@@ -43,9 +44,9 @@ Each entry has one row per language. Columns not yet built say so.
   | `dpdf_column_t` and its spans | the `dpdf_table_t` it came from (the table co-owns the page content; the shape bounds, the timing rows and a box table's rows are the table's own) |
   | `dpdf_page_text` | the `dpdf_page_t` (it builds and keeps the text of each mode on its first call) |
   | `dpdf_image_pixels` | the `dpdf_image_t` |
-  | `dpdf_encoded_image_bytes` | the `dpdf_encoded_image_t` (it owns a copy of the bytes) |
+  | `dpdf_encoded_image_bytes`, `dpdf_encoded_image_name` (4f.1) | the `dpdf_encoded_image_t` (it owns a copy of the bytes) |
   | `dpdf_error_message` | the `dpdf_error_t` |
-  | `dpdf_document_info_language`, `dpdf_document_info_xmp` | the `dpdf_document_info_t` (a snapshot that owns its strings and rows; a table of it retains it) |
+  | `dpdf_document_info_language`, `dpdf_document_info_xmp`, `dpdf_document_info_xmp_text` (4f.1) | the `dpdf_document_info_t` (a snapshot that owns its strings and rows; a table of it retains it) |
   | `dpdf_source_bytes` | the `dpdf_source_t` (4e.1) |
 
 - The JSON text of `dpdf_editor_get_object`, `dpdf_editor_trailer` and `dpdf_editor_root_object` (4e.1, b10) is the
@@ -472,7 +473,8 @@ There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` 
 | C | C++ (`DocumentInfo`) | Python | Rust | Returns | Errors |
 |---|---|---|---|---|---|
 | `dpdf_document_info_language(const dpdf_document_info_t*, bool* has_language, dpdf_span_t* language)` | `std::optional<std::string> language()` (a copy) | `language: str \| None` | `language(&self) -> Option<String>` (a copy) | the catalog's `/Lang` as UTF-8 (fixed into valid UTF-8, as legacy); `has_language` false and `{NULL, 0}` when there is none (an empty `/Lang ()` is present and empty) | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_xmp(const dpdf_document_info_t*, bool* has_xmp, const uint8_t** data, size_t* size)` | `std::optional<Column<std::uint8_t>> xmp()` (contiguous, retains the info) | `xmp: memoryview \| None` (`B`, contiguous, retains the info) | `xmp(&self) -> Option<&[u8]>` (borrowed from the info) | the XMP packet: the `/Metadata` stream's bytes with its filters undone, otherwise as stored (L87; not the legacy `meta_xml`, which deletes line breaks and collapses spaces, B41); no text decoding (4f); `has_xmp` false and `NULL, 0` when the catalog has no `/Metadata` stream | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_xmp(const dpdf_document_info_t*, bool* has_xmp, const uint8_t** data, size_t* size)` | `std::optional<Column<std::uint8_t>> xmp()` (contiguous, retains the info) | `xmp: memoryview \| None` (`B`, contiguous, retains the info) | `xmp(&self) -> Option<&[u8]>` (borrowed from the info) | the XMP packet: the `/Metadata` stream's bytes with its filters undone, otherwise as stored (L87; not the legacy `meta_xml`, which deletes line breaks and collapses spaces, B41); no text decoding (`xmp_text`, 4f.1); `has_xmp` false and `NULL, 0` when the catalog has no `/Metadata` stream | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_xmp_text(const dpdf_document_info_t*, bool* has_xmp, dpdf_span_t* text)` (4f.1) | `std::optional<std::string> xmp_text()` | (4f.4) | (4f.5) | the XMP packet as UTF-8 text, today's `_decode_xmp` (b6): by a BOM (UTF-8, UTF-16 and UTF-32 either way), a first `<` in UTF-16 or UTF-32 without one, else by the XML declaration's encoding when it is UTF-8/16/32, ISO-8859-1 or ASCII under one of Python's codec names or aliases (`latin-1`, `l1`, `us-ascii`, …), else UTF-8 (Python decodes another declared codec, `cp1252`, as that codec); bytes that do not decode read as one U+FFFD per maximal invalid subpart (Python's `errors="replace"`); owned by the info, decoded when it is built; `has_xmp` false (`NULL`, 0) without a packet | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_marked(const dpdf_document_info_t*, bool* marked)` | `bool marked()` | `marked: bool` | `marked(&self) -> bool` | `/MarkInfo /Marked` of a document that has a structure tree (`/StructTreeRoot`), as the legacy `structure.marked`; false without a structure tree | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_version(const dpdf_document_info_t*, dpdf_span_t* pdf_version, int32_t* extension_level)` | `std::string pdf_version()`, `int extension_level()` | `pdf_version: str`, `extension_level: int` | `pdf_version(&self) -> String`, `extension_level(&self) -> i32` | the header's version (`"1.7"`, as qpdf reads it) and the Adobe extension level (0 when none) | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_encryption(const dpdf_document_info_t*, bool* encrypted, int32_t* revision, int32_t* version, int32_t* permissions, int32_t* stream_method, int32_t* string_method, int32_t* file_method)` | `Encryption encryption()`: `bool encrypted`, `std::int32_t revision`, `version`, `permissions`, `EncryptionMethod stream_method`, `string_method`, `file_method` | `encryption: Encryption` (a value with the C++ fields) | `encryption(&self) -> Encryption` (a `Copy` struct with the C++ fields as `pub` fields; `EncryptionMethod::{None, Rc4, Aes, Aesv3, Unknown}`) | the `/Encrypt` parameters as stored (b9): `/R`, `/V`, the raw signed `/P` (ISO 32000-1 table 22: bit 3 print, 4 modify, 5 copy, 6 annotate, 9 fill forms, 10 extract for accessibility, 11 assemble, 12 high-quality print; nothing enforces them; named by `DPDF_PERMIT_*`, §11, 4f.1) and the methods below; all 0 and `NONE` when the document is not encrypted. qpdf reports the methods only for `/V` 4 and 5 (crypt filters): an RC4 document with `/V` 1 or 2 has `NONE` | `INVALID_ARGUMENT` (NULL) |
@@ -841,6 +843,7 @@ them, with native enums that say what those bytes are (no PIL mode strings, plan
 |---|---|---|---|---|---|
 | `dpdf_encoded_image_info(const dpdf_encoded_image_t*, int32_t* format, int32_t* color_model, int32_t* width, int32_t* height, int32_t* bits_per_component, double* x0, double* y0, double* x1, double* y1)` | `ImageFormat format()`, `ColorModel color_model()`, `int width()`, `int height()`, `int bits_per_component()`, `Rect box()` | `format: ImageFormat`, `color_model: ColorModel`, `width`, `height`, `bits_per_component: int`, `box: Rect` | `format() -> ImageFormat`, `color_model() -> ColorModel`, `width()`, `height()`, `bits_per_component() -> i32`, `bbox() -> Rect` (`box` is a Rust keyword) | the format and colour model below; the size in samples and the bits per component (`/Width`, `/Height`, `/BitsPerComponent`); the placement box, the `IMAGES` row's `x0` … `y1` | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_encoded_image_bytes(const dpdf_encoded_image_t*, const uint8_t** data, size_t* size)` | `Column<std::uint8_t> bytes()` (contiguous: `as_span()`) | `bytes: memoryview` (1-D, `B`, contiguous, read-only; it retains the encoded image) | `bytes(&self) -> &[u8]` (borrowed from the image) | owned by the handle; `size` 0 (`data` NULL) when no bytes could be made (an empty Flate re-encode, no stream data) | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_encoded_image_name(const dpdf_encoded_image_t*, dpdf_span_t* name)` (4f.1) | `std::string name()` | (4f.4) | (4f.5) | the resource name the page draws the image under (Python's `PdfImage.name`, `/Im1`; b8), UTF-8, owned by the handle | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_encoded_image_retain` / `dpdf_encoded_image_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` | | |
 
 | Format (`DPDF_IMAGE_FORMAT_…`, C++ `ImageFormat::…`, Python `ImageFormat.…`, Rust `ImageFormat::Jpeg` …) | Code | The bytes |
@@ -921,6 +924,7 @@ row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`
 | `eager` | page, scale [, render options] | width, height, stride \| status | an eager render of the row's config (4c.1): `render(config)` returns the eager image (the same buffer twice), byte-equal to a render of the page from a run without eager render, and a crop of it equals that render's crop; another option renders anew; `TIMINGS` has `render_page` only with eager render; refused without `renderable`, with a crop, with both geometry forms |
 | `render_after_eager` | page, coarse scale, fine scale | `equal`\|`unequal` twice | the reduced-resolution contract (plan §14 4c): eager at `coarse` then a render at `fine`, against eager at `fine`; then a render at `fine` of a page without eager render (full-resolution decode) against eager at `fine` |
 | `render_unrenderable` | page, scale | status | `renderable = false` gives `missing_content` |
+| `encoded_name` (4f.1, `editor4f.tsv`) | page, `IMAGES` row | the resource name | `dpdf_encoded_image_name` |
 | `encoded` | page, `IMAGES` row | format, colour model, width, height, bits per component, byte count (within the tolerance), the first four bytes in hex \| status | `dpdf_page_encoded_image` (4c.2): the enums and the size; the byte count within the row's tolerance (only the Flate re-encode, whose size is the JPEG library's, has one); the box is the `IMAGES` row's; the count is the `IMAGES` row count; `missing_content` without `keep_image_bytes` or with `keep_bitmaps` off, `invalid_argument` past the last row |
 | `view_after_release` | page, table, field | the field and text of row 0 | a column stays valid after its page, run, parser and source are released, while its table is retained; so do the page's eager image (the document is rendered eagerly at scale 1), a crop of it and, with `keep_image_bytes=1`, encoded image 0's bytes (4c.2). C++: the column, the text column, the render pixels, the crop and the bytes, read in full after `close()` and every wrapper is gone |
 | `select` | `all` \| `range a b` \| `pages a,b,…` | page numbers | the selection: clipping, sort and de-duplication; `run_total` is its size |
@@ -937,7 +941,7 @@ row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`
 | `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws `UnknownError`) |
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
-| `info` | `language` \| `xmp` \| `marked` \| `unknown_doc`; 4d.2: `version` \| `encryption` password-or-`-` \| `page_label` page \| `page_layout` \| `page_mode` \| `viewer_preferences` | the text \| the byte count and the first four bytes in hex \| 0 or 1 \| version and extension level \| encrypted, R, V, P and the three method codes; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know; `encryption` loads the file with the password; `page_label 0` and past the last page are `invalid_argument` |
+| `info` | `language` \| `xmp` \| `marked` \| `unknown_doc`; 4f.1 (`editor4f.tsv`): `xmp_text` (the byte count, then the text's first 48 bytes); 4d.2: `version` \| `encryption` password-or-`-` \| `page_label` page \| `page_layout` \| `page_mode` \| `viewer_preferences` | the text \| the byte count and the first four bytes in hex \| 0 or 1 \| version and extension level \| encrypted, R, V, P and the three method codes; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know; `encryption` loads the file with the password; `page_label 0` and past the last page are `invalid_argument` |
 | `info_after_unload` | — | row 0's `title` and `page`, the language | `document_info` while a run is running (b2), then its outline columns after the info and table wrappers are released, the document is unloaded (a later `document_info` of it is `invalid_argument`) and the run, parser and source are gone (4d.1) |
 
 Python checks the class of every expected error and `password_supplied` (no row), and runs the deferred log
@@ -985,7 +989,8 @@ the same view made stale (a blank page inserted before its page 1); an op that r
 4f.1: `editor4f.tsv`, the same format, holds the rows of 4f (C and C++ until Python and Rust run them in 4f.4,
 4f.5); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
 `x+HEX` (bytes); the ops `encrypt algorithm user owner permissions` (owner `-`: none; permissions decimal, `-`:
-all) and `remove_encryption`. The editor verbs:
+all), `remove_encryption`, `set_xmp_metadata x+HEX` (the packet's bytes) and `set_xmp_metadata_text` token. The
+editor verbs:
 
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
@@ -1101,7 +1106,8 @@ arrays of `count` entries; C++: `std::optional` in its place. The results are re
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust (`PdfEditor`, `Send + Sync`, not `Clone`) | Parameters | Errors |
 |---|---|---|---|---|
 | `add_metadata(…, const char* const* keys, const char* const* values, size_t count, err)` | `void add_metadata(const std::map<std::string, std::optional<std::string>>&)` | `add_metadata(&self, &[(&str, Option<&str>)])` | `/Info` entries, a key with or without its slash; a NULL value (`nullopt`) removes the entry | `INVALID_EDIT` (an empty key) |
-| `set_xmp_metadata(…, const uint8_t* packet_or_null, size_t size, err)` | `void set_xmp_metadata(std::optional<std::span<const std::byte>>)` | `set_xmp_metadata(&self, Option<&[u8]>)` | the XMP packet's bytes (Python's `str` form is Python's); NULL removes `/Metadata` | |
+| `set_xmp_metadata(…, const uint8_t* packet_or_null, size_t size, err)` | `void set_xmp_metadata(std::optional<std::span<const std::byte>>)` | `set_xmp_metadata(&self, Option<&[u8]>)` | the XMP packet's bytes (the `str` form: `set_xmp_metadata_text`); NULL removes `/Metadata` | |
+| `set_xmp_metadata_text(…, const char* text, size_t size, err)` (4f.1) | `void set_xmp_metadata_text(std::string_view)` | (4f.5) | Python's `str` form (b6): a leading U+FEFF dropped, then written in the encoding the XML declaration names (as for `xmp_text`, §5.1; UTF-16 and UTF-32 with a little-endian BOM, as Python), UTF-8 without one | `INVALID_ARGUMENT` (text that is not UTF-8; another declared encoding, which Python writes when it knows it; a character the encoding cannot hold; NULL); nothing changes |
 | `set_page_layout(…, const char* layout_or_null, err)`, `set_page_mode(…, const char* mode_or_null, err)` | `void set_page_layout(const std::optional<std::string>&)`, `void set_page_mode(…)` | `set_page_layout(&self, Option<&str>)`, `set_page_mode(…)` | a PDF name (`/OneColumn`, `/FullScreen`, …); NULL removes the entry | `INVALID_EDIT` (another name) |
 | `set_open_destination(…, int32_t page_no, err)` | `void set_open_destination(std::optional<int>)` | `set_open_destination(&self, Option<i32>)` (`Some(0)`: `InvalidArgument`) | the document opens at the page, fitted; C 0 (`nullopt`) removes the open action | `INVALID_ARGUMENT` (range; C++: an explicit 0) |
 | `set_page_label(…, int32_t first_page_no, int32_t last_page_no, const char* style_or_null, const char* prefix_or_null, int32_t start, err)` | `void set_page_label(int first, int last, std::optional<std::string> style, std::optional<std::string> prefix, std::optional<int> start)` | `set_page_label(&self, first: i32, last: i32, style: Option<&str>, prefix: Option<&str>, start: Option<i32>)` | the range's labels: style `/D` `/R` `/r` `/A` `/a` (NULL: the prefix alone), numbered from `start` (`nullopt`: 1); pages after the range keep theirs | `INVALID_ARGUMENT` (range), `INVALID_EDIT` (first after last, a style, `start < 1`) |
@@ -1152,7 +1158,7 @@ and generation the engine returns under the edit's lock.
 
 Not in 4e.2c: a view's `images` (Python's decodes the page and exports each image's bytes: 4f, L103 (4)); the
 views of a pypdf reader or writer (no such document in C or C++: a view is an editor's); Python's conveniences `remove_links`,
-`get_form_text_fields`, `add_uri` (on `add_annotation`, 4f), the XMP `str` form and `"#rrggbb"`.
+`get_form_text_fields`, `add_uri` (on `add_annotation`, 4f) and `"#rrggbb"`; the XMP `str` form is 4f.1's `set_xmp_metadata_text`.
 
 **Atomicity, per failure class** (scoping §3.6, L62 (e); no rollback):
 
@@ -1174,6 +1180,6 @@ views of a pypdf reader or writer (no such document in C or C++: a view is an ed
 Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
-link destinations and page-label ranges (4e); XMP text decoding (4f). The editor (§11):
+link destinations and page-label ranges (4e). The editor (§11):
 a view's `images`, PDF-syntax and JSON-spec inputs,
 the write to a path and the reopen (4f).

@@ -821,6 +821,13 @@ namespace docling_pdf
     int height() const { return info().height; }
     int bits_per_component() const { return info().bits_per_component; }
     Rect box() const { return info().box; } // the placement, as the IMAGES row's x0 ... y1
+    // The resource name the page draws the image under (4f.1).
+    std::string name() const
+    {
+      dpdf_span_t span{};
+      detail::check(dpdf_encoded_image_name(get(), &span));
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
+    }
 
     // An owning, contiguous view of the bytes; as_span() gives a std::span.
     Column<std::uint8_t> bytes() const
@@ -1033,6 +1040,16 @@ namespace docling_pdf
       detail::check(dpdf_document_info_xmp(get(), &has, &data, &size));
       if(not has) { return std::nullopt; }
       return Column<std::uint8_t>(share(), {data, static_cast<std::int64_t>(size), 1, DPDF_DTYPE_U8, 0});
+    }
+
+    // The XMP packet as UTF-8 text (4f.1: BOM, XML declaration, else UTF-8; invalid bytes read as U+FFFD), or none.
+    std::optional<std::string> xmp_text() const
+    {
+      bool has = false;
+      dpdf_span_t span{};
+      detail::check(dpdf_document_info_xmp_text(get(), &has, &span));
+      if(not has) { return std::nullopt; }
+      return std::string(static_cast<const char*>(span.data), static_cast<std::size_t>(span.length));
     }
 
     bool marked() const
@@ -1819,6 +1836,12 @@ namespace docling_pdf
       static constexpr std::uint8_t none = 0; // an empty packet is not NULL (remove)
       const auto* data = packet ? (packet->empty() ? &none : reinterpret_cast<const std::uint8_t*>(packet->data())) : nullptr;
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_xmp_metadata(get(), data, packet ? packet->size() : 0, err); });
+    }
+    // The packet as UTF-8 text, written in the encoding its XML declaration names (4f.1; Python's str form).
+    void set_xmp_metadata_text(std::string_view text)
+    {
+      const char* data = text.data() != nullptr ? text.data() : "";
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_xmp_metadata_text(get(), data, text.size(), err); });
     }
     // "/OneColumn" …; nullopt clears the setting. set_page_mode: "/UseOutlines" ….
     void set_page_layout(const std::optional<std::string>& layout)

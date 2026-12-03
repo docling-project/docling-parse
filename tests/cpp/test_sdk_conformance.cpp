@@ -508,6 +508,15 @@ namespace
         for(std::size_t i = 2; i + 1 < e.size(); i += 2) { fields[*text(i)] = *text(i + 1); }
         return ed.update_form_field_values(fields, a.at(1) != 0);
       }
+    else if(op == "set_xmp_metadata" and e.at(1).starts_with("x+")) // 4f.1: bytes
+      {
+        ed.set_xmp_metadata(bytes(password_token(e.at(1))->value()));
+      }
+    else if(op == "set_xmp_metadata_text") // 4f.1: a token, as a password's
+      {
+        const auto token = password_token(e.at(1));
+        ed.set_xmp_metadata_text(token ? token->value() : *text(1));
+      }
     else if(op == "set_xmp_metadata")
       {
         const auto packet = text(1);
@@ -1296,7 +1305,8 @@ namespace
     else if(v == "info")
       {
         // language: the text | absent; xmp: the byte count and the first four bytes in hex | absent; marked;
-        // 4d.2: version, encryption, page_label n, page_layout, page_mode, viewer_preferences
+        // 4d.2: version, encryption, page_label n, page_layout, page_mode, viewer_preferences; 4f.1: xmp_text (the
+        // byte count, then the first 48 bytes of the text)
         const auto info = d.info();
         const auto& what = r.args[0];
         std::string got = "absent";
@@ -1318,6 +1328,10 @@ namespace
                           : what == "page_mode" ? info.page_mode()
                           : what == "viewer_preferences" ? info.viewer_preferences() : std::nullopt;
         if(text) { got = *text; }
+        if(const auto xmp = info.xmp_text(); what == "xmp_text" and xmp)
+          {
+            got = std::to_string(xmp->size()) + " " + xmp->substr(0, 48);
+          }
         if(const auto xmp = info.xmp(); r.args[0] == "xmp" and xmp)
           {
             const auto b = xmp->as_span();
@@ -1462,6 +1476,11 @@ namespace
         const auto& page = d.page(r, 0);
         expect(r, not page.is_renderable(), "is_renderable");
         expect_status(r, want, [&] { (void)page.render(r.argn[1]); });
+      }
+    else if(v == "encoded_name") // 4f.1: page, IMAGES row -> the resource name
+      {
+        const auto name = d.page(r, 0).encoded_image(std::size_t(r.argn[1])).name();
+        expect(r, name == r.exp_raw, "got " + name);
       }
     else if(v == "encoded" and is_status_name(want))
       {

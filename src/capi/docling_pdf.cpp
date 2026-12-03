@@ -28,6 +28,7 @@
 #include <edit/document_info.h>
 #include <edit/text_layout.h>
 #include <capi/pdf_password.h>
+#include <capi/xmp_text.h>
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
 #include <render/blend2d_renderer.h>
@@ -315,6 +316,7 @@ struct dpdf_document_info : refcounted
 {
   std::optional<std::string> language;
   std::optional<std::string> xmp;
+  std::optional<std::string> xmp_text; // xmp decoded (4f.1, b6)
   bool marked = false;
   std::vector<outline_row> outline;
 
@@ -403,6 +405,7 @@ struct dpdf_image : refcounted
 struct dpdf_encoded_image : refcounted
 {
   std::vector<std::uint8_t> bytes; // owned: it outlives the page (b13)
+  std::string name;                // the resource name the page draws it under (4f.1, b8)
   std::int32_t format = 0, color_model = 0, width = 0, height = 0, bits_per_component = 0;
   std::array<double, 4> box{};
 };
@@ -850,6 +853,7 @@ namespace
     read_section("document info", [&] { // version, /Info, XMP (raw bytes, L87), encryption: one editor reader
       const auto read = pdflib::pdf_document_info::read(qpdf);
       info->xmp = read.get_xmp();
+      if(info->xmp) { info->xmp_text = dpdf_xmp::decode(*info->xmp); }
       info->pdf_version = read.get_pdf_version();
       info->extension_level = read.get_extension_level();
       for(const auto& [key, value] : read.get_info()) { info->info.push_back({utf8(key), utf8(value)}); }
@@ -2107,6 +2111,7 @@ DPDF_API dpdf_status dpdf_page_encoded_image(const dpdf_page_t* page, size_t ind
     image->height = item.image_height;
     image->bits_per_component = item.bits_per_component;
     image->box = {item.x0, item.y0, item.x1, item.y1};
+    image->name = item.xobject_key;
     *out = image.release();
     return DPDF_OK;
   });
@@ -2249,6 +2254,13 @@ DPDF_API dpdf_status dpdf_encoded_image_bytes(const dpdf_encoded_image_t* image,
   return DPDF_OK;
 }
 
+DPDF_API dpdf_status dpdf_encoded_image_name(const dpdf_encoded_image_t* image, dpdf_span_t* name)
+{
+  if(image == nullptr or name == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *name = span_of(image->name);
+  return DPDF_OK;
+}
+
 DPDF_API void dpdf_encoded_image_retain(dpdf_encoded_image_t* image) { retain(image); }
 DPDF_API void dpdf_encoded_image_release(dpdf_encoded_image_t* image) { release(image); }
 
@@ -2270,6 +2282,14 @@ DPDF_API dpdf_status dpdf_document_info_xmp(const dpdf_document_info_t* info, bo
   *has_xmp = info->xmp.has_value();
   *data = info->xmp and not info->xmp->empty() ? reinterpret_cast<const uint8_t*>(info->xmp->data()) : nullptr;
   *size = info->xmp ? info->xmp->size() : 0;
+  return DPDF_OK;
+}
+
+DPDF_API dpdf_status dpdf_document_info_xmp_text(const dpdf_document_info_t* info, bool* has_xmp, dpdf_span_t* text)
+{
+  if(info == nullptr or has_xmp == nullptr or text == nullptr) { return DPDF_ERR_INVALID_ARGUMENT; }
+  *has_xmp = info->xmp_text.has_value();
+  *text = info->xmp_text ? span_of(*info->xmp_text) : dpdf_span_t{nullptr, 0};
   return DPDF_OK;
 }
 
@@ -2989,6 +3009,26 @@ DPDF_API dpdf_status dpdf_editor_set_xmp_metadata(dpdf_editor_t* editor, const u
     std::optional<std::string> packet;
     if(packet_or_null != nullptr) { packet.emplace(reinterpret_cast<const char*>(packet_or_null), size); }
     engine.set_xmp(packet);
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_set_xmp_metadata_text(dpdf_editor_t* editor, const char* text, size_t size,
+                                                       dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = editable(editor);
+    require_out(text, "text");
+    std::string packet;
+    try
+      {
+        packet = dpdf_xmp::encode(std::string_view(text, size));
+      }
+    catch(const dpdf_xmp::refused& exc)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, exc.what());
+      }
+    editor_call([&] { ed.engine.set_xmp(packet); });
+    return DPDF_OK;
   });
 }
 

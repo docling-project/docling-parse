@@ -466,6 +466,8 @@ DPDF_API dpdf_status dpdf_encoded_image_info(const dpdf_encoded_image_t* image, 
 /* Valid while the image is retained; size 0 (data NULL) when no bytes could be made. */
 DPDF_API dpdf_status dpdf_encoded_image_bytes(const dpdf_encoded_image_t* image,
                                               const uint8_t** data, size_t* size);
+/* The resource name the page draws the image under (Python's PdfImage.name; 4f.1). Owned by the image. */
+DPDF_API dpdf_status dpdf_encoded_image_name(const dpdf_encoded_image_t* image, dpdf_span_t* name);
 DPDF_API void dpdf_encoded_image_retain(dpdf_encoded_image_t* image);
 DPDF_API void dpdf_encoded_image_release(dpdf_encoded_image_t* image);
 
@@ -477,6 +479,12 @@ DPDF_API dpdf_status dpdf_document_info_language(const dpdf_document_info_t* inf
 /* The /Metadata stream's bytes, the raw XMP packet (L87); has_xmp false (NULL, 0) when there is none. */
 DPDF_API dpdf_status dpdf_document_info_xmp(const dpdf_document_info_t* info, bool* has_xmp,
                                             const uint8_t** data, size_t* size);
+/* The XMP packet as UTF-8 text (4f.1): decoded by its BOM (UTF-8, UTF-16, UTF-32), else by its XML declaration
+ * (UTF-8/16/32, ISO-8859-1, ASCII under Python's codec names), else as UTF-8; an invalid sequence reads as one
+ * U+FFFD per maximal invalid subpart (Python's errors="replace"). has_xmp false (NULL, 0) when there is none.
+ * Owned by the info. */
+DPDF_API dpdf_status dpdf_document_info_xmp_text(const dpdf_document_info_t* info, bool* has_xmp,
+                                                 dpdf_span_t* text);
 /* /MarkInfo /Marked of a document with a structure tree; false without one. */
 DPDF_API dpdf_status dpdf_document_info_marked(const dpdf_document_info_t* info, bool* marked);
 /* The header's PDF version ("1.7") and the extension level (0 when none). Owned by the info. */
@@ -616,6 +624,11 @@ DPDF_API dpdf_status dpdf_editor_add_metadata(dpdf_editor_t* editor, const char*
 /* The XMP packet's bytes; NULL removes the /Metadata stream. */
 DPDF_API dpdf_status dpdf_editor_set_xmp_metadata(dpdf_editor_t* editor, const uint8_t* packet_or_null,
                                                   size_t size, dpdf_error_t** err);
+/* The XMP packet as UTF-8 text (4f.1, Python's str form): a leading U+FEFF is dropped and the text is written in
+ * the encoding its XML declaration names (UTF-8 without one; UTF-16 and UTF-32 with a little-endian BOM).
+ * INVALID_ARGUMENT: text that is not UTF-8, another declared encoding, a character the encoding cannot hold. */
+DPDF_API dpdf_status dpdf_editor_set_xmp_metadata_text(dpdf_editor_t* editor, const char* text, size_t size,
+                                                       dpdf_error_t** err);
 /* "/SinglePage", "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight", "/TwoPageLeft", "/TwoPageRight";
  * set_page_mode: "/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC", "/UseAttachments". */
 DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, const char* layout_or_null,
