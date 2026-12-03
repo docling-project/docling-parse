@@ -173,7 +173,7 @@ namespace dpdf_write_path
       temporary& operator=(const temporary&) = delete;
       ~temporary()
       {
-        close();
+        if(handle != INVALID_HANDLE_VALUE) { ::CloseHandle(handle); } // never throws here
         if(not kept) { ::DeleteFileW(path.c_str()); }
       }
 
