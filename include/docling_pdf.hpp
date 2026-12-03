@@ -1117,6 +1117,16 @@ namespace docling_pdf
 
   // ---- source --------------------------------------------------------------
 
+  // The output encryption algorithms (4f.1), by the security revision they write.
+  enum class EncryptionAlgorithm : std::int32_t
+  {
+    rc4_40 = DPDF_ENCRYPT_RC4_40,         // R2
+    rc4_128 = DPDF_ENCRYPT_RC4_128,       // R3
+    aes_128 = DPDF_ENCRYPT_AES_128,       // R4
+    aes_256_r5 = DPDF_ENCRYPT_AES_256_R5, // R5 (deprecated)
+    aes_256 = DPDF_ENCRYPT_AES_256,       // R6
+  };
+
   // A password (4f.1, spec §4): UTF-8 text, which an editor prepares for the document's security revision,
   // or bytes, used as given.
   class Password
@@ -1939,6 +1949,26 @@ namespace docling_pdf
       std::int32_t n = 0;
       edit([&](dpdf_error_t** err) { return dpdf_editor_remove_javascript(get(), &n, err); });
       return n;
+    }
+
+    // ---- output encryption (4f.1) ----
+
+    // Everything written from now on is encrypted; the owner password defaults to the user password.
+    // permissions: DPDF_PERMIT_* bits, what the user password allows.
+    void encrypt(const Password& user_password, const std::optional<Password>& owner_password = std::nullopt,
+                 EncryptionAlgorithm algorithm = EncryptionAlgorithm::aes_256, std::uint32_t permissions = DPDF_PERMIT_ALL)
+    {
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_encrypt(get(), user_password.kind_, user_password.data(), user_password.value_.size(),
+                                   owner_password ? owner_password->kind_ : DPDF_PASSWORD_TEXT,
+                                   owner_password ? owner_password->data() : nullptr,
+                                   owner_password ? owner_password->value_.size() : 0,
+                                   static_cast<std::int32_t>(algorithm), permissions, err);
+      });
+    }
+    void remove_encryption()
+    {
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_encryption(get(), err); });
     }
 
     // ---- reads (4e.2b) ----

@@ -141,6 +141,25 @@ typedef int32_t dpdf_status;
 #define DPDF_PASSWORD_TEXT  1
 #define DPDF_PASSWORD_BYTES 2
 
+/* Output encryption (4f.1, spec §11): the engine's five algorithms, by the security revision they write. */
+#define DPDF_ENCRYPT_RC4_40     1 /* R2 */
+#define DPDF_ENCRYPT_RC4_128    2 /* R3 */
+#define DPDF_ENCRYPT_AES_128    3 /* R4 */
+#define DPDF_ENCRYPT_AES_256_R5 4 /* R5 (deprecated) */
+#define DPDF_ENCRYPT_AES_256    5 /* R6 */
+
+/* What the user password allows: the bits of /P (ISO 32000-1 table 22), as dpdf_document_info_encryption reports
+ * them. Printing at full quality is PRINT | PRINT_HIGH_QUALITY, at low resolution PRINT alone. */
+#define DPDF_PERMIT_PRINT              0x004u
+#define DPDF_PERMIT_MODIFY             0x008u
+#define DPDF_PERMIT_EXTRACT            0x010u
+#define DPDF_PERMIT_ANNOTATE           0x020u
+#define DPDF_PERMIT_FILL_FORMS         0x100u
+#define DPDF_PERMIT_ACCESSIBILITY      0x200u
+#define DPDF_PERMIT_ASSEMBLE           0x400u
+#define DPDF_PERMIT_PRINT_HIGH_QUALITY 0x800u
+#define DPDF_PERMIT_ALL                0xF3Cu
+
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 
 typedef struct dpdf_error  dpdf_error_t;
@@ -513,7 +532,8 @@ DPDF_API dpdf_status dpdf_editor_info(const dpdf_editor_t* editor, dpdf_document
 /* The bytes the document can be parsed from: the opened source while unmodified, else the written
  * current state (shared, not copied). */
 DPDF_API dpdf_status dpdf_editor_source(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
-/* The current state written as a complete PDF (always a rewrite; unencrypted), as a source. */
+/* The current state written as a complete PDF (always a rewrite), as a source with the output user password
+ * (none when it is empty or the output is unencrypted). */
 DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
 /* object_streams: "preserve", "generate" or "disable". An edit (the editor then works on its copy). */
 DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
@@ -647,6 +667,19 @@ DPDF_API dpdf_status dpdf_editor_remove_attachment(dpdf_editor_t* editor, const 
 DPDF_API dpdf_status dpdf_editor_get_attachment(const dpdf_editor_t* editor, const char* name, uint8_t** data,
                                                 size_t* size, dpdf_error_t** err);
 DPDF_API void dpdf_bytes_release(uint8_t* data);
+
+/* Output encryption (4f.1): everything written from now on (to_bytes, source) is encrypted with `algorithm`
+ * (DPDF_ENCRYPT_*). The user password opens the document (empty: anyone may); the owner password (NULL: the user
+ * password) grants everything. Each is user_size / owner_size bytes of a DPDF_PASSWORD_* kind: text is prepared
+ * for the algorithm (AES-256 revisions SASLprep and UTF-8, earlier ones Latin-1, else UTF-8), bytes are used as
+ * given. permissions: DPDF_PERMIT_* bits, what the user password allows (reported, not enforced). Without this
+ * call the output is unencrypted, whatever the source was. */
+DPDF_API dpdf_status dpdf_editor_encrypt(dpdf_editor_t* editor, int32_t user_kind, const uint8_t* user_password,
+                                         size_t user_size, int32_t owner_kind, const uint8_t* owner_password_or_null,
+                                         size_t owner_size, int32_t algorithm, uint32_t permissions,
+                                         dpdf_error_t** err);
+/* The output is written unencrypted again. */
+DPDF_API dpdf_status dpdf_editor_remove_encryption(dpdf_editor_t* editor, dpdf_error_t** err);
 
 /* Scripts: a document-level script (stored, never run); *removed: scripts and scripted actions removed. */
 DPDF_API dpdf_status dpdf_editor_add_js(dpdf_editor_t* editor, const char* javascript, const char* name_or_null,

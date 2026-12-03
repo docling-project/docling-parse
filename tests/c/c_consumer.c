@@ -548,6 +548,59 @@ static dpdf_status source_view(dpdf_editor_t* ed, const char* file, int32_t page
     return s;
 }
 
+/* A password token (4f.1): plain text (_ a space), t+HEX (text given by its UTF-8 bytes) or x+HEX (bytes);
+   *kind 0 for plain text, whose bytes buf then holds too. Returns the byte count written to buf. */
+static size_t password_token(const char* token, int32_t* kind, uint8_t* buf, size_t size)
+{
+    size_t n = 0;
+    *kind = 0;
+    if ((token[0] == 't' || token[0] == 'x') && token[1] == '+') {
+        unsigned value = 0;
+        *kind = token[0] == 't' ? DPDF_PASSWORD_TEXT : DPDF_PASSWORD_BYTES;
+        for (token += 2; token[0] && token[1] && n < size && sscanf(token, "%2x", &value) == 1; token += 2) {
+            buf[n++] = (uint8_t)value;
+        }
+        return n;
+    }
+    for (; token[n] && n < size; ++n) {
+        buf[n] = (uint8_t)(token[n] == '_' ? ' ' : token[n]);
+    }
+    return n;
+}
+
+/* A source of the file at `path`, or of data[size] when path is NULL, with the password token (NULL or "-":
+   none; plain text through the calls without a kind). */
+static dpdf_status token_source(const char* path, const uint8_t* data, size_t size, const char* token,
+                                dpdf_source_t** source, dpdf_error_t** err)
+{
+    uint8_t buf[256];
+    int32_t kind = 0;
+    size_t n;
+    if (token != NULL && strcmp(token, "-") == 0) {
+        token = NULL;
+    }
+    n = token ? password_token(token, &kind, buf, sizeof buf) : 0;
+    if (path == NULL) {
+        return kind ? dpdf_source_from_bytes_with_password(data, size, kind, buf, n, source, err)
+                    : dpdf_source_from_bytes(data, size, token, source, err);
+    }
+    return kind ? dpdf_source_from_file_with_password(path, kind, buf, n, source, err)
+                : dpdf_source_from_file(path, token, source, err);
+}
+
+/* DPDF_ENCRYPT_* of an algorithm name (the engine's), 99 for another name. */
+static int32_t algorithm_of(const char* name)
+{
+    static const char* const names[] = {"RC4-40", "RC4-128", "AES-128", "AES-256-R5", "AES-256"};
+    int i;
+    for (i = 0; i < 5; ++i) {
+        if (strcmp(name, names[i]) == 0) {
+            return DPDF_ENCRYPT_RC4_40 + i;
+        }
+    }
+    return 99;
+}
+
 /* Applies edit `e` (4e.2); *result: the number an edit returns (the page number of the view duplicate_page,
    insert_blank_page and insert_page return, 4e.2c; the count of update_form_field_values, remove_annotations and remove_javascript, remove_attachment
    1 or 0). "-" is the default: Python's None, before_page_no after the last page (C's 0, L102 D9). The ops:
@@ -565,7 +618,9 @@ static dpdf_status source_view(dpdf_editor_t* ed, const char* file, int32_t page
      update_form_field_values flatten name value [name value ...] | set_need_appearances_writer state
      flatten_annotations | remove_form_field name | add_link p l b r t target | remove_annotations [subtype ...]
      add_attachment filename data description mime_type | remove_attachment name | add_js javascript name
-     remove_javascript */
+     remove_javascript
+   4f.1: encrypt algorithm user owner permissions (password tokens, owner "-": none; permissions decimal
+     DPDF_PERMIT_* bits, "-": all) | remove_encryption */
 static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* result, dpdf_error_t** err)
 {
     const char* op = e->tok[0];
@@ -684,6 +739,20 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         s = dpdf_editor_add_js(ed, texts[1], texts[2], err);
     } else if (strcmp(op, "remove_javascript") == 0) {
         s = dpdf_editor_remove_javascript(ed, result, err);
+    } else if (strcmp(op, "encrypt") == 0) {
+        uint8_t user[256], owner[256];
+        int32_t user_kind = 0, owner_kind = 0;
+        size_t user_size = password_token(e->tok[2], &user_kind, user, sizeof user), owner_size = 0;
+        int has_owner = strcmp(e->tok[3], "-") != 0;
+        if (has_owner) {
+            owner_size = password_token(e->tok[3], &owner_kind, owner, sizeof owner);
+        }
+        s = dpdf_editor_encrypt(ed, user_kind ? user_kind : DPDF_PASSWORD_TEXT, user, user_size,
+                                owner_kind ? owner_kind : DPDF_PASSWORD_TEXT, has_owner ? owner : NULL, owner_size,
+                                algorithm_of(e->tok[1]), strcmp(e->tok[4], "-") == 0 ? DPDF_PERMIT_ALL : (uint32_t)a[4],
+                                err);
+    } else if (strcmp(op, "remove_encryption") == 0) {
+        s = dpdf_editor_remove_encryption(ed, err);
     } else {
         s = DPDF_ERR_INTERNAL; /* an unknown op: no error object, the caller's ok() names it */
     }
@@ -694,32 +763,6 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     dpdf_page_view_release(view);
     dpdf_source_release(other);
     return s;
-}
-
-/* A password token (4f.1): plain text, t:HEX (text given by its UTF-8 bytes) or x:HEX (bytes); *kind 0 for
-   plain text. Returns the byte count written to buf. */
-static size_t password_token(const char* token, int32_t* kind, uint8_t* buf, size_t size)
-{
-    size_t n = 0;
-    *kind = 0;
-    if ((token[0] == 't' || token[0] == 'x') && token[1] == ':') {
-        unsigned value = 0;
-        *kind = token[0] == 't' ? DPDF_PASSWORD_TEXT : DPDF_PASSWORD_BYTES;
-        for (token += 2; token[0] && token[1] && n < size && sscanf(token, "%2x", &value) == 1; token += 2) {
-            buf[n++] = (uint8_t)value;
-        }
-    }
-    return n;
-}
-
-/* A source of the file at `path` with the password token (NULL: none). */
-static dpdf_status token_source(const char* path, const char* token, dpdf_source_t** source, dpdf_error_t** err)
-{
-    uint8_t buf[256];
-    int32_t kind = 0;
-    size_t n = token ? password_token(token, &kind, buf, sizeof buf) : 0;
-    return kind ? dpdf_source_from_file_with_password(path, kind, buf, n, source, err)
-                : dpdf_source_from_file(path, token, source, err);
 }
 
 /* The row's editor on the fixture, opened with its editor options; the first failing status. */
@@ -733,7 +776,7 @@ static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source
     if (strcmp(r->file, "-") == 0) { /* 4e.2: an empty document, to assemble */
         s = dpdf_editor_create_empty(editor_flag(r, "preserve_page_labels", true), editor, err);
     } else {
-        s = token_source(path, password ? password : editor_option(r, "password"), source, err);
+        s = token_source(path, NULL, 0, password ? password : editor_option(r, "password"), source, err);
     }
     if (s == DPDF_OK && *source != NULL) {
         s = dpdf_editor_open(*source, editor_flag(r, "strict", false), editor_flag(r, "read_only", false),
@@ -1671,7 +1714,10 @@ static void expect_unchanged(const row_t* r, dpdf_editor_t* editor, const dpdf_p
        numbers, read after the editor is released | a status
      view p what: get_page(p) (its status when refused), then the then= edit, then (except for get_page_no) the
        editor is released and the view read: page_no | rotation | user_unit (a number) | box name (left bottom right top) | annotations (a
-       substring) | get_page_no (the editor's) | get_page_no_other (another editor's) | a status */
+       substring) | get_page_no (the editor's) | get_page_no_other (another editor's) | a status
+     4f.1: reopen open|append password: to_bytes() as a new source with the password token ("-": none), opened by
+       an editor (ok, its page count, the /R and /P it reads) or appended to an empty editor (ok, the page count) |
+       a status */
 /* DPDF_BOX_* of a box name, 0 for another name. */
 static int32_t box_kind(const char* name)
 {
@@ -1931,6 +1977,46 @@ static int editor_row(const row_t* r)
             }
         }
         dpdf_text_release(json);
+    } else if (strcmp(v, "reopen") == 0) {
+        dpdf_editor_t* again = NULL;
+        dpdf_document_info_t* info = NULL;
+        const uint8_t* data = NULL;
+        size_t size = 0;
+        int open = strcmp(r->args[0], "open") == 0;
+        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
+            ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
+            ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes")) {
+            dpdf_status s = token_source(NULL, data, size, r->args[1], &other, &err);
+            if (s == DPDF_OK) {
+                s = open ? dpdf_editor_open(other, false, false, true, &again, &err)
+                         : dpdf_editor_create_empty(true, &again, &err);
+            }
+            if (s == DPDF_OK && !open) {
+                s = dpdf_editor_append(again, other, NULL, 0, 0, true, NULL, &err);
+            }
+            if (s != DPDF_OK || is_status_name(r->exp_raw)) {
+                expect_status(r, s, &err);
+            } else {
+                char got[TOKEN_LEN];
+                bool encrypted = false;
+                int32_t pages = 0, v[6] = {0};
+                if (ok(r, dpdf_editor_page_count(again, &pages, &err), &err, "page_count") &&
+                    ok(r, dpdf_editor_info(again, &info, &err), &err, "info") &&
+                    ok(r, dpdf_document_info_encryption(info, &encrypted, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]),
+                       NULL, "encryption")) {
+                    if (open) {
+                        snprintf(got, sizeof got, "ok %d %d %d", (int)pages, (int)v[0], (int)v[2]);
+                    } else {
+                        snprintf(got, sizeof got, "ok %d", (int)pages);
+                    }
+                    if (strcmp(got, r->exp_raw) != 0) {
+                        row_fail(r, got);
+                    }
+                }
+            }
+        }
+        dpdf_document_info_release(info);
+        dpdf_editor_release(again);
     } else if (strcmp(v, "editor_lifetime") == 0) {
         doc_t d;
         dpdf_table_t* table = NULL;

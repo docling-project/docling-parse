@@ -322,6 +322,10 @@ namespace docling
     // and shared with later callers until the next edit.
     std::shared_ptr<std::string> write_to_memory();
 
+    // write_to_memory() as a source with the password that opens it (the output user password; none
+    // when it is empty or the output is unencrypted), under one lock (4f.1).
+    pdflib::pdf_source write_source();
+
   private:
 
     // All helpers below expect the caller to hold parser_mutex.
@@ -1749,6 +1753,16 @@ namespace docling
     return guarded([this]() {
       ensure_snapshot();
       return snapshot;
+    });
+  }
+
+  inline pdflib::pdf_source docling_editor::write_source()
+  {
+    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
+
+    return guarded([this]() {
+      ensure_snapshot();
+      return pdflib::pdf_source(snapshot, snapshot_password());
     });
   }
 

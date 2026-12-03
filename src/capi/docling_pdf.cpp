@@ -2548,9 +2548,8 @@ DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_sour
     const auto& ed = require(editor, "editor");
     require_out(out, "out");
     *out = nullptr;
-    auto bytes = editor_call([&] { return ed.engine.write_to_memory(); });
-    // shortcut: no password, the output is unencrypted until set_encryption (4f) adds the output password here
-    *out = source_of(std::move(bytes), std::nullopt);
+    const auto written = editor_call([&] { return ed.engine.write_source(); }); // with the output password (L101)
+    *out = source_of(written.get_buffer(), written.get_password());
     return DPDF_OK;
   });
 }
@@ -3155,6 +3154,76 @@ DPDF_API dpdf_status dpdf_editor_get_attachment(const dpdf_editor_t* editor, con
 }
 
 DPDF_API void dpdf_bytes_release(uint8_t* data) { delete[] data; }
+
+} // extern "C"
+
+namespace
+{
+  // An encryption password of a DPDF_PASSWORD_* kind as written (_pdf_password.output_password).
+  std::string output_password(int32_t kind, const uint8_t* data, size_t size, bool aes256, const char* what)
+  {
+    if(kind != DPDF_PASSWORD_TEXT and kind != DPDF_PASSWORD_BYTES)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, std::string(what) + ": the kind is DPDF_PASSWORD_TEXT or DPDF_PASSWORD_BYTES");
+      }
+    require_out(data, what);
+    try
+      {
+        return dpdf_password::output_password(std::string_view(reinterpret_cast<const char*>(data), size),
+                                              kind == DPDF_PASSWORD_TEXT, aes256);
+      }
+    catch(const dpdf_password::refused& exc)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, std::string(what) + ": " + exc.what());
+      }
+  }
+}
+
+extern "C" {
+
+DPDF_API dpdf_status dpdf_editor_encrypt(dpdf_editor_t* editor, int32_t user_kind, const uint8_t* user_password,
+                                         size_t user_size, int32_t owner_kind, const uint8_t* owner_password_or_null,
+                                         size_t owner_size, int32_t algorithm, uint32_t permissions,
+                                         dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = editable(editor);
+    static const char* const names[] = {"RC4-40", "RC4-128", "AES-128", "AES-256-R5", "AES-256"}; // the engine's
+    if(algorithm < DPDF_ENCRYPT_RC4_40 or algorithm > DPDF_ENCRYPT_AES_256)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "algorithm is a DPDF_ENCRYPT_* value");
+      }
+    if((permissions & ~DPDF_PERMIT_ALL) != 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "permissions are DPDF_PERMIT_* bits"); }
+    const bool print = (permissions & DPDF_PERMIT_PRINT) != 0;
+    const bool high_quality = (permissions & DPDF_PERMIT_PRINT_HIGH_QUALITY) != 0;
+    if(high_quality and not print)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "DPDF_PERMIT_PRINT_HIGH_QUALITY needs DPDF_PERMIT_PRINT");
+      }
+    const bool aes256 = algorithm >= DPDF_ENCRYPT_AES_256_R5;
+    const std::string user = output_password(user_kind, user_password, user_size, aes256, "user_password");
+    std::optional<std::string> owner;
+    if(owner_password_or_null != nullptr)
+      {
+        owner = output_password(owner_kind, owner_password_or_null, owner_size, aes256, "owner_password");
+      }
+    pdflib::pdf_permissions allowed; // as Python's allow_print True / "low" / False: print level 0 / 1 / 2
+    allowed.set_print(print ? (high_quality ? 0 : 1) : 2);
+    allowed.set_modify((permissions & DPDF_PERMIT_MODIFY) != 0);
+    allowed.set_extract((permissions & DPDF_PERMIT_EXTRACT) != 0);
+    allowed.set_annotate((permissions & DPDF_PERMIT_ANNOTATE) != 0);
+    allowed.set_fill_forms((permissions & DPDF_PERMIT_FILL_FORMS) != 0);
+    allowed.set_accessibility((permissions & DPDF_PERMIT_ACCESSIBILITY) != 0);
+    allowed.set_assemble((permissions & DPDF_PERMIT_ASSEMBLE) != 0);
+    editor_call([&] { ed.engine.set_encryption(user, owner, allowed, names[algorithm - 1]); });
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_remove_encryption(dpdf_editor_t* editor, dpdf_error_t** err)
+{
+  return document_edit(editor, err, [](auto& engine) { engine.clear_encryption(); });
+}
 
 DPDF_API dpdf_status dpdf_editor_add_js(dpdf_editor_t* editor, const char* javascript, const char* name_or_null,
                                         dpdf_error_t** err)

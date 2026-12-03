@@ -1,15 +1,92 @@
 # PdfEditor rows of 4f (docs/api/spec.md §4, §5.1, §9, §10, §11), the format of editor.tsv: every row reads its
 # document through an editor. C and C++ run them; Python and Rust join in 4f.4 and 4f.5.
-# A password token (password=, and 4f.1's reopen and encrypt): plain text, t:HEX (text given by its UTF-8 bytes,
-# for non-ASCII text) or x:HEX (bytes, used as given). The expected bytes of non-ASCII text are today's
+# A password token (password=, and 4f.1's reopen and encrypt): plain text, t+HEX (text given by its UTF-8 bytes,
+# for non-ASCII text) or x+HEX (bytes, used as given). The expected bytes of non-ASCII text are today's
 # docling_pdf/_pdf_password.py's.
 # 4f.1 (a) text and bytes passwords on the open; a NUL byte is refused by the source, text that is not UTF-8
 # by the open (also of an unencrypted document: text is prepared before the open, as in Python)
-encrypted.pdf	editor_open	password=t:736563726574	ok	-
-encrypted.pdf	editor_open	password=x:736563726574	ok	-
-encrypted.pdf	editor_open	password=x:736563726575	password	-
-encrypted.pdf	editor_open	password=x:73650063	invalid_argument	-
-encrypted.pdf	editor_open	password=t:73650063	invalid_argument	-
-encrypted.pdf	editor_open	password=t:73656372c3	invalid_argument	-
-slice.pdf	editor_open	password=t:ff	invalid_argument	-
-slice.pdf	editor_open	password=x:ff	ok	-
+encrypted.pdf	editor_open	password=t+736563726574	ok	-
+encrypted.pdf	editor_open	password=x+736563726574	ok	-
+encrypted.pdf	editor_open	password=x+736563726575	password	-
+encrypted.pdf	editor_open	password=x+73650063	invalid_argument	-
+encrypted.pdf	editor_open	password=t+73650063	invalid_argument	-
+encrypted.pdf	editor_open	password=t+73656372c3	invalid_argument	-
+slice.pdf	editor_open	password=t+ff	invalid_argument	-
+slice.pdf	editor_open	password=x+ff	ok	-
+# 4f.1 (b) encrypt and remove_encryption. reopen: to_bytes() opened again with a password token (user, owner,
+# wrong, none), by an editor (ok, pages, the /R and /P it reads) and by append (ok, pages): one security
+# revision per algorithm, RC4-40 R2 to AES-256 R6
+slice.pdf	reopen	open user do=encrypt:RC4-40:user:owner:-	ok 2 2 -4	-
+slice.pdf	reopen	open owner do=encrypt:RC4-40:user:owner:-	ok 2 2 -4	-
+slice.pdf	reopen	open wrong do=encrypt:RC4-40:user:owner:-	password	-
+slice.pdf	reopen	open - do=encrypt:RC4-40:user:owner:-	password	-
+slice.pdf	reopen	append user do=encrypt:RC4-40:user:owner:-	ok 2	-
+slice.pdf	reopen	append wrong do=encrypt:RC4-40:user:owner:-	password	-
+slice.pdf	reopen	open user do=encrypt:RC4-128:user:owner:-	ok 2 3 -4	-
+slice.pdf	reopen	open owner do=encrypt:RC4-128:user:owner:-	ok 2 3 -4	-
+slice.pdf	reopen	open wrong do=encrypt:RC4-128:user:owner:-	password	-
+slice.pdf	reopen	append user do=encrypt:RC4-128:user:owner:-	ok 2	-
+slice.pdf	reopen	open user do=encrypt:AES-128:user:owner:-	ok 2 4 -4	-
+slice.pdf	reopen	open owner do=encrypt:AES-128:user:owner:-	ok 2 4 -4	-
+slice.pdf	reopen	open wrong do=encrypt:AES-128:user:owner:-	password	-
+slice.pdf	reopen	append user do=encrypt:AES-128:user:owner:-	ok 2	-
+slice.pdf	reopen	open user do=encrypt:AES-256-R5:user:owner:-	ok 2 5 -4	-
+slice.pdf	reopen	open owner do=encrypt:AES-256-R5:user:owner:-	ok 2 5 -4	-
+slice.pdf	reopen	open wrong do=encrypt:AES-256-R5:user:owner:-	password	-
+slice.pdf	reopen	append user do=encrypt:AES-256-R5:user:owner:-	ok 2	-
+slice.pdf	reopen	open user do=encrypt:AES-256:user:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open owner do=encrypt:AES-256:user:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open wrong do=encrypt:AES-256:user:owner:-	password	-
+slice.pdf	reopen	open - do=encrypt:AES-256:user:owner:-	password	-
+slice.pdf	reopen	append user do=encrypt:AES-256:user:owner:-	ok 2	-
+slice.pdf	reopen	append - do=encrypt:AES-256:user:owner:-	password	-
+# without an owner password, the user password opens it; permissions (DPDF_PERMIT_*) as /P
+slice.pdf	reopen	open user do=encrypt:AES-256:user:-:-	ok 2 6 -4	-
+slice.pdf	reopen	open user do=encrypt:AES-256:user:owner:4	ok 2 6 -3388	-
+slice.pdf	reopen	open user do=encrypt:AES-128:user:owner:2052	ok 2 4 -1340	-
+slice.pdf	reopen	open user do=encrypt:RC4-128:user:owner:0	ok 2 3 -3904	-
+# an empty user password: anyone opens it, so the output has no password
+slice.pdf	reopen	open - do=encrypt:AES-256:t+:owner:-	ok 2 6 -4	-
+slice.pdf	output	do=encrypt:AES-256:t+:owner:- to_bytes	2 0 rewritten	-
+# the output carries the user password: to_bytes() and source() open (C: has_password; C++: to_bytes() needs
+# one, source() has it)
+slice.pdf	output	do=encrypt:AES-256:user:owner:- to_bytes	2 1 rewritten	-
+slice.pdf	output	do=encrypt:AES-256:user:owner:- source	2 1 rewritten	-
+slice.pdf	info	encryption - do=encrypt:AES-128:user:owner:4	1 4 4 -3388 2 2 2	-
+# refused, nothing changed: an unknown algorithm, a bit that is no permission, high-quality print without
+# print, NUL, text that is not UTF-8, read_only, no password at all
+slice.pdf	edit	encrypt RC4-56 user owner -	invalid_argument 0 unchanged	-
+slice.pdf	edit	encrypt AES-256 user owner 1	invalid_argument 0 unchanged	-
+slice.pdf	edit	encrypt AES-256 user owner 2048	invalid_argument 0 unchanged	-
+slice.pdf	edit	encrypt AES-256 x+750072 owner -	invalid_argument 0 unchanged	-
+slice.pdf	edit	encrypt AES-256 user t+ff -	invalid_argument 0 unchanged	-
+slice.pdf	edit	read_only=1 encrypt AES-256 user owner -	invalid_edit 0 unchanged	-
+slice.pdf	edit	encrypt AES-256 t+ - -	invalid_edit 0 unchanged	-
+slice.pdf	edit	encrypt AES-256 user owner -	ok 1	-
+# remove_encryption: the output opens without a password again
+slice.pdf	reopen	open - do=encrypt:AES-256:user:owner:- do=remove_encryption	ok 2 0 0	-
+encrypted.pdf	edit	password=secret remove_encryption	ok 1	-
+encrypted.pdf	edit	password=secret read_only=1 remove_encryption	invalid_edit 0 unchanged	-
+# non-ASCII text, as today's _pdf_password.py: AES-256 writes SASLprep then UTF-8 (U+FB01 as "fi", U+00AD
+# dropped, U+00A0 a space; prohibited U+E000 and a mixed-direction text are used unprepared), RC4 and
+# AES-128 Latin-1, else UTF-8; text opens by SASLprep, then Latin-1, then raw UTF-8
+slice.pdf	reopen	open x+6669 do=encrypt:AES-256:t+efac81:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open x+efac81 do=encrypt:AES-256:t+efac81:owner:-	password	-
+slice.pdf	reopen	open x+6669 do=encrypt:AES-256-R5:t+efac81:owner:-	ok 2 5 -4	-
+slice.pdf	reopen	open x+6162 do=encrypt:AES-256:t+61c2ad62:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open x+612062 do=encrypt:AES-256:t+61c2a062:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open x+61ee8080 do=encrypt:AES-256:t+61ee8080:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open x+d790efac81 do=encrypt:AES-256:t+d790efac81:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open x+e9 do=encrypt:RC4-128:t+c3a9:owner:-	ok 2 3 -4	-
+slice.pdf	reopen	open x+c3a9 do=encrypt:RC4-128:t+c3a9:owner:-	password	-
+slice.pdf	reopen	open x+e9 do=encrypt:AES-128:t+c3a9:owner:-	ok 2 4 -4	-
+slice.pdf	reopen	open x+e282ac do=encrypt:RC4-128:t+e282ac:owner:-	ok 2 3 -4	-
+slice.pdf	reopen	open x+efac81 do=encrypt:RC4-40:t+efac81:owner:-	ok 2 2 -4	-
+# bytes are written as given; text opens what bytes wrote in each candidate encoding, on the open and on append
+slice.pdf	reopen	open t+c3a9 do=encrypt:RC4-128:x+e9:owner:-	ok 2 3 -4	-
+slice.pdf	reopen	append t+c3a9 do=encrypt:RC4-128:x+e9:owner:-	ok 2	-
+slice.pdf	reopen	open t+efac81 do=encrypt:AES-256:x+efac81:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	append t+efac81 do=encrypt:AES-256:x+efac81:owner:-	ok 2	-
+slice.pdf	reopen	open t+efac81 do=encrypt:AES-256:x+6669:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open t+c3a9 do=encrypt:AES-256:x+c3a9:owner:-	ok 2 6 -4	-
+slice.pdf	reopen	open x+c3a9 do=encrypt:AES-256:x+e9:owner:-	password	-

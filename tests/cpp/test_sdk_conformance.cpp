@@ -397,6 +397,37 @@ namespace
     return std::nullopt;
   }
 
+  // A password token (4f.1): plain text, t+HEX (text given by its UTF-8 bytes) or x+HEX (bytes); nullopt for
+  // plain text.
+  std::optional<dp::Password> password_token(const std::string& token)
+  {
+    if(token.size() < 2 or token[1] != '+' or (token[0] != 't' and token[0] != 'x')) { return std::nullopt; }
+    std::string bytes;
+    for(std::size_t i = 2; i + 1 < token.size(); i += 2) { bytes.push_back(char(std::stoi(token.substr(i, 2), nullptr, 16))); }
+    return token[0] == 't' ? dp::Password::text(bytes) : dp::Password::bytes(std::as_bytes(std::span(bytes)));
+  }
+
+  // A source of `path` with the password token, if any.
+  dp::Source token_source(const std::string& path, const std::optional<std::string>& token)
+  {
+    if(token)
+      {
+        if(const auto password = password_token(*token)) { return dp::Source::from_file(path, *password); }
+      }
+    return dp::Source::from_file(path, token);
+  }
+
+  // The encryption algorithm of an engine name; another name is a value outside the enum.
+  dp::EncryptionAlgorithm algorithm_of(const std::string& name)
+  {
+    const std::map<std::string, dp::EncryptionAlgorithm> names{
+      {"RC4-40", dp::EncryptionAlgorithm::rc4_40},   {"RC4-128", dp::EncryptionAlgorithm::rc4_128},
+      {"AES-128", dp::EncryptionAlgorithm::aes_128}, {"AES-256-R5", dp::EncryptionAlgorithm::aes_256_r5},
+      {"AES-256", dp::EncryptionAlgorithm::aes_256}};
+    const auto it = names.find(name);
+    return it == names.end() ? static_cast<dp::EncryptionAlgorithm>(99) : it->second;
+  }
+
   // Applies the edit tokens `e` (4e.2), as tests/c/c_consumer.c apply_edit (the ops and their args);
   // returns the number the edit returns (a page number, a count, remove_attachment 1 or 0), else 0.
   int apply_edit(dp::PdfEditor& ed, const std::vector<std::string>& e)
@@ -509,6 +540,17 @@ namespace
     else if(op == "remove_attachment") { return ed.remove_attachment(*text(1)) ? 1 : 0; }
     else if(op == "add_js") { ed.add_js(*text(1), text(2)); }
     else if(op == "remove_javascript") { return ed.remove_javascript(); }
+    else if(op == "encrypt")
+      {
+        const auto password = [&](std::size_t i) {
+          const auto token = password_token(e.at(i));
+          return token ? *token : dp::Password::text(*text(i));
+        };
+        std::optional<dp::Password> owner;
+        if(e.at(3) != "-") { owner = password(3); }
+        ed.encrypt(password(2), owner, algorithm_of(e.at(1)), e.at(4) == "-" ? DPDF_PERMIT_ALL : std::uint32_t(a.at(4)));
+      }
+    else if(op == "remove_encryption") { ed.remove_encryption(); }
     else { throw std::logic_error("unknown edit " + op); }
     return 0;
   }
@@ -530,26 +572,6 @@ namespace
         if(name == "do") { apply_edit(editor, e); }
       }
     return editor;
-  }
-
-  // A password token (4f.1): plain text, t:HEX (text given by its UTF-8 bytes) or x:HEX (bytes); nullopt for
-  // plain text.
-  std::optional<dp::Password> password_token(const std::string& token)
-  {
-    if(token.size() < 2 or token[1] != ':' or (token[0] != 't' and token[0] != 'x')) { return std::nullopt; }
-    std::string bytes;
-    for(std::size_t i = 2; i + 1 < token.size(); i += 2) { bytes.push_back(char(std::stoi(token.substr(i, 2), nullptr, 16))); }
-    return token[0] == 't' ? dp::Password::text(bytes) : dp::Password::bytes(std::as_bytes(std::span(bytes)));
-  }
-
-  // A source of `path` with the password token, if any.
-  dp::Source token_source(const std::string& path, const std::optional<std::string>& token)
-  {
-    if(token)
-      {
-        if(const auto password = password_token(*token)) { return dp::Source::from_file(path, *password); }
-      }
-    return dp::Source::from_file(path, token);
   }
 
   dp::Source source_of(const row_t& r)
@@ -1015,7 +1037,18 @@ namespace
           {
             const auto written = editor.to_bytes();
             const auto span = bytes_of(written);
-            got = std::to_string(dp::page_count(dp::Source::from_bytes(std::as_bytes(span)))) + " 0 "
+            int pages = 0;
+            bool needs_password = false; // 4f.1: encrypted bytes; source() shares them, with the output password
+            try
+              {
+                pages = dp::page_count(dp::Source::from_bytes(std::as_bytes(span)));
+              }
+            catch(const dp::PasswordError&)
+              {
+                needs_password = true;
+                pages = dp::page_count(editor.source());
+              }
+            got = std::to_string(pages) + (needs_password ? " 1 " : " 0 ")
                   + (std::equal(span.begin(), span.end(), file.begin(), file.end()) ? "file" : "rewritten");
           }
         else
@@ -1037,6 +1070,41 @@ namespace
             const auto shared = editor.is_modified() ? editor.to_bytes() : input.bytes();
             expect(r, bytes_of(shared).data() == span.data() and bytes_of(shared).size() == span.size(),
                    "source() copies the bytes");
+          }
+        expect(r, got == r.exp_raw, got);
+      }
+    else if(v == "reopen")
+      {
+        // to_bytes() as a new source with the password token ("-": none), opened by an editor (ok, pages, /R, /P)
+        // or appended to an empty editor (ok, pages), as c_consumer.c
+        const auto editor = open_editor(r, source_of(r));
+        const auto written = editor.to_bytes();
+        const auto data = std::as_bytes(bytes_of(written));
+        const std::string& token = r.args.at(1);
+        std::string got = "ok";
+        try
+          {
+            const auto password = password_token(token);
+            const auto again = password ? dp::Source::from_bytes(data, *password)
+                                        : dp::Source::from_bytes(data, token == "-" ? std::nullopt
+                                                                                    : std::optional<std::string>(token));
+            if(r.args[0] == "open")
+              {
+                const dp::PdfEditor other(again);
+                const auto e = other.info().encryption();
+                got += " " + std::to_string(other.page_count()) + " " + std::to_string(e.revision) + " "
+                       + std::to_string(e.permissions);
+              }
+            else
+              {
+                dp::PdfEditor other;
+                other.append(again);
+                got += " " + std::to_string(other.page_count());
+              }
+          }
+        catch(const dp::Error& e)
+          {
+            got = category_name(e.category());
           }
         expect(r, got == r.exp_raw, got);
       }
