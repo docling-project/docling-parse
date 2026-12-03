@@ -1674,6 +1674,20 @@ namespace
     expect(r, info.encryption().stream_method == dp::EncryptionMethod::none, "EncryptionMethod");
   }
 
+  // L117 (1): the std::string-password Source overloads refuse a NUL byte, as the Password ones (b3); they cut the
+  // password there before ("se\0cret" opened as "se", a wrong password).
+  void nul_password_case()
+  {
+    row_t r;
+    r.file = "encrypted.pdf";
+    r.verb = "nul password";
+    const std::string with_nul("secret\0x", 8);
+    expect_status(r, "invalid_argument", [&] { (void)dp::Source::from_file(path_of(r), with_nul); });
+    const std::string data = "%PDF-1.4"; // refused before the bytes are read
+    expect_status(r, "invalid_argument", [&] { (void)dp::Source::from_bytes(std::as_bytes(std::span(data)), with_nul); });
+    expect(r, dp::page_count(dp::Source::from_file(path_of(r), std::string("secret"))) == 1, "the password without NUL");
+  }
+
   // The native message survives the SDK (a by-value `err` read before the call loses it).
   void message_case()
   {
@@ -1736,6 +1750,7 @@ int main(int argc, char** argv)
     {
       closed_case();
       message_case();
+      nul_password_case();
       accessor_case();
     }
   catch(const dp::Error& e)

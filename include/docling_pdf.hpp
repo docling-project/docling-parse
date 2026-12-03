@@ -1173,10 +1173,11 @@ namespace docling_pdf
   public:
     using SourceHandle::SourceHandle;
 
-    // The file is read once, now.
+    // The file is read once, now. A NUL byte in the password is InvalidArgumentError (L117: never cut there).
     static Source from_file(const std::string& utf8_path, const std::optional<std::string>& password = std::nullopt)
     {
       detail::require_abi();
+      refuse_nul(password);
       dpdf_source_t* s = nullptr;
       dpdf_error_t* err = nullptr;
       detail::check(dpdf_source_from_file(utf8_path.c_str(), password ? password->c_str() : nullptr, &s, &err), err);
@@ -1187,6 +1188,7 @@ namespace docling_pdf
     static Source from_bytes(std::span<const std::byte> bytes, const std::optional<std::string>& password = std::nullopt)
     {
       detail::require_abi();
+      refuse_nul(password);
       dpdf_source_t* s = nullptr;
       dpdf_error_t* err = nullptr;
       detail::check(dpdf_source_from_bytes(bytes.data(), bytes.size(), password ? password->c_str() : nullptr, &s, &err),
@@ -1228,6 +1230,14 @@ namespace docling_pdf
     friend class Parser;
     friend class PdfEditor;
     friend int page_count(const Source&);
+    // The C call takes a C string: a password with a NUL byte would be cut there (L117, as the Password overloads).
+    static void refuse_nul(const std::optional<std::string>& password)
+    {
+      if(password and password->find('\0') != std::string::npos)
+        {
+          throw InvalidArgumentError("the PDF password API cannot represent a NUL byte");
+        }
+    }
     dpdf_source_t* c_handle() const { return get(); }
     bool has_password() const
     {
