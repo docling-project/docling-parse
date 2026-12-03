@@ -169,3 +169,38 @@ Upstream: none.
   1018 rows), the three-way export check (197 unless 4f.6/4f.7 add C functions; then regenerate the bindings with the
   same container procedure) and the Rust bite only if the crate changes again.
 - Windows: the crate was not built on Windows; `write_to_path`'s UTF-8 rule is the same there (the C layer widens it).
+
+## Fix-up F1/F2 (L123)
+
+The host decided both findings are fixed now (L123, `0e3d692`), in C/C++/Python code for exactly these two. Commits
+`93dff48` (F1), `b8cdc33` (F2) and this section; as the configured user, `-s`, the `Co-Authored-By` trailer.
+
+- **F1** (`93dff48`): the `edit … unchanged` check of `tests/c/c_consumer.c` (`id_span`, `same_without_id`),
+  `tests/cpp/test_sdk_conformance.cpp` (a local `without_id`) and `tests/test_unit_native_conformance.py`
+  (`_without_id`) compares the two writes without the trailer's `/ID` array (the last `/ID [` to its `]`), as the
+  Rust runner's `without_id` (each runner its own, nothing shared); spec §10's `edit` row says so. B52 is not needed.
+- **F2** (`b8cdc33`): `dpdf_encoded_image_name`'s value is the XObject key fixed into valid UTF-8 with
+  `utils::string::fix_into_valid_utf8`, the function the C layer's `utf8()` calls for the other names (a bare `utf8(…)`
+  at that point is ambiguous with utf8cpp's `utf8` namespace and does not compile). New fixture
+  `tests/conformance/image_name.pdf` (658 bytes: one page, one 1x1 grey image under `/Im#FF`), written by a new
+  `image_name_pdf()` in `make_fixtures.py` (only this file was written; the others were not regenerated), and one row
+  `editor4f.tsv:143` `image_name.pdf encoded_name keep_image_bytes=1 1 0` → `/Im�`. Spec §9 says how a name is
+  fixed; the Rust doc of `EncodedImage::name` points there. No header change (bindgen copies header comments, so the
+  bindings stay as generated).
+
+| Check | Result |
+|---|---|
+| `cmake --build /tmp/step3b1/build-native`, `…/build-py` (fresh `_native`, `pdf_parsers`, `libdocling_pdf.dylib` copied in-tree) | exit 0 |
+| ctest `build-native` | **14/14** |
+| ctest `build-py` | **22/22** |
+| C `c_consumer`, also comma-decimal locale | **1019 rows, 0 failures** (both) |
+| C++ `sdk_conformance` | **1019 rows + closed, 0 failures** |
+| Python `pytest tests/test_unit_native_conformance.py` | **1041 passed** |
+| Rust `cargo test --locked` (1.100.1) | **27 passed**; 1019 rows, 0 failures, 5 inputs Rust's types refuse |
+| `uv run --no-sync pre-commit run --all-files` | all passed (ruff reformatted one line of the Python runner first) |
+| **F2 bite**: the C fix undone (the raw key), the runners rerun | C and comma locale `FAIL line 143 … /Im\xff`, C++ `got /Im\xff`, Python `editor4f143-encoded_name` fails (`UnicodeDecodeError`, byte 0xff); restored, green. Rust passes either way: its `name()` repairs invalid bytes itself (4f.5 D2) |
+| **F1 bite**: three rows whose edit really changes the document marked `unchanged` (`editor4f.tsv:65` encrypt, `:166` viewer preferences, `:259` a text field) | each runner fails exactly those 3 ("a refused edit changed the document"): C, C comma locale, C++, Python, Rust; restored |
+| **F1 loop**: `/tmp/step4f5/flake_loop.sh`, 30 runs of each runner (C and C++ whole, Rust whole conformance test, Python the 183 `edit` rows) | C 0, C++ 0, Python 0 failures of 30. Rust 1 of 30 in that loop, its output not kept (the loop discarded it); during the loop I edited a comment of `rust/docling-pdf/tests/conformance.rs` and committed, so one run rebuilt the test mid-loop, the likely cause but not shown. Rerun of the Rust runner alone, 30 runs with every log kept (`/tmp/step4f5/rs_*.log`): **0 failures** |
+
+Before the fix the flake showed once in about ten Rust runs (§6), so about three failures were to be expected over
+30 runs per runner.
