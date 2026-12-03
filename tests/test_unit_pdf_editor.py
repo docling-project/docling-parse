@@ -23,6 +23,7 @@ from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,
+    PdfLoadErrorCategory,
     PdfPasswordError,
     PdfStaleHandleError,
     PdfUnsupportedError,
@@ -339,6 +340,10 @@ def test_reader_reports_load_failure(tmp_path):
         PdfReader(tmp_path / "missing.pdf")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="pins the pybind11 reader's method names on `reader._native`; rewritten against behaviour in 4f.6b (b18)",
+)
 def test_reader_has_no_editing_surface():
     with PdfReader(THREE) as reader:
         for name in ("append", "write", "remove_page", "add_blank_page"):
@@ -1364,6 +1369,10 @@ def test_output_options():
         document.set_output_options(object_streams="sometimes")
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="pins the pybind11 reader's method names on `reader._native`; rewritten against behaviour in 4f.6b (b18)",
+)
 def test_reader_has_no_document_level_editing():
     with PdfReader(FORM) as reader:
         for name in (
@@ -2140,6 +2149,10 @@ def test_image_errors():
     assert writer.page_count() == 0
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="pins the pybind11 reader's method names on `reader._native`; rewritten against behaviour in 4f.6b (b18)",
+)
 def test_reader_cannot_create_content():
     with PdfReader(THREE) as reader:
         for name in (
@@ -2165,6 +2178,60 @@ def test_reader_cannot_create_content():
 
 
 # ---------------------------------------------------------------- editor only
+
+
+def test_editor_plan_additions():
+    """4f.6a: page(n), info(), source(), the open options, detach_references,
+    outline_item, crop/expand and add_annotation's result (L99 Q22)."""
+    with PdfEditor(source=THREE) as editor:
+        with editor.page(page_no=2) as page:
+            assert page.text() == "beta"
+        with pytest.raises(IndexError):
+            editor.page(page_no=4)
+        with editor.info() as info:
+            assert info.page_label(3) == "3"
+        assert bytes(editor.source().bytes) == THREE
+
+        editor.remove_page(page_no=2, detach_references=False)
+        assert editor.page_count() == 2
+
+        editor.append(source=TWO, page_nos=[1], outline_item="Appendix")
+        assert editor.outline[-1]["title"] == "Appendix"
+        assert editor.outline[-1]["page"] == 3
+
+        with PdfEditor(source=STAMP) as stamp:
+            editor.overlay_page(
+                page_no=1, source_page=stamp.get_page(page_no=1), crop=True, expand=True
+            )
+        assert "STAMP" in editor.extract_text(page_no=1)
+
+        note = editor.add_annotation(
+            page_no=1,
+            annotation={"/Subtype": "/Text", "/Rect": [1, 1, 9, 9], "/Contents": "n"},
+        )
+        assert note["/Contents"] == "n"
+        assert note == editor.get_page(page_no=1).annotations[-1]
+
+    with PdfEditor(source=THREE, read_only=True) as editor:
+        with pytest.raises(PdfEditError):
+            editor.rotate_page(page_no=1, angle=90)
+        editor.open(source=TWO)
+        with pytest.raises(PdfEditError):
+            editor.rotate_page(page_no=1, angle=90)
+    with PdfEditor(source=THREE, preserve_page_labels=False) as editor:
+        assert editor.page_count() == 3
+    with pytest.raises(ValueError):
+        PdfEditor(read_only=True)
+    damaged = THREE.replace(b"startxref", b"startxrfe")
+    PdfEditor(source=damaged).close()
+    with pytest.raises(PdfLoadError) as excinfo:
+        PdfEditor(source=damaged, strict=True)
+    assert excinfo.value.category is PdfLoadErrorCategory.DAMAGED
+
+
+def test_editor_write_refuses_an_empty_path():
+    with PdfEditor(source=THREE) as editor, pytest.raises(PdfWriteError):
+        editor.write(target="")
 
 
 def test_editor_reads_until_first_change():

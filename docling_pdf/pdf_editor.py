@@ -22,9 +22,11 @@ from collections.abc import Iterable, Sequence
 from enum import Enum
 from typing import Any, BinaryIO, Literal
 
-from docling_pdf import pdf_parsers as _native  # type: ignore[attr-defined]
+from docling_pdf import (
+    _native,
+    pdf_parsers as _legacy,  # type: ignore[attr-defined]
+)
 from docling_pdf._pdf_document import (
-    _ANY_GENERATION,
     _UNSET,
     STANDARD_FONTS,
     PdfBox,
@@ -32,6 +34,7 @@ from docling_pdf._pdf_document import (
     PdfImage,
     PdfPage,
     PdfSource,
+    _json,
     _native_errors,
     _PageView,
     _pdf_images,
@@ -69,6 +72,14 @@ def _one_based_target(target: dict[str, Any]) -> dict[str, Any]:
     return {**target, "page": page + 1} if page is not None else target
 
 
+_DECODE_OPTIONS = (
+    "keep_shapes keep_bitmaps keep_clips keep_char_cells create_word_cells "
+    "create_line_cells keep_glyphs char_normalization apply_actual_text "
+    "remove_duplicate_cells page_boundary min_visible_clip_extent "
+    "keep_image_bytes eager"
+).split()
+
+
 def _one_based_outline(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [
         {**_one_based_target(item), "children": _one_based_outline(item["children"])}
@@ -82,7 +93,10 @@ class PdfEditorPage(_PageView):
     __slots__ = ()
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(page_no={self._index + 1})"
+        try:
+            return f"{type(self).__name__}(page_no={self.page_no})"
+        except PdfEditError:
+            return f"{type(self).__name__}(stale)"
 
     @property
     def page_no(self) -> int:
@@ -92,7 +106,7 @@ class PdfEditorPage(_PageView):
     @property
     def annotations(self) -> list[dict[str, Any]]:
         """Page annotations with one-based local link targets."""
-        return [_one_based_target(item) for item in super().annotations]
+        return self._annotations()
 
 
 class PdfEditor(_PdfEditing):
@@ -109,25 +123,78 @@ class PdfEditor(_PdfEditing):
     One editor may be shared between threads: calls are serialized.
     """
 
-    _native_class = _native.pdf_editor
-
     def __init__(
         self,
         *,
         source: PdfSource | _PdfDocument | None = None,
         password: str | bytes | None = None,
         loglevel: str = "fatal",
+        strict: bool = False,
+        read_only: bool = False,
+        preserve_page_labels: bool = True,
     ):
+        """`strict` refuses a file that needed repairs (`PdfLoadError`,
+        DAMAGED); with `read_only` every edit raises `PdfEditError`;
+        `preserve_page_labels=False` leaves /PageLabels alone on page edits.
+        `loglevel` is accepted and ignored."""
+        if source is None and (strict or read_only):
+            raise ValueError("an empty document is neither strict nor read-only")
+        self._read_only = read_only
+        self._preserve_page_labels = preserve_page_labels
         super().__init__(loglevel)
-        if source is None:
-            self._native.create_empty()
-        else:
-            self._open(source, password)
+        if source is not None:
+            self._open(source, password, strict=strict)
+        self._strict = strict
 
     @property
     def is_modified(self) -> bool:
         """True once the editor works on its own copy of the document."""
-        return self._native.is_editing()
+        with _native_errors():
+            return self._native.is_modified
+
+    def page(
+        self,
+        *,
+        page_no: int,
+        renderable: bool = False,
+        keep_shapes: bool = True,
+        keep_bitmaps: bool = True,
+        keep_clips: bool = True,
+        keep_char_cells: bool = True,
+        create_word_cells: bool = True,
+        create_line_cells: bool = True,
+        keep_glyphs: bool = False,
+        char_normalization: bool = True,
+        apply_actual_text: bool = True,
+        remove_duplicate_cells: bool = True,
+        page_boundary: _native.PageBoundary = _native.PageBoundary.crop,
+        min_visible_clip_extent: float = 0.001,
+        keep_image_bytes: bool = False,
+        eager: _native.RenderConfig | None = None,
+    ) -> _native.Page:
+        """The one-based page decoded now, with unsaved edits, as a parser
+        page (`docling_pdf.Page`); the keywords are the parser's decode
+        options."""
+        index = self._page_no_index(page_no=page_no)
+        options = locals()
+        with _native_errors():
+            return self._native.page(
+                index + 1,
+                renderable,
+                **{name: options[name] for name in _DECODE_OPTIONS},
+            )
+
+    def info(self) -> _native.DocumentInfo:
+        """A snapshot of the document's information (`docling_pdf.DocumentInfo`),
+        including unsaved edits; pages in it are one-based."""
+        return self._info()
+
+    def source(self) -> _native.Source:
+        """The document as a `docling_pdf.Source`: the opened source while
+        unmodified, else the current state written, with the output password
+        `encrypt` set."""
+        with _native_errors():
+            return self._native.source()
 
     def page_count(self) -> int:
         """Return the number of pages in the current document."""
@@ -165,12 +232,12 @@ class PdfEditor(_PdfEditing):
         if not math.isfinite(scale) or scale <= 0:
             raise ValueError("scale must be finite and positive")
         with _native_errors():
-            data, shape = self._native.render_page(page_no=page_no, scale=scale)
+            with self._native.page(page_no, True) as page, page.render(scale) as image:
+                size, data = (image.width, image.height), image.pixels.tobytes()
 
         from PIL import Image
 
-        height, width, _ = shape
-        return Image.frombytes("RGBA", (width, height), data)
+        return Image.frombytes("RGBA", size, data)
 
     def get_object(self, *, object_id: int, depth: int = 3) -> Any:
         """A read-only view of the PDF object with this object number, as
@@ -179,32 +246,48 @@ class PdfEditor(_PdfEditing):
         if object_id < 1:
             raise ValueError("object numbers start at 1")
         with _native_errors():
-            return self._native.object_json(object_id, depth)
+            return _json(self._native.get_object(object_id=object_id, depth=depth))
 
     @property
     def trailer(self) -> Any:
         """A read-only view of the file trailer."""
         with _native_errors():
-            return self._native.object_json(0, 2)
+            return _json(self._native.trailer)
 
     @property
     def root_object(self) -> Any:
         """A read-only view of the document catalog."""
         with _native_errors():
-            return self._native.object_json(-1, 3)
+            return _json(self._native.root_object)
 
     @property
     def annotations(self) -> Any:
         """Form, language, XMP, outline and structure tree of the document
         as it currently is, including edits not yet written."""
+        # Read by the pybind11 engine from the current state until Q18
+        # decides its final form (L113). The state is written unencrypted
+        # through a second native editor: `source()` carries the password of
+        # an encrypted source or of pending output encryption.
         with _native_errors():
-            return self._native.annotations()
+            with _native.PdfEditor(source=self._native.source()) as current:
+                data = bytes(current.to_bytes())
+        reader = _legacy.pdf_editor("fatal")
+        try:
+            if not reader.open_bytes(data, None, []):
+                raise PdfEditError(
+                    PdfEditErrorCategory.UNKNOWN,
+                    reader.take_open_error().get("message", ""),
+                )
+            return reader.annotations()
+        finally:
+            reader.close()
 
     def open(
         self, *, source: PdfSource | _PdfDocument, password: str | bytes | None = None
     ) -> None:
-        """Open a document, replacing the current state."""
-        self._open(source, password)
+        """Open a document, replacing the current state, with the options
+        this editor was created with. Earlier page views become stale."""
+        self._open(source, password, strict=self._strict)
 
     def _page_no_index(self, *, page_no: int, insertion: bool = False) -> int:
         if isinstance(page_no, bool):
@@ -230,7 +313,7 @@ class PdfEditor(_PdfEditing):
 
     @staticmethod
     def _page_view(page: _PageView) -> PdfEditorPage:
-        return PdfEditorPage(page._owner, page._index, page._generation)
+        return PdfEditorPage(page._owner, page._view)
 
     def get_page(self, *, page_no: int) -> PdfEditorPage:
         """Inspect the page with the given one-based number."""
@@ -271,7 +354,7 @@ class PdfEditor(_PdfEditing):
         """Whether an AcroForm field has a widget on the given one-based page."""
         index = self._page_no_index(page_no=page_no)
         with _native_errors():
-            return self._native.has_form_on_page(index)
+            return self._native.has_form_on_page(page_no=index + 1)
 
     def has_xfa(self) -> bool:
         """Whether the document's AcroForm contains an XFA definition."""
@@ -282,12 +365,8 @@ class PdfEditor(_PdfEditing):
         and a bounding box for each widget.
         """
         return {
-            name: {
-                **field,
-                "pages": [index + 1 for index in field["pages"]],
-                "bboxes": [PdfBox(*rect) for rect in field["rects"]],
-            }
-            for name, field in self._get_fields().items()
+            name: {**field, "bboxes": [PdfBox(*rect) for rect in field["rects"]]}
+            for name, field in self._fields().items()
         }
 
     def _editable_page(self, page_no: int) -> PdfEditablePage:
@@ -337,15 +416,21 @@ class PdfEditor(_PdfEditing):
         over: bool = True,
         fit: bool = False,
         ctm: Sequence[float] | None = None,
+        crop: bool = False,
+        expand: bool = False,
     ) -> None:
         """Draw another page as vector content, above or below this page.
 
         Use `fit` to center and scale the source or `ctm` to place it.
+        `crop` clips the source to its crop box; `expand` grows this page's
+        boxes to hold the placed source.
         """
         if fit and ctm is not None:
             raise ValueError("choose either fit or ctm for overlay placement")
         matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0) if ctm is None else ctm
-        self._editable_page(page_no)._overlay(source_page, over, fit, matrix)
+        self._editable_page(page_no)._overlay(
+            source_page, over, fit, matrix, crop=crop, expand=expand
+        )
 
     def draw_text(
         self,
@@ -379,12 +464,15 @@ class PdfEditor(_PdfEditing):
         before_page_no: int | None = None,
         password: str | bytes | None = None,
         import_outline: bool = True,
+        outline_item: str | None = None,
     ) -> None:
         """Copy selected pages into this document.
 
         `page_nos` uses one-based numbers in the source. Omit it to copy
         every page. An empty selection leaves the document alone.
         `before_page_no` selects an insertion point in this document.
+        `outline_item` adds a bookmark with that title for the first copied
+        page.
         """
         return self._append(
             source=source,
@@ -396,6 +484,7 @@ class PdfEditor(_PdfEditing):
             ),
             password=password,
             import_outline=import_outline,
+            outline_item=outline_item,
         )
 
     def merge(
@@ -506,14 +595,18 @@ class PdfEditor(_PdfEditing):
         )
         return self._page_view(page)
 
-    def remove_page(self, *, page_no: int, clean: bool = False) -> None:
-        """Delete the specified page and detach its document references.
+    def remove_page(
+        self, *, page_no: int, clean: bool = False, detach_references: bool = True
+    ) -> None:
+        """Delete the specified page and, with `detach_references`, the
+        document's references to it (bookmarks, destinations, links).
 
         Existing page views become stale.
         """
         return self._remove_page(
             index=self._page_no_index(page_no=page_no, insertion=False),
             clean=clean,
+            detach_references=detach_references,
         )
 
     def move_page(self, *, page_no: int, to_page_no: int) -> None:
@@ -889,12 +982,18 @@ class PdfEditor(_PdfEditing):
         """Paint visible annotations, including form widgets, into page content."""
         return self._flatten_annotations()
 
-    def add_annotation(self, *, page_no: int, annotation: dict[str, Any]) -> None:
-        """Add an annotation from a dictionary of PDF entries."""
-        self._add_annotation(
+    def add_annotation(
+        self, *, page_no: int, annotation: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Add an annotation from a dictionary of PDF entries and return it
+        as the page's `annotations` show it (one-based link targets)."""
+        result = self._add_annotation(
             page_number=self._page_no_index(page_no=page_no, insertion=False),
             annotation=annotation,
+            report_annotation=True,
         )
+        assert result is not None
+        return _one_based_target(result)
 
     def add_uri(
         self,

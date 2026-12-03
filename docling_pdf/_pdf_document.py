@@ -1,9 +1,10 @@
 """Shared Python half of PdfReader, PdfWriter and PdfEditor.
 
-All PDF work happens in the native `docling_editor` class; the three public
-classes bind three native types that publish different subsets of it. This
-module holds the Python conveniences they share: opening from a path, bytes or
-a stream, the `pages` sequence, page handles and error translation.
+All PDF work happens in `docling_pdf._native.PdfEditor`; the three public
+classes open it with different options (a reader read-only, a writer without
+page-label upkeep). This module holds the Python conveniences they share:
+opening from a path, bytes or a stream, the `pages` sequence, page handles,
+the return types of the public API and error translation.
 
 Nothing here imports docling-core, pydantic or PIL, and nothing imports
 `docling_pdf.pdf_parser`.
@@ -12,6 +13,7 @@ Nothing here imports docling-core, pydantic or PIL, and nothing imports
 from __future__ import annotations
 
 import codecs
+import json
 import math
 import os
 import re
@@ -20,12 +22,8 @@ from contextlib import contextmanager
 from io import FileIO
 from typing import Any, BinaryIO, NamedTuple, Union, overload
 
-from docling_pdf import (
-    _pdf_images,
-    pdf_parsers as _native,  # type: ignore[attr-defined]
-)
-from docling_pdf._pdf_output import write_all, write_path
-from docling_pdf._pdf_password import input_passwords, output_password
+from docling_pdf import _native, _pdf_images
+from docling_pdf._pdf_output import write_all
 from docling_pdf.pdf_errors import (
     PdfEditError,
     PdfEditErrorCategory,
@@ -41,7 +39,6 @@ PdfSource = Union[str, "os.PathLike[str]", bytes, bytearray, memoryview, BinaryI
 
 # A sentinel for "not given", where None is a value (it removes something).
 _UNSET: Any = object()
-_ANY_GENERATION = -1
 
 # The fonts text can be drawn in: the standard 14 fonts that hold Latin text,
 # which every PDF viewer provides without embedding.
@@ -99,18 +96,153 @@ _ERROR_TYPES: dict[PdfEditErrorCategory, type[PdfEditError]] = {
 }
 
 
+def _edit_error(exc: _native.Error) -> PdfEditError:
+    """The `pdf_errors` exception for a native error. A refused argument is
+    INVALID_EDIT, as the editor has always reported it."""
+    name = exc.category.name
+    if name == "invalid_argument":
+        name = "invalid_edit"
+    try:
+        category = PdfEditErrorCategory(name)
+    except ValueError:
+        category = PdfEditErrorCategory.UNKNOWN
+    return _ERROR_TYPES.get(category, PdfEditError)(category, str(exc))
+
+
 @contextmanager
-def _native_errors() -> Iterator[None]:
-    """Turn the native (category, message) error into its typed exception."""
+def _native_errors(
+    argument_error: type[Exception] | None = None, *, typed_spec: bool = False
+) -> Iterator[None]:
+    """Turn a native error into its `pdf_errors` exception; with
+    `argument_error`, a refused argument raises that type instead (where the
+    Python API has always raised ValueError). With `typed_spec`, the
+    binding's TypeError for a value of the wrong type is INVALID_EDIT, as the
+    outline and form specs always refused it."""
     try:
         yield
-    except _native.pdf_edit_error as exc:
-        raw_category, detail = exc.args
+    except TypeError as exc:
+        if not typed_spec:
+            raise
+        raise PdfEditError(PdfEditErrorCategory.INVALID_EDIT, str(exc)) from None
+    except _native.InvalidArgumentError as exc:
+        if argument_error is not None:
+            raise argument_error(str(exc)) from None
+        raise _edit_error(exc) from None
+    except _native.Error as exc:
+        raise _edit_error(exc) from None
+
+
+_LOAD_ERRORS = (_native.PasswordError, _native.DamagedError, _native.IoError)
+
+
+@contextmanager
+def _load_errors(
+    key: str, password: str | bytes | None, *, all_categories: bool = True
+) -> Iterator[None]:
+    """Turn a native error while opening a document into `PdfLoadError`.
+    Without `all_categories`, only password, damage and I/O errors are load
+    errors (a document's import); the rest are edit errors."""
+    try:
+        yield
+    except _native.InvalidArgumentError as exc:
+        if not all_categories:
+            raise _edit_error(exc) from None
+        raise ValueError(str(exc)) from None
+    except _native.Error as exc:
+        if not all_categories and not isinstance(exc, _LOAD_ERRORS):
+            raise _edit_error(exc) from None
         try:
-            category = PdfEditErrorCategory(raw_category)
+            category = PdfLoadErrorCategory(exc.category.name)
         except ValueError:
-            category = PdfEditErrorCategory.UNKNOWN
-        raise _ERROR_TYPES.get(category, PdfEditError)(category, detail) from None
+            category = PdfLoadErrorCategory.UNKNOWN
+        if category is PdfLoadErrorCategory.PASSWORD:
+            raise PdfPasswordError(
+                key, str(exc), password_supplied=password is not None
+            ) from None
+        raise PdfLoadError(key, category, str(exc)) from None
+
+
+def _json(text: str) -> Any:
+    return json.loads(text)
+
+
+def _box(rect: _native.Rect) -> PdfBox:
+    return PdfBox(rect.x0, rect.y0, rect.x1, rect.y1)
+
+
+def _zero_based_target(target: dict[str, Any]) -> dict[str, Any]:
+    """A native read's 1-based "page" as the shared layer's zero-based one."""
+    page = target.get("page")
+    return {**target, "page": page - 1} if page is not None else target
+
+
+_DESTINATION_KINDS = {
+    _native.DestinationKind.xyz.value: "/XYZ",
+    _native.DestinationKind.fit.value: "/Fit",
+    _native.DestinationKind.fit_h.value: "/FitH",
+    _native.DestinationKind.fit_v.value: "/FitV",
+    _native.DestinationKind.fit_r.value: "/FitR",
+    _native.DestinationKind.fit_b.value: "/FitB",
+    _native.DestinationKind.fit_bh.value: "/FitBH",
+    _native.DestinationKind.fit_bv.value: "/FitBV",
+}
+
+
+def _destination(row: Any) -> dict[str, Any]:
+    """A `DocumentInfo` destination row in the shape the editor has always
+    returned: zero-based "page" (or None), "kind" and "arguments" (None for
+    a PDF null)."""
+    return {
+        "page": row.page - 1 if row.has_page else None,
+        "kind": _DESTINATION_KINDS.get(row.kind),
+        "arguments": [None if math.isnan(value) else value for value in row.arguments],
+    }
+
+
+def _outline_tree(table: Iterable[Any]) -> list[dict[str, Any]]:
+    """The flat `DocumentInfo` outline (depth-first, with levels) as the tree
+    the editor has always returned: "title", "page" (zero-based or None),
+    "url", "open", "id" (the item's object number) and "children"."""
+    tree: list[dict[str, Any]] = []
+    stack: list[tuple[int, list[dict[str, Any]]]] = [(-1, tree)]
+    for item in table:
+        node = {
+            "title": item.title,
+            "page": item.page - 1 if item.has_page else None,
+            "url": item.url or None,
+            "open": item.open,
+            "id": item.object,
+            "children": [],
+        }
+        while stack[-1][0] >= item.level:
+            stack.pop()
+        stack[-1][1].append(node)
+        stack.append((item.level, node["children"]))
+    return tree
+
+
+# The algorithm names of `encrypt`.
+_ALGORITHMS = {
+    "RC4-40": _native.EncryptionAlgorithm.rc4_40,
+    "RC4-128": _native.EncryptionAlgorithm.rc4_128,
+    "AES-128": _native.EncryptionAlgorithm.aes_128,
+    "AES-256-R5": _native.EncryptionAlgorithm.aes_256_r5,
+    "AES-256": _native.EncryptionAlgorithm.aes_256,
+}
+
+
+def _permission_flags(print_level: int, allowed: dict[str, bool]) -> int:
+    """The /P bits of `encrypt`'s permissions. `print_level` is 0 (full
+    quality), 1 (low resolution only) or 2 (none); `allowed` maps the other
+    names of `_PERMISSION_BITS` to whether they are granted."""
+    granted = {
+        "print": print_level < 2,
+        "print_high_quality": print_level == 0,
+        **allowed,
+    }
+    return sum(
+        1 << (bit - 1) for name, bit in _PERMISSION_BITS.items() if granted[name]
+    )
 
 
 _PDF_TEXT_KEYS = {
@@ -299,94 +431,144 @@ class PdfImage(NamedTuple):
         )
 
 
+_IMAGE_FORMATS = {
+    _native.ImageFormat.jpeg: "jpeg",
+    _native.ImageFormat.jpx: "jp2",
+    _native.ImageFormat.jbig2: "jbig2",
+    _native.ImageFormat.ccitt: "raw",  # as the editor always said (L82 D5)
+    _native.ImageFormat.raw: "raw",
+}
+_IMAGE_MODES = {
+    _native.ColorModel.gray: "L",
+    _native.ColorModel.rgb: "RGB",
+    _native.ColorModel.cmyk: "CMYK",
+    _native.ColorModel.bilevel: "1",
+    _native.ColorModel.other: "RGB",  # as the editor always said (L82 D5)
+}
+
+
 class _PageView:
     """A page of a document, by position. Nothing is decoded until asked for.
 
     The handle belongs to the page list it was taken from: once pages are
-    inserted, removed or moved, using it raises `PdfStaleHandleError` instead
-    of silently addressing whichever page now has that index.
+    inserted, removed or moved, or the document is reopened, using it raises
+    `PdfStaleHandleError` instead of silently addressing whichever page now
+    has that index.
+
+    The native view checks its page list on each read. An edit through the
+    handle resolves the page number first and then edits that page: two
+    locked calls, so a concurrent page-list change between them is not
+    detected (the spec's time-of-check gap, b20).
     """
 
-    __slots__ = ("_generation", "_index", "_owner")
+    __slots__ = ("_editor", "_owner", "_view")
 
-    def __init__(self, owner: _PdfDocument, index: int, generation: int):
+    def __init__(self, owner: _PdfDocument, view: _native.PdfEditorPage):
         self._owner = owner
-        self._index = index
-        self._generation = generation
+        self._editor = owner._native
+        self._view = view
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(index={self._index})"
+        try:
+            return f"{type(self).__name__}(index={self._checked_index()})"
+        except PdfEditError:
+            return f"{type(self).__name__}(stale)"
+
+    def _live(self) -> _native.PdfEditorPage:
+        """The native view, if its document was not closed or reopened since."""
+        if self._editor is not self._owner._native:
+            raise PdfStaleHandleError(
+                PdfEditErrorCategory.STALE_HANDLE,
+                "the page handle belongs to a document that was reopened",
+            )
+        if self._editor.is_closed:
+            raise PdfEditError(PdfEditErrorCategory.UNKNOWN, "the document is closed")
+        return self._view
 
     def _checked_index(self) -> int:
+        view = self._live()
         with _native_errors():
-            self._owner._native.validate_page_handle(self._index, self._generation)
-        return self._index
+            return view.page_no - 1
 
-    def _info(self) -> dict[str, Any]:
+    def _read(self, name: str) -> Any:
+        view = self._live()
         with _native_errors():
-            return self._owner._native.page_info(self._index, self._generation)
+            return getattr(view, name)
 
     @property
     def mediabox(self) -> PdfBox:
-        return PdfBox(*self._info()["media_box"])
+        return _box(self._read("mediabox"))
 
     @property
     def cropbox(self) -> PdfBox:
-        return PdfBox(*self._info()["crop_box"])
+        return _box(self._read("cropbox"))
 
     @property
     def bleedbox(self) -> PdfBox:
-        return PdfBox(*self._info()["bleed_box"])
+        return _box(self._read("bleedbox"))
 
     @property
     def trimbox(self) -> PdfBox:
-        return PdfBox(*self._info()["trim_box"])
+        return _box(self._read("trimbox"))
 
     @property
     def artbox(self) -> PdfBox:
-        return PdfBox(*self._info()["art_box"])
+        return _box(self._read("artbox"))
 
     @property
     def rotation(self) -> int:
         """Clockwise display rotation in degrees: 0, 90, 180 or 270."""
-        return self._info()["rotation"]
+        return self._read("rotation")
 
     @property
     def user_unit(self) -> float:
         """Size of one user space unit in 1/72 inch; 1.0 unless the page says otherwise."""
-        return self._info()["user_unit"]
+        return self._read("user_unit")
+
+    def _decoded(self, **options: Any) -> _native.Page:
+        """The page decoded now with `options` (the `page` keywords)."""
+        page_no = self._checked_index() + 1
+        with _native_errors():
+            return self._editor.page(page_no, **options)
 
     def _extract_text(self, *, layout: bool) -> str:
-        with _native_errors():
-            return self._owner._native.extract_text(
-                self._index, self._generation, layout=layout
+        # Text only, as the editor has always decoded for this call.
+        page = self._decoded(
+            keep_shapes=False, keep_bitmaps=False, create_word_cells=layout
+        )
+        with page, _native_errors():
+            return page.text(
+                _native.TextMode.layout if layout else _native.TextMode.plain
             )
+
+    def _annotations(self) -> list[dict[str, Any]]:
+        """The page's annotations; a link into the document has a 1-based "page"."""
+        return _json(self._read("annotations"))
 
     @property
     def annotations(self) -> list[dict[str, Any]]:
         """The page's annotations, one dictionary each, keyed by PDF name
         ("/Subtype", "/Rect", "/Contents", ...). A link into the document
         also has "page", the zero-based index of its target."""
-        with _native_errors():
-            return self._owner._native.page_annotations(self._index, self._generation)
+        return [_zero_based_target(item) for item in self._annotations()]
 
     @property
     def images(self) -> list[PdfImage]:
         """The images the page draws, in drawing order. Decodes the page."""
-        with _native_errors():
-            items = self._owner._native.page_images(self._index, self._generation)
-        return [
-            PdfImage(
-                name=item["name"],
-                bbox=PdfBox(*item["bbox"]),
-                width=item["width"],
-                height=item["height"],
-                format=item["format"],
-                mode=item["mode"],
-                data=item["data"],
-            )
-            for item in items
-        ]
+        page = self._decoded(keep_shapes=False, keep_image_bytes=True)
+        with page, _native_errors():
+            return [
+                PdfImage(
+                    name=image.name,
+                    bbox=_box(image.box),
+                    width=image.width,
+                    height=image.height,
+                    format=_IMAGE_FORMATS[image.format],
+                    mode=_IMAGE_MODES[image.color_model],
+                    data=bytes(image.bytes),
+                )
+                for image in page.encoded_images()
+            ]
 
 
 class PdfPage(_PageView):
@@ -453,13 +635,16 @@ class PdfEditablePage(PdfPage):
 
     __slots__ = ()
 
+    def _edit(self, operation: str, **arguments: Any) -> None:
+        """Call the editor's page operation on this page's current number."""
+        page_no = self._checked_index() + 1
+        with _native_errors():
+            getattr(self._editor, operation)(page_no=page_no, **arguments)
+
     def rotate(self, angle: int) -> PdfEditablePage:
         """Rotate clockwise by `angle` degrees (a multiple of 90), on top of
         the page's current rotation."""
-        with _native_errors():
-            self._owner._native.rotate_page(
-                self._index, angle, relative=True, generation=self._generation
-            )
+        self._edit("rotate_page", angle=angle)
         return self
 
     def merge_page(
@@ -479,19 +664,15 @@ class PdfEditablePage(PdfPage):
         expand: bool = False,
     ) -> None:
         matrix = _transformation_matrix(ctm)
-        with _native_errors():
-            self._owner._native.overlay_page(
-                self._index,
-                page._owner._native,
-                page._index,
-                under=not over,
-                fit=fit,
-                matrix=matrix,
-                generation=self._generation,
-                other_generation=page._generation,
-                crop=crop,
-                expand=expand,
-            )
+        self._edit(
+            "overlay_page",
+            source_page=page._live(),
+            over=over,
+            fit=fit,
+            ctm=None if fit else matrix,
+            crop=crop,
+            expand=expand,
+        )
 
     def merge_transformed_page(
         self,
@@ -549,40 +730,32 @@ class PdfEditablePage(PdfPage):
         characters raise `PdfUnsupportedError`. A newline starts a new line
         1.2 x `size` lower. `color` is (r, g, b) in 0..1, or "#rrggbb".
         """
-        with _native_errors():
-            self._owner._native.draw_text(
-                self._index,
-                text,
-                float(x),
-                float(y),
-                size=float(size),
-                font=font,
-                color=_color(color),
-                generation=self._generation,
-            )
+        self._edit(
+            "draw_text",
+            text=text,
+            x=float(x),
+            y=float(y),
+            size=float(size),
+            font=font,
+            color=_color(color),
+        )
         return self
 
     def transfer_rotation_to_content(self) -> None:
         """Turn the page's rotation into a rotation of its content, boxes and
         annotations. The page looks the same and `rotation` becomes 0."""
-        with _native_errors():
-            self._owner._native.flatten_page_rotation(self._index, self._generation)
+        self._edit("transfer_page_rotation_to_content")
 
     def add_transformation(self, ctm: Sequence[float], expand: bool = False) -> None:
         """Apply the matrix `(a, b, c, d, e, f)` to the page's content and
         annotations. The page boundaries are not changed."""
         _check_expand(expand)
-        matrix = _transformation_matrix(ctm)
-        with _native_errors():
-            self._owner._native.transform_page(self._index, matrix, self._generation)
+        self._edit("transform_page", ctm=_transformation_matrix(ctm))
 
     def scale(self, sx: float, sy: float) -> None:
         """Scale the page by `sx` horizontally and `sy` vertically: its
         content, its annotations and all of its boundaries."""
-        with _native_errors():
-            self._owner._native.scale_page(
-                self._index, float(sx), float(sy), self._generation
-            )
+        self._edit("scale_page", sx=float(sx), sy=float(sy))
 
     def scale_by(self, factor: float) -> None:
         """Scale the page by the same factor in both directions."""
@@ -599,28 +772,22 @@ class PdfEditablePage(PdfPage):
 
     def _set_box(self, name: str, box: Sequence[float]) -> None:
         left, bottom, right, top = (float(value) for value in box)
-        with _native_errors():
-            self._owner._native.set_page_box(
-                self._index, name, [left, bottom, right, top], self._generation
-            )
+        self._edit("set_page_box", box=name, bounds=[left, bottom, right, top])
 
     # The setters repeat the getters because a property is one object: a
     # subclass cannot add only the setter to an inherited read-only property.
 
     @property
     def rotation(self) -> int:
-        return self._info()["rotation"]
+        return self._read("rotation")
 
     @rotation.setter
     def rotation(self, angle: int) -> None:
-        with _native_errors():
-            self._owner._native.rotate_page(
-                self._index, angle, relative=False, generation=self._generation
-            )
+        self._edit("set_page_rotation", angle=angle)
 
     @property
     def mediabox(self) -> PdfBox:
-        return PdfBox(*self._info()["media_box"])
+        return _box(self._read("mediabox"))
 
     @mediabox.setter
     def mediabox(self, box: Sequence[float]) -> None:
@@ -628,7 +795,7 @@ class PdfEditablePage(PdfPage):
 
     @property
     def cropbox(self) -> PdfBox:
-        return PdfBox(*self._info()["crop_box"])
+        return _box(self._read("cropbox"))
 
     @cropbox.setter
     def cropbox(self, box: Sequence[float]) -> None:
@@ -636,7 +803,7 @@ class PdfEditablePage(PdfPage):
 
     @property
     def bleedbox(self) -> PdfBox:
-        return PdfBox(*self._info()["bleed_box"])
+        return _box(self._read("bleedbox"))
 
     @bleedbox.setter
     def bleedbox(self, box: Sequence[float]) -> None:
@@ -644,7 +811,7 @@ class PdfEditablePage(PdfPage):
 
     @property
     def trimbox(self) -> PdfBox:
-        return PdfBox(*self._info()["trim_box"])
+        return _box(self._read("trimbox"))
 
     @trimbox.setter
     def trimbox(self, box: Sequence[float]) -> None:
@@ -652,7 +819,7 @@ class PdfEditablePage(PdfPage):
 
     @property
     def artbox(self) -> PdfBox:
-        return PdfBox(*self._info()["art_box"])
+        return _box(self._read("artbox"))
 
     @artbox.setter
     def artbox(self, box: Sequence[float]) -> None:
@@ -685,16 +852,11 @@ class PdfPages(Sequence[PdfPage]):
     def __getitem__(self, index: slice) -> list[PdfPage]: ...
 
     def __getitem__(self, index: int | slice) -> PdfPage | list[PdfPage]:
-        with _native_errors():
-            count, generation = self._owner._native.page_list_state()
-        page_class = self._owner._page_class
-
+        count = len(self)
         if isinstance(index, slice):
-            return [
-                page_class(self._owner, i, generation)
-                for i in range(*index.indices(count))
-            ]
-        return page_class(self._owner, self._resolve(index, count), generation)
+            # One view per index (b23): each checks the page list itself.
+            return [self._owner._view(i) for i in range(*index.indices(count))]
+        return self._owner._view(self._resolve(index, count))
 
     def __delitem__(self, index: int) -> None:
         if not isinstance(self._owner, _PdfEditing):
@@ -702,55 +864,83 @@ class PdfPages(Sequence[PdfPage]):
         self._owner._remove_page(index, detach_references=False)
 
 
+def _encryption(info: _native.DocumentInfo) -> dict[str, Any] | None:
+    encryption = info.encryption
+    if not encryption.encrypted:
+        return None
+    return {
+        "revision": encryption.revision,
+        "version": encryption.version,
+        "permissions": encryption.permissions,
+        "stream_method": encryption.stream_method.name,
+        "string_method": encryption.string_method.name,
+        "file_method": encryption.file_method.name,
+    }
+
+
 class _PdfDocument:
     """Opening, closing and inspection: common to reader, writer and editor."""
 
-    _native_class: type
     _page_class: type[PdfPage] = PdfPage
+    # The native open options of each public class.
+    _read_only = False
+    _preserve_page_labels = True
 
     def __init__(self, loglevel: str = "fatal"):
-        self._native = self._native_class(loglevel)
+        # `loglevel` is accepted and ignored (b22): native logging is
+        # configured once per process. An empty document until `_open`.
+        self._native = _native.PdfEditor(
+            preserve_page_labels=self._preserve_page_labels
+        )
 
-    def _open(self, source: Any, password: str | bytes | None) -> None:
-        native = self._native
-        primary, alternatives = input_passwords(password)
+    def _new_editor(
+        self, source: _native.Source, *, strict: bool = False
+    ) -> _native.PdfEditor:
+        return _native.PdfEditor(
+            source=source,
+            strict=strict,
+            read_only=self._read_only,
+            preserve_page_labels=self._preserve_page_labels,
+        )
 
+    @staticmethod
+    def _source_of(
+        source: Any, password: str | bytes | None
+    ) -> tuple[_native.Source, str]:
+        """A native source and the key load errors name it by."""
         if isinstance(source, _PdfDocument):
-            description = repr(source)
             with _native_errors():
-                opened = native.open_source(source._native)
-        elif isinstance(source, (str, os.PathLike)):
-            description = os.fspath(source)
-            opened = native.open_file(description, primary, alternatives)
-        elif isinstance(source, (bytes, bytearray, memoryview)):
-            description = "<bytes>"
-            opened = native.open_bytes(bytes(source), primary, alternatives)
-        elif hasattr(source, "read"):
+                return source._native.source(), repr(source)
+        if isinstance(source, (str, os.PathLike)):
+            key = os.fspath(source)
+            with _load_errors(key, password):
+                return _native.Source.from_file(key, password), key
+        if isinstance(source, (bytes, bytearray, memoryview)):
+            with _load_errors("<bytes>", password):
+                return _native.Source.from_bytes(bytes(source), password), "<bytes>"
+        if hasattr(source, "read"):
             # The stream stays the caller's: it is read, never closed.
-            description = getattr(source, "name", "<stream>")
+            key = str(getattr(source, "name", "<stream>"))
             if hasattr(source, "seek") and source.seekable():
                 source.seek(0)
-            opened = native.open_bytes(bytes(source.read()), primary, alternatives)
-        else:
-            raise TypeError(
-                f"cannot open a PDF from {type(source).__name__}: expected a path, "
-                "bytes, a binary stream, or a PdfReader/PdfWriter/PdfEditor"
-            )
+            with _load_errors(key, password):
+                return _native.Source.from_bytes(bytes(source.read()), password), key
+        raise TypeError(
+            f"cannot open a PDF from {type(source).__name__}: expected a path, "
+            "bytes, a binary stream, or a PdfReader/PdfWriter/PdfEditor"
+        )
 
-        if not opened:
-            raise self._load_error(str(description), password)
-
-    def _load_error(self, key: str, password: str | bytes | None) -> PdfLoadError:
-        info = self._native.take_open_error()
-        try:
-            category = PdfLoadErrorCategory(info.get("category", "unknown"))
-        except ValueError:
-            category = PdfLoadErrorCategory.UNKNOWN
-        detail = info.get("message", "")
-
-        if category is PdfLoadErrorCategory.PASSWORD:
-            return PdfPasswordError(key, detail, password_supplied=password is not None)
-        return PdfLoadError(key, category, detail)
+    def _open(
+        self, source: Any, password: str | bytes | None, *, strict: bool = False
+    ) -> None:
+        """Open a document in place of the current one; views taken before
+        become stale (b15). Another document is opened as it is now, its
+        own password ignored."""
+        native_source, key = self._source_of(source, password)
+        with _load_errors(key, password):
+            opened = self._new_editor(native_source, strict=strict)
+        previous, self._native = self._native, opened
+        previous.close()
 
     def close(self) -> None:
         """Release the document. The object can not be used afterwards."""
@@ -762,9 +952,19 @@ class _PdfDocument:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    def _document_info(self) -> dict[str, Any]:
+    def _info(self) -> _native.DocumentInfo:
         with _native_errors():
-            return self._native.document_info()
+            return self._native.info()
+
+    def _read(self, read: Callable[[_native.DocumentInfo], Any]) -> Any:
+        """`read` applied to a snapshot of the document's information."""
+        with self._info() as info, _native_errors():
+            return read(info)
+
+    def _view(self, index: int) -> Any:
+        """A handle of the page at a valid zero-based position."""
+        with _native_errors():
+            return self._page_class(self, self._native.get_page(page_no=index + 1))
 
     @property
     def _pages(self) -> PdfPages:
@@ -780,25 +980,27 @@ class _PdfDocument:
             raise ValueError("the page belongs to another document")
         return page._checked_index()
 
-    def _page_handle(self, page: _PageView) -> tuple[int, int]:
+    def _page_handle(self, page: _PageView) -> int:
+        """The zero-based position of a current page handle of this document."""
         if page._owner is not self:
             raise PdfStaleHandleError(
                 PdfEditErrorCategory.STALE_HANDLE,
                 "the page handle belongs to another document",
             )
-        return page._index, page._generation
+        return page._checked_index()
 
     def _get_pages_showing_field(self, name: str) -> list[PdfPage]:
         """The pages that show the form field with this fully qualified name."""
-        with _native_errors():
-            pages, generation = self._native.field_pages(name)
-        if pages is None:
-            raise KeyError(name)
-        return [self._page_class(self, index, generation) for index in pages]
+        try:
+            with _native_errors(KeyError):
+                views = self._native.get_pages_showing_field(name=name)
+        except KeyError:
+            raise KeyError(name) from None
+        return [self._page_class(self, view) for view in views]
 
     def _form_flags(self) -> tuple[bool, bool]:
         with _native_errors():
-            return self._native.form_flags()
+            return self._native.has_form(), self._native.has_xfa()
 
     @property
     def pdf_header(self) -> str:
@@ -808,11 +1010,11 @@ class _PdfDocument:
     @property
     def pdf_version(self) -> str:
         """The PDF version the file declares, for example "1.7"."""
-        return self._document_info()["pdf_version"]
+        return self._read(lambda info: info.pdf_version)
 
     @property
     def is_encrypted(self) -> bool:
-        return self._document_info()["encryption"] is not None
+        return self.encryption is not None
 
     @property
     def encryption(self) -> dict[str, Any] | None:
@@ -821,18 +1023,17 @@ class _PdfDocument:
         `permissions` is the raw /P flag word. The flags are reported, not
         enforced.
         """
-        return self._document_info()["encryption"]
+        return self._read(_encryption)
 
     @property
     def metadata(self) -> dict[str, str]:
         """The document information dictionary (/Info): Title, Author, ..."""
-        return self._document_info()["info"]
+        return self._read(lambda info: {e.key: e.value for e in info.info()})
 
     @property
     def xmp_metadata(self) -> str | None:
         """The XMP metadata packet, or None when the document has none."""
-        xmp = self._document_info()["xmp"]
-        return None if xmp is None else _decode_xmp(xmp)
+        return self._read(lambda info: info.xmp_text)
 
     @property
     def permissions(self) -> dict[str, bool] | None:
@@ -854,65 +1055,73 @@ class _PdfDocument:
         return self._outline()
 
     def _outline(self) -> list[dict[str, Any]]:
-        with _native_errors():
-            return self._native.outline_tree()
-
-    def _settings(self) -> dict[str, Any]:
-        with _native_errors():
-            return self._native.document_settings()
+        return self._read(lambda info: _outline_tree(info.outline()))
 
     @property
     def page_layout(self) -> str | None:
         """How pages are laid out when the document opens ("/OneColumn",
         "/TwoPageLeft", ...), or None when the document does not say."""
-        return self._settings()["page_layout"]
+        return self._read(lambda info: info.page_layout)
 
     @property
     def page_mode(self) -> str | None:
         """What a viewer shows beside the pages ("/UseOutlines",
         "/FullScreen", ...), or None when the document does not say."""
-        return self._settings()["page_mode"]
+        return self._read(lambda info: info.page_mode)
 
     @property
     def viewer_preferences(self) -> dict[str, Any] | None:
         """The viewer preferences dictionary, keyed by PDF name."""
-        return self._settings()["viewer_preferences"]
+        text = self._read(lambda info: info.viewer_preferences)
+        return None if text is None else _json(text)
 
     @property
     def open_destination(self) -> dict[str, Any] | None:
         """Where the document opens: "page", "kind" and "arguments", or None
         when it has no open destination."""
-        return self._settings()["open_destination"]
+        return self._read(
+            lambda info: next(map(_destination, info.open_destination()), None)
+        )
 
     @property
     def page_labels(self) -> list[str]:
         """The label of every page as a viewer shows it ("i", "ii", "1",
         "A-1", ...); "1", "2", ... when the document defines none."""
         with _native_errors():
-            return self._native.page_labels()
+            count = self._native.page_count()
+        return self._read(
+            lambda info: [info.page_label(page) for page in range(1, count + 1)]
+        )
 
     @property
     def named_destinations(self) -> dict[str, dict[str, Any]]:
         """Named destinations: name to "page", "kind" and "arguments"."""
-        with _native_errors():
-            return self._native.named_destinations()
+        return self._read(
+            lambda info: {
+                row.name: _destination(row) for row in info.named_destinations()
+            }
+        )
 
-    def _form(self) -> dict[str, Any]:
+    def _fields(self) -> dict[str, dict[str, Any]]:
+        """The form fields by fully qualified name, "pages" 1-based."""
         with _native_errors():
-            return self._native.form()
+            return _json(self._native.get_fields())
 
     def _get_fields(self) -> dict[str, dict[str, Any]]:
         """The form fields by fully qualified name. Each field has "kind"
         (text, checkbox, radio, choice, pushbutton, signature), "value",
         "default_value", "choices", "states", "read_only", "pages", and the
         raw "type" and "flags"."""
-        return {field["name"]: field for field in self._form()["fields"]}
+        return {
+            name: {**field, "pages": [page - 1 for page in field["pages"]]}
+            for name, field in self._fields().items()
+        }
 
     def _get_form_text_fields(self) -> dict[str, str]:
         """The value of every text field, by fully qualified name."""
         return {
-            field["name"]: field["value"]
-            for field in self._form()["fields"]
+            name: field["value"]
+            for name, field in self._fields().items()
             if field["kind"] == "text"
         }
 
@@ -920,13 +1129,25 @@ class _PdfDocument:
     def attachment_info(self) -> list[dict[str, Any]]:
         """The embedded files: "name", "filename", "description", "size",
         "mime_type", "creation_date" and "modification_date" of each."""
-        with _native_errors():
-            return self._native.attachments()
+        return self._read(
+            lambda info: [
+                {
+                    "name": item.name,
+                    "filename": item.filename,
+                    "description": item.description,
+                    "size": item.file_size,
+                    "mime_type": item.mime_type,
+                    "creation_date": item.creation_date,
+                    "modification_date": item.modification_date,
+                }
+                for item in info.attachments()
+            ]
+        )
 
     def _get_attachment(self, name: str) -> bytes:
         """The content of the embedded file registered under `name`."""
         with _native_errors():
-            return self._native.attachment_data(name)
+            return self._native.get_attachment(name=name)
 
     @property
     def attachments(self) -> dict[str, list[bytes]]:
@@ -941,8 +1162,9 @@ class _PdfDocument:
     def javascript(self) -> dict[str, str]:
         """The document-level scripts by name. They are data: docling-pdf
         never runs them."""
-        with _native_errors():
-            return self._native.javascript()
+        return self._read(
+            lambda info: {item.name: item.script for item in info.scripts()}
+        )
 
 
 class _PdfEditing(_PdfDocument):
@@ -950,26 +1172,20 @@ class _PdfEditing(_PdfDocument):
 
     _page_class = PdfEditablePage
 
-    def _import_source(
-        self, source: Any, password: str | bytes | None
-    ) -> tuple[Any, _PdfDocument | None]:
-        """The native object to import from, and a reader to close if one was
-        opened just for this call."""
-        if isinstance(source, _PdfDocument):
-            return source._native, None
-
-        temporary = _ImportReader()
-        temporary._open(source, password)
-        return temporary._native, temporary
+    def _source_page_count(self, source: _native.Source, key: str) -> int:
+        """The page count of a document to import from."""
+        with _load_errors(key, None, all_categories=False):
+            return _native.page_count(source)
 
     def _append(
         self,
         source: Any,
-        pages: Iterable[int] | slice | None = None,
+        pages: Iterable[int] | None = None,
         *,
         index: int | None = None,
         password: str | bytes | None = None,
         import_outline: bool = True,
+        outline_item: str | None = None,
     ) -> None:
         """Copy pages of another PDF into this document.
 
@@ -980,50 +1196,40 @@ class _PdfEditing(_PdfDocument):
 
         With `import_outline`, the source's bookmarks that lead to a copied
         page are added to this document's outline, pointing at the copies.
+        `outline_item` adds a bookmark with that title for the first copy.
         """
-        if isinstance(pages, Sequence) and not pages:
+        selection = None if pages is None else list(pages)
+        if selection is not None and not selection:
             return
-        native, temporary = self._import_source(source, password)
-        try:
-            with _native_errors():
-                selection: list[int] | None = None
-                if pages is not None:
-                    count = native.page_count()
-                    if isinstance(pages, slice):
-                        selection = list(range(*pages.indices(count)))
-                    else:
-                        selection = [p + count if p < 0 else p for p in pages]
-
-                self._native.append_pages(
-                    native,
-                    selection,
-                    -1 if index is None else self._position(index),
-                    import_outline=import_outline,
-                    transient=temporary is not None,
-                )
-        finally:
-            if temporary is not None:
-                temporary.close()
+        native_source, key = self._source_of(source, password)
+        before = None if index is None else self._position(index) + 1
+        with _load_errors(key, password, all_categories=False):
+            self._native.append(
+                source=native_source,
+                page_nos=None if selection is None else [p + 1 for p in selection],
+                before_page_no=before,
+                import_outline=import_outline,
+                outline_item=outline_item,
+            )
 
     def _add_page(self, page: _PageView) -> PdfEditablePage:
         """Append a copy of a page of any reader, writer or editor."""
         return self._insert_page(page, None)
 
-    def _edit_result(self, handle: tuple[int, int]) -> PdfEditablePage:
-        index, generation = handle
-        return PdfEditablePage(self, index, generation)
+    def _edit_result(self, view: _native.PdfEditorPage) -> PdfEditablePage:
+        return PdfEditablePage(self, view)
 
     def _insert_page(self, page: _PageView, index: int | None = 0) -> PdfEditablePage:
         """Insert a copy of a page of any reader, writer or editor so that it
         becomes page `index`."""
+        source = page._live()
+        if index is None:
+            with _native_errors():
+                return self._edit_result(self._native.add_page(page=source))
+        before = self._position(index) + 1
         with _native_errors():
-            handle = self._native.append_pages(
-                page._owner._native,
-                [page._index],
-                -1 if index is None else self._position(index),
-                other_generation=page._generation,
-            )
-        return self._edit_result(handle)
+            view = self._native.insert_page(page=source, before_page_no=before)
+        return self._edit_result(view)
 
     def _position(self, index: int) -> int:
         """An insertion position: 0..len, negative counted from the end."""
@@ -1041,13 +1247,12 @@ class _PdfEditing(_PdfDocument):
         self, index: int | None, width: float, height: float
     ) -> PdfEditablePage:
         """Insert an empty page so that it becomes page `index`."""
+        before = len(self._pages) + 1 if index is None else self._position(index) + 1
         with _native_errors():
-            handle = self._native.insert_blank_page(
-                float(width),
-                float(height),
-                -1 if index is None else self._position(index),
+            view = self._native.insert_blank_page(
+                before_page_no=before, width=float(width), height=float(height)
             )
-        return self._edit_result(handle)
+        return self._edit_result(view)
 
     def _add_image(
         self,
@@ -1074,36 +1279,24 @@ class _PdfEditing(_PdfDocument):
         the margin. Pages turned by the image's EXIF orientation show it
         upright.
         """
-        size = _pdf_images.page_size_of(page_size)
-        prepared = []
-        for picture in _pdf_images.pictures(image):
-            geometry = _pdf_images.layout(picture, size, dpi, float(margin))
-            prepared.append(
-                (
-                    picture.width,
-                    picture.height,
-                    picture.colorspace,
-                    picture.data,
-                    picture.is_jpeg,
-                    picture.invert,
-                    picture.alpha or b"",
-                    geometry.page_width,
-                    geometry.page_height,
-                    geometry.placement,
-                    picture.rotate,
-                )
-            )
-        if not prepared:
-            return []
-
-        with _native_errors():
-            position, generation = self._native.insert_image_pages(
-                at=-1 if index is None else self._position(index), images=prepared
-            )
-        return [
-            self._edit_result((position + offset, generation))
-            for offset in range(len(prepared))
+        # Checked before decoding, as always: a bad size is refused first.
+        _pdf_images.page_size_of(page_size)
+        pictures = [
+            _native.Picture(**picture._asdict())
+            for picture in _pdf_images.pictures(image)
         ]
+        if not pictures:
+            return []
+        before = None if index is None else self._position(index) + 1
+        with _native_errors(ValueError):
+            views = self._native.add_images(
+                pictures=pictures,
+                before_page_no=before,
+                page_size=page_size,
+                margin=float(margin),
+                dpi=dpi,
+            )
+        return [self._edit_result(view) for view in views]
 
     @classmethod
     def _from_images(
@@ -1126,11 +1319,12 @@ class _PdfEditing(_PdfDocument):
         default, at the end. The copy can be edited independently."""
         count = len(self._pages)
         resolved = index + count if index < 0 else index
+        before = None if to is None else self._position(to) + 1
         with _native_errors():
-            handle = self._native.duplicate_page(
-                resolved, -1 if to is None else self._position(to)
+            view = self._native.duplicate_page(
+                page_no=resolved + 1, before_page_no=before
             )
-        return self._edit_result(handle)
+        return self._edit_result(view)
 
     def _remove_page(
         self,
@@ -1141,16 +1335,12 @@ class _PdfEditing(_PdfDocument):
     ) -> None:
         """Remove the page at `index`. Existing page handles become stale."""
         if isinstance(index, _PageView):
-            resolved, generation = self._page_handle(index)
+            resolved = self._page_handle(index)
         else:
             resolved = self._page_index(index)
-            generation = _ANY_GENERATION
         with _native_errors():
             self._native.remove_page(
-                resolved,
-                generation=generation,
-                clean=clean,
-                detach_references=detach_references,
+                page_no=resolved + 1, clean=clean, detach_references=detach_references
             )
 
     def _move_page(self, from_index: int, to_index: int) -> None:
@@ -1159,7 +1349,7 @@ class _PdfEditing(_PdfDocument):
         source = from_index + count if from_index < 0 else from_index
         target = to_index + count if to_index < 0 else to_index
         with _native_errors():
-            self._native.move_page(source, target)
+            self._native.move_page(page_no=source + 1, to_page_no=target + 1)
 
     # ---- document information ----
 
@@ -1167,46 +1357,45 @@ class _PdfEditing(_PdfDocument):
         """Set entries of the document information dictionary. Keys may be
         written "Title" or "/Title"; a value of None removes the entry."""
         with _native_errors():
-            self._native.set_info(dict(infos))
+            self._native.add_metadata(infos=dict(infos))
 
     def _set_xmp_metadata(self, packet: str | bytes | None) -> None:
         """Replace the XMP metadata packet, or remove it with None."""
-        data = (
-            packet.removeprefix("\ufeff").encode(_declared_xml_encoding(packet))
-            if isinstance(packet, str)
-            else packet
-        )
         with _native_errors():
-            self._native.set_xmp(data)
+            self._native.set_xmp_metadata(
+                packet=bytes(packet)
+                if isinstance(packet, (bytearray, memoryview))
+                else packet
+            )
 
     def _set_page_layout(self, layout: str | None) -> None:
         """Set how pages are laid out when the document opens: "/SinglePage",
         "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight", "/TwoPageLeft" or
         "/TwoPageRight". None removes the setting."""
         with _native_errors():
-            self._native.set_page_layout(layout or "")
+            self._native.set_page_layout(layout=layout or None)
 
     def _set_page_mode(self, mode: str | None) -> None:
         """Set what a viewer shows beside the pages: "/UseNone",
         "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC" or
         "/UseAttachments". None removes the setting."""
         with _native_errors():
-            self._native.set_page_mode(mode or "")
+            self._native.set_page_mode(mode=mode or None)
 
     def _set_viewer_preferences(self, preferences: dict[str, Any] | None) -> None:
         """Replace the viewer preferences, for example
         `{"/HideToolbar": True, "/Direction": "/R2L"}`. None removes them."""
-        text = "" if preferences is None else _pdf_syntax(dict(preferences))
-        with _native_errors():
-            self._native.set_viewer_preferences(text)
+        with _native_errors(ValueError):
+            self._native.set_viewer_preferences(
+                preferences=None if preferences is None else dict(preferences)
+            )
 
     def _set_open_destination(self, page_number: int | None) -> None:
         """Open the document at this page, fitted to the window. None removes
         the open action."""
+        page_no = None if page_number is None else self._page_index(page_number) + 1
         with _native_errors():
-            self._native.set_open_destination(
-                -1 if page_number is None else self._page_index(page_number)
-            )
+            self._native.set_open_destination(page_no=page_no)
 
     def _page_index(self, index: int) -> int:
         """An existing page: 0..len-1, negative counted from the end."""
@@ -1233,19 +1422,21 @@ class _PdfEditing(_PdfDocument):
         alone. `start` is the number of the first page of the range, 1 by
         default. Pages after the range keep their labels.
         """
+        first, last = self._page_index(page_index_from), self._page_index(page_index_to)
         with _native_errors():
             self._native.set_page_label(
-                self._page_index(page_index_from),
-                self._page_index(page_index_to),
-                style or "",
-                prefix or "",
-                start or 1,
+                first_page_no=first + 1,
+                last_page_no=last + 1,
+                style=style or None,
+                prefix=prefix or None,
+                start=start or 1,
             )
 
     def _add_named_destination(self, title: str, page_number: int) -> None:
         """Add, or replace, a named destination that opens a page."""
+        page_no = self._page_index(page_number) + 1
         with _native_errors():
-            self._native.add_named_destination(title, self._page_index(page_number))
+            self._native.add_named_destination(title=title, page_no=page_no)
 
     def _add_outline_item(
         self,
@@ -1275,24 +1466,47 @@ class _PdfEditing(_PdfDocument):
         `color` is (r, g, b) in 0..1 or "#rrggbb"; `is_open=False` shows the
         bookmark with its children folded away.
         """
-        spec: dict[str, Any] = {"title": title, "parent": parent or 0}
-        if before is not None:
-            spec["before"] = before
-        generation = _ANY_GENERATION
         if isinstance(page_number, _PageView):
-            _, generation = self._page_handle(page_number)
-        spec.update(self._outline_target(page_number, url, left, top, zoom))
-        if color is not None:
-            spec["color"] = _color(color)
-        if bold:
-            spec["bold"] = True
-        if italic:
-            spec["italic"] = True
-        if not is_open:
-            spec["open"] = False
+            page_number = self._page_handle(page_number)
+        position = None if before is None else self._sibling_index(parent, before)
+        target = self._outline_target(page_number, url, left, top, zoom)
+        with _native_errors(typed_spec=True):
+            item = self._native.add_outline_item(
+                title=title,
+                parent=parent or None,
+                color=_color(color),
+                bold=bool(bold),
+                italic=bool(italic),
+                is_open=bool(is_open),
+                **{"page_no": None, **target},
+            )
+            if position is not None:
+                self._native.move_outline_item(
+                    item_id=item, parent=parent or None, index=position
+                )
+        return item
 
-        with _native_errors():
-            return self._native.add_outline_entry(spec, generation=generation)
+    def _sibling_index(self, parent: int | None, before: int) -> int:
+        """The position of bookmark `before` among the children of `parent`."""
+
+        def children(items: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+            for node in items:
+                if node["id"] == parent:
+                    return node["children"]
+                found = children(node["children"])
+                if found is not None:
+                    return found
+            return None
+
+        tree = self._outline()
+        siblings = tree if not parent else children(tree) or []
+        for index, node in enumerate(siblings):
+            if node["id"] == before:
+                return index
+        raise PdfEditError(
+            PdfEditErrorCategory.INVALID_EDIT,
+            "before must be a bookmark with the same parent",
+        )
 
     def _outline_target(
         self,
@@ -1302,8 +1516,9 @@ class _PdfEditing(_PdfDocument):
         top: Any,
         zoom: Any,
     ) -> dict[str, Any]:
-        """The target entries of an outline spec. A page or a URL becomes the
-        target; when either was given as None, the target is removed."""
+        """The target keywords of the native outline calls. A page or a URL
+        becomes the target; when either was given as None, the target is
+        removed."""
         positioned = any(value not in (None, _UNSET) for value in (left, top, zoom))
 
         if url not in (None, _UNSET) and page_number not in (None, _UNSET):
@@ -1315,16 +1530,12 @@ class _PdfEditing(_PdfDocument):
         if url not in (None, _UNSET):
             target["url"] = url
         elif page_number not in (None, _UNSET):
-            target["page"] = (
-                page_number._index
-                if isinstance(page_number, _PageView)
-                else self._page_index(page_number)
-            )
+            target["page_no"] = self._page_index(page_number) + 1
             if positioned:
                 for key, value in (("left", left), ("top", top), ("zoom", zoom)):
                     target[key] = None if value is _UNSET else value
         elif page_number is not _UNSET or url is not _UNSET:
-            target["page"] = None
+            target["page_no"] = None
         return target
 
     def _update_outline_item(
@@ -1345,6 +1556,7 @@ class _PdfEditing(_PdfDocument):
         """Change a bookmark. Only the arguments given change; `page_number`
         or `url` replaces the target, and None for both removes it. `color`
         None goes back to the viewer's default."""
+        # A keyword left out is "not given" to the native call.
         changes: dict[str, Any] = {}
         if title is not _UNSET:
             changes["title"] = title
@@ -1359,15 +1571,15 @@ class _PdfEditing(_PdfDocument):
         if italic is not _UNSET:
             changes["italic"] = bool(italic)
         if is_open is not _UNSET:
-            changes["open"] = bool(is_open)
+            changes["is_open"] = bool(is_open)
 
-        with _native_errors():
-            self._native.update_outline_item(item_id, changes)
+        with _native_errors(typed_spec=True):
+            self._native.update_outline_item(item_id=item_id, **changes)
 
     def _remove_outline_item(self, item_id: int) -> None:
         """Remove a bookmark and every bookmark below it."""
         with _native_errors():
-            self._native.remove_outline_item(item_id)
+            self._native.remove_outline_item(item_id=item_id)
 
     def _move_outline_item(
         self, item_id: int, parent: int | None = None, index: int | None = None
@@ -1377,7 +1589,7 @@ class _PdfEditing(_PdfDocument):
         it."""
         with _native_errors():
             self._native.move_outline_item(
-                item_id, parent or 0, -1 if index is None else index
+                item_id=item_id, parent=parent or None, index=index
             )
 
     def _clear_outline(self) -> None:
@@ -1408,69 +1620,17 @@ class _PdfEditing(_PdfDocument):
         "?". Long titles are shortened to fit, by an estimate of the font's
         average character width.
         """
-        with _native_errors():
-            count, generation = self._native.page_list_state()
-        entries = [
-            entry
-            for entry in self._outline_entries(self._outline(), 0)
-            if max_depth is None or entry[0] <= max_depth
-        ]
-        if not entries:
-            return []
-
-        if not (size > 0 and math.isfinite(size)):
-            raise ValueError("the font size must be finite and positive")
-        position = self._position(index)
-        size_given = _pdf_images.page_size_of(page_size)
-        if size_given is not None:
-            width, height = size_given
-        elif count > 0:
-            box = self._get_page(min(position, count - 1)).mediabox
-            width, height = box.width, box.height
-        else:
-            width, height = _pdf_images.PAGE_SIZES["a4"]
-
-        margin = 72.0
-        line_height = 1.6 * size
-        title_height = 3.0 * size
-        per_page = max(1, int((height - 2 * margin - title_height) // line_height))
-        number_column = width - margin - 4 * size
-        # Helvetica and Times average about half an em per character.
-        ratio = 0.6 if font.startswith("Courier") else 0.5
-
-        pages: list[list[tuple[str, float, float, float, int | None]]] = []
-        for offset in range(0, len(entries), per_page):
-            y = height - margin - size
-            lines: list[tuple[str, float, float, float, int | None]] = []
-            if offset == 0:
-                lines.append((_win_ansi(title), margin, y, 1.6 * size, None))
-            y -= title_height
-
-            for depth, text, target in entries[offset : offset + per_page]:
-                x = margin + 1.5 * size * depth
-                room = int((number_column - x - size) / (ratio * size))
-                line = _win_ansi(text)
-                if len(line) > room:
-                    line = line[: max(room - 1, 1)] + "…"
-                lines.append((line, x, y, size, target))
-                y -= line_height
-            pages.append(lines)
-
-        with _native_errors():
-            first, generation = self._native.insert_contents_pages(
-                at=position,
-                generation=generation,
-                width=width,
-                height=height,
+        before = self._position(index) + 1
+        with _native_errors(ValueError):
+            views = self._native.add_table_of_contents(
+                before_page_no=before,
+                title=title,
                 font=font,
-                label_x=number_column,
-                link_right=width - margin,
-                lines=pages,
+                size=size,
+                max_depth=max_depth,
+                page_size=page_size,
             )
-        return [
-            self._edit_result((first + offset, generation))
-            for offset in range(len(pages))
-        ]
+        return [self._edit_result(view) for view in views]
 
     @staticmethod
     def _outline_entries(
@@ -1499,28 +1659,16 @@ class _PdfEditing(_PdfDocument):
         are preserved. Returns the number of fields set.
         """
         values = {
-            name: ("true" if value else "false")
-            if isinstance(value, bool)
-            else str(value)
+            name: value if isinstance(value, bool) else str(value)
             for name, value in fields.items()
         }
         with _native_errors():
-            return self._native.set_form_values(values, flatten=flatten)
+            return self._native.update_form_field_values(fields=values, flatten=flatten)
 
-    def _add_field(
-        self,
-        page_number: int,
-        spec: dict[str, Any],
-        read_only: bool,
-        required: bool,
-        tooltip: str | None,
-    ) -> None:
-        spec["read_only"] = bool(read_only)
-        spec["required"] = bool(required)
-        if tooltip is not None:
-            spec["tooltip"] = tooltip
-        with _native_errors():
-            self._native.add_form_field(self._page_index(page_number), spec)
+    def _add_field(self, kind: str, page_number: int, **spec: Any) -> None:
+        page_no = self._page_index(page_number) + 1
+        with _native_errors(typed_spec=True):
+            getattr(self._native, f"add_{kind}")(page_no=page_no, **spec)
 
     def _add_text_field(
         self,
@@ -1541,16 +1689,18 @@ class _PdfEditing(_PdfDocument):
         drawn with a thin frame and its value in Helvetica, so it shows in
         every viewer.
         """
-        spec: dict[str, Any] = {
-            "kind": "text",
-            "name": name,
-            "rect": _rect(rect),
-            "multiline": bool(multiline),
-            "font_size": float(font_size),
-        }
-        if value is not None:
-            spec["value"] = value
-        self._add_field(page_number, spec, read_only, required, tooltip)
+        self._add_field(
+            "text_field",
+            page_number,
+            name=name,
+            rect=_rect(rect),
+            value=value,
+            multiline=bool(multiline),
+            font_size=float(font_size),
+            read_only=bool(read_only),
+            required=bool(required),
+            tooltip=tooltip,
+        )
 
     def _add_checkbox(
         self,
@@ -1564,13 +1714,16 @@ class _PdfEditing(_PdfDocument):
         tooltip: str | None = None,
     ) -> None:
         """Add a checkbox over `rect`. Its on state is "/Yes"."""
-        spec = {
-            "kind": "checkbox",
-            "name": name,
-            "rect": _rect(rect),
-            "checked": bool(checked),
-        }
-        self._add_field(page_number, spec, read_only, required, tooltip)
+        self._add_field(
+            "checkbox",
+            page_number,
+            name=name,
+            rect=_rect(rect),
+            checked=bool(checked),
+            read_only=bool(read_only),
+            required=bool(required),
+            tooltip=tooltip,
+        )
 
     def _add_choice_field(
         self,
@@ -1588,17 +1741,19 @@ class _PdfEditing(_PdfDocument):
     ) -> None:
         """Add a drop-down list over `rect`. `value` must be one of `options`
         unless `editable` lets the user type a value of their own."""
-        spec: dict[str, Any] = {
-            "kind": "choice",
-            "name": name,
-            "rect": _rect(rect),
-            "options": list(options),
-            "editable": bool(editable),
-            "font_size": float(font_size),
-        }
-        if value is not None:
-            spec["value"] = value
-        self._add_field(page_number, spec, read_only, required, tooltip)
+        self._add_field(
+            "choice_field",
+            page_number,
+            name=name,
+            rect=_rect(rect),
+            options=list(options),
+            value=value,
+            editable=bool(editable),
+            font_size=float(font_size),
+            read_only=bool(read_only),
+            required=bool(required),
+            tooltip=tooltip,
+        )
 
     def _add_radio_group(
         self,
@@ -1614,15 +1769,16 @@ class _PdfEditing(_PdfDocument):
         """Add a group of radio buttons: `buttons` maps each button's state
         name to its rectangle. At most one button is on; `selected` names it.
         """
-        spec: dict[str, Any] = {
-            "kind": "radio",
-            "name": name,
-            "options": [
-                {"state": state, "rect": _rect(rect)} for state, rect in buttons.items()
-            ],
-            "selected": selected,
-        }
-        self._add_field(page_number, spec, read_only, required, tooltip)
+        self._add_field(
+            "radio_group",
+            page_number,
+            name=name,
+            buttons={state: _rect(rect) for state, rect in buttons.items()},
+            selected=selected,
+            read_only=bool(read_only),
+            required=bool(required),
+            tooltip=tooltip,
+        )
 
     def _add_signature_field(
         self,
@@ -1635,8 +1791,14 @@ class _PdfEditing(_PdfDocument):
     ) -> None:
         """Add an empty signature field over `rect`, for a signing
         application to fill. docling-pdf does not sign."""
-        spec = {"kind": "signature", "name": name, "rect": _rect(rect)}
-        self._add_field(page_number, spec, False, required, tooltip)
+        self._add_field(
+            "signature_field",
+            page_number,
+            name=name,
+            rect=_rect(rect),
+            required=bool(required),
+            tooltip=tooltip,
+        )
 
     def _update_form_field(
         self,
@@ -1655,9 +1817,10 @@ class _PdfEditing(_PdfDocument):
         resizes a field that has one widget. `tooltip` None removes it.
         `options` replaces the entries of a choice field.
         """
+        # A keyword left out is "not given" to the native call.
         changes: dict[str, Any] = {}
         if new_name is not _UNSET:
-            changes["name"] = new_name
+            changes["new_name"] = new_name
         if rect is not _UNSET:
             changes["rect"] = _rect(rect)
         if read_only is not _UNSET:
@@ -1668,19 +1831,19 @@ class _PdfEditing(_PdfDocument):
             changes["tooltip"] = tooltip
         if options is not _UNSET:
             changes["options"] = list(options)
-        with _native_errors():
-            self._native.update_form_field(name, changes)
+        with _native_errors(typed_spec=True):
+            self._native.update_form_field(name=name, **changes)
 
     def _remove_form_field(self, name: str) -> None:
         """Remove a form field, and its widgets from the pages."""
         with _native_errors():
-            self._native.remove_form_field(name)
+            self._native.remove_form_field(name=name)
 
     def _set_need_appearances_writer(self, state: bool = True) -> None:
         """Set the form's NeedAppearances flag, which asks a viewer to build
         the field appearances itself."""
         with _native_errors():
-            self._native.set_need_appearances(bool(state))
+            self._native.set_need_appearances_writer(state=bool(state))
 
     def _flatten_annotations(self) -> None:
         """Draw every visible annotation, form fields included, into its
@@ -1703,16 +1866,14 @@ class _PdfEditing(_PdfDocument):
         `{"/Subtype": "/Text", "/Rect": [50, 700, 70, 720], "/Contents": "Note"}`.
         "/Subtype" and "/Rect" are required."""
         if isinstance(page_number, _PageView):
-            index, generation = self._page_handle(page_number)
+            index = self._page_handle(page_number)
         else:
-            index, generation = self._page_index(page_number), _ANY_GENERATION
-        with _native_errors():
-            return self._native.add_annotation(
-                index,
-                _pdf_syntax(dict(annotation)),
-                generation=generation,
-                report_annotation=report_annotation,
+            index = self._page_index(page_number)
+        with _native_errors(ValueError):
+            text = self._native.add_annotation(
+                page_no=index + 1, annotation=dict(annotation)
             )
+        return _zero_based_target(_json(text)) if report_annotation else None
 
     def _add_uri(
         self,
@@ -1738,11 +1899,13 @@ class _PdfEditing(_PdfDocument):
     ) -> None:
         """Add a link over `rect` that jumps to another page of this
         document."""
+        page_no = self._page_index(page_number) + 1
+        target_page_no = self._page_index(target_page_number) + 1
         with _native_errors():
-            self._native.add_page_link(
-                self._page_index(page_number),
-                [float(value) for value in rect],
-                self._page_index(target_page_number),
+            self._native.add_link(
+                page_no=page_no,
+                rect=[float(value) for value in rect],
+                target_page_no=target_page_no,
             )
 
     def _remove_annotations(self, subtypes: Iterable[str] | str | None = None) -> int:
@@ -1754,11 +1917,8 @@ class _PdfEditing(_PdfDocument):
             subtypes = [subtypes]
         selected = {s if s.startswith("/") else "/" + s for s in subtypes or ()}
 
-        removed = 0
         with _native_errors():
-            for index in range(len(self._pages)):
-                removed += self._native.remove_annotations(index, selected)
-        return removed
+            return self._native.remove_annotations(subtypes=sorted(selected) or None)
 
     def _remove_links(self) -> int:
         """Remove every link annotation. Returns the number removed."""
@@ -1779,19 +1939,22 @@ class _PdfEditing(_PdfDocument):
         content = data.encode("utf-8") if isinstance(data, str) else bytes(data)
         with _native_errors():
             self._native.add_attachment(
-                filename, content, description or "", mime_type or ""
+                filename=filename,
+                data=content,
+                description=description or None,
+                mime_type=mime_type or None,
             )
 
     def _remove_attachment(self, name: str) -> bool:
         """Remove an embedded file. Returns False if there was none."""
         with _native_errors():
-            return self._native.remove_attachment(name)
+            return self._native.remove_attachment(name=name)
 
     def _add_js(self, javascript: str, name: str | None = None) -> None:
         """Add a document-level script, which a viewer runs when it opens
         the document. docling-pdf stores the script and never runs it."""
         with _native_errors():
-            self._native.add_javascript(name, javascript)
+            self._native.add_js(javascript=javascript, name=name)
 
     def _remove_javascript(self) -> int:
         """Remove the document-level scripts and scripted document actions.
@@ -1837,20 +2000,29 @@ class _PdfEditing(_PdfDocument):
         else:
             raise ValueError('allow_print is True, False or "low"')
 
-        with _native_errors():
-            self._native.set_encryption(
-                output_password(user_password, algorithm),
-                None
-                if owner_password is None
-                else output_password(owner_password, algorithm),
-                print=print_level,
-                modify=allow_modify,
-                extract=allow_extract,
-                annotate=allow_annotate,
-                fill_forms=allow_fill_forms,
-                accessibility=allow_accessibility,
-                assemble=allow_assemble,
-                algorithm=algorithm,
+        if algorithm not in _ALGORITHMS:
+            raise PdfEditError(
+                PdfEditErrorCategory.INVALID_EDIT,
+                f"unknown encryption algorithm {algorithm!r}; expected one of "
+                + ", ".join(_ALGORITHMS),
+            )
+        permissions = _permission_flags(
+            print_level,
+            {
+                "modify": allow_modify,
+                "extract": allow_extract,
+                "annotate": allow_annotate,
+                "fill_forms": allow_fill_forms,
+                "accessibility": allow_accessibility,
+                "assemble": allow_assemble,
+            },
+        )
+        with _native_errors(ValueError):
+            self._native.encrypt(
+                user_password=user_password,
+                owner_password=owner_password,
+                algorithm=_ALGORITHMS[algorithm],
+                permissions=permissions,
             )
 
     def _set_output_options(
@@ -1869,17 +2041,21 @@ class _PdfEditing(_PdfDocument):
         viewer can show the first page before the rest has arrived.
         """
         with _native_errors():
-            self._native.set_output_options(compress_streams, object_streams, linearize)
+            self._native.set_output_options(
+                compress_streams=compress_streams,
+                object_streams=object_streams,
+                linearize=linearize,
+            )
 
     def _remove_encryption(self) -> None:
         """Undo `encrypt`: write unencrypted output again."""
         with _native_errors():
-            self._native.clear_encryption()
+            self._native.remove_encryption()
 
     def _to_bytes(self) -> bytes:
         """The document serialized as a complete PDF file."""
         with _native_errors():
-            return self._native.write_to_bytes()
+            return bytes(self._native.to_bytes())
 
     def _write(self, target: str | os.PathLike[str] | BinaryIO) -> FileIO | None:
         """Write the document to a path or a binary stream.
@@ -1888,7 +2064,19 @@ class _PdfEditing(_PdfDocument):
         target once complete. Binary streams remain open.
         """
         if isinstance(target, (str, os.PathLike)):
-            return write_path(target, self._to_bytes())
+            if not os.fspath(target):
+                # Native refuses an empty path as an argument; the public API
+                # has always reported it as a write error (L122 (1)).
+                raise PdfWriteError(
+                    PdfEditErrorCategory.WRITE, "the output path is empty"
+                )
+            with _native_errors():
+                self._native.write_to_path(path=target)
+            # A closed file object named after the target, as pypdf returns.
+            result = FileIO(os.devnull, "wb")
+            result.name = os.fspath(target)
+            result.close()
+            return result
         elif hasattr(target, "write"):
             write_all(target, self._to_bytes())
             return None
@@ -1897,9 +2085,3 @@ class _PdfEditing(_PdfDocument):
                 f"cannot write a PDF to {type(target).__name__}: "
                 "expected a path or a binary stream"
             )
-
-
-class _ImportReader(_PdfDocument):
-    """A reader opened only to copy pages out of a path, bytes or stream."""
-
-    _native_class = _native.pdf_reader

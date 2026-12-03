@@ -12,7 +12,6 @@ with PdfReader("document.pdf") as reader:
 
 from __future__ import annotations
 
-from docling_pdf import pdf_parsers as _native  # type: ignore[attr-defined]
 from docling_pdf._pdf_document import (
     PdfBox,
     PdfImage,
@@ -36,7 +35,7 @@ class PdfReader(_PdfReaderCompat):
     One reader may be shared between threads: calls are serialized.
     """
 
-    _native_class = _native.pdf_reader
+    _read_only = True
 
     def __init__(
         self,

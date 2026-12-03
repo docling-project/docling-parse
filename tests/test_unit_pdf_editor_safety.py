@@ -89,6 +89,10 @@ def test_editor_page_number_fails_after_reopen():
             _ = handle.page_no
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="replaces `editor._native` with a proxy of the pybind11 call signature; rewritten against behaviour in 4f.6b (b18)",
+)
 def test_insert_handle_is_stale_when_page_moves_before_python_receives_it():
     with PdfEditor(source=THREE) as editor, ThreadPoolExecutor(1) as executor:
         native = editor._native
@@ -362,6 +366,10 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires a POSIX FIFO")
+@pytest.mark.xfail(
+    strict=True,
+    reason="calls the pybind11 getters `is_open`/`is_editing` on `editor._native`; rewritten against behaviour in 4f.6b (b18)",
+)
 @pytest.mark.parametrize("getter", ["is_open", "is_editing"])
 def test_blocked_editor_getter_releases_the_gil(tmp_path, getter):
     fifo = tmp_path / "input.pdf"

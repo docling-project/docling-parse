@@ -19,10 +19,7 @@ from docling_pdf._pdf_document import (
     _PdfEditing,
 )
 from docling_pdf.pdf_errors import (
-    PdfEditError,
     PdfEditErrorCategory,
-    PdfLoadError,
-    PdfLoadErrorCategory,
     PdfStaleHandleError,
     PdfUnsupportedError,
 )
@@ -51,16 +48,7 @@ class _PdfReaderCompat(_PdfDocument):
                 PdfEditErrorCategory.UNSUPPORTED,
                 "qpdf does not expose pypdf's root-object recovery limit",
             )
-        self._open(stream, password)
-        if strict:
-            try:
-                with _native_errors():
-                    self._native.validate_strict()
-            except PdfEditError as exc:
-                self.close()
-                raise PdfLoadError(
-                    "<source>", PdfLoadErrorCategory.DAMAGED, str(exc)
-                ) from exc
+        self._open(stream, password, strict=strict)
 
     @property
     def pages(self) -> PdfPages:
@@ -182,9 +170,7 @@ class _PdfWriterCompat(_PdfReaderCompat, _PdfEditing):
                 fileobj.seek(position)
             elif not hasattr(fileobj, "write"):
                 source = fileobj
-        if source is None:
-            self._native.create_empty()
-        else:
+        if source is not None:
             self._compat_open(stream=source, strict=strict)
         return source is not None
 
@@ -210,48 +196,50 @@ class _PdfWriterCompat(_PdfReaderCompat, _PdfEditing):
         at = -1 if position is None else self._position(position)
         if isinstance(pages, (list, range)) and not pages:
             return
-        native, temporary = self._import_source(fileobj, None)
-        try:
-            source = temporary if temporary is not None else fileobj
-            with _native_errors():
-                count, generation = native.page_list_state()
-            if pages is None:
-                selected = list(range(count))
-            elif isinstance(pages, slice):
-                selected = list(range(*pages.indices(count)))
-            elif isinstance(pages, tuple):
-                selected = list(range(*pages))
-            elif hasattr(pages, "indices"):
-                selected = list(range(*pages.indices(count)))
-            else:
-                selected = []
-                for page in pages:
-                    if isinstance(page, _PageView):
-                        index, expected = source._page_handle(page)
-                        if expected != generation:
-                            raise PdfStaleHandleError(
-                                PdfEditErrorCategory.STALE_HANDLE,
-                                "the source page list changed since this handle was obtained",
-                            )
-                    else:
-                        index = operator.index(page)
-                    selected.append(index)
-            selected = [p + count if p < 0 else p for p in selected]
-            if any(p < 0 or p >= count for p in selected):
-                raise IndexError("source page index out of range")
-            with _native_errors():
-                self._native.append_pages(
-                    native,
-                    selected,
-                    at,
-                    other_generation=generation,
-                    import_outline=import_outline,
-                    outline_item=outline_item,
-                    transient=temporary is not None,
-                )
-        finally:
-            if temporary is not None:
-                temporary.close()
+        native, key = self._source_of(fileobj, None)
+        count = (
+            len(fileobj._pages)
+            if isinstance(fileobj, _PdfDocument)
+            else self._source_page_count(native, key)
+        )
+        views: list[_PageView] = []
+        if pages is None:
+            selected = list(range(count))
+        elif isinstance(pages, slice):
+            selected = list(range(*pages.indices(count)))
+        elif isinstance(pages, tuple):
+            selected = list(range(*pages))
+        elif hasattr(pages, "indices"):
+            selected = list(range(*pages.indices(count)))
+        else:
+            selected = []
+            for page in pages:
+                if isinstance(page, _PageView):
+                    if not isinstance(fileobj, _PdfDocument):
+                        raise PdfStaleHandleError(
+                            PdfEditErrorCategory.STALE_HANDLE,
+                            "the page handle belongs to another document",
+                        )
+                    index = fileobj._page_handle(page)
+                    views.append(page)
+                else:
+                    index = operator.index(page)
+                selected.append(index)
+        # The selection was read page by page: each handle must still name
+        # the page it named then, in the source that was read (b20).
+        for view in views:
+            view._checked_index()
+        selected = [p + count if p < 0 else p for p in selected]
+        if any(p < 0 or p >= count for p in selected):
+            raise IndexError("source page index out of range")
+        with _native_errors():
+            self._native.append(
+                source=native,
+                page_nos=[p + 1 for p in selected],
+                before_page_no=None if at < 0 else at + 1,
+                import_outline=import_outline,
+                outline_item=outline_item,
+            )
 
     def _compat_insert_page(
         self, *, page: _PageView, index: int | None, excluded_keys: Iterable[str]

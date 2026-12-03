@@ -11,12 +11,12 @@ it does not list, whole, as test_regression_parse.py does). Every 4b field is co
 exactly, value by value, against the legacy PdfPageDecoder (_require_page_decoder()): the
 char, word and line cells, the shapes and their bounds, images, widgets, hyperlinks, the
 timing keys, the geometry, shape_lines and connected_shape_bounds against the legacy queries,
-and text(PLAIN/LAYOUT) against PdfEditor.extract_text.
+and text(PLAIN/LAYOUT) against the pybind11 editor's extract_text (b17).
 
 Known difference (spec §7, scoping b11): Geometry.rotation is the /Rotate the decoder applied;
 the legacy PdfPageDimension.get_angle() is the residual after normalisation (0 for a /Rotate 90
 page). They are not meant to be equal: rotation and user_unit are compared with the editor's
-page (PdfEditorPage.rotation, .user_unit), which reads the page dictionary, and the pages
+page (the pybind11 editor's page_info), which reads the page dictionary, and the pages
 where the legacy angle differs from rotation are only counted.
 
 4c.3 (step4c-scoping.md §5): every regression PDF is also run with an eager render at scale 1
@@ -59,13 +59,16 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
 
-from docling_pdf import _native as dp
-from docling_pdf.pdf_editor import PdfEditor, PdfExtractionMode
+from docling_pdf import (
+    _native as dp,
+    pdf_parsers,  # type: ignore[attr-defined]
+)
 from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
     RenderConfig,
@@ -291,8 +294,16 @@ def _compare_page(
     )
 
 
-def _editor_text(editor: PdfEditor, n: int, mode: PdfExtractionMode) -> str:
-    return editor.extract_text(page_no=n, extraction_mode=mode)
+def _legacy_editor(path: str) -> Any:
+    """The pybind11 editor, the legacy side (b17): the public PdfEditor runs
+    on docling_pdf._native since 4f.6a."""
+    editor = pdf_parsers.pdf_editor("fatal")
+    assert editor.open_file(path, None, []), path
+    return editor
+
+
+def _editor_text(editor: Any, n: int, layout: bool) -> str:
+    return editor.extract_text(n - 1, -1, layout=layout)
 
 
 def test_native_matches_legacy_on_the_corpus() -> None:
@@ -339,7 +350,7 @@ def test_native_matches_legacy_on_the_corpus() -> None:
             sorted(n for n, r in new.items() if not r),
             sorted(n for n, r in old.items() if not r.success),
         )
-        editor = PdfEditor(source=path)
+        editor = _legacy_editor(path)
         for n in sorted(set(new) & set(old)):
             if not (new[n] and old[n].success):
                 continue
@@ -352,18 +363,16 @@ def test_native_matches_legacy_on_the_corpus() -> None:
                 page,
                 old[n]._require_page_decoder(),
                 old[n],
-                editor.get_page(page_no=n),
+                SimpleNamespace(**editor.page_info(n - 1, -1)),
             )
-            for mode, editor_mode in (
-                (dp.TextMode.plain, PdfExtractionMode.PLAIN),
-                (dp.TextMode.layout, PdfExtractionMode.LAYOUT),
-            ):
+            for mode in (dp.TextMode.plain, dp.TextMode.layout):
                 t.check(
                     where,
                     f"text.{mode.name}",
                     [page.text(mode)],
-                    [_editor_text(editor, n, editor_mode)],
+                    [_editor_text(editor, n, mode is dp.TextMode.layout)],
                 )
+        editor.close()
     native.close()
 
     print(
@@ -837,7 +846,7 @@ def test_native_document_info_matches_legacy_on_the_corpus() -> None:
         info = native.document_info(doc)
         native.unload(doc)
         t.counts["documents"] += 1
-        _compare_info(t, name, info, annots or {}, PdfEditor(source=path)._native)
+        _compare_info(t, name, info, annots or {}, _legacy_editor(path))
     native.close()
 
     print(

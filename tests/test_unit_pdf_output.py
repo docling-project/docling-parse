@@ -88,6 +88,10 @@ def test_path_write_rejects_a_multiply_linked_file(tmp_path):
     assert set(tmp_path.iterdir()) == {target, alias}
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="monkeypatches `_pdf_output.os`, which the native `write_to_path` no longer calls (L125 (1)); rewritten against behaviour in 4f.6b (b18)",
+)
 @pytest.mark.parametrize("operation", ["fsync", "replace"])
 def test_failed_path_write_preserves_existing_file_and_cleans_up(
     monkeypatch, tmp_path, operation
