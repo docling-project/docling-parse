@@ -18,9 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 1024
+#define MAX_ROWS 1280
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
+#define EXP_LEN 512 /* the expected field unsplit (4f.2: a get_fields entry) */
 #define MAX_PAGES 8
 #define MAX_RESULTS 32
 #define MAX_EDITS 4
@@ -43,7 +44,7 @@ typedef struct {
     int nexp;
     char exp[MAX_TOKENS][TOKEN_LEN];
     double expn[MAX_TOKENS];
-    char exp_raw[TOKEN_LEN]; /* the expected field unsplit, for text with spaces */
+    char exp_raw[EXP_LEN]; /* the expected field unsplit, for text with spaces */
     double tol;
     int nopts; /* decode options: the name=value args, taken out of args */
     char opts[MAX_TOKENS][TOKEN_LEN];
@@ -163,13 +164,18 @@ static int read_fixture(const char* path, int editor)
             fclose(f);
             return 0;
         }
+        if (strlen(fields[3]) >= EXP_LEN) { /* never cut silently: the row would check a prefix */
+            fprintf(stderr, "%s:%d: the expected field is longer than %d bytes\n", path, lineno, EXP_LEN - 1);
+            fclose(f);
+            return 0;
+        }
         r = &rows[nrows++];
         memset(r, 0, sizeof *r);
         r->line = lineno;
         r->editor = editor;
         copy_token(r->file, fields[0]);
         copy_token(r->verb, fields[1]);
-        copy_token(r->exp_raw, fields[3]);
+        snprintf(r->exp_raw, sizeof r->exp_raw, "%s", fields[3]);
         r->nargs = split(fields[2], r->args, r->argn);
         take_options(r);
         r->nexp = split(fields[3], r->exp, r->expn);
@@ -601,6 +607,95 @@ static const char* json_token(const char* token, char* buf, size_t size)
     return buf;
 }
 
+/* A decimal number without the C locale (the rows may run under a comma-decimal one): [-]digits[.digits]. */
+static double c_number(const char* t)
+{
+    double value = 0, scale = 1;
+    int negative = *t == '-';
+    t += negative;
+    for (; *t >= '0' && *t <= '9'; ++t) {
+        value = value * 10 + (*t - '0');
+    }
+    if (*t == '.') {
+        for (++t; *t >= '0' && *t <= '9'; ++t) {
+            value += (*t - '0') * (scale /= 10);
+        }
+    }
+    return negative ? -value : value;
+}
+
+/* A list token (4f.2): items separated by '/', "-" none given (*count 0, returns 0), "none" Python's None (returns
+   -1); else the item count. Numbers into nums, texts (in place, _ already a space) into items. */
+static int list_token(char* token, double* nums, const char** items, int max)
+{
+    int n = 0;
+    char* c;
+    if (token == NULL) {
+        return 0;
+    }
+    if (strcmp(token, "none") == 0) {
+        return -1;
+    }
+    for (c = token; n < max; ++n) {
+        char* end = strchr(c, '/');
+        if (end) {
+            *end = '\0';
+        }
+        if (nums) {
+            nums[n] = c_number(c);
+        }
+        if (items) {
+            items[n] = c;
+        }
+        if (!end) {
+            return n + 1;
+        }
+        c = end + 1;
+    }
+    return n;
+}
+
+/* A typed outline item from texts[first ...]: title page url left top zoom color bold italic open ("-": not
+   given, "none": None; color r/g/b). */
+static void outline_item(const char* const* texts, int first, int count, dpdf_outline_item_t* item, double* numbers)
+{
+    static const uint32_t bits[] = {DPDF_OUTLINE_TITLE, DPDF_OUTLINE_PAGE,   DPDF_OUTLINE_URL,  DPDF_OUTLINE_LEFT,
+                                    DPDF_OUTLINE_TOP,   DPDF_OUTLINE_ZOOM,   DPDF_OUTLINE_COLOR, DPDF_OUTLINE_BOLD,
+                                    DPDF_OUTLINE_ITALIC, DPDF_OUTLINE_OPEN};
+    const double** pointers[] = {&item->left_or_null, &item->top_or_null, &item->zoom_or_null};
+    int i;
+    memset(item, 0, sizeof *item);
+    for (i = 0; i < 10 && first + i < count; ++i) {
+        const char* t = texts[first + i];
+        int none = t && strcmp(t, "none") == 0;
+        if (t == NULL) {
+            continue;
+        }
+        item->fields |= bits[i];
+        if (none) {
+            continue;
+        }
+        if (i == 0) {
+            item->title = t;
+        } else if (i == 1) {
+            item->page_no = atoi(t);
+        } else if (i == 2) {
+            item->url_or_null = t;
+        } else if (i <= 5) {
+            numbers[i - 3] = c_number(t);
+            *pointers[i - 3] = &numbers[i - 3];
+        } else if (i == 6) {
+            char color[64];
+            snprintf(color, sizeof color, "%s", t);
+            list_token(color, numbers + 3, NULL, 3);
+            item->color_or_null = numbers + 3;
+        } else {
+            bool value = atoi(t) != 0;
+            *(i == 7 ? &item->bold : i == 8 ? &item->italic : &item->is_open) = value;
+        }
+    }
+}
+
 /* DPDF_ENCRYPT_* of an algorithm name (the engine's), 99 for another name. */
 static int32_t algorithm_of(const char* name)
 {
@@ -635,7 +730,16 @@ static int32_t algorithm_of(const char* name)
    4f.1: set_xmp_metadata x+HEX (the bytes) | set_xmp_metadata_text token (plain text, _ a space, t+HEX or x+HEX)
      | encrypt algorithm user owner permissions (password tokens, owner "-": none; permissions decimal
      DPDF_PERMIT_* bits, "-": all) | remove_encryption
-   4f.2: add_annotation p json | set_viewer_preferences json ("-": remove; json_token) */
+   4f.2: add_annotation p json | set_viewer_preferences json ("-": remove; json_token)
+   4f.2 (b), "-" not given (Python's default or _UNSET), "none" Python's None, lists '/'-separated:
+     add_outline_item title page url left top zoom color bold italic open parent (*result: the id; color r/g/b)
+     update_outline_item id title page url left top zoom color bold italic open
+     add_text_field p name l b r t value multiline font_size read_only required tooltip
+     add_checkbox p name l b r t checked read_only required tooltip
+     add_choice_field p name l b r t options value editable font_size read_only required tooltip
+     add_radio_group p name states rects selected read_only required tooltip (rects: 4 numbers per state)
+     add_signature_field p name l b r t required tooltip
+     update_form_field name new_name rect read_only required tooltip options */
 static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* result, dpdf_error_t** err)
 {
     const char* op = e->tok[0];
@@ -644,7 +748,7 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     dpdf_status s = DPDF_OK;
     dpdf_source_t* other = NULL;
     dpdf_page_view_t *view = NULL, *made = NULL;
-    const char* texts[MAX_TOKENS];
+    const char* texts[MAX_TOKENS] = {NULL};
     char bufs[MAX_TOKENS][EDIT_TOKEN_LEN];
     int i, n = 0;
     bool flag = false;
@@ -784,6 +888,57 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     } else if (strcmp(op, "set_viewer_preferences") == 0) {
         char json[EDIT_TOKEN_LEN];
         s = dpdf_editor_set_viewer_preferences(ed, texts[1] ? json_token(e->tok[1], json, sizeof json) : NULL, err);
+    } else if (strcmp(op, "add_outline_item") == 0 || strcmp(op, "update_outline_item") == 0) { /* 4f.2 (b) */
+        dpdf_outline_item_t item;
+        double numbers[6];
+        int add = op[0] == 'a';
+        outline_item(texts, add ? 1 : 2, e->n, &item, numbers);
+        s = add ? dpdf_editor_add_outline_item(ed, &item, texts[11] ? (int32_t)a[11] : 0, result, err)
+                : dpdf_editor_update_outline_item(ed, p, &item, err);
+    } else if (strcmp(op, "add_text_field") == 0) {
+        s = dpdf_editor_add_text_field(ed, p, texts[2], &a[3], texts[7], a[8] != 0, texts[9] ? a[9] : 12,
+                                       a[10] != 0, a[11] != 0, texts[12], err);
+    } else if (strcmp(op, "add_checkbox") == 0) {
+        s = dpdf_editor_add_checkbox(ed, p, texts[2], &a[3], a[7] != 0, a[8] != 0, a[9] != 0, texts[10], err);
+    } else if (strcmp(op, "add_choice_field") == 0) {
+        const char* options[MAX_TOKENS];
+        n = list_token(texts[7] ? bufs[7] : NULL, NULL, options, MAX_TOKENS);
+        s = dpdf_editor_add_choice_field(ed, p, texts[2], &a[3], options, (size_t)(n > 0 ? n : 0), texts[8],
+                                         a[9] != 0, texts[10] ? a[10] : 12, a[11] != 0, a[12] != 0, texts[13], err);
+    } else if (strcmp(op, "add_radio_group") == 0) {
+        const char* states[MAX_TOKENS];
+        double rects[4 * MAX_TOKENS];
+        n = list_token(texts[3] ? bufs[3] : NULL, NULL, states, MAX_TOKENS);
+        list_token(texts[4] ? bufs[4] : NULL, rects, NULL, 4 * MAX_TOKENS);
+        s = dpdf_editor_add_radio_group(ed, p, texts[2], states, rects, (size_t)(n > 0 ? n : 0), texts[5],
+                                        a[6] != 0, a[7] != 0, texts[8], err);
+    } else if (strcmp(op, "add_signature_field") == 0) {
+        s = dpdf_editor_add_signature_field(ed, p, texts[2], &a[3], a[7] != 0, texts[8], err);
+    } else if (strcmp(op, "update_form_field") == 0) {
+        dpdf_field_changes_t c;
+        const char* options[MAX_TOKENS];
+        memset(&c, 0, sizeof c);
+        if (texts[2]) {
+            c.fields |= DPDF_FIELD_NAME, c.new_name = texts[2];
+        }
+        if (texts[3]) {
+            c.fields |= DPDF_FIELD_RECT;
+            list_token(bufs[3], c.rect, NULL, 4);
+        }
+        if (texts[4]) {
+            c.fields |= DPDF_FIELD_READ_ONLY, c.read_only = a[4] != 0;
+        }
+        if (texts[5]) {
+            c.fields |= DPDF_FIELD_REQUIRED, c.required = a[5] != 0;
+        }
+        if (texts[6]) {
+            c.fields |= DPDF_FIELD_TOOLTIP, c.tooltip_or_null = strcmp(texts[6], "none") == 0 ? NULL : texts[6];
+        }
+        if (texts[7]) {
+            n = list_token(bufs[7], NULL, options, MAX_TOKENS);
+            c.fields |= DPDF_FIELD_OPTIONS, c.options = options, c.option_count = (size_t)(n > 0 ? n : 0);
+        }
+        s = dpdf_editor_update_form_field(ed, texts[1], &c, err);
     } else {
         s = DPDF_ERR_INTERNAL; /* an unknown op: no error object, the caller's ok() names it */
     }
@@ -2750,6 +2905,49 @@ static void default_level_case(void)
     ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
 }
 
+/* 4f.2 (b): what the C++ types cannot express, so no row: an outline item without DPDF_OUTLINE_TITLE, a NULL
+   item, unknown DPDF_OUTLINE_* and DPDF_FIELD_* bits; each INVALID_ARGUMENT with the document unchanged. */
+static void typed_spec_case(void)
+{
+    row_t r;
+    char path[2048];
+    dpdf_error_t* err = NULL;
+    dpdf_source_t* source = NULL;
+    dpdf_editor_t* editor = NULL;
+    dpdf_outline_item_t item;
+    dpdf_field_changes_t changes;
+    int32_t id = 0;
+    bool modified = true;
+    memset(&r, 0, sizeof r);
+    memset(&item, 0, sizeof item);
+    memset(&changes, 0, sizeof changes);
+    snprintf(r.verb, sizeof r.verb, "typed spec");
+    snprintf(r.exp[0], sizeof r.exp[0], "invalid_argument");
+    snprintf(path, sizeof path, "%s/editor.pdf", conformance_dir);
+    if (ok(&r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source") &&
+        ok(&r, dpdf_editor_open(source, false, false, true, &editor, &err), &err, "editor_open")) {
+        item.title = "X"; /* given, but DPDF_OUTLINE_TITLE is not set */
+        expect_status(&r, dpdf_editor_add_outline_item(editor, &item, 0, &id, &err), &err);
+        err = NULL;
+        expect_status(&r, dpdf_editor_add_outline_item(editor, NULL, 0, &id, &err), &err);
+        err = NULL;
+        item.fields = DPDF_OUTLINE_TITLE | 0x400u;
+        expect_status(&r, dpdf_editor_add_outline_item(editor, &item, 0, &id, &err), &err);
+        err = NULL;
+        item.fields = 0x400u;
+        expect_status(&r, dpdf_editor_update_outline_item(editor, 1, &item, &err), &err);
+        err = NULL;
+        changes.fields = DPDF_FIELD_REQUIRED | 0x40u;
+        expect_status(&r, dpdf_editor_update_form_field(editor, "agree", &changes, &err), &err);
+        err = NULL;
+        if (ok(&r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified") && modified) {
+            row_fail(&r, "a refused typed spec modified the document");
+        }
+    }
+    dpdf_editor_release(editor);
+    dpdf_source_release(source);
+}
+
 int main(int argc, char** argv)
 {
     char fixture[2048];
@@ -2803,6 +3001,7 @@ int main(int argc, char** argv)
     for (i = 0; i < nrows; ++i) {
         run_row(&rows[i]);
     }
+    typed_spec_case();
 
     if (saved_locale[0] != '\0' && strcmp(setlocale(LC_ALL, NULL), saved_locale) != 0) {
         fprintf(stderr, "FAIL: the locale changed to %s\n", setlocale(LC_ALL, NULL));

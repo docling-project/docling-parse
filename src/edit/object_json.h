@@ -46,9 +46,13 @@ namespace pdflib
     static QPDFObjectHandle item_destination(QPDFObjectHandle item,
                                              QPDFOutlineDocumentHelper& resolver);
 
-    // The page a destination array [page /Kind ...] points at, or -1.
+    // The page a destination array [page /Kind ...] points at, or -1. `indices` maps every page of the
+    // document (page_indices), so a bare integer there is a 0-based index into it (L114: one rule with the
+    // parser's DocumentInfo; ISO 32000 defines the integer form for remote destinations, viewers read it so
+    // locally too). integer_index false: an integer is no page (import's partial map of copied pages).
     static int destination_page(QPDFObjectHandle destination,
-                                const std::map<QPDFObjGen, int>& indices);
+                                const std::map<QPDFObjGen, int>& indices,
+                                bool integer_index = true);
 
     // {"page": index or null, "kind": "/XYZ", "arguments": [...]}, or null
     // when `destination` is not a destination array.
@@ -155,7 +159,8 @@ namespace pdflib
   }
 
   inline int pdf_object_json::destination_page(QPDFObjectHandle destination,
-                                               const std::map<QPDFObjGen, int>& indices)
+                                               const std::map<QPDFObjGen, int>& indices,
+                                               bool integer_index)
   {
     if(not destination.isArray() or destination.getArrayNItems() == 0)
       {
@@ -163,6 +168,12 @@ namespace pdflib
       }
 
     QPDFObjectHandle page = destination.getArrayItem(0);
+    if(page.isInteger())
+      {
+        const long long index = page.getIntValue();
+        return integer_index and index >= 0 and index < static_cast<long long>(indices.size())
+               ? static_cast<int>(index) : -1;
+      }
     if(not page.isIndirect())
       {
         return -1;

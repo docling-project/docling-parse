@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, not_a_pdf.bin).
+encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
+not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -297,7 +298,7 @@ def docinfo_damaged_pdf() -> bytes:
 def editor_pdf() -> bytes:
     """4e.2b: two pages (E1, E2, 200 x 200) with an AcroForm: a text field "name" whose two widgets are on
     pages 1 and 2, a checkbox "agree" (field and widget in one) on page 1; on page 2 a link to page 1 and a
-    link whose destination page is an integer (b15: no "page" in the editor's annotations, B42)."""
+    link whose destination page is an integer (L114: the 0-based page index, page 1)."""
     page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 3 0 R >> >>"
     widget = "<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [20 100 120 120]"
     return build_pdf(
@@ -325,6 +326,36 @@ def editor_pdf() -> bytes:
     )
 
 
+def destinations_pdf() -> bytes:
+    """4f.2 (L114): three pages (D1, D2, D3) whose destinations name the page by a bare integer, the 0-based
+    page index: an /OpenAction [2 /Fit]; outline items [1 /XYZ null 700 null], a GoTo [2 /FitH 100] and
+    [-1 /Fit]; a named destination "n0" [0 /FitH 600] in the /Names /Dests tree and "past" [3 /Fit] in the
+    catalog's /Dests; on page 1 links to [1 /Fit], a GoTo [2 /FitH 100] and [3 /Fit] (past the last page)."""
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 3 0 R >> >>"
+    link = "<< /Type /Annot /Subtype /Link /Rect [20 20 80 40]"
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 10 0 R /OpenAction [2 /Fit]"
+            " /Names << /Dests << /Names [(n0) [0 /FitH 600]] >> >> /Dests << /past [3 /Fit] >> >>",
+            "<< /Type /Pages /Kids [4 0 R 5 0 R 6 0 R] /Count 3 >>",
+            FONT,
+            page + " /Contents 7 0 R /Annots [14 0 R 15 0 R 16 0 R] >>",
+            page + " /Contents 8 0 R >>",
+            page + " /Contents 9 0 R >>",
+            content_stream("BT /F1 12 Tf 20 170 Td (D1) Tj ET"),
+            content_stream("BT /F1 12 Tf 20 170 Td (D2) Tj ET"),
+            content_stream("BT /F1 12 Tf 20 170 Td (D3) Tj ET"),
+            "<< /Type /Outlines /First 11 0 R /Last 13 0 R /Count 3 >>",
+            "<< /Title (Index) /Parent 10 0 R /Next 12 0 R /Dest [1 /XYZ null 700 null] >>",
+            "<< /Title (Action) /Parent 10 0 R /Prev 11 0 R /Next 13 0 R /A << /S /GoTo /D [2 /FitH 100] >> >>",
+            "<< /Title (Negative) /Parent 10 0 R /Prev 12 0 R /Dest [-1 /Fit] >>",
+            link + " /Dest [1 /Fit] >>",
+            link + " /A << /S /GoTo /D [2 /FitH 100] >> >>",
+            link + " /Dest [3 /Fit] >>",
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -335,4 +366,5 @@ if __name__ == "__main__":
     (HERE / "docinfo.pdf").write_bytes(docinfo_pdf())
     (HERE / "docinfo_damaged.pdf").write_bytes(docinfo_damaged_pdf())
     (HERE / "editor.pdf").write_bytes(editor_pdf())
+    (HERE / "destinations.pdf").write_bytes(destinations_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

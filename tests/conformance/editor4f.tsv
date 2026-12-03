@@ -166,3 +166,103 @@ docinfo.pdf	edit	set_viewer_preferences -	ok 1	-
 docinfo.pdf	edit	set_viewer_preferences {"/A"~1e400}	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	set_viewer_preferences {"/A"~NaN}	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	read_only=1 set_viewer_preferences -	invalid_edit 0 unchanged	-
+# 4f.2 (b) L114: one destination rule. A bare integer in a destination's page slot is a 0-based page index, in
+# the editor's reads as in the parser's DocumentInfo (b5); past the last page or negative, no page.
+# destinations.pdf: three pages; open action [2 /Fit]; outline Index [1 /XYZ null 700 null], Action GoTo
+# [2 /FitH 100], Negative [-1 /Fit]; names n0 [0 /FitH 600] (tree), past [3 /Fit] (/Dests); page 1 links
+# [1 /Fit], GoTo [2 /FitH 100], [3 /Fit]. Pages here are 1-based.
+destinations.pdf	rows	doc outline	3	-
+destinations.pdf	i32	doc outline 0 page	2	-
+destinations.pdf	i32	doc outline 1 page	3	-
+destinations.pdf	u8	doc outline 2 has_page	0	-
+destinations.pdf	rows	doc named_destinations	2	-
+destinations.pdf	i32	doc named_destinations 0 page	1	-
+destinations.pdf	u8	doc named_destinations 1 has_page	0	-
+destinations.pdf	i32	doc open_destination 0 page	3	-
+destinations.pdf	view	1 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","page":2}	-
+destinations.pdf	view	1 annotations	"/A":{"/S":"/GoTo"},"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","page":3}	-
+destinations.pdf	view	1 annotations	"/Subtype":"/Link","/Type":"/Annot"}]	-
+destinations.pdf	view	do=add_link:1:10:10:50:50:3 1 annotations	"page":3}]	-
+# 4f.2 (b) typed outline items (L111): add_outline_item title page url left top zoom color bold italic open parent
+# and update_outline_item id ... ("-" not given: Python's default or _UNSET; "none" Python's None; color r/g/b).
+# The values agree with today's PdfEditor.add_outline_item/update_outline_item on the same files (ids, the item
+# dictionaries get_object gives, outline). docinfo.pdf ids: 10 Rotated, 11 Fit child, 12 Link, 13 Closed.
+slice.pdf	edit	add_outline_item Intro 2	ok 1 8	-
+slice.pdf	raw	do=add_outline_item:Intro:2 get_object 8 1	{"/Dest":"[...]","/Parent":"<<...>>","/Title":"Intro"}	-
+slice.pdf	i32	do=add_outline_item:Intro:2 doc outline 0 page	2	-
+slice.pdf	i32	do=add_outline_item:Intro:2 doc outline 0 kind	2	-
+slice.pdf	raw	do=add_outline_item:At:1:-:10:700 get_object 8 2	"/Dest":["<<...>>","/XYZ",10.0,700.0,null]	-
+slice.pdf	raw	do=add_outline_item:Web:-:www.example.com:-:-:-:1/0/0.5:1:1:0 get_object 8 2	"/A":{"/S":"/URI","/Type":"/Action","/URI":"www.example.com"},"/C":[1.0,0.0,0.5],"/F":3,"/Parent"	-
+slice.pdf	text	do=add_outline_item:Web:-:www.example.com doc outline 0 url	www.example.com	-
+slice.pdf	raw	do=add_outline_item:Head get_object 8 1	{"/Parent":"<<...>>","/Title":"Head"}	-
+slice.pdf	u8	do=add_outline_item:Head doc outline 0 has_page	0	-
+slice.pdf	u8	do=add_outline_item:A:1:-:-:-:-:-:-:-:0 do=add_outline_item:B:2:-:-:-:-:-:-:-:-:8 doc outline 0 open	0	-
+slice.pdf	i32	do=add_outline_item:A:1:-:-:-:-:-:-:-:0 do=add_outline_item:B:2:-:-:-:-:-:-:-:-:8 doc outline 1 level	1	-
+slice.pdf	i32	do=add_outline_item:A:1 do=add_outline_item:B:2:-:-:-:-:-:-:-:-:8 doc outline 1 page	2	-
+slice.pdf	edit	do=add_outline_item:A:1 add_outline_item B 2 - - - - - - - - 8	ok 1 10	-
+# refused before any change: a page and a URL; a position without a page (also beside a URL); a color outside
+# 0..1; page out of range; an unknown parent (the engine's PdfEditError); read_only. No title and unknown
+# DPDF_OUTLINE_*/DPDF_FIELD_* bits, which the C++ types cannot express: c_consumer.c typed_spec_case
+slice.pdf	edit	add_outline_item X 1 www.example.com	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_outline_item X - - 1	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_outline_item X - www.example.com 1	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_outline_item X 1 - - - - 1.5/0/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_outline_item X 3	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_outline_item X 1 - - - - - - - - 999	invalid_edit 0 unchanged	-
+slice.pdf	edit	read_only=1 add_outline_item X 1	invalid_edit 0 unchanged	-
+# update: only what is given changes; a page or url replaces the target, None for it removes the target
+docinfo.pdf	text	do=update_outline_item:10:New doc outline 0 title	New	-
+docinfo.pdf	i32	do=update_outline_item:10:New doc outline 0 page	2	-
+docinfo.pdf	raw	do=update_outline_item:11:-:2:-:5:none:2 get_object 11 2	"/Dest":["<<...>>","/XYZ",5.0,null,2.0]	-
+docinfo.pdf	raw	do=update_outline_item:10:-:-:-:-:-:-:none:1:0 get_object 10 1	{"/Count":1,"/Dest":"[...]","/F":2,"/First"	-
+docinfo.pdf	i32	do=update_outline_item:12:-:1 doc outline 2 page	1	-
+docinfo.pdf	text	do=update_outline_item:12:-:1 doc outline 2 url	-	-
+docinfo.pdf	text	do=update_outline_item:10:-:-:www.example.org doc outline 0 url	www.example.org	-
+docinfo.pdf	u8	do=update_outline_item:10:-:-:www.example.org doc outline 0 has_page	0	-
+docinfo.pdf	u8	do=update_outline_item:10:-:none doc outline 0 has_page	0	-
+docinfo.pdf	text	do=update_outline_item:12:-:-:none doc outline 2 url	-	-
+docinfo.pdf	u8	do=update_outline_item:13:-:-:-:-:-:-:-:-:-:1 doc outline 3 open	1	-
+docinfo.pdf	edit	update_outline_item 10	ok 1	-
+docinfo.pdf	edit	update_outline_item 10 - - - 5	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	update_outline_item 10 - - - none	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	update_outline_item 10 - 1 www.example.org	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	update_outline_item 10 - none - 3	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	update_outline_item 10 - - - - - - 0/0/2	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	update_outline_item 999 X	invalid_edit 0 unchanged	-
+docinfo.pdf	edit	read_only=1 update_outline_item 10 X	invalid_edit 0 unchanged	-
+# 4f.2 (b) typed form fields (L111): add_text_field p name l b r t value multiline font_size read_only required
+# tooltip, add_checkbox p name l b r t checked ..., add_choice_field p name l b r t options value editable
+# font_size ..., add_radio_group p name states rects selected ..., add_signature_field p name l b r t required
+# tooltip, update_form_field name new_name rect read_only required tooltip options. Each field read back
+# is the get_fields entry today's PdfEditor gives after the same call (pages 1-based).
+editor.pdf	read	do=add_text_field:1:email:20:140:120:160:hi:1:9:1:1:tip get_fields	"email":{"alternate_name":"tip","choices":[],"default_value":"","flags":4099,"kind":"text","name":"email","pages":[1],"partial_name":"email","read_only":true,"rects":[[20.0,140.0,120.0,160.0]],"states":[],"type":"/Tx","value":"hi"}	-
+editor.pdf	read	do=add_text_field:1:plain:20:140:120:160 get_fields	"plain":{"alternate_name":"plain","choices":[],"default_value":"","flags":0,"kind":"text","name":"plain","pages":[1],"partial_name":"plain","read_only":false,"rects":[[20.0,140.0,120.0,160.0]],"states":[],"type":"/Tx","value":""}	-
+editor.pdf	read	do=add_checkbox:1:cb:20:140:40:160:1 get_fields	"cb":{"alternate_name":"cb","choices":[],"default_value":"","flags":0,"kind":"checkbox","name":"cb","pages":[1],"partial_name":"cb","read_only":false,"rects":[[20.0,140.0,40.0,160.0]],"states":["/Yes"],"type":"/Btn","value":"/Yes"}	-
+editor.pdf	read	do=add_choice_field:1:ch:20:140:120:160:x/y:y get_fields	"ch":{"alternate_name":"ch","choices":["x","y"],"default_value":"","flags":131072,"kind":"choice","name":"ch","pages":[1],"partial_name":"ch","read_only":false,"rects":[[20.0,140.0,120.0,160.0]],"states":[],"type":"/Ch","value":"y"}	-
+editor.pdf	read	do=add_choice_field:1:ch:20:140:120:160:x/y:z:1 get_fields	"ch":{"alternate_name":"ch","choices":["x","y"],"default_value":"","flags":393216,"kind":"choice","name":"ch","pages":[1],"partial_name":"ch","read_only":false,"rects":[[20.0,140.0,120.0,160.0]],"states":[],"type":"/Ch","value":"z"}	-
+editor.pdf	read	do=add_radio_group:1:pick:a/b:10/10/20/20/30/10/40/20:b get_fields	"pick":{"alternate_name":"pick","choices":[],"default_value":"","flags":49152,"kind":"radio","name":"pick","pages":[1],"partial_name":"pick","read_only":false,"rects":[[10.0,10.0,20.0,20.0],[30.0,10.0,40.0,20.0]],"states":["/a","/b"],"type":"/Btn","value":"/b"}	-
+editor.pdf	read	do=add_signature_field:1:sig:20:140:120:160:1 get_fields	"sig":{"alternate_name":"sig","choices":[],"default_value":"","flags":2,"kind":"signature","name":"sig","pages":[1],"partial_name":"sig","read_only":false,"rects":[[20.0,140.0,120.0,160.0]],"states":[],"type":"/Sig","value":""}	-
+editor.pdf	read	do=update_form_field:agree:ok:1/2/3/4:1:1:t get_fields	"ok":{"alternate_name":"t","choices":[],"default_value":"","flags":3,"kind":"checkbox","name":"ok","pages":[1],"partial_name":"ok","read_only":true,"rects":[[1.0,2.0,3.0,4.0]],"states":["/Yes"],"type":"/Btn","value":"/Off"}	-
+editor.pdf	read	do=update_form_field:agree:-:-:-:-:t do=update_form_field:agree:-:-:-:-:none get_fields	"agree":{"alternate_name":"agree",	-
+editor.pdf	read	do=add_choice_field:1:ch:20:140:120:160:x/y do=update_form_field:ch:-:-:-:-:-:p/q/r get_fields	"ch":{"alternate_name":"ch","choices":["p","q","r"],"default_value":"","flags":131072	-
+editor.pdf	edit	add_text_field 1 plain 20 140 120 160	ok 1	-
+editor.pdf	edit	update_form_field agree	ok 1	-
+# refused, nothing changed: INVALID_ARGUMENT before the form (page out of range, repeated radio states);
+# INVALID_EDIT from the form, as today's PdfEditError: a value outside the options, a used name, a period, an
+# unknown radio state, no buttons, font size 0, a new rect for two widgets,
+# options on a text field, an unknown field, a rename to a used name; read_only. A refused add leaves is_modified
+# 1 (B43: the page edit takes its copy first), as in Python
+editor.pdf	edit	add_text_field 3 x 20 140 120 160	invalid_argument 0 unchanged	-
+editor.pdf	edit	add_radio_group 1 pick a/a 10/10/20/20/30/10/40/20	invalid_argument 0 unchanged	-
+editor.pdf	edit	add_choice_field 1 ch 20 140 120 160 x/y z	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_text_field 1 agree 20 140 120 160	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_text_field 1 a.b 20 140 120 160	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_radio_group 1 pick a 10/10/20/20 z	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_radio_group 1 pick - -	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_text_field 1 x 20 140 120 160 - 0 0	invalid_edit 1 unchanged	-
+editor.pdf	edit	add_checkbox 1 cb 20 140 40 160	ok 1	-
+editor.pdf	edit	update_form_field name - 1/2/3/4	invalid_edit 0 unchanged	-
+editor.pdf	edit	update_form_field name - - - - - a	invalid_edit 0 unchanged	-
+editor.pdf	edit	update_form_field nosuch - - - 1	invalid_edit 0 unchanged	-
+editor.pdf	edit	update_form_field agree name	invalid_edit 0 unchanged	-
+editor.pdf	edit	read_only=1 add_signature_field 1 sig 20 140 120 160	invalid_edit 0 unchanged	-

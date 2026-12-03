@@ -729,7 +729,7 @@ namespace pdflib
                                                int depth)
   {
     auto target = pdf_object_json::item_destination(item.getObjectHandle(), resolver);
-    if(pdf_object_json::destination_page(target, page_map) >= 0)
+    if(pdf_object_json::destination_page(target, page_map, false) >= 0) // page_map holds the copied pages only
       {
         return true;
       }
@@ -771,7 +771,7 @@ namespace pdflib
         copy.replaceKey("/Title", QPDFObjectHandle::newUnicodeString(item.getTitle()));
 
         auto target = pdf_object_json::item_destination(original, resolver);
-        int page = pdf_object_json::destination_page(target, page_map);
+        int page = pdf_object_json::destination_page(target, page_map, false);
         if(page >= 0)
           {
             auto remapped = QPDFObjectHandle::newArray();

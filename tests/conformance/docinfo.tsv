@@ -15,7 +15,7 @@
 # destinations ("index" [1 /Fit] in the tree, "wrapped" << /D [page 2 /FitH 400] >> in /Dests), the
 # attachment notes.txt (11 bytes, text/plain) and the script "init". encrypted.pdf (RC4-128): R 3, V 2.
 # The expected values agree with the legacy editor reads on the same files (pdf_editor binding), with its
-# 0-based pages + 1; it gives no page for "index" (B42; b5 here).
+# 0-based pages + 1; before 4f.2 it gave no page for "index" (B42; b5 here, and in the editor since L114).
 # scalars: absent is not empty; the XMP is the raw packet (legacy meta_xml drops its line breaks)
 docinfo.pdf	info	language	en-US	-
 docinfo.pdf	info	xmp	342 3c3f7870	-

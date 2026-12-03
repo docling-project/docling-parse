@@ -649,6 +649,42 @@ DPDF_API dpdf_status dpdf_editor_remove_outline_item(dpdf_editor_t* editor, int3
 DPDF_API dpdf_status dpdf_editor_move_outline_item(dpdf_editor_t* editor, int32_t item_id, int32_t parent,
                                                    int32_t index, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_clear_outline(dpdf_editor_t* editor, dpdf_error_t** err);
+/* Typed outline items (4f.2, L111), today's Python add_outline_item and update_outline_item. `fields` is the set
+ * of DPDF_OUTLINE_* members given (another bit: INVALID_ARGUMENT); a NULL pointer or page_no 0 given is Python's
+ * None. add: a member not given takes Python's default (no page, url, position or color; not bold or italic;
+ * open), the title is required; *item_id is the new item's id, the last child of parent (0: the top level).
+ * update: only the members given change; a page or url given replaces the target (both None: no target), and
+ * left/top/zoom need it. The item opens page_no (1-based), fitted, or at left/top/zoom (a NULL one keeps the
+ * viewer's), or url; not both (INVALID_ARGUMENT), and a position needs a page (INVALID_ARGUMENT). color: r, g, b
+ * in 0 ... 1 (else INVALID_ARGUMENT); None is the viewer's default. is_open false shows its children folded. */
+#define DPDF_OUTLINE_TITLE 0x001u
+#define DPDF_OUTLINE_PAGE 0x002u
+#define DPDF_OUTLINE_URL 0x004u
+#define DPDF_OUTLINE_LEFT 0x008u
+#define DPDF_OUTLINE_TOP 0x010u
+#define DPDF_OUTLINE_ZOOM 0x020u
+#define DPDF_OUTLINE_COLOR 0x040u
+#define DPDF_OUTLINE_BOLD 0x080u
+#define DPDF_OUTLINE_ITALIC 0x100u
+#define DPDF_OUTLINE_OPEN 0x200u
+typedef struct dpdf_outline_item_t
+{
+  uint32_t fields;           /* DPDF_OUTLINE_* bits */
+  const char* title;         /* UTF-8 */
+  int32_t page_no;           /* 1-based; 0: None */
+  const char* url_or_null;
+  const double* left_or_null;
+  const double* top_or_null;
+  const double* zoom_or_null;
+  const double* color_or_null; /* 3 values */
+  bool bold;
+  bool italic;
+  bool is_open;
+} dpdf_outline_item_t;
+DPDF_API dpdf_status dpdf_editor_add_outline_item(dpdf_editor_t* editor, const dpdf_outline_item_t* item,
+                                                  int32_t parent, int32_t* item_id, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_update_outline_item(dpdf_editor_t* editor, int32_t item_id,
+                                                     const dpdf_outline_item_t* changes, dpdf_error_t** err);
 
 /* Forms: values[i] for field names[i] (fully qualified, or an unambiguous partial name); a checkbox takes
  * "true", "false" or a state, a radio group a state or "/Off". flatten: the widgets become page content.
@@ -660,6 +696,54 @@ DPDF_API dpdf_status dpdf_editor_set_need_appearances_writer(dpdf_editor_t* edit
 /* Paints every visible annotation, form widgets included, into its page and removes it. */
 DPDF_API dpdf_status dpdf_editor_flatten_annotations(dpdf_editor_t* editor, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_remove_form_field(dpdf_editor_t* editor, const char* name, dpdf_error_t** err);
+/* New form fields (4f.2, L111), today's Python add_* methods; Python's defaults are font_size 12, read_only,
+ * required, multiline, editable and checked false. name: new in the form, no period; rect: left, bottom, right,
+ * top on page page_no. A text field and a choice field show value_or_null (NULL: none) in Helvetica at
+ * font_size; a choice field lists options[0 ... count - 1], and its value must be one of them unless editable; a
+ * checkbox's on state is "/Yes". A radio group has one button per state, states[i] over rects[4i ... 4i + 3]
+ * (states distinct: else INVALID_ARGUMENT), selected_or_null (NULL: none) on. A signature field is empty and not
+ * read-only. What the form refuses (a used name, an unknown value) is INVALID_EDIT. */
+DPDF_API dpdf_status dpdf_editor_add_text_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                const double rect[4], const char* value_or_null, bool multiline,
+                                                double font_size, bool read_only, bool required,
+                                                const char* tooltip_or_null, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_checkbox(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                              const double rect[4], bool checked, bool read_only, bool required,
+                                              const char* tooltip_or_null, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_choice_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                  const double rect[4], const char* const* options, size_t count,
+                                                  const char* value_or_null, bool editable, double font_size,
+                                                  bool read_only, bool required, const char* tooltip_or_null,
+                                                  dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_radio_group(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                 const char* const* states, const double* rects, size_t count,
+                                                 const char* selected_or_null, bool read_only, bool required,
+                                                 const char* tooltip_or_null, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_add_signature_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                     const double rect[4], bool required,
+                                                     const char* tooltip_or_null, dpdf_error_t** err);
+/* Changes the members of form field `name` given in `fields` (DPDF_FIELD_* bits; another: INVALID_ARGUMENT), as
+ * today's Python update_form_field: new_name renames its last name part; rect moves or resizes a field with one
+ * widget; tooltip_or_null NULL removes the tooltip; options[0 ... option_count - 1] replace a choice field's. */
+#define DPDF_FIELD_NAME 0x01u
+#define DPDF_FIELD_RECT 0x02u
+#define DPDF_FIELD_READ_ONLY 0x04u
+#define DPDF_FIELD_REQUIRED 0x08u
+#define DPDF_FIELD_TOOLTIP 0x10u
+#define DPDF_FIELD_OPTIONS 0x20u
+typedef struct dpdf_field_changes_t
+{
+  uint32_t fields; /* DPDF_FIELD_* bits */
+  const char* new_name;
+  double rect[4];
+  bool read_only;
+  bool required;
+  const char* tooltip_or_null;
+  const char* const* options;
+  size_t option_count;
+} dpdf_field_changes_t;
+DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const char* name,
+                                                   const dpdf_field_changes_t* changes, dpdf_error_t** err);
 
 /* JSON dictionaries (4f.2, L111; docs/api/schemas/pdf-dictionary.v1.schema.json): a JSON object (UTF-8,
  * NUL-terminated) keyed by PDF name ("/Subtype" or "Subtype"), written as PDF syntax as today's Python writes a

@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -3455,7 +3456,7 @@ DPDF_API dpdf_status dpdf_page_view_annotations(const dpdf_page_view_t* view, ch
     require_out(json, "json");
     *json = nullptr;
     auto items = editor_call([&] { return v.editor->engine.page_annotations(v.index, v.generation); }, true);
-    one_based_pages(items, "page"); // b15: a link with an integer page keeps no page (B42)
+    one_based_pages(items, "page"); // an integer destination page is the 0-based index (L114)
     *json = json_text(items);
     return DPDF_OK;
   });
@@ -3515,6 +3516,248 @@ DPDF_API dpdf_status dpdf_editor_add_annotation(dpdf_editor_t* editor, int32_t p
         one_based_pages(items, "page");
         *created_or_null = json_text(items[0]);
       }
+    return DPDF_OK;
+  });
+}
+
+} // extern "C"
+
+// ---- editor: typed outline items and form fields (4f.2 (b); L111) ----
+
+namespace
+{
+  void known_fields(uint32_t fields, uint32_t all, const char* what)
+  {
+    if((fields & ~all) != 0) { fail(DPDF_ERR_INVALID_ARGUMENT, std::string("unknown ") + what + " bits"); }
+  }
+
+  nlohmann::json number_or_null(const double* value)
+  {
+    return value == nullptr ? nlohmann::json(nullptr) : nlohmann::json(*value);
+  }
+
+  // _color: three numbers in 0..1, or None
+  nlohmann::json outline_color(const double* color)
+  {
+    if(color == nullptr) { return nullptr; }
+    if(not std::all_of(color, color + 3, [](double c) { return 0 <= c and c <= 1; }))
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "a color is three numbers between 0 and 1");
+      }
+    return {color[0], color[1], color[2]};
+  }
+
+  // _outline_target: a page or a URL becomes the target; one given as None removes it. `given` holds the
+  // DPDF_OUTLINE_* members passed (Python's arguments that are not _UNSET).
+  nlohmann::json outline_target(uint32_t given, const dpdf_outline_item_t& item, int page)
+  {
+    const bool has_page = (given & DPDF_OUTLINE_PAGE) and item.page_no != 0;
+    const bool has_url = (given & DPDF_OUTLINE_URL) and item.url_or_null != nullptr;
+    const bool positioned = ((given & DPDF_OUTLINE_LEFT) and item.left_or_null)
+                            or ((given & DPDF_OUTLINE_TOP) and item.top_or_null)
+                            or ((given & DPDF_OUTLINE_ZOOM) and item.zoom_or_null);
+    if(has_url and has_page) { fail(DPDF_ERR_INVALID_ARGUMENT, "a bookmark opens a page or a URL, not both"); }
+    if(positioned and not has_page) { fail(DPDF_ERR_INVALID_ARGUMENT, "left, top and zoom need a page_number"); }
+    nlohmann::json target = nlohmann::json::object();
+    if(has_url) { target["url"] = item.url_or_null; }
+    else if(has_page)
+      {
+        target["page"] = page;
+        if(positioned)
+          {
+            target["left"] = number_or_null(given & DPDF_OUTLINE_LEFT ? item.left_or_null : nullptr);
+            target["top"] = number_or_null(given & DPDF_OUTLINE_TOP ? item.top_or_null : nullptr);
+            target["zoom"] = number_or_null(given & DPDF_OUTLINE_ZOOM ? item.zoom_or_null : nullptr);
+          }
+      }
+    else if(given & (DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL)) { target["page"] = nullptr; }
+    return target;
+  }
+
+  constexpr uint32_t all_outline_fields = 0x3FFu;
+  constexpr uint32_t all_field_changes = 0x3Fu;
+
+  nlohmann::json field_rect(const double* rect)
+  {
+    require(rect, "rect");
+    return {rect[0], rect[1], rect[2], rect[3]};
+  }
+
+  nlohmann::json text_list(const char* const* texts, size_t count, const char* what)
+  {
+    if(count > 0 and texts == nullptr) { fail(DPDF_ERR_INVALID_ARGUMENT, std::string(what) + " is NULL"); }
+    nlohmann::json list = nlohmann::json::array();
+    for(size_t i = 0; i < count; ++i) { list.push_back(text_arg(texts[i], what)); }
+    return list;
+  }
+
+  // _add_field: the common entries, then the engine on the page
+  dpdf_status add_field(dpdf_editor_t* editor, int32_t page_no, const char* name, nlohmann::json spec,
+                        bool read_only, bool required, const char* tooltip_or_null, dpdf_error_t** err,
+                        const std::function<void(nlohmann::json&)>& complete)
+  {
+    return guarded(err, [&]() {
+      auto& ed = editable(editor);
+      const int page = page_index(ed, page_no);
+      spec["name"] = text_arg(name, "name");
+      complete(spec);
+      spec["read_only"] = read_only;
+      spec["required"] = required;
+      if(tooltip_or_null != nullptr) { spec["tooltip"] = tooltip_or_null; }
+      editor_call([&] { ed.engine.add_form_field(page, any_generation, spec); });
+      return DPDF_OK;
+    });
+  }
+}
+
+extern "C" {
+
+DPDF_API dpdf_status dpdf_editor_add_outline_item(dpdf_editor_t* editor, const dpdf_outline_item_t* item,
+                                                  int32_t parent, int32_t* item_id, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = editable(editor);
+    const auto& it = require(item, "item");
+    require_out(item_id, "item_id");
+    known_fields(it.fields, all_outline_fields, "DPDF_OUTLINE_*");
+    const uint32_t given = it.fields | DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL; // Python's add passes both (None)
+    if(not (it.fields & DPDF_OUTLINE_TITLE)) { fail(DPDF_ERR_INVALID_ARGUMENT, "title is required"); }
+    nlohmann::json spec = {{"title", text_arg(it.title, "title")}, {"parent", parent}};
+    const bool has_page = (it.fields & DPDF_OUTLINE_PAGE) and it.page_no != 0;
+    const int page = has_page ? page_index(ed, it.page_no) : -1;
+    dpdf_outline_item_t defaults = it; // members not given: Python's defaults (None)
+    if(not (it.fields & DPDF_OUTLINE_PAGE)) { defaults.page_no = 0; }
+    if(not (it.fields & DPDF_OUTLINE_URL)) { defaults.url_or_null = nullptr; }
+    spec.update(outline_target(given, defaults, page));
+    if((it.fields & DPDF_OUTLINE_COLOR) and it.color_or_null != nullptr) { spec["color"] = outline_color(it.color_or_null); }
+    if((it.fields & DPDF_OUTLINE_BOLD) and it.bold) { spec["bold"] = true; }
+    if((it.fields & DPDF_OUTLINE_ITALIC) and it.italic) { spec["italic"] = true; }
+    if((it.fields & DPDF_OUTLINE_OPEN) and not it.is_open) { spec["open"] = false; }
+    *item_id = editor_call([&] { return ed.engine.add_outline_entry(spec, any_generation); });
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_update_outline_item(dpdf_editor_t* editor, int32_t item_id,
+                                                     const dpdf_outline_item_t* changes, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = editable(editor);
+    const auto& it = require(changes, "changes");
+    const uint32_t given = it.fields;
+    known_fields(given, all_outline_fields, "DPDF_OUTLINE_*");
+    nlohmann::json spec = nlohmann::json::object();
+    if(given & DPDF_OUTLINE_TITLE) { spec["title"] = text_arg(it.title, "title"); }
+    const bool has_page = (given & DPDF_OUTLINE_PAGE) and it.page_no != 0;
+    const int page = has_page ? page_index(ed, it.page_no) : -1;
+    if(given & (DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL)) { spec.update(outline_target(given, it, page)); }
+    else if(given & (DPDF_OUTLINE_LEFT | DPDF_OUTLINE_TOP | DPDF_OUTLINE_ZOOM))
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "left, top and zoom need a page_number");
+      }
+    if(given & DPDF_OUTLINE_COLOR) { spec["color"] = outline_color(it.color_or_null); }
+    if(given & DPDF_OUTLINE_BOLD) { spec["bold"] = it.bold; }
+    if(given & DPDF_OUTLINE_ITALIC) { spec["italic"] = it.italic; }
+    if(given & DPDF_OUTLINE_OPEN) { spec["open"] = it.is_open; }
+    editor_call([&] { ed.engine.update_outline_item(item_id, spec); });
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_text_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                const double rect[4], const char* value_or_null, bool multiline,
+                                                double font_size, bool read_only, bool required,
+                                                const char* tooltip_or_null, dpdf_error_t** err)
+{
+  return add_field(editor, page_no, name, {{"kind", "text"}}, read_only, required, tooltip_or_null, err,
+                   [&](nlohmann::json& spec) {
+                     spec["rect"] = field_rect(rect);
+                     spec["multiline"] = multiline;
+                     spec["font_size"] = font_size;
+                     if(value_or_null != nullptr) { spec["value"] = value_or_null; }
+                   });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_checkbox(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                              const double rect[4], bool checked, bool read_only, bool required,
+                                              const char* tooltip_or_null, dpdf_error_t** err)
+{
+  return add_field(editor, page_no, name, {{"kind", "checkbox"}}, read_only, required, tooltip_or_null, err,
+                   [&](nlohmann::json& spec) {
+                     spec["rect"] = field_rect(rect);
+                     spec["checked"] = checked;
+                   });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_choice_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                  const double rect[4], const char* const* options, size_t count,
+                                                  const char* value_or_null, bool editable, double font_size,
+                                                  bool read_only, bool required, const char* tooltip_or_null,
+                                                  dpdf_error_t** err)
+{
+  return add_field(editor, page_no, name, {{"kind", "choice"}}, read_only, required, tooltip_or_null, err,
+                   [&](nlohmann::json& spec) {
+                     spec["rect"] = field_rect(rect);
+                     spec["options"] = text_list(options, count, "options");
+                     spec["editable"] = editable;
+                     spec["font_size"] = font_size;
+                     if(value_or_null != nullptr) { spec["value"] = value_or_null; }
+                   });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_radio_group(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                 const char* const* states, const double* rects, size_t count,
+                                                 const char* selected_or_null, bool read_only, bool required,
+                                                 const char* tooltip_or_null, dpdf_error_t** err)
+{
+  return add_field(editor, page_no, name, {{"kind", "radio"}}, read_only, required, tooltip_or_null, err,
+                   [&](nlohmann::json& spec) {
+                     const nlohmann::json names = text_list(states, count, "states");
+                     if(count > 0) { require(rects, "rects"); }
+                     nlohmann::json buttons = nlohmann::json::array();
+                     std::set<std::string> seen;
+                     for(size_t i = 0; i < count; ++i)
+                       {
+                         // Python's dict cannot repeat a state
+                         if(not seen.insert(names[i].get<std::string>()).second)
+                           {
+                             fail(DPDF_ERR_INVALID_ARGUMENT, "radio button states must be distinct");
+                           }
+                         buttons.push_back({{"state", names[i]}, {"rect", field_rect(rects + 4 * i)}});
+                       }
+                     spec["options"] = buttons;
+                     spec["selected"] = selected_or_null == nullptr ? nlohmann::json(nullptr)
+                                                                    : nlohmann::json(selected_or_null);
+                   });
+}
+
+DPDF_API dpdf_status dpdf_editor_add_signature_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
+                                                     const double rect[4], bool required,
+                                                     const char* tooltip_or_null, dpdf_error_t** err)
+{
+  return add_field(editor, page_no, name, {{"kind", "signature"}}, false, required, tooltip_or_null, err,
+                   [&](nlohmann::json& spec) { spec["rect"] = field_rect(rect); });
+}
+
+DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const char* name,
+                                                   const dpdf_field_changes_t* changes, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& ed = editable(editor);
+    const std::string field = text_arg(name, "name");
+    const auto& c = require(changes, "changes");
+    known_fields(c.fields, all_field_changes, "DPDF_FIELD_*");
+    nlohmann::json spec = nlohmann::json::object();
+    if(c.fields & DPDF_FIELD_NAME) { spec["name"] = text_arg(c.new_name, "new_name"); }
+    if(c.fields & DPDF_FIELD_RECT) { spec["rect"] = field_rect(c.rect); }
+    if(c.fields & DPDF_FIELD_READ_ONLY) { spec["read_only"] = c.read_only; }
+    if(c.fields & DPDF_FIELD_REQUIRED) { spec["required"] = c.required; }
+    if(c.fields & DPDF_FIELD_TOOLTIP)
+      {
+        spec["tooltip"] = c.tooltip_or_null == nullptr ? nlohmann::json(nullptr) : nlohmann::json(c.tooltip_or_null);
+      }
+    if(c.fields & DPDF_FIELD_OPTIONS) { spec["options"] = text_list(c.options, c.option_count, "options"); }
+    editor_call([&] { ed.engine.update_form_field(field, spec); });
     return DPDF_OK;
   });
 }

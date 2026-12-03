@@ -268,9 +268,9 @@ editor.pdf	raw	do=set_need_appearances_writer:1 root_object 2	"/NeedAppearances"
 editor.pdf	read	do=flatten_annotations has_form_on_page 1	0	-
 editor.pdf	view	do=flatten_annotations 2 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link"	-
 editor.pdf	page_text	do=flatten_annotations 1 plain	E1\nValue	-
-# annotations
+# annotations; the second link's destination is [0 /Fit], the 0-based page index (L114)
 editor.pdf	view	2 annotations	"/Type":"/Annot","page":1}	-
-editor.pdf	view	2 annotations	"/Subtype":"/Link","/Type":"/Annot"}	-
+editor.pdf	view	2 annotations	"/Rect":[100,20,180,40],"/Subtype":"/Link","/Type":"/Annot","page":1}	-
 editor.pdf	view	do=add_link:1:10:10:50:50:2 1 annotations	"page":2	-
 content.pdf	view	1 annotations	"/URI":"https://example.com/a"	-
 # attachments, scripts

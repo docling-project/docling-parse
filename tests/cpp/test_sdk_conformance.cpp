@@ -435,6 +435,28 @@ namespace
     return it == names.end() ? static_cast<dp::EncryptionAlgorithm>(99) : it->second;
   }
 
+  // 4f.2 (b) edit tokens: given unless "-" (or past the end); a '/'-separated list; r/g/b; four numbers at a[i].
+  bool given(const std::vector<std::string>& e, std::size_t i) { return i < e.size() and e[i] != "-"; }
+  std::vector<std::string> list(const std::optional<std::string>& token)
+  {
+    std::vector<std::string> items;
+    if(not token) { return items; }
+    for(std::size_t start = 0;;)
+      {
+        const auto end = token->find('/', start);
+        items.push_back(token->substr(start, end - start));
+        if(end == std::string::npos) { return items; }
+        start = end + 1;
+      }
+  }
+  std::array<double, 3> color(const std::string& token)
+  {
+    const auto c = list(token);
+    return {number(c.at(0)), number(c.at(1)), number(c.at(2))};
+  }
+  dp::Rect rect_at(const std::vector<double>& a, std::size_t i) { return {a.at(i), a.at(i + 1), a.at(i + 2), a.at(i + 3)}; }
+  bool flag_at(const std::vector<double>& a, std::size_t i) { return i < a.size() and a[i] != 0; }
+
   // Applies the edit tokens `e` (4e.2), as tests/c/c_consumer.c apply_edit (the ops and their args);
   // returns the number the edit returns (a page number, a count, remove_attachment 1 or 0), else 0.
   int apply_edit(dp::PdfEditor& ed, const std::vector<std::string>& e)
@@ -571,6 +593,77 @@ namespace
     else if(op == "set_viewer_preferences")
       {
         ed.set_viewer_preferences(e.at(1) == "-" ? std::nullopt : std::optional<std::string>(json_token(e[1])));
+      }
+    else if(op == "add_outline_item") // 4f.2 (b), as c_consumer.c: "-" not given, "none" Python's None
+      {
+        dp::OutlineItem item;
+        item.title = text(1).value_or("");
+        if(given(e, 2)) { item.page_no = int(a[2]); }
+        if(given(e, 3)) { item.url = text(3); }
+        if(given(e, 4)) { item.left = a[4]; }
+        if(given(e, 5)) { item.top = a[5]; }
+        if(given(e, 6)) { item.zoom = a[6]; }
+        if(given(e, 7)) { item.color = color(e[7]); }
+        if(given(e, 8)) { item.bold = a[8] != 0; }
+        if(given(e, 9)) { item.italic = a[9] != 0; }
+        if(given(e, 10)) { item.is_open = a[10] != 0; }
+        return ed.add_outline_item(item, given(e, 11) ? std::optional<int>(int(a[11])) : std::nullopt);
+      }
+    else if(op == "update_outline_item")
+      {
+        dp::OutlineChanges c;
+        const auto none = [&](std::size_t i) { return e[i] == "none"; };
+        const auto number = [&](std::size_t i) { return none(i) ? std::nullopt : std::optional<double>(a[i]); };
+        if(given(e, 2)) { c.title = *text(2); }
+        if(given(e, 3)) { c.page_no = none(3) ? std::nullopt : std::optional<int>(int(a[3])); }
+        if(given(e, 4)) { c.url = none(4) ? std::nullopt : text(4); }
+        if(given(e, 5)) { c.left = number(5); }
+        if(given(e, 6)) { c.top = number(6); }
+        if(given(e, 7)) { c.zoom = number(7); }
+        if(given(e, 8)) { c.color = none(8) ? std::nullopt : std::optional<std::array<double, 3>>(color(e[8])); }
+        if(given(e, 9)) { c.bold = a[9] != 0; }
+        if(given(e, 10)) { c.italic = a[10] != 0; }
+        if(given(e, 11)) { c.is_open = a[11] != 0; }
+        ed.update_outline_item(p, c);
+      }
+    else if(op == "add_text_field")
+      {
+        ed.add_text_field(p, *text(2), rect_at(a, 3), text(7), flag_at(a, 8), given(e, 9) ? a[9] : 12, flag_at(a, 10), flag_at(a, 11),
+                          text(12));
+      }
+    else if(op == "add_checkbox") { ed.add_checkbox(p, *text(2), rect_at(a, 3), flag_at(a, 7), flag_at(a, 8), flag_at(a, 9), text(10)); }
+    else if(op == "add_choice_field")
+      {
+        ed.add_choice_field(p, *text(2), rect_at(a, 3), list(text(7)), text(8), flag_at(a, 9), given(e, 10) ? a[10] : 12,
+                            flag_at(a, 11), flag_at(a, 12), text(13));
+      }
+    else if(op == "add_radio_group")
+      {
+        const auto states = list(text(3));
+        const auto numbers = list(text(4));
+        std::vector<std::pair<std::string, dp::Rect>> buttons;
+        for(std::size_t i = 0; i < states.size(); ++i)
+          {
+            const auto at = [&](std::size_t k) { return k < numbers.size() ? number(numbers[k]) : 0.0; };
+            buttons.push_back({states[i], {at(4 * i), at(4 * i + 1), at(4 * i + 2), at(4 * i + 3)}});
+          }
+        ed.add_radio_group(p, *text(2), buttons, text(5), flag_at(a, 6), flag_at(a, 7), text(8));
+      }
+    else if(op == "add_signature_field") { ed.add_signature_field(p, *text(2), rect_at(a, 3), flag_at(a, 7), text(8)); }
+    else if(op == "update_form_field")
+      {
+        dp::FieldChanges c;
+        if(given(e, 2)) { c.new_name = *text(2); }
+        if(given(e, 3))
+          {
+            const auto r = list(text(3));
+            c.rect = dp::Rect{number(r.at(0)), number(r.at(1)), number(r.at(2)), number(r.at(3))};
+          }
+        if(given(e, 4)) { c.read_only = a[4] != 0; }
+        if(given(e, 5)) { c.required = a[5] != 0; }
+        if(given(e, 6)) { c.tooltip = e[6] == "none" ? std::nullopt : text(6); }
+        if(given(e, 7)) { c.options = list(text(7)); }
+        ed.update_form_field(*text(1), c);
       }
     else { throw std::logic_error("unknown edit " + op); }
     return 0;

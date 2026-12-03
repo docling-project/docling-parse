@@ -739,7 +739,8 @@ now formatted from the same items (4d.1, b4); the editor's legacy `outline_tree`
 The **destination record** (b6) is the same group of fields in every table that has a destination: `has_page` …
 `arguments`. A destination is resolved as the legacy parser does: `/Dest` or a GoTo action, explicit or named (the
 `/Names /Dests` tree or the catalog's `/Dests`); a destination whose page is an integer is a **0-based page index**
-(b5: the parser's documented deviation from the specification; the legacy editor gives no page there, B42). `kind`
+(b5: the parser's documented deviation from the specification; since 4f.2 the editor reads it the same way, L114,
+which closes B42). `kind`
 and `arguments` come from the destination array whenever the item has one (`NONE` and empty otherwise: no
 destination, a URI or remote action). The other fields need a page: when the array names no page of this document
 (an object outside the page tree, an index past the last page), `has_page` is 0 and they are 0.
@@ -785,7 +786,7 @@ entries of another type (`/Trapped /False`) are not listed.
 One row per name, sorted by name bytes: the names of the catalog's `/Dests` dictionary (PDF 1.1, without the slash) and
 of the `/Names /Dests` tree (PDF 1.2), as the legacy editor's `named_destinations` lists them; a name in both is the
 tree's. A name whose value is not a destination array (directly, in a `<< /D [...] >>` dictionary or through another
-name) has no row. The legacy editor gives no page for an integer page (B42); here it is a 0-based page index (b5).
+name) has no row. An integer page is a 0-based page index (b5), in the editor's reads too since 4f.2 (L114).
 
 | Field | dtype | C++ (`NamedDestinationTable`) | Python (`NamedDestinationTable`; row view `NamedDestination`) | Rust (`NamedDestinationTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
@@ -1084,8 +1085,8 @@ the edit. C: every pointer argument non-NULL (`INVALID_ARGUMENT`) except those n
 | `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_page_view_t* source_page, bool over, bool fit, const double* ctm_or_null, bool crop, bool expand, err)` | `void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | `overlay_page(&self, page_no: i32, source_page: &PdfEditorPage, &OverlayOptions)`; `OverlayOptions { over, fit, ctm: Option<[f64; 6]>, crop, expand }` (`Default`: over true) | draws the view's page (4e.2c, Python's `source_page`: a view of this or another editor; 4e.2a took a source and a page number) on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3, Python's `_overlay`): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; the page's range), `STALE_HANDLE` (the view's editor's page list changed); a source page past the last is refused by `get_page` on its editor |
 
 Not in 4e.2a, 4e.2b or 4e.2c: Python's `add_blank_page` and `merge` (`insert_blank_page` and `append` do what they
-do); PDF syntax, JSON specs, images and the table of contents (4f, L99 Q24); the
-write to a path (4f). Encryption: 4f.1, below.
+do); images and the table of contents (4f.2 (c)); the write to a path (4f.3). Encryption: 4f.1, below; JSON
+dictionaries and the typed outline and form specs: 4f.2, below.
 
 **Encryption** (4f.1; L99 Q24, L110). Passwords are a kind and bytes, as for a source (§4): text
 (`DPDF_PASSWORD_TEXT`, UTF-8) is prepared for the algorithm as today's `_pdf_password.output_password` (AES-256
@@ -1118,6 +1119,26 @@ before the engine. Python keeps passing dicts (4f.4).
 | `set_viewer_preferences(dpdf_editor_t*, const char* json_or_null, err)` | `void set_viewer_preferences(const std::optional<std::string>& json)` | (4f.5) | replaces the catalog's `/ViewerPreferences` (read back by `info()`'s `viewer_preferences`, §5.1); NULL / `nullopt` removes it | `INVALID_ARGUMENT` (not a JSON object, a value the converter refuses: an empty name, a number that is not finite, a lone surrogate; nothing changes), `INVALID_EDIT` (`read_only`) |
 | `add_annotation(dpdf_editor_t*, int32_t page_no, const char* json, char** created_or_null, err)` | `std::string add_annotation(int page_no, const std::string& json)` | (4f.5) | adds the annotation to the page (`/Type /Annot` set); returns (F5) the created annotation as JSON text in the shape of a view's `annotations` (a link into the document has `"page"`, 1-based); C: `*created_or_null` (`dpdf_text_release`; NULL: not read) | `INVALID_ARGUMENT` (range, checked first as Python; then the converter's refusals, nothing changes), `INVALID_EDIT` (`read_only`; no `/Subtype` name or no `/Rect` of four numbers: the engine's) |
 
+**Typed outline items and form fields** (4f.2; L111). Today's Python `add_outline_item`, `update_outline_item`, the
+five `add_*` form methods and `update_form_field`, with their defaults; each builds the engine's JSON spec the way
+`_pdf_document.py` builds it (`_outline_target`, `_add_field`). An update gives a member or not: C sets its
+`DPDF_OUTLINE_*` / `DPDF_FIELD_*` bit in `fields` (another bit: `INVALID_ARGUMENT`), and a set member with a NULL
+pointer or page 0 is Python's `None`; C++ uses `std::optional<std::optional<T>>` where `None` differs from not
+given. Page numbers are 1-based and checked first. Rows: `editor4f.tsv`, pinned to today's `PdfEditor` on the same
+files (ids, item dictionaries, `get_fields` entries, statuses); `c_consumer.c` `typed_spec_case` checks what the C++
+types cannot express (no title, unknown bits, a NULL item).
+
+| C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust | Parameters | Errors |
+|---|---|---|---|---|
+| `add_outline_item(…, const dpdf_outline_item_t* item, int32_t parent, int32_t* item_id, err)`; `dpdf_outline_item_t{uint32_t fields; const char* title; int32_t page_no; const char* url_or_null; const double* left_or_null, *top_or_null, *zoom_or_null, *color_or_null; bool bold, italic, is_open;}` | `int add_outline_item(const OutlineItem&, std::optional<int> parent = std::nullopt)`; `OutlineItem{std::string title; std::optional<int> page_no; std::optional<std::string> url; std::optional<double> left, top, zoom; std::optional<std::array<double, 3>> color; bool bold = false, italic = false, is_open = true;}` | (4f.5) | a new last child of `parent` (0 / `nullopt`: the top level); returns its id (the OUTLINE table's `object`). Opens `page_no`, fitted, or at `left`/`top`/`zoom` (`/XYZ`, a missing one keeps the viewer's), or `url`; neither: a heading. C: a member not in `fields` takes Python's default; the title is required. `color` r, g, b in 0 … 1 (`/C`); `bold`, `italic` (`/F`); `is_open` false: folded | `INVALID_ARGUMENT` (no title, a page and a URL, a position without a page, a color outside 0 … 1, the page's range; C++: page 0), `INVALID_EDIT` (an unknown parent; `read_only`); nothing changes |
+| `update_outline_item(…, int32_t item_id, const dpdf_outline_item_t* changes, err)` | `void update_outline_item(int item_id, const OutlineChanges&)`; `OutlineChanges{std::optional<std::string> title; std::optional<std::optional<int>> page_no; std::optional<std::optional<std::string>> url; std::optional<std::optional<double>> left, top, zoom; std::optional<std::optional<std::array<double, 3>>> color; std::optional<bool> bold, italic, is_open;}` | (4f.5) | only the members given change; a page or url given replaces the target (both `None`: no target); `left`/`top`/`zoom` need one of them (even as `None`, Python's rule); `color` `None`: the viewer's default | `INVALID_ARGUMENT` (as add, and a position without a page or url given), `INVALID_EDIT` (an unknown id; `read_only`) |
+| `add_text_field(…, int32_t page_no, const char* name, const double rect[4], const char* value_or_null, bool multiline, double font_size, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_text_field(int page_no, const std::string& name, const Rect&, const std::optional<std::string>& value = {}, bool multiline = false, double font_size = 12, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | (4f.5) | a text field over `rect` (left, bottom, right, top), framed, its value in Helvetica | `INVALID_ARGUMENT` (range, NULL), `INVALID_EDIT` (the form's refusals: a used name, a name with a period or empty, a font size not positive; `read_only`). A refused add leaves `is_modified` true (B43), as Python |
+| `add_checkbox(…, int32_t page_no, const char* name, const double rect[4], bool checked, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_checkbox(int page_no, const std::string& name, const Rect&, bool checked = false, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | (4f.5) | on state `/Yes` | as `add_text_field` |
+| `add_choice_field(…, int32_t page_no, const char* name, const double rect[4], const char* const* options, size_t count, const char* value_or_null, bool editable, double font_size, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_choice_field(int page_no, const std::string& name, const Rect&, const std::vector<std::string>& options, const std::optional<std::string>& value = {}, bool editable = false, double font_size = 12, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | (4f.5) | a drop-down list; `value` one of `options` unless `editable` | as `add_text_field`, and `INVALID_EDIT` for a value outside the options |
+| `add_radio_group(…, int32_t page_no, const char* name, const char* const* states, const double* rects, size_t count, const char* selected_or_null, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_radio_group(int page_no, const std::string& name, const std::vector<std::pair<std::string, Rect>>& buttons, const std::optional<std::string>& selected = {}, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | (4f.5) | one button per state (Python's `dict`, in order), `states[i]` over `rects[4i … 4i+3]`; `selected` on | as `add_text_field`; `INVALID_ARGUMENT` for a repeated state (a Python `dict` cannot hold one); `INVALID_EDIT` for no buttons or an unknown `selected` |
+| `add_signature_field(…, int32_t page_no, const char* name, const double rect[4], bool required, const char* tooltip_or_null, err)` | `void add_signature_field(int page_no, const std::string& name, const Rect&, bool required = false, const std::optional<std::string>& tooltip = {})` | (4f.5) | an empty signature field (not read-only), for a signing application | as `add_text_field` |
+| `update_form_field(…, const char* name, const dpdf_field_changes_t* changes, err)`; `dpdf_field_changes_t{uint32_t fields; const char* new_name; double rect[4]; bool read_only, required; const char* tooltip_or_null; const char* const* options; size_t option_count;}` | `void update_form_field(const std::string& name, const FieldChanges&)`; `FieldChanges{std::optional<std::string> new_name; std::optional<Rect> rect; std::optional<bool> read_only, required; std::optional<std::optional<std::string>> tooltip; std::optional<std::vector<std::string>> options;}` | (4f.5) | only the members given change: `new_name` (the last name part), `rect` (a field with one widget), `tooltip` (`None` removes it), `options` (a choice field's) | `INVALID_ARGUMENT` (an unknown bit, NULL), `INVALID_EDIT` (an unknown field, a used name, a new rect for several widgets, options on another kind; `read_only`) |
+
 **Document edits, forms, annotations, attachments, scripts** (4e.2b; L99 Q22, Q24: today's Python names, plain
 values only). Page numbers as for the page edits (1-based, at the call, `INVALID_ARGUMENT` checked first); what the
 engine refuses is `INVALID_EDIT`; `read_only` refuses each. C: NULL for an `_or_null` argument is Python's `None`;
@@ -1145,8 +1166,9 @@ arrays of `count` entries; C++: `std::optional` in its place. The results are re
 | `add_js(…, const char* javascript, const char* name_or_null, err)`, `remove_javascript(…, int32_t* removed, err)` | `void add_js(const std::string&, std::optional<std::string> name)`, `int remove_javascript()` | `add_js(&self, &str, name: Option<&str>)`, `remove_javascript(&self) -> Result<i32>` | a document-level script (stored, never run); remove: every script and scripted action, returns their number | |
 
 **Editor reads** (4e.2b). JSON text is compact, UTF-8, keys sorted, owned by the caller (`dpdf_text_release`), in
-today's Python shape with 1-based pages (L99 Q26); the engine's own index rule for a legacy integer destination
-stays (b15, B42: such a link has no `"page"`).
+today's Python shape with 1-based pages (L99 Q26). A destination whose page is a bare integer is the 0-based page
+index there (L114, 4f.2: one rule with DocumentInfo's, for outline items, named and open destinations, links and the
+table of contents; past the last page or negative, no `"page"`). Before 4f.2 such a link had no `"page"` (b15, B42).
 
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust (`PdfEditor`, `Send + Sync`, not `Clone`) | Returns | Errors |
 |---|---|---|---|---|
@@ -1202,5 +1224,4 @@ Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
 and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
 link destinations and page-label ranges (4e). The editor (§11):
-a view's `images`, PDF-syntax and JSON-spec inputs,
-the write to a path and the reopen (4f).
+a view's `images` (L103 (4), no sub-step yet), the write to a path and the reopen (4f.3).

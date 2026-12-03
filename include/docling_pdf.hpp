@@ -732,6 +732,41 @@ namespace docling_pdf
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
   };
 
+  // A new outline item (4f.2, PdfEditor::add_outline_item): today's Python arguments and defaults. page_no
+  // (1-based) or url is the target, not both; left/top/zoom (nullopt: the viewer's) need a page; color: r, g, b
+  // in 0 ... 1.
+  struct OutlineItem
+  {
+    std::string title;
+    std::optional<int> page_no;
+    std::optional<std::string> url;
+    std::optional<double> left, top, zoom;
+    std::optional<std::array<double, 3>> color;
+    bool bold = false, italic = false, is_open = true;
+  };
+
+  // PdfEditor::update_outline_item's changes: an unset member is not changed; an inner nullopt is Python's None
+  // (a page or url of None removes the target, a color of None is the viewer's default).
+  struct OutlineChanges
+  {
+    std::optional<std::string> title;
+    std::optional<std::optional<int>> page_no;
+    std::optional<std::optional<std::string>> url;
+    std::optional<std::optional<double>> left, top, zoom;
+    std::optional<std::optional<std::array<double, 3>>> color;
+    std::optional<bool> bold, italic, is_open;
+  };
+
+  // PdfEditor::update_form_field's changes: an unset member is not changed; a tooltip of nullopt removes it.
+  struct FieldChanges
+  {
+    std::optional<std::string> new_name;
+    std::optional<Rect> rect;
+    std::optional<bool> read_only, required;
+    std::optional<std::optional<std::string>> tooltip;
+    std::optional<std::vector<std::string>> options;
+  };
+
   // Page::render and the eager render of DecodeOptions (spec §7): unset geometry renders at scale 1.
   struct RenderConfig
   {
@@ -1896,6 +1931,47 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_clear_outline(get(), err); });
     }
+    // Typed outline items (4f.2, L111); returns the new item's id, the last child of parent (nullopt: the top
+    // level). A page_no of 0 is InvalidArgumentError.
+    int add_outline_item(const OutlineItem& item, std::optional<int> parent = std::nullopt)
+    {
+      dpdf_outline_item_t c{};
+      c.fields = DPDF_OUTLINE_TITLE | DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL | DPDF_OUTLINE_LEFT | DPDF_OUTLINE_TOP
+                 | DPDF_OUTLINE_ZOOM | DPDF_OUTLINE_COLOR | DPDF_OUTLINE_BOLD | DPDF_OUTLINE_ITALIC | DPDF_OUTLINE_OPEN;
+      c.title = item.title.c_str();
+      c.page_no = absent(item.page_no);
+      c.url_or_null = item.url ? item.url->c_str() : nullptr;
+      c.left_or_null = item.left ? &*item.left : nullptr;
+      c.top_or_null = item.top ? &*item.top : nullptr;
+      c.zoom_or_null = item.zoom ? &*item.zoom : nullptr;
+      c.color_or_null = item.color ? item.color->data() : nullptr;
+      c.bold = item.bold, c.italic = item.italic, c.is_open = item.is_open;
+      std::int32_t id = 0;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_add_outline_item(get(), &c, parent.value_or(0), &id, err); });
+      return id;
+    }
+    void update_outline_item(int item_id, const OutlineChanges& changes)
+    {
+      dpdf_outline_item_t c{};
+      const auto mark = [&](const auto& member, std::uint32_t bit) {
+        if(member) { c.fields |= bit; }
+      };
+      mark(changes.title, DPDF_OUTLINE_TITLE), mark(changes.page_no, DPDF_OUTLINE_PAGE);
+      mark(changes.url, DPDF_OUTLINE_URL), mark(changes.left, DPDF_OUTLINE_LEFT), mark(changes.top, DPDF_OUTLINE_TOP);
+      mark(changes.zoom, DPDF_OUTLINE_ZOOM), mark(changes.color, DPDF_OUTLINE_COLOR);
+      mark(changes.bold, DPDF_OUTLINE_BOLD), mark(changes.italic, DPDF_OUTLINE_ITALIC);
+      mark(changes.is_open, DPDF_OUTLINE_OPEN);
+      if(changes.title) { c.title = changes.title->c_str(); }
+      if(changes.page_no) { c.page_no = absent(*changes.page_no); }
+      if(changes.url and *changes.url) { c.url_or_null = (*changes.url)->c_str(); }
+      if(changes.left and *changes.left) { c.left_or_null = &**changes.left; }
+      if(changes.top and *changes.top) { c.top_or_null = &**changes.top; }
+      if(changes.zoom and *changes.zoom) { c.zoom_or_null = &**changes.zoom; }
+      if(changes.color and *changes.color) { c.color_or_null = (*changes.color)->data(); }
+      c.bold = changes.bold.value_or(false), c.italic = changes.italic.value_or(false);
+      c.is_open = changes.is_open.value_or(true);
+      edit([&](dpdf_error_t** err) { return dpdf_editor_update_outline_item(get(), item_id, &c, err); });
+    }
 
     // Returns the number of fields set; a checkbox takes "true", "false" or a state.
     int update_form_field_values(const std::map<std::string, std::string>& fields, bool flatten = false)
@@ -1923,6 +1999,94 @@ namespace docling_pdf
     void remove_form_field(const std::string& name)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_remove_form_field(get(), name.c_str(), err); });
+    }
+    // New form fields (4f.2, L111), today's Python add_* methods and defaults; rect: left, bottom, right, top.
+    void add_text_field(int page_no, const std::string& name, const Rect& rect,
+                        const std::optional<std::string>& value = std::nullopt, bool multiline = false,
+                        double font_size = 12, bool read_only = false, bool required = false,
+                        const std::optional<std::string>& tooltip = std::nullopt)
+    {
+      const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_text_field(get(), page_no, name.c_str(), r, value ? value->c_str() : nullptr, multiline,
+                                          font_size, read_only, required, tooltip ? tooltip->c_str() : nullptr, err);
+      });
+    }
+    void add_checkbox(int page_no, const std::string& name, const Rect& rect, bool checked = false,
+                      bool read_only = false, bool required = false,
+                      const std::optional<std::string>& tooltip = std::nullopt)
+    {
+      const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_checkbox(get(), page_no, name.c_str(), r, checked, read_only, required,
+                                        tooltip ? tooltip->c_str() : nullptr, err);
+      });
+    }
+    void add_choice_field(int page_no, const std::string& name, const Rect& rect,
+                          const std::vector<std::string>& options,
+                          const std::optional<std::string>& value = std::nullopt, bool editable = false,
+                          double font_size = 12, bool read_only = false, bool required = false,
+                          const std::optional<std::string>& tooltip = std::nullopt)
+    {
+      const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
+      const auto texts = c_strings(options);
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_choice_field(get(), page_no, name.c_str(), r, texts.data(), texts.size(),
+                                            value ? value->c_str() : nullptr, editable, font_size, read_only, required,
+                                            tooltip ? tooltip->c_str() : nullptr, err);
+      });
+    }
+    // buttons: each button's state and rectangle, in order (states distinct).
+    void add_radio_group(int page_no, const std::string& name,
+                         const std::vector<std::pair<std::string, Rect>>& buttons,
+                         const std::optional<std::string>& selected = std::nullopt, bool read_only = false,
+                         bool required = false, const std::optional<std::string>& tooltip = std::nullopt)
+    {
+      std::vector<const char*> states;
+      std::vector<double> rects;
+      for(const auto& [state, rect] : buttons)
+        {
+          states.push_back(state.c_str());
+          rects.insert(rects.end(), {rect.x0, rect.y0, rect.x1, rect.y1});
+        }
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_radio_group(get(), page_no, name.c_str(), states.data(), rects.data(), states.size(),
+                                           selected ? selected->c_str() : nullptr, read_only, required,
+                                           tooltip ? tooltip->c_str() : nullptr, err);
+      });
+    }
+    void add_signature_field(int page_no, const std::string& name, const Rect& rect, bool required = false,
+                             const std::optional<std::string>& tooltip = std::nullopt)
+    {
+      const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
+      edit([&](dpdf_error_t** err) {
+        return dpdf_editor_add_signature_field(get(), page_no, name.c_str(), r, required,
+                                               tooltip ? tooltip->c_str() : nullptr, err);
+      });
+    }
+    void update_form_field(const std::string& name, const FieldChanges& changes)
+    {
+      dpdf_field_changes_t c{};
+      if(changes.new_name) { c.fields |= DPDF_FIELD_NAME, c.new_name = changes.new_name->c_str(); }
+      if(changes.rect)
+        {
+          c.fields |= DPDF_FIELD_RECT;
+          c.rect[0] = changes.rect->x0, c.rect[1] = changes.rect->y0, c.rect[2] = changes.rect->x1, c.rect[3] = changes.rect->y1;
+        }
+      if(changes.read_only) { c.fields |= DPDF_FIELD_READ_ONLY, c.read_only = *changes.read_only; }
+      if(changes.required) { c.fields |= DPDF_FIELD_REQUIRED, c.required = *changes.required; }
+      if(changes.tooltip)
+        {
+          c.fields |= DPDF_FIELD_TOOLTIP;
+          c.tooltip_or_null = *changes.tooltip ? (*changes.tooltip)->c_str() : nullptr;
+        }
+      std::vector<const char*> texts;
+      if(changes.options)
+        {
+          texts = c_strings(*changes.options);
+          c.fields |= DPDF_FIELD_OPTIONS, c.options = texts.data(), c.option_count = texts.size();
+        }
+      edit([&](dpdf_error_t** err) { return dpdf_editor_update_form_field(get(), name.c_str(), &c, err); });
     }
 
     // A link over rect on page_no to page target_page_no of this document.
@@ -2068,6 +2232,12 @@ namespace docling_pdf
 
   private:
     // A page number that may be absent: nullopt is C's 0 (an explicit 0 is out of range, as in Python).
+    static std::vector<const char*> c_strings(const std::vector<std::string>& texts)
+    {
+      std::vector<const char*> out;
+      for(const auto& t : texts) { out.push_back(t.c_str()); }
+      return out;
+    }
     static int absent(std::optional<int> page_no)
     {
       if(page_no == 0) { throw InvalidArgumentError("page number 0 out of range; pages start at 1"); }
