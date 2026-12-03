@@ -307,9 +307,9 @@ namespace
     const auto crop = page->get_page_dimension().get_crop_bbox();
     const auto [ax, ay] = page->to_page_frame_point(crop_in_file[0], crop_in_file[1]);
     const auto [bx, by] = page->to_page_frame_point(crop_in_file[2], crop_in_file[3]);
-    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-6; };
-    require(near(std::min(ax, bx), 0) and near(std::min(ay, by), 0) and near(std::max(ax, bx), crop[2] - crop[0])
-              and near(std::max(ay, by), crop[3] - crop[1]),
+    const auto close_to = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    require(close_to(std::min(ax, bx), 0) and close_to(std::min(ay, by), 0)
+              and close_to(std::max(ax, bx), crop[2] - crop[0]) and close_to(std::max(ay, by), crop[3] - crop[1]),
             path.string() + ": finalize() did not move the page frame");
   }
 
