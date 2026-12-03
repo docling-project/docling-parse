@@ -245,68 +245,6 @@ def _permission_flags(print_level: int, allowed: dict[str, bool]) -> int:
     )
 
 
-_PDF_TEXT_KEYS = {
-    "Contents",
-    "URI",
-    "T",
-    "TU",
-    "TM",
-    "Subj",
-    "RC",
-    "M",
-    "NM",
-    "DA",
-    "DS",
-    "JS",
-    "Lang",
-    "F",
-    "UF",
-    "Desc",
-    "Reason",
-    "ContactInfo",
-    "Location",
-}
-
-
-def _pdf_syntax(value: Any, *, key: str = "") -> str:
-    """Write a Python value as a PDF object, for the native calls that take a
-    dictionary: annotations and viewer preferences.
-
-    Known text entries use PDF strings. Elsewhere a leading "/" denotes a name.
-    `bool`, `int`, `float`, `None`, lists/tuples and dicts map to their PDF
-    counterparts; dict keys are names, with or without their slash.
-    """
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError("a PDF number must be finite")
-        return f"{value:.6f}".rstrip("0").rstrip(".") or "0"
-    if isinstance(value, str):
-        if value.startswith("/") and key not in _PDF_TEXT_KEYS:
-            return _pdf_name(value)
-        # Hexadecimal strings need no escaping. Text outside ASCII is written
-        # as UTF-16BE with its byte order mark (ISO 32000-1, 7.9.2.2).
-        try:
-            raw = value.encode("ascii")
-        except UnicodeEncodeError:
-            raw = b"\xfe\xff" + value.encode("utf-16-be")
-        return f"<{raw.hex()}>"
-    if isinstance(value, (list, tuple)):
-        return "[" + " ".join(_pdf_syntax(item) for item in value) + "]"
-    if isinstance(value, dict):
-        items = " ".join(
-            f"{_pdf_name(str(name))} {_pdf_syntax(item, key=str(name).removeprefix('/'))}"
-            for name, item in value.items()
-        )
-        return f"<< {items} >>"
-    raise TypeError(f"cannot write {type(value).__name__} as a PDF object")
-
-
 _XML_ENCODING = re.compile(r"""^<\?xml\s+[^?]*?\bencoding\s*=\s*["']([\w.-]+)["']""")
 
 
@@ -333,21 +271,6 @@ def _decode_xmp(data: bytes) -> str:
         return data.decode(declared, errors="replace")
     except LookupError:
         return data.decode("utf-8", errors="replace")
-
-
-def _pdf_name(name: str) -> str:
-    """A PDF name with its slash; bytes outside the regular characters are
-    written as #xx (ISO 32000-1, 7.3.5)."""
-    body = name[1:] if name.startswith("/") else name
-    if not body:
-        raise ValueError("a PDF name must not be empty")
-    encoded = "".join(
-        chr(byte)
-        if 0x21 <= byte <= 0x7E and chr(byte) not in "#/()<>[]{}%"
-        else f"#{byte:02x}"
-        for byte in body.encode("utf-8")
-    )
-    return "/" + encoded
 
 
 # /P of an encryption dictionary: bit positions are 1-based (ISO 32000-1,
