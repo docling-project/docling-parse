@@ -89,11 +89,8 @@ def test_editor_page_number_fails_after_reopen():
             _ = handle.page_no
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="replaces `editor._native` with a proxy of the pybind11 call signature; rewritten against behaviour in 4f.6b (b18)",
-)
 def test_insert_handle_is_stale_when_page_moves_before_python_receives_it():
+    # the pause needs a seam between the native insert and the Python handle
     with PdfEditor(source=THREE) as editor, ThreadPoolExecutor(1) as executor:
         native = editor._native
         inserted = Event()
@@ -103,8 +100,8 @@ def test_insert_handle_is_stale_when_page_moves_before_python_receives_it():
             def __getattr__(self, name):
                 return getattr(native, name)
 
-            def insert_blank_page(self, *args):
-                result = native.insert_blank_page(*args)
+            def insert_blank_page(self, **kwargs):
+                result = native.insert_blank_page(**kwargs)
                 inserted.set()
                 assert moved.wait(5)
                 return result
@@ -366,12 +363,10 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires a POSIX FIFO")
-@pytest.mark.xfail(
-    strict=True,
-    reason="calls the pybind11 getters `is_open`/`is_editing` on `editor._native`; rewritten against behaviour in 4f.6b (b18)",
-)
-@pytest.mark.parametrize("getter", ["is_open", "is_editing"])
-def test_blocked_editor_getter_releases_the_gil(tmp_path, getter):
+@pytest.mark.parametrize("getter", ["is_modified", "page_count"])
+def test_blocked_editor_open_releases_the_gil(tmp_path, getter):
+    """An open blocked on its source holds no lock a getter waits for and
+    lets other threads run."""
     fifo = tmp_path / "input.pdf"
     os.mkfifo(fifo)
     program = textwrap.dedent(
@@ -396,19 +391,20 @@ def test_blocked_editor_getter_releases_the_gil(tmp_path, getter):
 
         def query():
             querying.set()
-            getattr(editor._native, sys.argv[2])()
+            value = getattr(editor, sys.argv[2])
+            if callable(value):
+                value()
             queried.set()
 
         loader = Thread(target=load, daemon=True)
         loader.start()
         assert loading.wait(2)
-        sleep(0.1)  # open blocks on the FIFO while holding the document lock
+        sleep(0.1)  # open blocks reading the FIFO
         reader = Thread(target=query, daemon=True)
         reader.start()
         assert querying.wait(2)
-        sleep(0.05)
         Thread(target=heartbeat.set).start()
-        assert heartbeat.wait(2) and not queried.is_set()
+        assert heartbeat.wait(2) and queried.wait(2) and loader.is_alive()
         os.close(os.open(sys.argv[1], os.O_WRONLY))
         loader.join(2)
         reader.join(2)

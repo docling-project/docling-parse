@@ -8,7 +8,6 @@ import pypdf
 import pytest
 
 from docling_pdf import PdfEditor, PdfExtractionMode
-from docling_pdf._pdf_document import PdfEditablePage, PdfPage
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.pdf_errors import PdfLoadError, PdfUnsupportedError
 from tests.pdf_builder import simple_page_pdf
@@ -52,6 +51,12 @@ EDITABLE_PAGE_API = (
     scale_to transfer_rotation_to_content
 """.split()
 )
+
+
+# The page classes, as the public reader and writer hand them out.
+with PdfReader(THREE) as _reader, PdfWriter(THREE) as _writer:
+    PdfPage = type(_reader.pages[0])
+    PdfEditablePage = type(_writer.pages[0])
 
 
 def writer_bytes(writer):

@@ -340,10 +340,6 @@ def test_reader_reports_load_failure(tmp_path):
         PdfReader(tmp_path / "missing.pdf")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="pins the pybind11 reader's method names on `reader._native`; rewritten against behaviour in 4f.6b (b18)",
-)
 def test_reader_has_no_editing_surface():
     with PdfReader(THREE) as reader:
         for name in ("append", "write", "remove_page", "add_blank_page"):
@@ -351,8 +347,6 @@ def test_reader_has_no_editing_surface():
         assert not hasattr(reader.pages[0], "rotate")
         with pytest.raises(TypeError):
             del reader.pages[0]
-        for name in ("write_to_bytes", "remove_page", "append_pages", "create_empty"):
-            assert not hasattr(reader._native, name)
 
 
 # ---------------------------------------------------------------- images
@@ -1369,10 +1363,6 @@ def test_output_options():
         document.set_output_options(object_streams="sometimes")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="pins the pybind11 reader's method names on `reader._native`; rewritten against behaviour in 4f.6b (b18)",
-)
 def test_reader_has_no_document_level_editing():
     with PdfReader(FORM) as reader:
         for name in (
@@ -1388,14 +1378,6 @@ def test_reader_has_no_document_level_editing():
             "set_output_options",
         ):
             assert not hasattr(reader, name)
-        for name in (
-            "set_info",
-            "set_form_values",
-            "add_annotation",
-            "add_attachment",
-            "set_encryption",
-        ):
-            assert not hasattr(reader._native, name)
 
 
 # ---------------------------------------------------------------- rendering
@@ -2149,10 +2131,6 @@ def test_image_errors():
     assert writer.page_count() == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="pins the pybind11 reader's method names on `reader._native`; rewritten against behaviour in 4f.6b (b18)",
-)
 def test_reader_cannot_create_content():
     with PdfReader(THREE) as reader:
         for name in (
@@ -2168,13 +2146,6 @@ def test_reader_cannot_create_content():
         ):
             assert not hasattr(reader, name)
         assert not hasattr(reader.pages[0], "draw_text")
-        for name in (
-            "add_form_field",
-            "draw_text",
-            "insert_image_page",
-            "clear_outline",
-        ):
-            assert not hasattr(reader._native, name)
 
 
 # ---------------------------------------------------------------- editor only
@@ -2459,7 +2430,6 @@ def test_writer_does_not_expose_editor_only_operations():
     ):
         assert not hasattr(writer, name)
     assert not hasattr(writer.pages[0], "draw_text")
-    assert not hasattr(writer._native, "annotations")
 
 
 # ---------------------------------------------------------------- threading
