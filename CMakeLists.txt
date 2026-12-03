@@ -386,6 +386,15 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         COMMAND sdk_conformance "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
     set_tests_properties(sdk_conformance PROPERTIES TIMEOUT 120 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
 
+    # 4f.3: writing to a path, src/capi/write_path.h with its test-only fault hook (the library has none), and
+    # PdfEditor::write_to_path through the SDK.
+    add_executable(write_path tests/cpp/test_write_path.cpp)
+    set_target_properties(write_path PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_definitions(write_path PRIVATE DPDF_WRITE_PATH_FAULTS)
+    target_link_libraries(write_path PRIVATE docling_pdf_sdk)
+    add_test(NAME write_path COMMAND write_path "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance")
+    set_tests_properties(write_path PROPERTIES TIMEOUT 60 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
+
     # Run cancel and destroy from other threads through the SDK (step 4a.2; the TSan proof builds this file).
     add_executable(run_lifecycle tests/cpp/test_run_lifecycle.cpp)
     set_target_properties(run_lifecycle PROPERTIES INCLUDE_DIRECTORIES "")
