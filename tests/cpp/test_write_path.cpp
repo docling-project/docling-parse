@@ -194,6 +194,23 @@ namespace
     check(names(dir.path) == std::vector<std::string>{"sub"}, "nothing written");
   }
 
+#if defined(_WIN32)
+  void refuses_a_junction() // L132: a junction is not a symbolic link; it is not followed but refused
+  {
+    folder dir;
+    fs::create_directory(dir / "real");
+    const auto junction = dir / "junction.pdf";
+    const std::string command = "mklink /J \"" + junction.string() + "\" \"" + (dir / "real").string() + "\" >NUL";
+    if(std::system(command.c_str()) != 0)
+      {
+        std::printf("junction: SKIPPED, mklink /J failed\n");
+        return;
+      }
+    check(contains(failure([&] { write(junction, "new"); }), "not a regular file"), "a junction is refused");
+    check(fs::is_empty(dir / "real"), "nothing written through the junction");
+  }
+#endif
+
   void failures_leave_the_target() // test_failed_path_write_preserves_existing_file_and_cleans_up, and more steps
   {
     for(const std::string step : {"write", "acl", "fsync", "replace"})
@@ -414,6 +431,9 @@ int main(int argc, char** argv)
   run("links", follows_links);
   run("hard links", refuses_hard_links);
   run("folder", refuses_a_folder);
+#if defined(_WIN32)
+  run("junction", refuses_a_junction);
+#endif
   run("failures", failures_leave_the_target);
   run("change", detects_a_change);
 #if defined(__APPLE__) or defined(__linux__) or defined(_WIN32)
