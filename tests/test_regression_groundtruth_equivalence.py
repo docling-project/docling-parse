@@ -33,6 +33,7 @@ import json
 import os
 import time
 from collections import Counter
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -129,8 +130,8 @@ def old_page_parts(true: Any, pred: Any, fname: str) -> set[str]:
         kind
         for kind, unit in UNITS.items()
         if _outcome(
-            lambda unit=unit: old.verify_SegmentedPdfPage(
-                true, pred, filename=fname, cell_unit=unit
+            partial(
+                old.verify_SegmentedPdfPage, true, pred, filename=fname, cell_unit=unit
             )
         )
     }
@@ -144,9 +145,7 @@ def new_verdicts(true: dict, pred: dict, fname: str) -> Verdicts:
         lambda: gp.verify_bitmaps(true["images"], pred["images"], eps)
     )
     for kind in gp.CELL_KINDS:
-        v[kind] = _outcome(
-            lambda kind=kind: gp.verify_cells(true[kind], pred[kind], eps, fname)
-        )
+        v[kind] = _outcome(partial(gp.verify_cells, true[kind], pred[kind], eps, fname))
     v["shapes"] = _outcome(
         lambda: gp.verify_shapes(true["shapes"], pred["shapes"], eps)
     )
