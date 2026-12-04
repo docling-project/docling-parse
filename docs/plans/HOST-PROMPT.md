@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L134; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
+   (L1–L135; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L135**, next question **Q36**.
+   its date, reasoning, and source. Continue the numbering: next decision **L136**, next question **Q36**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -186,13 +186,14 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 Steps 0 to **4f are approved** (L134), except **4d.S** (the structure tree in `DocumentInfo`), which waits for the
 user's **Q18** (structure tree shape; ledger "Open questions"; L113 ties `PdfEditor.annotations` to it). CI exit
-parts pending Q16. Next numbers: decision **L135**, question **Q36**, backlog **B53**.
+parts pending Q16. Next numbers: decision **L136**, question **Q36**, backlog **B53**.
 
 **Next step: 5a** (plan §14 "5a": docling-pdf-owned groundtruth; a JSON format written from the public API and a
 comparator owned by docling-pdf; mechanical port of the oracle and comparator and conversion of the existing truth,
 proven equivalent with the old comparator; exit: no `docling_core` import in the tests, regression green on converted
-truth, a missing reference fails unless `--update-groundtruth`, L62). **It starts only on the user's go.** Before 5a:
-Q14 (restoring the page-selection tool). First thing once the user says go: brief one subagent for the read-only 5a
+truth, a missing reference fails unless `--update-groundtruth`, L62). **The user's go for 5a is L135** ("handoff prompt for 5a please to start new convo"): run 5a like 4e/4f (L92,
+L109), stopping at every genuine user decision. Ask **Q14** (restoring the page-selection tool, due before 5a) first,
+and Q18 if the user wants to answer it. First thing: brief one subagent for the read-only 5a
 scoping (as 4e's and 4f's: gap table, design points, must-not-touch, verification per L40/L62 (3), a split into
 serial sub-steps sized by context, user decisions (a) separate from host decisions (b), overclaimed plan text,
 findings, risks), report `review/step5a-scoping.md`; then ask its decisions one by one.
