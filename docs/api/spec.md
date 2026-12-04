@@ -193,10 +193,14 @@ last of them.
 ### 1.5 Strings and paths
 
 UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data, length}` (`dpdf_span_t`) and is
-**not** NUL-terminated. So a C++ or Python string argument of the editor with a NUL byte (a field value or name, an
-outline title, metadata, drawn text, …) is `INVALID_ARGUMENT` rather than cut there (L132; the Python `PdfEditor`
-reports it as `PdfEditError` `INVALID_EDIT`, or `ValueError` where it always raised that), as are passwords and
-paths; Rust refuses a NUL in any string (`InvalidArgument`). Before 4f the Python editor kept the NUL.
+**not** NUL-terminated. So a C++ or Python editor string argument that reaches C as such a `const char*` (a field
+value or name, an outline title, metadata, drawn text, an attachment name, a lookup name, …) with a NUL byte is
+`INVALID_ARGUMENT` rather than cut there (L132), as are passwords and paths. The Python `PdfEditor` raises what the
+method raises for a refused argument: `PdfEditError` `INVALID_EDIT`, or `ValueError` / `KeyError` where it always
+raised those (`add_table_of_contents`; `get_pages_showing_field` raises `KeyError`). Inputs that carry their length
+keep a NUL, as before 4f: the XMP text (`set_xmp_metadata_text`) and strings inside the JSON dictionaries
+(`add_annotation`, `set_viewer_preferences`, so `add_uri` too). Rust refuses a NUL in any string (`InvalidArgument`).
+Before 4f the Python editor kept the NUL.
 
 ### 1.6 ABI evolution
 
@@ -1268,7 +1272,9 @@ in the C layer (`src/capi/write_path.h`); the bytes are `to_bytes`'s, written ou
 
 1. The path is UTF-8 (on Windows converted to wide). Its real path is resolved: symbolic links are followed, a
    dangling one too (the file is created at its target), on every platform (Windows since L132), and the folder is
-   made canonical. Another Windows reparse point (a junction or mount point) is not followed and is refused in 2.
+   made canonical. On Windows another name-surrogate reparse point (a junction,
+   a mount point) is not followed and, like a folder, is refused in 2; a reparse point without the name-surrogate bit
+   (a cloud placeholder, a WOF-compressed file) is a regular file there, as for Python's `lstat`.
 2. A target that exists must be a regular file with one hard link, else `WRITE` ("not a regular file", "multiple
    hard links"); a folder that does not exist is `WRITE` too.
 3. The bytes go to a new temporary file beside the target (`.docling-…`; POSIX: mode 0600; Windows: a protected DACL
