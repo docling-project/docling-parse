@@ -3622,12 +3622,14 @@ namespace
     return list;
   }
 
-  // _add_field: the common entries, then the engine on the page
-  dpdf_status add_field(dpdf_editor_t* editor, int32_t page_no, const char* name, nlohmann::json spec,
-                        bool read_only, bool required, const char* tooltip_or_null, dpdf_error_t** err,
-                        const std::function<void(nlohmann::json&)>& complete)
+  // _add_field: the common entries, then the engine on the page. Nothing is allocated before guarded():
+  // its callers are extern "C" (MSVC /EHsc assumes they never throw).
+  template<typename F>
+  dpdf_status add_field(dpdf_editor_t* editor, int32_t page_no, const char* name, const char* kind, bool read_only,
+                        bool required, const char* tooltip_or_null, dpdf_error_t** err, F&& complete)
   {
     return guarded(err, [&]() {
+      nlohmann::json spec = {{"kind", kind}};
       auto& ed = editable(editor);
       const int page = page_index(ed, page_no);
       spec["name"] = text_arg(name, "name");
@@ -3700,7 +3702,7 @@ DPDF_API dpdf_status dpdf_editor_add_text_field(dpdf_editor_t* editor, int32_t p
                                                 double font_size, bool read_only, bool required,
                                                 const char* tooltip_or_null, dpdf_error_t** err)
 {
-  return add_field(editor, page_no, name, {{"kind", "text"}}, read_only, required, tooltip_or_null, err,
+  return add_field(editor, page_no, name, "text", read_only, required, tooltip_or_null, err,
                    [&](nlohmann::json& spec) {
                      spec["rect"] = field_rect(rect);
                      spec["multiline"] = multiline;
@@ -3713,7 +3715,7 @@ DPDF_API dpdf_status dpdf_editor_add_checkbox(dpdf_editor_t* editor, int32_t pag
                                               const double rect[4], bool checked, bool read_only, bool required,
                                               const char* tooltip_or_null, dpdf_error_t** err)
 {
-  return add_field(editor, page_no, name, {{"kind", "checkbox"}}, read_only, required, tooltip_or_null, err,
+  return add_field(editor, page_no, name, "checkbox", read_only, required, tooltip_or_null, err,
                    [&](nlohmann::json& spec) {
                      spec["rect"] = field_rect(rect);
                      spec["checked"] = checked;
@@ -3726,7 +3728,7 @@ DPDF_API dpdf_status dpdf_editor_add_choice_field(dpdf_editor_t* editor, int32_t
                                                   bool read_only, bool required, const char* tooltip_or_null,
                                                   dpdf_error_t** err)
 {
-  return add_field(editor, page_no, name, {{"kind", "choice"}}, read_only, required, tooltip_or_null, err,
+  return add_field(editor, page_no, name, "choice", read_only, required, tooltip_or_null, err,
                    [&](nlohmann::json& spec) {
                      spec["rect"] = field_rect(rect);
                      spec["options"] = text_list(options, count, "options");
@@ -3741,7 +3743,7 @@ DPDF_API dpdf_status dpdf_editor_add_radio_group(dpdf_editor_t* editor, int32_t 
                                                  const char* selected_or_null, bool read_only, bool required,
                                                  const char* tooltip_or_null, dpdf_error_t** err)
 {
-  return add_field(editor, page_no, name, {{"kind", "radio"}}, read_only, required, tooltip_or_null, err,
+  return add_field(editor, page_no, name, "radio", read_only, required, tooltip_or_null, err,
                    [&](nlohmann::json& spec) {
                      const nlohmann::json names = text_list(states, count, "states");
                      if(count > 0) { require(rects, "rects"); }
@@ -3766,7 +3768,7 @@ DPDF_API dpdf_status dpdf_editor_add_signature_field(dpdf_editor_t* editor, int3
                                                      const double rect[4], bool required,
                                                      const char* tooltip_or_null, dpdf_error_t** err)
 {
-  return add_field(editor, page_no, name, {{"kind", "signature"}}, false, required, tooltip_or_null, err,
+  return add_field(editor, page_no, name, "signature", false, required, tooltip_or_null, err,
                    [&](nlohmann::json& spec) { spec["rect"] = field_rect(rect); });
 }
 
