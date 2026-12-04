@@ -1,7 +1,7 @@
 # Step 5a.1 implementation report: the docling-core-free groundtruth record, alongside
 
 Inputs: `LEDGER.md` L136–L145 (L139 the user's fidelity directive), L40, L42, L60, L70, L62 (f), L63 (2), L38;
-`review/step5a-scoping.md` (§1.3–§1.4, §2.1–§2.8, §3, §5), amended by L140, L141, L143, L144; the 4f fix-up and
+`review/step5a-scoping.md` (§1.3–§1.4, §2.1–§2.8, §3, §5), amended by L140, L141, L143, L144 (superseded by L147); the 4f fix-up and
 4f.7 reports (commands). Line numbers below are at `06900de` unless stated.
 
 ## 1. Verdict
@@ -14,9 +14,9 @@ moving `_round_floats` into `groundtruth_io.py`, and both old import paths still
 behaviour. Nothing under `src/`, `include/`, `rust/`, `docling_pdf/`, `tests/c`, `tests/cpp`, `tests/conformance`,
 `pyproject.toml` or `CHANGELOG.md` was touched. The converter, the corpus and the equivalence harness did not run (5a.2).
 
-**One user decision is open (§6 U1):** the native API cannot give back the embedded bitmap data that today's
-truth files carry, so a page whose truth is re-written from the public API would lose it. The writer does not invent
-the data. It leaves the two columns out.
+**Amendment (L147, after the user answered Q43 = §6 U1):** the embedded bitmap data is dropped from the format
+(option (d), superseding L144). The converter drops bitmap `mode`/`image`; everything compared is unchanged. Commit
+`test(5a.1): drop the embedded bitmap data from the record (L147)`, after `b463339`.
 
 ## 2. Commits (`a030847..HEAD`, all as the configured user, with sign-off)
 
@@ -24,7 +24,8 @@ the data. It leaves the two columns out.
 |---|---|---|
 | `a030847` | `_round_floats` moved into `groundtruth_io.py`; `rendering_regression.py` imports it from there; `test_regression_parse.py` imports it from there too, so `tests.test_regression_parse._round_floats` still resolves | `test_unit_bitmap_artifacts.py` (uses it through `page_bitmap_groundtruth`) 4 passed; `pytest --collect-only tests` 2398 collected; ruff clean |
 | `28de97e` | `tests/groundtruth_page.py`, `tests/test_unit_groundtruth_page.py` | the new tests, 86 passed; ruff, ruff format, mypy clean |
-| (this) | this report | — |
+| `cc14174` | this report | — |
+| (amendment) | L147: `images.mode`/`images.image` dropped from the converter and the format; tests and this report adjusted | the new tests, 87 passed; pre-commit on the two changed files clean |
 
 End of step: the new tests plus the 27 files that import `groundtruth_io` / `rendering_regression`, and pre-commit (§9).
 
@@ -42,8 +43,7 @@ Files: `tests/groundtruth_io.py` (+11), `tests/rendering_regression.py` (±1), `
  "shapes": {"x": [[...]], "y": [[...]], "has_graphics_state", "line_width", "miter_limit", "line_cap",
             "line_join", "dash_phase", "dash_array": [[...]], "flatness",
             "rgb_stroking_r/g/b", "rgb_filling_r/g/b"},
- "images": {"x0", "y0", "x1", "y1",               # visible rows only, the visible box when it has one
-            "mode", "image"},                     # the old bitmap data, unchanged, never compared (L144)
+ "images": {"x0", "y0", "x1", "y1"},             # visible rows only, the visible box when it has one
  "widgets": {"x0" .. "y1", "text", "description", "field_name", "field_type", "field_flags", "appearance_state"},
  "hyperlinks": {"x0" .. "y1", "uri"}}
 ```
@@ -54,9 +54,11 @@ and pass through unchanged.
 
 How it differs from scoping §2.1:
 
-1. **`images.mode` and `images.image`** carry `BitmapResource.mode` and `.image` (the base64 PNG data URI with its
-   `mimetype`, `dpi` and `size`) unchanged, per row, `null` where the old row had no `image` (L144; the scoping dropped
-   them, F7). Only converted files have them. The writer cannot produce them (§6 U1). The comparator never reads them.
+1. **The embedded bitmap data is dropped** (`BitmapResource.mode` and `.image`, the base64 PNG data URI with its
+   `mimetype`, `dpi` and `size`), as the scoping proposed (F7). The first 5a.1 commit kept it under L144; L147
+   (Q43, §6 U1) reversed that. The converter documents the drop with its other dropped fields (module docstring).
+   **Size:** with the data gone, the scoping's estimate holds again: about 36 % of today's `.py.json.gz`, ~150 MB
+   for the 1,021 pages instead of 413 MB (scoping §2.1, a 40-file sample; 5a.2 measures it).
 2. **Link uris are stored normalised**, as the old files hold them. `write_page_record` normalises a written uri the
    way the old model did, and the comparator normalises the predicted uri before the exact comparison (L141; the
    scoping proposed comparing raw).
@@ -72,7 +74,11 @@ How it differs from scoping §2.1:
 The old files' other keys are dropped without a check because nothing compares them today (scoping §1.4): the other
 `dimension` boxes, `angle` and `boundary_type`; `has_chars`, `has_words` and `has_lines`; cell `text_direction`,
 `confidence`, `from_ocr`, `rendering_mode` and the rects' `coord_origin`; shape `coord_origin` and the alpha of
-`rgb_stroking`/`rgb_filling`. `lines` is always empty and must stay empty (H5).
+`rgb_stroking`/`rgb_filling`; the bitmap `mode` and `image` (L147). `lines` is always empty and must stay empty (H5).
+A page-level `image` or a bitmap `uri` is still refused as an unseen key (H3). Neither occurs in the corpus. The bitmap
+`uri` is docling-core's deprecated predecessor of `image` ("Use 'image' field instead"), but nothing shows that a file
+holding it holds the same data as `image`, so it is not dropped. The page-level `image` is a page image, not the
+bitmaps' data.
 
 ## 4. The pieces
 
@@ -114,17 +120,19 @@ The old files' other keys are dropped without a check because nothing compares t
 | # | Decision | Reason |
 |---|---|---|
 | H1 | The legacy adapter reads the page through pydantic's Python-mode `model_dump` and the converter, not field by field | One code path for truth and the legacy prediction. The L140 placeholder checks and the axis-rectangle check then also hold on the legacy side, every page. The old comparator compared `index`, `rgba` and `orig` on both sides, and this shows that those comparisons would pass there. Python mode keeps floats (NaN included) exactly as the attributes hold them, unlike JSON mode. Cost on the largest truth page (31,821 shapes): 0.76 s, against 1.30 s for `get_page()` itself |
-| H2 | `mode` is kept with `image` as "the image data" | `mode` (`placeholder`/`embedded`) says whether `image` exists. Keeping it unchanged is simpler than checking and dropping it, and the user asked for the image data to be kept unchanged |
+| H2 | ~~`mode` is kept with `image` as "the image data"~~ Superseded by L147: both are dropped | — |
 | H3 | Every key of an old row must be one the corpus holds (the survey, §8 F2), otherwise the file is refused | The conversion may drop only fields it documents. A key not seen so far, such as a page-level `image` or a bitmap's deprecated `uri` (both image data), goes to the user instead of disappearing silently (L139, L143 (2)) |
 | H4 | An explicit `""` in a widget string or a link uri is refused | The old files omit an absent string, and the legacy builder turns `""` into None. Mapping absent to `""` is a shape change only if `""` never appears by itself. Otherwise one old value would change its verdict (truth `""` against prediction None failed before) |
 | H5 | Non-empty `lines` is refused | It is not compared, but dropping it would lose data. It is empty in all 1,021 files |
-| H6 | The writer leaves `images.mode`/`images.image` out instead of writing `null` | `null` would claim "no image data" for a page that has some. Leaving the columns out means "not produced" (§6 U1) |
+| H6 | ~~The writer leaves `images.mode`/`images.image` out~~ Moot under L147: the format has no such columns, so the writer and the converter produce the same columns | — |
 | H7 | The truth uri is compared unchanged and only the prediction is normalised | L141 ("against the stored normalised truth (unchanged)"). The old comparator also normalised the truth. A probe shows that the two give the same result (§8 F3) |
 | H8 | `verify_page` reports per cell kind plus one `"tables"` part | Scoping b4. The page verdict is the same as before (§8 F4). 5a.3 maps the parts onto the results table |
 | H9 | The old `verify_cells` silent `return False` for a non-`PdfTextCell` is not ported (scoping F2) | The record always has the cell fields. An old row without `font_key` is refused as a missing key |
 | H10 | The asserts stay asserts, as in the old comparator | A line-for-line port. The helper module is not rewritten by pytest, so messages lack pytest's value dump. That affects diagnostics only, and the messages themselves are kept |
 
 ## 6. For the user to decide
+
+**U1 — resolved: Q43, L147 (option (d), the data is dropped; supersedes L144).** Kept below as asked and answered.
 
 **U1 — the embedded bitmap data when truth is re-written from the public API (item 2 of the brief).**
 
@@ -152,9 +160,9 @@ The old files' other keys are dropped without a check because nothing compares t
     byte-identical, more test code (L63);
   - (d) drop the bitmap data from the format after all. This would reverse L144.
 
-  The host had not asked this. Q-number to be assigned by the host.
+  Answered: (d), Q43 → L147.
 
-No other user decision came up. No new reviewed exception was found (none was looked for: that is 5a.2).
+No other user decision is open. No new reviewed exception was found (none was looked for: that is 5a.2).
 
 ## 7. What 5a.2 needs from this module (and what is left)
 
@@ -164,8 +172,7 @@ No other user decision came up. No new reviewed exception was found (none was lo
   the probes (§8 F3) but not needed for a pure transform.
 - For the harness (scoping §2.5): `record_from_page(native page)`, `record_from_legacy_page(legacy page)`,
   `verify_page(...)`; `load_page_record` once files exist. For item 4 ("writer equals converter"), compare
-  `_round_floats(record_from_page(p))` with its uris normalised against the converted record, with
-  `images.mode`/`.image` set aside (U1). The unit test does exactly this on two committed fixtures.
+  `_round_floats(record_from_page(p))` with its uris normalised against the converted record. The unit test does exactly this on two committed fixtures.
 - **Not built yet, needed by 5a.2 item 4 / 5a.3:**
   - the textline exports from public fields, `({r_x0:06.02f}, {r_y0:06.02f}) … {font_key:>10} {text}`, joined by
     `"\t<|special_separator|>\n"`;
@@ -183,7 +190,7 @@ No other user decision came up. No new reviewed exception was found (none was lo
 | F2 | Survey of all 1,021 truth files (reading the keys only, no conversion): one page key set; one key set each for cells (2,817,381 rows), shapes (329,710) and links (897); bitmaps with or without `image`; widgets with 8 combinations of optional keys. `crop_box` everywhere; `angle` is 360 on 5 pages (not compared); every rect is `BOTTOMLEFT` | data input | `OLD_KEYS` (H3) is exactly this set |
 | F3 | URI probe (`/tmp/step5a1/probe_uri.py`, imports docling-core, outside the repo): all 460 truth uris are fixed points of `normalize_uri`; `normalize_uri` equals docling-core's `str(PdfHyperlink(uri=…).uri)` on every one; on the pages that have links, all 897 native raw uris normalise to their truth value; docling-core differs only on `""` (its `None` → `"None"` on both sides, against `""` here, same verdict) | design input | H7; the 5a.2 corpus run is the proof |
 | F4 | The old main test compared the non-cell tables once per cell kind and, within a kind, stopped at the first failure, so a bitmap failure hid that kind's cell checks. The new comparator always checks every kind and reports the tables once. The set of failing pages is the same; per-kind messages can differ | pre-existing (scoping F4) | none; 5a.2's per-table verdict comparison should match `"tables"` against the old per-unit table failures |
-| F5 | On both committed fixtures (`tests/conformance/content.pdf`, 3 pages with cells, a shape, 2 images, a widget and a link; `slice.pdf`, with a `/Rotate 90` page), the native writer's record equals the legacy adapter's value for value (uris normalised, bitmap data set aside), under `keep_glyphs=True`. That is a two-file sample of scoping risk 1, not the corpus | evidence | the corpus check is 5a.2 |
+| F5 | On both committed fixtures (`tests/conformance/content.pdf`, 3 pages with cells, a shape, 2 images, a widget and a link; `slice.pdf`, with a `/Rotate 90` page), the native writer's record equals the legacy adapter's value for value (uris normalised), under `keep_glyphs=True`. That is a two-file sample of scoping risk 1, not the corpus | evidence | the corpus check is 5a.2 |
 | F6 | The venv's assets still point to a deleted build folder (scoping F6) | environment | runs used `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources` |
 
 Nothing introduced. No backlog entry proposed.
@@ -192,7 +199,7 @@ Nothing introduced. No backlog entry proposed.
 
 | Command | Result |
 |---|---|
-| `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync pytest tests/test_unit_groundtruth_page.py` | **86 passed** (0.5 s) |
+| `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync pytest tests/test_unit_groundtruth_page.py` | **86 passed** (0.5 s); after the L147 amendment **87 passed** (one more refusal case: a bitmap `uri`) |
 | Bite checks (temporary edits to the module, restored): no uri normalisation; cell eps loosened to `<= 1.02 eps`; `normalize_text` off; `orig` check off; eps from the prediction's crop | 4 / 10 / 1 / 2 / 29 tests fail respectively |
 | `git grep --untracked -n docling_core -- tests/groundtruth_page.py tests/test_unit_groundtruth_page.py` | no match; `import tests.groundtruth_page` loads no `docling_core` module |
 | End of 5a.1: the new tests plus every test file that imports `groundtruth_io`, `rendering_regression` or `groundtruth_page` (27 files, the three parse/render regressions included) and `test_regression_native_parity.py` (imports `test_regression_parse`; opt-in, skips) | **321 passed, 6 skipped**, 19 min 30 s, exit 0 (run with `-q`, so the skip reasons were not listed; the opt-in native parity test is one of them) |

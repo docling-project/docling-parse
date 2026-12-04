@@ -92,9 +92,8 @@ def test_convert_round_trip(tmp_path):
     assert record["shapes"]["dash_array"] == [[3.0, 1.5]]
     assert record["shapes"]["rgb_filling_g"] == [128]
     assert record["images"]["x1"] == [200.0, 400.0]
-    # the bitmap data is carried unchanged (L144)
-    assert record["images"]["mode"] == ["placeholder", "embedded"]
-    assert record["images"]["image"] == [None, old["bitmap_resources"][1]["image"]]
+    # the bitmap data is dropped (L147)
+    assert sorted(record["images"]) == sorted(gp.BOX)
     assert record["widgets"]["description"] == [""]
     assert record["widgets"]["field_flags"] == [2]
     assert record["hyperlinks"]["uri"] == ["https://example.com/", ""]
@@ -156,6 +155,10 @@ REFUSALS = {
         "shapes[0]: unknown keys ['rgba']",
     ),
     "page image": (_set(("image",), {"uri": "data:"}), "page: unknown keys ['image']"),
+    "bitmap uri": (
+        _set(("bitmap_resources", 0, "uri"), "data:image/png;base64,"),
+        "images[0]: unknown keys ['uri']",
+    ),
     "lines": (_set(("lines",), [{"x": 1}]), "page: non-empty lines"),
     "missing key": (lambda old: old["char_cells"][0].pop("font_key"), "font_key"),
 }
@@ -371,12 +374,10 @@ def test_writer_and_legacy_adapter_agree(path, tmp_path):
         assert gp.verify_page(legacy, native, path) == []
         assert gp.verify_page(native, legacy, path) == []
 
-        # value for value, once the uri is normalised and the bitmap data set aside
+        # value for value, once the uri is normalised
         native["hyperlinks"]["uri"] = [
             gp.normalize_uri(u) for u in native["hyperlinks"]["uri"]
         ]
-        for f in ("mode", "image"):
-            legacy["images"].pop(f)
         assert native == legacy
 
         gp.write_page_record(tmp_path / FILE, native)

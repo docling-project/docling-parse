@@ -2,8 +2,7 @@
 
 One record per page, columnar, the columns named as the public `docling_pdf` API names
 them, holding exactly what the old `SegmentedPdfPage` comparator compares
-(`test_regression_parse.py` `verify_SegmentedPdfPage`) plus the embedded bitmap data the
-old files carry (kept unchanged, never compared; L144):
+(`test_regression_parse.py` `verify_SegmentedPdfPage`), nothing else:
 
     {"format": 1,
      "crop": [x0, y0, x1, y1],                 # the eps basis
@@ -12,8 +11,7 @@ old files carry (kept unchanged, never compared; L144):
      "shapes": {"x", "y", "has_graphics_state", "line_width", "miter_limit", "line_cap",
                 "line_join", "dash_phase", "dash_array", "flatness",
                 "rgb_stroking_r/g/b", "rgb_filling_r/g/b"},
-     "images": {"x0", "y0", "x1", "y1",        # visible rows; the visible box if any
-                "mode", "image"},              # old bitmap data, only in converted files
+     "images": {"x0", "y0", "x1", "y1"},       # visible rows; the visible box if any
      "widgets": {"x0" ... "y1", "text", "description", "field_name", "field_type",
                  "field_flags", "appearance_state"},
      "hyperlinks": {"x0" ... "y1", "uri"}}
@@ -22,7 +20,10 @@ Absent strings are "" (the old files omit them, L143 (3)). Dropped from the old 
 a check that they hold the placeholder the legacy builder writes (L140): cell `rgba`,
 `orig`, every `index`, shape `parent_id`. Dropped unchecked because nothing compares them:
 the other `dimension` boxes, `has_*`, the empty `lines`, cell `text_direction`,
-`confidence`, `from_ocr`, `rendering_mode`, shape `coord_origin` and colour alpha.
+`confidence`, `from_ocr`, `rendering_mode`, shape `coord_origin` and colour alpha; and
+the embedded bitmap data, bitmap `mode` and `image` (L147, superseding L144: the public API
+cannot reproduce it and nothing compares it). A page-level `image` or a bitmap `uri` is
+still refused (unseen keys).
 
 Nothing reads this module yet (5a.1); 5a.2 runs the converter and the equivalence check,
 5a.3 switches the regressions over.
@@ -116,11 +117,6 @@ def record_from_page(page: Any) -> dict[str, Any]:
     """The record of a public `docling_pdf` page, as decoded for the regression
     (`keep_glyphs=True`, the crop box). Values unrounded and the uri raw, as a page under
     test; `write_page_record` rounds and normalises as today's writer does.
-
-    It has no `images.mode`/`images.image`: the native API gives the placements' encoded
-    bytes (`encoded_images`, with `keep_image_bytes`), not the PNG data URIs docling-core
-    built from the legacy decoded pixels, so the writer does not invent them (a user
-    decision, 5a.1 report).
     """
     from docling_pdf import _native as dp
 
@@ -229,7 +225,7 @@ def _absent_string(row: dict, key: str, where: str, problems: list[str], mapped)
 def convert_page(old: dict[str, Any]) -> tuple[dict[str, Any], Counter]:
     """An old `SegmentedPdfPage` dict (a `.py.json.gz` file) as a record.
 
-    Pure: every carried value is unchanged, the images' `mode` and `image` included.
+    Pure: every carried value is unchanged; the dropped fields are the module docstring's.
     Returns the record and the count of absent strings mapped to "" per table field.
     Raises ConversionError listing every placeholder (L140), polygon, key or empty
     string that does not fit.
@@ -289,11 +285,7 @@ def convert_page(old: dict[str, Any]) -> tuple[dict[str, Any], Counter]:
             keys(b, "bitmap", f"images[{i}]")
             check(b["index"] == i, f"images[{i}].index is {b['index']}")
             boxes.append(_axis_box(b["rect"], f"images[{i}]", problems))
-        record["images"] = {
-            **{f: [box[k] for box in boxes] for k, f in enumerate(BOX)},
-            "mode": [b["mode"] for b in rows],
-            "image": [b.get("image") for b in rows],
-        }
+        record["images"] = {f: [box[k] for box in boxes] for k, f in enumerate(BOX)}
 
         rows = old["widgets"]
         boxes = []
