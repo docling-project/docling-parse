@@ -28,9 +28,11 @@ def _text(word: str, y: float, x: float = 72) -> str:
     return f"BT /F1 12 Tf {x} {y} Td ({word}) Tj ET"
 
 
+# Tr is text state, part of the graphics state, and outlives ET (ISO 32000-1,
+# 9.3.1): q/Q keeps the 3 Tr of "Hidden" from applying to the text after it.
 HIDDEN_PAGE = _pdf(
     f"{_text('Shown', 700)}\n"
-    "BT /F1 12 Tf 72 600 Td 3 Tr (Hidden) Tj ET\n"
+    "q BT /F1 12 Tf 72 600 Td 3 Tr (Hidden) Tj ET Q\n"
     f"q 0 0 50 50 re W n {_text('Outside', 500)} Q\n"
     f"{_text('Covered', 400)} 1 g 60 390 200 30 re f"
 )
