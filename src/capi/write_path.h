@@ -74,6 +74,22 @@ namespace dpdf_write_path
       throw failed(what + ": " + code.message() + ": " + utf8(path));
     }
 
+    // os.path.realpath's last component: its symbolic links are followed (40 at most), even when they dangle.
+    // Another kind of link (a Windows junction or mount point) is not followed; target_stat refuses it.
+    inline fs::path follow_links(const fs::path& target)
+    {
+      fs::path path = fs::absolute(target);
+      for(int links = 0; links < 40; ++links)
+        {
+          std::error_code code;
+          if(not fs::is_symlink(fs::symlink_status(path, code))) { break; }
+          const fs::path next = fs::read_symlink(path, code);
+          if(code) { raise("readlink failed", code, path); }
+          path = next.is_absolute() ? next : path.parent_path() / next;
+        }
+      return path;
+    }
+
 #if defined(_WIN32)
     inline std::error_code last_error() { return {static_cast<int>(::GetLastError()), std::system_category()}; }
     inline std::error_code fault_code() { return {ERROR_WRITE_FAULT, std::system_category()}; }
@@ -115,9 +131,12 @@ namespace dpdf_write_path
       return identity{info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow};
     }
 
-    // shortcut: a dangling symbolic link is not followed on Windows (its target is then refused as not a regular
-    // file, as Python's lstat would); Python's tests skip links there (creating one needs a privilege).
-    inline fs::path real_path(const fs::path& path) { return fs::weakly_canonical(fs::absolute(path)); }
+    // os.path.realpath: the links followed (dangling ones too, as POSIX), the folder canonical.
+    inline fs::path real_path(const fs::path& target)
+    {
+      const fs::path path = follow_links(target);
+      return fs::weakly_canonical(path.parent_path()) / path.filename();
+    }
 
     // A temporary sibling with a protected DACL granting the user full access (_windows_temporary).
     struct temporary
@@ -292,15 +311,7 @@ namespace dpdf_write_path
     // os.path.realpath: the last component's links are followed even when they dangle; the folder is canonical.
     inline fs::path real_path(const fs::path& target)
     {
-      fs::path path = fs::absolute(target);
-      for(int links = 0; links < 40; ++links)
-        {
-          std::error_code code;
-          if(not fs::is_symlink(fs::symlink_status(path, code))) { break; }
-          const fs::path next = fs::read_symlink(path, code);
-          if(code) { raise("readlink failed", code, path); }
-          path = next.is_absolute() ? next : path.parent_path() / next;
-        }
+      const fs::path path = follow_links(target);
       char* folder = ::realpath(path.parent_path().c_str(), nullptr);
       if(folder == nullptr) { raise("realpath failed", os_error(), path.parent_path()); }
       fs::path resolved = fs::path(folder) / path.filename();

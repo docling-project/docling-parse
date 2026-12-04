@@ -151,20 +151,28 @@ namespace
     check((after.st_mode & 07777) == 0640, "mode kept");
     check(read(target) == "second" and names(dir.path) == std::vector<std::string>{"out.pdf"}, "replaced, nothing else");
   }
+#endif
 
+  // Windows too since L132 (creating a link there needs Developer Mode or SeCreateSymbolicLinkPrivilege; without
+  // it the case says SKIPPED, it does not pass).
   void follows_links() // test_path_write_follows_symlinks_including_dangling_links
   {
     folder dir;
     const auto target = dir / "file.pdf";
     const auto alias = dir / "alias.pdf";
-    fs::create_symlink("file.pdf", alias);
+    std::error_code code;
+    fs::create_symlink("file.pdf", alias, code);
+    if(code)
+      {
+        std::printf("links: SKIPPED, cannot create a symbolic link: %s\n", code.message().c_str());
+        return;
+      }
     write(alias, "first");
     check(fs::is_symlink(alias) and read(target) == "first", "a dangling link is followed");
     write(alias, "second");
     check(fs::is_symlink(alias) and read(target) == "second", "a link is followed");
     check(names(dir.path) == std::vector<std::string>{"alias.pdf", "file.pdf"}, "no temporary file");
   }
-#endif
 
   void refuses_hard_links() // test_path_write_rejects_a_multiply_linked_file
   {
@@ -402,8 +410,8 @@ int main(int argc, char** argv)
   };
 #if !defined(_WIN32)
   run("permissions", new_and_replaced_permissions);
-  run("links", follows_links);
 #endif
+  run("links", follows_links);
   run("hard links", refuses_hard_links);
   run("folder", refuses_a_folder);
   run("failures", failures_leave_the_target);

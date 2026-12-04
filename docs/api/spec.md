@@ -193,7 +193,10 @@ last of them.
 ### 1.5 Strings and paths
 
 UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data, length}` (`dpdf_span_t`) and is
-**not** NUL-terminated.
+**not** NUL-terminated. So a C++ or Python string argument of the editor with a NUL byte (a field value or name, an
+outline title, metadata, drawn text, …) is `INVALID_ARGUMENT` rather than cut there (L132; the Python `PdfEditor`
+reports it as `PdfEditError` `INVALID_EDIT`, or `ValueError` where it always raised that), as are passwords and
+paths; Rust refuses a NUL in any string (`InvalidArgument`). Before 4f the Python editor kept the NUL.
 
 ### 1.6 ABI evolution
 
@@ -1263,8 +1266,9 @@ views of a pypdf reader or writer (no such document in C or C++: a view is an ed
 **Writing to a path** (4f.3, L112): `write_to_path` ports the pre-4f `docling_pdf/_pdf_output.py` `write_path` (deleted in 4f.6b, L125), once,
 in the C layer (`src/capi/write_path.h`); the bytes are `to_bytes`'s, written outside the editor's lock.
 
-1. The path is UTF-8 (on Windows converted to wide). Its real path is resolved: links are followed, a dangling one
-   too (the file is created at its target), and the folder is made canonical.
+1. The path is UTF-8 (on Windows converted to wide). Its real path is resolved: symbolic links are followed, a
+   dangling one too (the file is created at its target), on every platform (Windows since L132), and the folder is
+   made canonical. Another Windows reparse point (a junction or mount point) is not followed and is refused in 2.
 2. A target that exists must be a regular file with one hard link, else `WRITE` ("not a regular file", "multiple
    hard links"); a folder that does not exist is `WRITE` too.
 3. The bytes go to a new temporary file beside the target (`.docling-…`; POSIX: mode 0600; Windows: a protected DACL
