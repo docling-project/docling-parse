@@ -8,11 +8,13 @@ in test_unit_pdf_compat.py.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
 import threading
 from io import BytesIO
+from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -1205,6 +1207,33 @@ def test_add_annotation_validates_its_input():
         )
 
     assert document.get_page(page_no=1).annotations == []
+
+
+@pytest.mark.parametrize(
+    "dictionary",
+    [
+        {"/Direction": "/"},
+        {"Direction": "/"},
+        {"/A": ["/"]},
+        {"/A": {"/B": "/"}},
+        {"/Contents": "/"},
+        {"/A": {"TU": "/"}},
+        {"/Direction": "/L2R", "/Contents": "/x"},
+    ],
+)
+def test_dictionary_schema_accepts_what_the_converter_accepts(dictionary):
+    jsonschema = pytest.importorskip("jsonschema")
+    schema_path = (
+        Path(__file__).parents[1] / "docs/api/schemas/pdf-dictionary.v1.schema.json"
+    )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    document = PdfEditor(source=THREE)
+    try:
+        document.set_viewer_preferences(preferences=dictionary)
+        converted = True
+    except ValueError:
+        converted = False
+    assert jsonschema.Draft202012Validator(schema).is_valid(dictionary) == converted
 
 
 def test_removing_widgets_removes_their_fields():

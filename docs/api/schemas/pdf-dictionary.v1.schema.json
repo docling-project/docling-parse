@@ -12,6 +12,12 @@
         "type": "string",
         "not": { "enum": ["", "/"] }
       },
+      "patternProperties": {
+        "^/?(Contents|URI|T|TU|TM|Subj|RC|M|NM|DA|DS|JS|Lang|F|UF|Desc|Reason|ContactInfo|Location)$": {
+          "description": "A text key: a string directly under it is text, \"/\" included.",
+          "anyOf": [{ "const": "/" }, { "$ref": "#/$defs/value" }]
+        }
+      },
       "additionalProperties": { "$ref": "#/$defs/value" }
     },
     "value": {
@@ -20,7 +26,7 @@
         { "type": "null" },
         { "type": "boolean" },
         { "type": "number" },
-        { "type": "string" },
+        { "type": "string", "not": { "const": "/" } },
         { "type": "array", "items": { "$ref": "#/$defs/value" } },
         { "$ref": "#/$defs/dictionary" }
       ]
