@@ -1203,10 +1203,11 @@ class _PdfEditing(_PdfDocument):
         before = self._position(index) + 1
         try:
             page_size = _page_size(page_size)
-        except ValueError:
-            # As always, a document without an outline gets no contents
-            # pages before the size is looked at (so does the native call).
-            if not self._outline():
+        except (ValueError, TypeError):
+            # As always (F6), no contents pages before the size is looked at
+            # when no bookmark is within max_depth (so does the native call);
+            # every top-level bookmark has depth 0.
+            if not self._outline() or (max_depth is not None and max_depth < 0):
                 return []
             raise
         with _native_errors(ValueError):

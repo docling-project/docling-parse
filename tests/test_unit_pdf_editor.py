@@ -2096,9 +2096,13 @@ def test_page_size_takes_numeric_strings_and_refuses_a_wrong_length():
     for size in ((100,), (1, 2, 3)):
         with pytest.raises(ValueError, match="values to unpack"):
             document.add_image(image=jpeg, page_size=size)
-        # a document without an outline gets no contents pages, as always
+    # a document without an outline gets no contents pages, as always (F6)
+    for size in ((100,), (1, 2, 3), 5, [None, 1]):
         assert document.add_table_of_contents(page_size=size) == []
     document.add_outline_item(title="Start", page_no=1)
+    # nor does one whose bookmarks are all deeper than max_depth
+    for size in ((100,), 5, ("a", "b")):
+        assert document.add_table_of_contents(max_depth=-1, page_size=size) == []
     for size in ((100,), (1, 2, 3)):
         with pytest.raises(ValueError, match="values to unpack"):
             document.add_table_of_contents(page_size=size)
