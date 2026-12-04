@@ -137,3 +137,41 @@ Not run: the full suite (the fixes reach the C++ SDK's editor strings, the TOC r
 - The Mac checks ran on fresh builds in `/tmp/step4f-fixup/` rather than `/tmp/step3b1/` (the permission refusal
   above). The host may rebuild those two folders. The sources are the committed HEAD.
 - Not done: x86-64 Windows and an RHEL replay (L62 (3)).
+
+## Codex check findings (`review/step4f-fixup-external-review-codex.md`, `c569ae3`; APPROVE WITH CHANGES, 3 × P3)
+
+| # | Finding | Classification | Origin | Fix |
+|---|---|---|---|---|
+| 1 | The schema accepts `{"Contents\n": "/"}`, which the converter refuses | **LEGITIMATE-MINOR** | the fix-up (`6f89afe`) | `1d5b5ec` |
+| 2 | Spec §1.5 claims broader NUL refusal than implemented, and the wrong lookup exception | **LEGITIMATE-MINOR**, wording only | the claim is the fix-up's (`d4e7d39`); the behaviour predates it | `d502f38` |
+| 3 | §10 says "another reparse point" where the guard covers name-surrogate ones only | **LEGITIMATE-MINOR**, wording only | the claim is the fix-up's (`d4e7d39`); the guard is from 4f.3, `_pdf_output.py`'s `lstat` rule | `d502f38` |
+
+1. **Schema pattern.**
+   - JSON Schema specifies `pattern` with ECMA-262 semantics. There, without the `m` flag, `$` matches only at the end
+     of input, so the schema itself was right.
+   - Python's `jsonschema` uses `re.search`, where `$` also matches before a final newline. So the validator and our
+     test said "valid" for `{"Contents\n": "/"}` and `{"/Contents\n": "/"}`. Reproduced: schema `True`, converter
+     `ValueError`. The converter's `text_keys()` is an exact set lookup.
+   - The fix replaces `$` with `(?![\s\S])`, which means end of input in both engines. Checked in Python `re` and
+     Node (`/u`): `Contents` and `/URI` match; `Contents\n` and `URIx` do not. The group is now non-capturing.
+   - Test: the two newline-suffixed keys were added to `test_dictionary_schema_accepts_what_the_converter_accepts`.
+     9 passed. Bite: with the previous pattern, 2 of them fail.
+2. **§1.5 scope.**
+   - The code refuses only strings that reach C as `const char*`. Inputs that carry their length or travel as JSON
+     keep a NUL, and are not cut: `set_xmp_metadata_text` (text and size), and strings inside `add_annotation` and
+     `set_viewer_preferences` dictionaries, which `json.dumps` writes as `\u0000`. `add_uri` goes through an
+     annotation dictionary. This matched the validation's probe (§1.1: annotation `/Contents` and `add_uri` kept),
+     so there is no truncation or wrong-target write here.
+   - `get_pages_showing_field` maps a refused argument to `KeyError` (`_native_errors(KeyError)`,
+     `_pdf_document.py:595`), as it always did for an unknown name.
+   - Only §1.5's wording changed. It now covers C-string inputs, names `KeyError` and `ValueError` with their methods,
+     and lists the inputs that keep a NUL. No code change, as the host asked.
+3. **Windows guard.**
+   - `target_stat` (`write_path.h:124-128`) refuses a directory or a reparse point whose tag has the name-surrogate
+     bit (symbolic link, junction, mount point).
+   - Other reparse points (cloud placeholders, WOF, dedup) count as regular files, as Python's `os.lstat` treats them
+     on Windows.
+   - §10 step 1 now says exactly that. No code change.
+
+Rerun: `pytest tests/test_unit_pdf_editor.py -k schema` 9 passed, and its bite as above; `uv run pre-commit run
+--all-files` clean. Nothing else was touched (no native code changed).
