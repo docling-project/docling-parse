@@ -27,6 +27,7 @@ def _build_pdf(
     with_encoding: bool = True,
     basefont: str = "/Arial",
     tounicode_object: str | None = None,
+    cid_system_info: str = "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
 ) -> bytes:
     bfchars = ["<21> <0634>", "<22> <0623>"]  # ش , أ
     if include_ligature:
@@ -35,7 +36,7 @@ def _build_pdf(
         "/CIDInit /ProcSet findresource begin\n"
         "12 dict begin\n"
         "begincmap\n"
-        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        f"{cid_system_info}\n"
         "/CMapName /Adobe-Identity-UCS def\n"
         "/CMapType 2 def\n"
         "1 begincodespacerange\n"
@@ -94,6 +95,7 @@ def _extract_text(
     with_encoding: bool = True,
     basefont: str = "/Arial",
     tounicode_object: str | None = None,
+    cid_system_info: str = "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
 ) -> str:
     parser = DoclingPdfParser(loglevel="fatal")
     config = DecodeConfig(keep_glyphs=keep_glyphs)
@@ -106,6 +108,7 @@ def _extract_text(
                 with_encoding,
                 basefont,
                 tounicode_object,
+                cid_system_info,
             )
         ),
         decode_config=config,
@@ -199,3 +202,33 @@ def test_non_stream_tounicode_is_ignored(tounicode_object: str):
         tounicode_object=tounicode_object,
     )
     assert text.strip() == '!"#'
+
+
+@pytest.mark.parametrize("name", ["/CIDSystemInfo", "CIDSystemInfo"])
+def test_tounicode_with_unclosed_header_dictionary_keeps_its_mapping(name: str):
+    # A CMap header whose `<<` is never closed, as some producers write it,
+    # must not swallow the mapping sections that follow it.
+    text = _extract_text(
+        include_ligature=True,
+        symbolic=True,
+        cid_system_info=f"{name} << /Registry (Adobe) /Ordering (UCS) /Supplement 0",
+    )
+    assert "\u0634" in text and "\u0623" in text and "\u0641\u064a" in text
+
+
+def test_tounicode_with_unclosed_header_and_bad_section_keeps_the_page():
+    # A section the parser rejects (a bfrange missing its destination) after
+    # an unclosed header decodes like the empty map, instead of dropping the page.
+    cmap = (
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0\n"
+        "1 begincodespacerange <00> <FF> endcodespacerange\n"
+        "1 beginbfrange <21> <23> endbfrange\n"
+        "endcmap CMapName currentdict /CMap defineresource pop end end"
+    )
+    text = _extract_text(
+        include_ligature=False,
+        symbolic=True,
+        tounicode_object=f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream",
+    )
+    assert text == "GLYPH<33>GLYPH<34>GLYPH<35>"
