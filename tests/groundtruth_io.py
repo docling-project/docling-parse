@@ -193,6 +193,17 @@ def dump_groundtruth_json(
     return write_groundtruth_bytes(path, text.encode("utf-8"))
 
 
+def _round_floats(obj, ndigits=3):
+    """Recursively round all floats in a JSON-serializable structure."""
+    if isinstance(obj, float):
+        return round(obj, ndigits)
+    if isinstance(obj, dict):
+        return {k: _round_floats(v, ndigits) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_round_floats(v, ndigits) for v in obj]
+    return obj
+
+
 def load_segmented_page(path: StrPath):
     """Load a `SegmentedPdfPage` from either encoding.
 

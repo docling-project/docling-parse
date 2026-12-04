@@ -36,6 +36,7 @@ from docling_pdf.pdf_parser import (
 from tests.constants import PARSER_PAGE_RESTRICTIONS, SAMPLE_PDF
 from tests.data_utils import PARSER_GROUNDTRUTH_DELTA_DIR, PARSER_GROUNDTRUTH_DIR
 from tests.groundtruth_io import (
+    _round_floats,
     dump_groundtruth_json,
     groundtruth_exists,
     load_groundtruth_json,
@@ -66,17 +67,6 @@ def _delta_path(filename: str, unit: str) -> str:
 def write_textline_delta(lines: List[str], filename: str, separator: str) -> None:
     with open(filename, "w", encoding="utf-8") as fw:
         fw.write(separator.join(lines))
-
-
-def _round_floats(obj, ndigits=3):
-    """Recursively round all floats in a JSON-serializable structure."""
-    if isinstance(obj, float):
-        return round(obj, ndigits)
-    if isinstance(obj, dict):
-        return {k: _round_floats(v, ndigits) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_round_floats(v, ndigits) for v in obj]
-    return obj
 
 
 def save_as_json_rounded(page: SegmentedPdfPage, filename, ndigits=3):

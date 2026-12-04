@@ -12,12 +12,12 @@ from tests.data_utils import (
     RENDER_GROUNDTRUTH_PAGES_DIR,
 )
 from tests.groundtruth_io import (
+    _round_floats,
     dump_groundtruth_json,
     groundtruth_exists,
     load_groundtruth_json,
     resolve_groundtruth_path,
 )
-from tests.test_regression_parse import _round_floats
 
 RENDER_DELTA_FOLDER = Path("tests/data/groundtruth_delta/render/pages")
 RENDER_VISUALIZATION_FOLDER = Path("tests/data/visualizations")
