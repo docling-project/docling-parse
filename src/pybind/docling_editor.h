@@ -126,6 +126,15 @@ namespace docling
     // The images the page draws, in drawing order, with their encoded bytes.
     std::vector<pdflib::pdf_exported_image> page_images(int page, std::int64_t expected_generation);
 
+    // The page's text cells of `unit` ("char", "word" or "line") that leave
+    // no ink on the page: every visibility other than "painted" (see
+    // text_visibility_name), in the order the parser emits them. A word or
+    // line is clipped out or occluded only when none of its glyphs is
+    // painted, so these units report text hidden as a whole.
+    std::vector<pdflib::pdf_exported_text_cell> invisible_text_cells(int page,
+                                                                     std::int64_t expected_generation,
+                                                                     const std::string& unit);
+
     nlohmann::json annotations();
 
     // Document-level content, read from the document as it currently is.
@@ -1223,6 +1232,61 @@ namespace docling
                               itr->get_image_format(),
                               itr->get_pil_mode(),
                               itr->get_image_as_bytes());
+        }
+
+      return result;
+    });
+  }
+
+  inline std::vector<pdflib::pdf_exported_text_cell>
+  docling_editor::invisible_text_cells(int page,
+                                       std::int64_t expected_generation,
+                                       const std::string& unit)
+  {
+    // Held across the decode, for the reason given in extract_text.
+    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
+
+    return guarded([this, page, expected_generation, &unit]() {
+      if(unit != "char" and unit != "word" and unit != "line")
+        {
+          throw pdflib::pdf_edit_error(pdflib::edit_error::INVALID_EDIT,
+                                       "unit must be \"char\", \"word\" or \"line\"");
+        }
+      check_generation(expected_generation);
+      check_page(page, page_count());
+
+      // Shapes are tracked although none are returned: a fill can only be
+      // found to cover text when its path is known (pdf_state<SHAPE> drops
+      // paths without keep_shapes). Images are observed whether or not
+      // their bitmaps are kept.
+      pdflib::decode_config config;
+      config.keep_shapes = true;
+      config.keep_bitmaps = false;
+      config.do_detect_occluded_text = true;
+      config.create_word_cells = (unit == "word");
+      config.create_line_cells = (unit == "line");
+
+      auto page_decoder = decode_page(page, config);
+
+      auto& cells = (unit == "char") ? page_decoder->get_char_cells() :
+                    (unit == "word") ? page_decoder->get_word_cells() :
+                                       page_decoder->get_line_cells();
+
+      std::vector<pdflib::pdf_exported_text_cell> result;
+      for(auto itr = cells.begin(); itr != cells.end(); ++itr)
+        {
+          if(itr->visibility == pdflib::TEXT_VISIBILITY_PAINTED) { continue; }
+          if(itr->text.empty()) { continue; }
+
+          pdflib::pdf_exported_text_cell::rect_type rect = {
+            itr->r_x0, itr->r_y0, itr->r_x1, itr->r_y1,
+            itr->r_x2, itr->r_y2, itr->r_x3, itr->r_y3};
+
+          result.emplace_back(itr->text,
+                              rect,
+                              pdflib::to_string(itr->visibility),
+                              itr->rendering_mode,
+                              itr->font_name);
         }
 
       return result;

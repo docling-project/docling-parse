@@ -20,7 +20,7 @@ import operator
 import os
 from collections.abc import Iterable, Sequence
 from enum import Enum
-from typing import Any, BinaryIO, Literal
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NamedTuple
 
 from docling_parse import pdf_parsers as _native  # type: ignore[attr-defined]
 from docling_parse._pdf_document import (
@@ -47,6 +47,9 @@ from docling_parse.pdf_errors import (
     PdfUnsupportedError,
 )
 
+if TYPE_CHECKING:
+    from docling_core.types.doc.page import BoundingRectangle, TextCellUnit
+
 __all__ = [
     "STANDARD_FONTS",
     "PdfBox",
@@ -54,7 +57,33 @@ __all__ = [
     "PdfEditorPage",
     "PdfExtractionMode",
     "PdfImage",
+    "PdfInvisibleTextCell",
 ]
+
+
+class PdfInvisibleTextCell(NamedTuple):
+    """A char, word or line of text that leaves no ink on its page.
+
+    `visibility` says why (ISO 32000-1):
+
+    - "invisible": text rendering mode 3 neither fills nor strokes (9.3.6);
+    - "clip-only": mode 7 only adds the glyphs to the clip, and nothing is
+      painted through it later (9.3.6);
+    - "clipped-out": the text lies entirely outside the clip in force (8.5.4);
+    - "transparent": every paint its mode uses has constant alpha 0 (11.6.4.4);
+    - "occluded": a later opaque paint covers it entirely (8.1).
+    """
+
+    page_no: int
+    """The one-based number of the page."""
+    unit: TextCellUnit
+    text: str
+    rect: BoundingRectangle
+    """The cell's rotated rectangle in page coordinates, origin bottom left."""
+    visibility: str
+    rendering_mode: int
+    """The text rendering mode (Tr) of the cell's first glyph."""
+    font_name: str
 
 
 class PdfExtractionMode(Enum):
@@ -149,6 +178,56 @@ class PdfEditor(_PdfEditing):
             raise TypeError("extraction_mode must be a PdfExtractionMode")
         page = self._get_page(self._page_no_index(page_no=page_no))
         return page._extract_text(layout=extraction_mode is PdfExtractionMode.LAYOUT)
+
+    def get_invisible_text_cells(
+        self,
+        *,
+        page_no: int | None = None,
+        unit: TextCellUnit | str = "line",
+    ) -> list[PdfInvisibleTextCell]:
+        """Return the text that leaves no ink, on one page or in the whole document.
+
+        `page_no` starts at 1; `None` covers every page, in page order.
+        `unit` is "char", "word" or "line" (or a docling-core `TextCellUnit`).
+        A cell is returned when its visibility is anything but "painted"; see
+        `PdfInvisibleTextCell` for the reasons. A word or line that a clip or
+        a later opaque paint cuts through is visible, so it is not returned;
+        its hidden glyphs are with `unit="char"`. Includes unsaved edits.
+        """
+        from docling_core.types.doc.page import BoundingRectangle, TextCellUnit
+
+        unit = TextCellUnit(unit)
+        if page_no is None:
+            page_nos: Iterable[int] = range(1, self.page_count() + 1)
+        else:
+            page_nos = [page_no]
+
+        result = []
+        for number in page_nos:
+            page = self._get_page(self._page_no_index(page_no=number))
+            for item in page._invisible_text_cells(unit=unit.value):
+                r_x0, r_y0, r_x1, r_y1, r_x2, r_y2, r_x3, r_y3 = item["rect"]
+                result.append(
+                    PdfInvisibleTextCell(
+                        page_no=number,
+                        unit=unit,
+                        text=item["text"],
+                        rect=BoundingRectangle(
+                            r_x0=r_x0,
+                            r_y0=r_y0,
+                            r_x1=r_x1,
+                            r_y1=r_y1,
+                            r_x2=r_x2,
+                            r_y2=r_y2,
+                            r_x3=r_x3,
+                            r_y3=r_y3,
+                        ),
+                        visibility=item["visibility"],
+                        rendering_mode=item["rendering_mode"],
+                        font_name=item["font_name"],
+                    )
+                )
+        return result
 
     def render_page(self, *, page_no: int, scale: float = 1.0) -> Any:
         """Render a page of the current document as a PIL RGBA image.

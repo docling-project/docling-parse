@@ -119,7 +119,9 @@ namespace pdflib
      * and 10 percent of either cell's smaller dimension. Exact matches also
      * count for zero-sized cells. The first occurrence and survivor order
      * are retained; partial text matches and mere bbox intersections do not
-     * qualify. Character cells and render instructions are not modified.
+     * qualify. Copies of any visibility match: the first occurrence is
+     * painted when any of its copies is, since the text is then visible
+     * there. Character cells and render instructions are not modified.
      *
      * Candidates are indexed by text, font and a position grid, independently
      * of content-stream order. Each lookup examines a bounded number of
@@ -382,6 +384,64 @@ namespace pdflib
     static bool clip_boundary(const page_item<PAGE_CELL>& lhs,
                               const page_item<PAGE_CELL>& rhs);
 
+    /**
+     * @brief Splits a line run into one run per visibility class.
+     *
+     * Each glyph carries its visibility class (`visibility`, see
+     * text_visibility_name): painted, invisible (Tr 3), clip-only (Tr 7),
+     * clipped out, transparent or occluded. Consumers keep or drop these
+     * classes separately, and a word or line cell carries one class, so the
+     * glyphs of different classes, by `contraction_class()`, are contracted
+     * apart; glyphs hidden only by the clip or a later opaque paint go with
+     * the painted ones, and `line_class()` then keeps a wholly occluded word
+     * out of a visible line. Each class keeps its
+     * glyphs in source order, and every run receives the explicit spaces,
+     * which only mark word boundaries. Words and lines are then built per
+     * class with the unchanged geometric analysis: a hidden word drawn inside
+     * a visible line leaves that line whole, and its gap is judged like any
+     * other gap. Painted rendering modes (fill, stroke, both, with or without
+     * clipping) are one class: producers mix them inside one word, for example
+     * to embolden part of it with a stroke.
+     *
+     * @return The run itself when all its glyphs share a class; otherwise one
+     * run per class, in the order the classes first occur.
+     * @par Complexity O(n).
+     */
+    static std::vector<line_run> split_by_visibility(line_run&& run);
+
+    /**
+     * @brief The class a glyph is contracted into words with.
+     *
+     * Its visibility, except that clipped-out and occluded glyphs go with the
+     * painted ones. Such a glyph is painted under its own graphics state, and
+     * only the geometry of the page hides it: the clip (8.5.4) or a later
+     * opaque paint (8.1). A word that a clip or a cover cuts through keeps
+     * its whole string, as text clipped to a table cell does (#404), rather
+     * than falling apart into a hidden and a visible fragment. Glyphs under
+     * different clips are kept apart by `clip_boundary()`, and
+     * `append_cell()` labels an aggregate clipped out or occluded only when
+     * none of its glyphs is painted.
+     */
+    static text_visibility_name contraction_class(text_visibility_name visibility);
+
+    /**
+     * @brief The class a word is joined into lines with.
+     *
+     * The word's visibility, except that a clipped-out word goes with the
+     * painted ones: text that runs past the edge of its clip is still one line
+     * (#404). An occluded word stays apart, so a word that a later opaque
+     * paint hides entirely does not join the visible words of its line.
+     */
+    static text_visibility_name line_class(text_visibility_name visibility);
+
+    /**
+     * @brief Whether a glyph or cell is hidden only by the page geometry.
+     *
+     * Clipped out (8.5.4) or occluded (8.1): it is painted under its own
+     * graphics state.
+     */
+    static bool hidden_by_geometry(text_visibility_name visibility);
+
     // Fraction of a glyph's extent along the writing axis (or of its nominal
     // text height, whichever is larger) that a box must hide before the glyph
     // counts as cut.
@@ -642,8 +702,17 @@ namespace pdflib
      * replacement character, so their aggregates remain honest, non-empty
      * public cells. Blank unresolved glyph programs are classified earlier as
      * semantic spaces and remain boundaries rather than words.
+     * Each run is first split by visibility class, see
+     * `split_by_visibility()`, so no word or line mixes glyphs that leave ink
+     * with glyphs that do not paint at all, and the words of each part form
+     * one line per `line_class()`.
      *
      * @param cells Character cells in content/reading order; not modified.
+     * @param split_overprints Set by the provisional pass of
+     * remove_overprinted_runs(): line runs then also restart at a repeated
+     * glyph, and each line covers its whole run, whose source range it
+     * records in `line_sources`. Runs are not split by visibility there: an
+     * invisible copy of a visible run is still a copy of it.
      * @return Word and line collections derived from the same analysis.
      * @par Complexity O(n), including fixed-iteration gap clustering.
      */
@@ -651,6 +720,22 @@ namespace pdflib
                                        bool split_overprints = false);
 
     static void remove_embedded_overprints(page_item<PAGE_CELLS>& cells);
+
+    /**
+     * @brief Marks a kept glyph painted when a painted copy of it was removed.
+     *
+     * The overprint removal keeps the first copy of a glyph. When that copy
+     * is hidden (e.g. occluded by an opaque box the page then paints the
+     * text over again, or an invisible text layer drawn before the visible
+     * text) and a removed copy at the same place is painted, the glyph is
+     * visible there. Copies match by text and font, with corners closer than
+     * half the smaller glyph dimension and at most 1 pt.
+     *
+     * Call before the removed cells are dropped.
+     * @par Complexity O(n log n); O(n) when no painted glyph was removed or
+     * no hidden glyph is kept.
+     */
+    static void keep_visibility_of_removed_copies(page_item<PAGE_CELLS>& cells);
 
     static bool same_paint_context(const page_item<PAGE_CELL>& lhs,
                                    const page_item<PAGE_CELL>& rhs,
@@ -871,6 +956,81 @@ namespace pdflib
       }
     return cut_by(other, {clipped.clip_x0, clipped.clip_y0,
                           clipped.clip_x1, clipped.clip_y1});
+  }
+
+  inline bool page_item_sanitator<PAGE_CELLS>::hidden_by_geometry(
+      text_visibility_name visibility)
+  {
+    return visibility == TEXT_VISIBILITY_CLIPPED_OUT or
+           visibility == TEXT_VISIBILITY_OCCLUDED;
+  }
+
+  inline text_visibility_name page_item_sanitator<PAGE_CELLS>::contraction_class(
+      text_visibility_name visibility)
+  {
+    return hidden_by_geometry(visibility) ? TEXT_VISIBILITY_PAINTED : visibility;
+  }
+
+  inline text_visibility_name page_item_sanitator<PAGE_CELLS>::line_class(
+      text_visibility_name visibility)
+  {
+    return visibility == TEXT_VISIBILITY_CLIPPED_OUT ? TEXT_VISIBILITY_PAINTED : visibility;
+  }
+
+  inline std::vector<typename page_item_sanitator<PAGE_CELLS>::line_run>
+  page_item_sanitator<PAGE_CELLS>::split_by_visibility(line_run&& run)
+  {
+    std::vector<line_run> parts;
+
+    bool has_glyph = false;
+    bool mixed = false;
+    text_visibility_name first = TEXT_VISIBILITY_PAINTED;
+    for(const auto& cell : run.cells)
+      {
+        if(is_semantic_space(cell)) { continue; }
+        if(not has_glyph)
+          {
+            first = contraction_class(cell.visibility);
+            has_glyph = true;
+          }
+        else if(contraction_class(cell.visibility) != first)
+          {
+            mixed = true;
+            break;
+          }
+      }
+    if(not mixed)
+      {
+        parts.push_back(std::move(run));
+        return parts;
+      }
+
+    std::vector<text_visibility_name> classes;
+    for(auto& cell : run.cells)
+      {
+        if(is_semantic_space(cell))
+          {
+            for(auto& part : parts)
+              {
+                part.cells.push_back(cell);
+                part.has_semantic_spaces = true;
+              }
+            continue;
+          }
+
+        const text_visibility_name key = contraction_class(cell.visibility);
+        std::size_t index = 0;
+        while(index < classes.size() and classes[index] != key) { ++index; }
+        if(index == classes.size())
+          {
+            classes.push_back(key);
+            parts.emplace_back();
+            parts.back().source_begin = run.source_begin;
+            parts.back().source_end = run.source_end;
+          }
+        parts[index].cells.push_back(std::move(cell));
+      }
+    return parts;
   }
 
   inline bool page_item_sanitator<PAGE_CELLS>::word_baselines_compatible(
@@ -1403,6 +1563,16 @@ namespace pdflib
         aggregate.has_clip_bbox = false;
       }
 
+    // Clipped-out and occluded glyphs contract with painted ones (see
+    // contraction_class): a word cut by its clip or by a later opaque paint
+    // leaves ink where its painted glyphs are, so it is hidden only when none
+    // of its glyphs is painted.
+    if(hidden_by_geometry(aggregate.visibility) and
+       next.visibility == TEXT_VISIBILITY_PAINTED)
+      {
+        aggregate.visibility = TEXT_VISIBILITY_PAINTED;
+      }
+
     // Compute the maximum bbox in the text's own coordinate frame. Merely
     // retaining the first leading edge and the last trailing edge produces a
     // sloped top/bottom whenever intermediate glyphs have a larger ascent or
@@ -1569,110 +1739,141 @@ namespace pdflib
                                           bool split_overprints)
   {
     contraction_result result;
-    for(auto& run : collect_line_runs(cells, split_overprints))
+    const bool split_visibility = not split_overprints;
+    for(auto& collected : collect_line_runs(cells, split_overprints))
       {
-        // Explicit PDF spaces remain authoritative boundaries, and the
-        // unmarked gaps between them are judged in character advances,
-        // above a threshold that rises with the line's letter spacing. A
-        // run without any space glyph is judged in em, above its own letter
-        // spacing: the advance unit shrinks a word gap next to a wide glyph
-        // (`m`, `W`) below any fixed cap while a kern next to narrow glyphs
-        // rises above it, so no threshold in that unit separates the two.
-        const unspaced_gap_profile profile = run.has_semantic_spaces
-          ? unspaced_gap_profile{}
-          : infer_unspaced_gap_profile(run);
-        const double spaced_word_gap = run.has_semantic_spaces
-          ? infer_spaced_word_gap(run)
-          : spaced_word_gap_advances;
-        std::vector<page_item<PAGE_CELL>> words;
-        text_prefixes prefixes;
-        page_item<PAGE_CELL>* previous_visible = nullptr;
-        bool explicit_boundary = false;
+        std::vector<line_run> parts;
+        if(split_visibility) { parts = split_by_visibility(std::move(collected)); }
+        else                 { parts.push_back(std::move(collected)); }
 
-        for(std::size_t index = 0; index < run.cells.size(); ++index)
+        for(auto& run : parts)
           {
-            auto& cell = run.cells[index];
-            if(is_semantic_space(cell))
-              {
-                explicit_boundary = true;
-                continue;
-              }
+            // Explicit PDF spaces remain authoritative boundaries, and the
+            // unmarked gaps between them are judged in character advances,
+            // above a threshold that rises with the line's letter spacing. A
+            // run without any space glyph is judged in em, above its own letter
+            // spacing: the advance unit shrinks a word gap next to a wide glyph
+            // (`m`, `W`) below any fixed cap while a kern next to narrow glyphs
+            // rises above it, so no threshold in that unit separates the two.
+            const unspaced_gap_profile profile = run.has_semantic_spaces
+              ? unspaced_gap_profile{}
+              : infer_unspaced_gap_profile(run);
+            const double spaced_word_gap = run.has_semantic_spaces
+              ? infer_spaced_word_gap(run)
+              : spaced_word_gap_advances;
+            std::vector<page_item<PAGE_CELL>> words;
+            text_prefixes prefixes;
+            page_item<PAGE_CELL>* previous_visible = nullptr;
+            bool explicit_boundary = false;
 
-            bool starts_word = words.empty() or explicit_boundary;
-            // TOC leaders may omit the boundary before their first dot while
-            // explicitly spacing every subsequent dot. Keep that first dot
-            // with the leader instead of attaching it to the heading.
-            if(not starts_word and cell.text == "." and
-               index + 4 < run.cells.size() and
-               is_semantic_space(run.cells[index + 1]) and
-               run.cells[index + 2].text == "." and
-               is_semantic_space(run.cells[index + 3]) and
-               run.cells[index + 4].text == "." and
-               previous_visible != nullptr and previous_visible->text != ".")
+            for(std::size_t index = 0; index < run.cells.size(); ++index)
               {
-                starts_word = true;
-              }
-            if(not starts_word and previous_visible != nullptr)
-              {
-                if(clip_boundary(*previous_visible, cell) or
-                   not word_baselines_compatible(*previous_visible, cell))
+                auto& cell = run.cells[index];
+                if(is_semantic_space(cell))
+                  {
+                    explicit_boundary = true;
+                    continue;
+                  }
+
+                bool starts_word = words.empty() or explicit_boundary;
+                // TOC leaders may omit the boundary before their first dot while
+                // explicitly spacing every subsequent dot. Keep that first dot
+                // with the leader instead of attaching it to the heading.
+                if(not starts_word and cell.text == "." and
+                   index + 4 < run.cells.size() and
+                   is_semantic_space(run.cells[index + 1]) and
+                   run.cells[index + 2].text == "." and
+                   is_semantic_space(run.cells[index + 3]) and
+                   run.cells[index + 4].text == "." and
+                   previous_visible != nullptr and previous_visible->text != ".")
                   {
                     starts_word = true;
                   }
-                else if(run.has_semantic_spaces)
+                if(not starts_word and previous_visible != nullptr)
                   {
-                    starts_word = advance_gap(*previous_visible, cell) >
-                                  spaced_word_gap;
+                    if(clip_boundary(*previous_visible, cell) or
+                       not word_baselines_compatible(*previous_visible, cell))
+                      {
+                        starts_word = true;
+                      }
+                    else if(run.has_semantic_spaces)
+                      {
+                        starts_word = advance_gap(*previous_visible, cell) >
+                                      spaced_word_gap;
+                      }
+                    else
+                      {
+                        starts_word =
+                          em_gap(*previous_visible, cell) - profile.tracking >
+                          profile.word_gap;
+                      }
+                  }
+
+                if(starts_word)
+                  {
+                    if(not words.empty()) { finish_text(words.back(), prefixes); }
+                    words.push_back(cell);
                   }
                 else
                   {
-                    starts_word =
-                      em_gap(*previous_visible, cell) - profile.tracking >
-                      profile.word_gap;
+                    append_cell(words.back(), cell, false, prefixes);
                   }
+                previous_visible = &cell;
+                explicit_boundary = false;
               }
 
-            if(starts_word)
+            if(words.empty())
               {
-                if(not words.empty()) { finish_text(words.back(), prefixes); }
-                words.push_back(cell);
+                continue;
               }
-            else
-              {
-                append_cell(words.back(), cell, false, prefixes);
-              }
-            previous_visible = &cell;
-            explicit_boundary = false;
-          }
 
-        if(words.empty())
-          {
-            continue;
-          }
-
-        finish_text(words.back(), prefixes);
-        page_item<PAGE_CELL> line = words.front();
-        if(not words.front().text.empty())
-          {
-            result.words.push_back(words.front());
-          }
-        for(std::size_t i = 1; i < words.size(); ++i)
-          {
-            if(not words[i].text.empty())
+            finish_text(words.back(), prefixes);
+            for(auto& word : words)
               {
-                result.words.push_back(words[i]);
+                if(not word.text.empty()) { result.words.push_back(word); }
               }
-            const bool insert_space =
-              not line.text.empty() and not words[i].text.empty();
-            append_cell(line, words[i], insert_space, prefixes);
-          }
-        finish_text(line, prefixes);
-        if(not line.text.empty())
-          {
-            result.lines.push_back(line);
-            if(split_overprints)
+
+            // The words of a run form one line per line class (see
+            // line_class()), in the order the classes first occur: a word
+            // that a later opaque paint hides entirely leaves the visible
+            // line around it whole.
+            std::vector<std::vector<std::size_t>> line_words(1);
+            std::vector<text_visibility_name> line_classes(1, line_class(words.front().visibility));
+            for(std::size_t i = 0; i < words.size(); ++i)
               {
-                result.line_sources.emplace_back(run.source_begin, run.source_end);
+                std::size_t index = 0;
+                if(split_visibility)
+                  {
+                    const text_visibility_name key = line_class(words[i].visibility);
+                    while(index < line_classes.size() and line_classes[index] != key) { ++index; }
+                    if(index == line_classes.size())
+                      {
+                        line_classes.push_back(key);
+                        line_words.emplace_back();
+                      }
+                  }
+                line_words[index].push_back(i);
+              }
+
+            for(const auto& members : line_words)
+              {
+                page_item<PAGE_CELL> line = words[members.front()];
+                for(std::size_t k = 1; k < members.size(); ++k)
+                  {
+                    const auto& word = words[members[k]];
+                    const bool insert_space =
+                      not line.text.empty() and not word.text.empty();
+                    append_cell(line, word, insert_space, prefixes);
+                  }
+                finish_text(line, prefixes);
+                if(not line.text.empty())
+                  {
+                    result.lines.push_back(line);
+                    if(split_overprints)
+                      {
+                        result.line_sources.emplace_back(run.source_begin, run.source_end);
+                      }
+                  }
               }
           }
       }
@@ -1795,6 +1996,76 @@ namespace pdflib
                      std::hypot(lhs.r_x3 - rhs.r_x3, lhs.r_y3 - rhs.r_y3)});
   }
 
+  inline void page_item_sanitator<PAGE_CELLS>::keep_visibility_of_removed_copies(
+      page_item<PAGE_CELLS>& cells)
+  {
+    bool removed_painted = false;
+    bool kept_hidden = false;
+    for(const auto& cell : cells)
+      {
+        if(cell.visibility == TEXT_VISIBILITY_PAINTED) { removed_painted = removed_painted or not cell.active; }
+        else                                           { kept_hidden = kept_hidden or cell.active; }
+      }
+    if(not (removed_painted and kept_hidden)) { return; }
+
+    constexpr double max_offset = 1.0;
+    typedef std::tuple<std::string, std::string, double, double> bucket_key;
+    std::map<bucket_key, std::vector<std::size_t>> hidden;
+
+    auto has_position = [](const page_item<PAGE_CELL>& cell) {
+      return std::isfinite(cell.r_x0) and std::isfinite(cell.r_y0);
+    };
+    auto smaller_dimension = [](const page_item<PAGE_CELL>& cell) {
+      return std::min(utils::values::distance(cell.r_x0, cell.r_y0, cell.r_x1, cell.r_y1),
+                      utils::values::distance(cell.r_x0, cell.r_y0, cell.r_x3, cell.r_y3));
+    };
+
+    for(std::size_t i = 0; i < cells.size(); ++i)
+      {
+        const auto& cell = cells[i];
+        if(not cell.active or cell.visibility == TEXT_VISIBILITY_PAINTED or
+           cell.text.empty() or not has_position(cell))
+          {
+            continue;
+          }
+        hidden[bucket_key(cell.text, cell.font_name,
+                          std::floor(cell.r_x0 / max_offset),
+                          std::floor(cell.r_y0 / max_offset))].push_back(i);
+      }
+
+    for(const auto& removed : cells)
+      {
+        if(removed.active or removed.visibility != TEXT_VISIBILITY_PAINTED or
+           removed.text.empty() or not has_position(removed))
+          {
+            continue;
+          }
+        const double column = std::floor(removed.r_x0 / max_offset);
+        const double row = std::floor(removed.r_y0 / max_offset);
+        for(int dx = -1; dx <= 1; ++dx)
+          {
+            for(int dy = -1; dy <= 1; ++dy)
+              {
+                auto found = hidden.find(bucket_key(removed.text, removed.font_name,
+                                                    column + dx, row + dy));
+                if(found == hidden.end()) { continue; }
+                for(std::size_t index : found->second)
+                  {
+                    auto& kept = cells[index];
+                    const double tol = std::min(
+                      max_offset,
+                      0.5 * std::min(smaller_dimension(kept), smaller_dimension(removed)));
+                    const double offset = corner_distance(kept, removed);
+                    if(offset == 0.0 or offset < tol)
+                      {
+                        kept.visibility = TEXT_VISIBILITY_PAINTED;
+                      }
+                  }
+              }
+          }
+      }
+  }
+
   inline void page_item_sanitator<PAGE_CELLS>::remove_overprinted_runs(
       page_item<PAGE_CELLS>& cells)
   {
@@ -1804,6 +2075,7 @@ namespace pdflib
     if(provisional.lines.size() < 2)
       {
         remove_embedded_overprints(cells);
+        keep_visibility_of_removed_copies(cells);
         cells.remove_inactive_cells();
         return;
       }
@@ -1995,6 +2267,7 @@ namespace pdflib
           }
       }
     remove_embedded_overprints(cells);
+    keep_visibility_of_removed_copies(cells);
     cells.remove_inactive_cells();
   }
 
@@ -2311,7 +2584,7 @@ namespace pdflib
                 if(found == buckets.end()) { continue; }
                 for(const auto& previous : found->second)
                   {
-                    const auto& original = cells[previous.index];
+                    auto& original = cells[previous.index];
                     if(cell.left_to_right != original.left_to_right or
                        cell.widget != original.widget or
                        clips_differ(cell, original))
@@ -2328,6 +2601,16 @@ namespace pdflib
                        close(utils::values::distance(cell.r_x2, cell.r_y2, original.r_x2, original.r_y2)) and
                        close(utils::values::distance(cell.r_x3, cell.r_y3, original.r_x3, original.r_y3)))
                       {
+                        // The earlier copy stays. When only the later copy
+                        // is painted, the text is visible at this place:
+                        // e.g. a header painted, covered by an opaque box
+                        // and painted again over it, or an invisible text
+                        // layer drawn before the visible text.
+                        if(original.visibility != TEXT_VISIBILITY_PAINTED and
+                           cell.visibility == TEXT_VISIBILITY_PAINTED)
+                          {
+                            original.visibility = TEXT_VISIBILITY_PAINTED;
+                          }
                         duplicate = true;
                         break;
                       }

@@ -147,77 +147,68 @@ def test_threaded_reference_documents_from_filenames():
         doc_keys[pdf_doc_path] = key
         key_to_path[key] = pdf_doc_path
 
-    results: dict[str, dict[int, SegmentedPdfPage]] = {}
+    # Each page is verified as it arrives and then dropped: holding every decoded
+    # page of the corpus (with its glyph cells) until the end needs more memory
+    # than a hosted runner has.
+    keys_with_results: set[str] = set()
     for result in parser.iterate_results():
         assert result.doc_key != "", "doc_key should not be empty"
         pdf_doc_path = key_to_path.get(result.doc_key, result.doc_key)
-        print(f"Received {pdf_doc_path}, page {result.page_number}", flush=True)
-        if result.success:
-            results.setdefault(result.doc_key, {})[result.page_number] = (
-                result.get_page()
-            )
-        else:
+        rname = os.path.basename(pdf_doc_path)
+        page_no = result.page_number
+        print(f"Received {pdf_doc_path}, page {page_no}", flush=True)
+        keys_with_results.add(result.doc_key)
+
+        if not result.success:
             err = AssertionError(result.error_message)
             if first_failure is None:
                 first_failure = (err, err.__traceback__)
             test_results.append(
-                (
-                    os.path.basename(pdf_doc_path),
-                    str(result.page_number),
-                    "page",
-                    False,
-                    result.error_message,
-                )
+                (rname, str(page_no), "page", False, result.error_message)
             )
-
-    for pdf_doc_path in pdf_docs:
-        if pdf_doc_path not in doc_keys:
             continue
 
-        key = doc_keys[pdf_doc_path]
-        if key not in results:
+        if (
+            rname in PARSER_PAGE_RESTRICTIONS
+            and page_no not in PARSER_PAGE_RESTRICTIONS[rname]
+        ):
+            continue
+
+        fname = os.path.join(GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json")
+
+        if not groundtruth_exists(fname):
+            err = AssertionError(f"missing groundtruth file: {fname}")
+            if first_failure is None:
+                first_failure = (err, err.__traceback__)
+            test_results.append((rname, str(page_no), "all", False, str(err)))
+            continue
+
+        pred_page = result.get_page()
+        print(
+            f"Verifying {rname}, page {page_no} ({len(pred_page.textline_cells)} text lines)",
+            flush=True,
+        )
+        try:
+            true_page = load_segmented_page(fname)
+            verify_SegmentedPdfPage(true_page, pred_page, filename=fname)
+        except Exception as exc:
+            if first_failure is None:
+                first_failure = (exc, exc.__traceback__)
+            test_results.append((rname, str(page_no), "all", False, str(exc)))
+        else:
+            test_results.append((rname, str(page_no), "all", True, ""))
+
+    for pdf_doc_path in pdf_docs:
+        if pdf_doc_path in doc_keys and doc_keys[pdf_doc_path] not in keys_with_results:
             err = AssertionError(f"No results found for {pdf_doc_path}")
             if first_failure is None:
                 first_failure = (err, err.__traceback__)
             test_results.append(
                 (os.path.basename(pdf_doc_path), "N/A", "page", False, str(err))
             )
-            continue
 
-        rname = os.path.basename(pdf_doc_path)
-
-        for page_no, pred_page in sorted(results.get(key, {}).items()):
-            print(
-                f"Verifying {rname}, page {page_no} ({len(pred_page.textline_cells)} text lines)",
-                flush=True,
-            )
-
-            if (
-                rname in PARSER_PAGE_RESTRICTIONS
-                and page_no not in PARSER_PAGE_RESTRICTIONS[rname]
-            ):
-                continue
-
-            fname = os.path.join(
-                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json"
-            )
-
-            if not groundtruth_exists(fname):
-                err = AssertionError(f"missing groundtruth file: {fname}")
-                if first_failure is None:
-                    first_failure = (err, err.__traceback__)
-                test_results.append((rname, str(page_no), "all", False, str(err)))
-                continue
-
-            try:
-                true_page = load_segmented_page(fname)
-                verify_SegmentedPdfPage(true_page, pred_page, filename=fname)
-            except Exception as exc:
-                if first_failure is None:
-                    first_failure = (exc, exc.__traceback__)
-                test_results.append((rname, str(page_no), "all", False, str(exc)))
-            else:
-                test_results.append((rname, str(page_no), "all", True, ""))
+    # results arrive in completion order; report them per document and page
+    test_results.sort(key=lambda r: (r[0], int(r[1]) if r[1].isdigit() else -1, r[2]))
 
     # --- results table ---
     from tabulate import tabulate

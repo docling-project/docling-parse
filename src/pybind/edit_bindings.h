@@ -126,6 +126,29 @@ namespace docling
       return result;
     }
 
+    inline pybind11::list text_cells_to_list(const std::vector<pdflib::pdf_exported_text_cell>& cells)
+    {
+      pybind11::list result;
+
+      for(const pdflib::pdf_exported_text_cell& cell : cells)
+        {
+          const pdflib::pdf_exported_text_cell::rect_type& rect = cell.get_rect();
+
+          pybind11::dict item;
+
+          item["text"] = cell.get_text();
+          item["rect"] = pybind11::make_tuple(rect[0], rect[1], rect[2], rect[3],
+                                              rect[4], rect[5], rect[6], rect[7]);
+          item["visibility"] = cell.get_visibility();
+          item["rendering_mode"] = cell.get_rendering_mode();
+          item["font_name"] = cell.get_font_name();
+
+          result.append(item);
+        }
+
+      return result;
+    }
+
     // Lifecycle and inspection: bound on all three classes.
     template<typename class_type>
     void bind_inspection(pybind11::class_<class_type>& cls)
@@ -249,6 +272,21 @@ namespace docling
              pybind11::arg("page"),
              pybind11::arg("generation") = class_type::ANY_GENERATION,
              "The images the page draws, in drawing order, each as a dict with its bytes.")
+
+        .def("invisible_text_cells",
+             [](class_type& self, int page, std::int64_t generation,
+                const std::string& unit) -> pybind11::list {
+               std::vector<pdflib::pdf_exported_text_cell> cells;
+               {
+                 pybind11::gil_scoped_release release;
+                 cells = self.invisible_text_cells(page, generation, unit);
+               }
+               return text_cells_to_list(cells);
+             },
+             pybind11::arg("page"),
+             pybind11::arg("generation") = class_type::ANY_GENERATION,
+             pybind11::arg("unit") = "line",
+             "The page's char, word or line cells that leave no ink, each as a dict.")
 
         .def("document_settings",
              [](class_type& self) -> pybind11::object {

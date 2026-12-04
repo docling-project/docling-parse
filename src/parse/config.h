@@ -97,6 +97,13 @@ namespace pdflib
     // accents, hyphenation). Only substituted into spans that drew text cells.
     bool apply_actual_text = true;
 
+    // Mark a glyph as occluded when a later opaque paint covers it entirely
+    // (ISO 32000-1, 8.1): an axis-aligned rectangle fill or an image without
+    // mask or soft mask, at full alpha, in the Normal blend mode and inside
+    // a clip that is known exactly. Needs keep_shapes or keep_clips to know
+    // the clip.
+    bool do_detect_occluded_text = true;
+
     // fold typographic dashes (U+2012..U+2015) and the minus sign (U+2212) to
     // `-` in cell text. Off keeps the characters the document encodes.
     bool do_char_normalization = true;
@@ -150,6 +157,7 @@ namespace pdflib
     j["release_native_memory_every_n_pages"] = release_native_memory_every_n_pages;
 
     j["apply_actual_text"] = apply_actual_text;
+    j["do_detect_occluded_text"] = do_detect_occluded_text;
     j["do_char_normalization"] = do_char_normalization;
 
     j["keep_glyphs"] = keep_glyphs;
@@ -192,6 +200,7 @@ namespace pdflib
     if(j.count("release_native_memory_every_n_pages")) { release_native_memory_every_n_pages = j["release_native_memory_every_n_pages"]; }
 
     if(j.count("apply_actual_text")) { apply_actual_text = j["apply_actual_text"]; }
+    if(j.count("do_detect_occluded_text")) { do_detect_occluded_text = j["do_detect_occluded_text"]; }
     if(j.count("do_char_normalization")) { do_char_normalization = j["do_char_normalization"]; }
 
     if(j.count("keep_glyphs")) { keep_glyphs = j["keep_glyphs"]; }
@@ -256,6 +265,7 @@ namespace pdflib
        << std::setw(48) << "do_thread_safe" << (do_thread_safe ? "true" : "false") << "\n"
        << std::setw(48) << "release_native_memory_every_n_pages" << release_native_memory_every_n_pages << "\n"
        << std::setw(48) << "apply_actual_text" << (apply_actual_text ? "true" : "false") << "\n"
+       << std::setw(48) << "do_detect_occluded_text" << (do_detect_occluded_text ? "true" : "false") << "\n"
        << std::setw(48) << "do_char_normalization" << (do_char_normalization ? "true" : "false") << "\n"
        << std::setw(48) << "keep_glyphs" << (keep_glyphs ? "true" : "false") << "\n"
        << std::setw(48) << "keep_qpdf_warnings" << (keep_qpdf_warnings ? "true" : "false") << "\n";

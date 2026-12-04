@@ -326,6 +326,33 @@ namespace pdflib
     return "unknown";
   }
 
+  // Whether a glyph puts ink on the page, and if not, why. Decided per glyph
+  // from the graphics state it is shown in and from what the page paints
+  // afterwards; a word or line cell only ever holds glyphs of one class.
+  enum text_visibility_name {
+    TEXT_VISIBILITY_PAINTED,      // the glyph is filled and/or stroked
+    TEXT_VISIBILITY_INVISIBLE,    // Tr 3: neither filled nor stroked (9.3.6)
+    TEXT_VISIBILITY_CLIP_ONLY,    // Tr 7: only added to the clip (9.3.6)
+    TEXT_VISIBILITY_CLIPPED_OUT,  // entirely outside the clip in force (8.5.4)
+    TEXT_VISIBILITY_TRANSPARENT,  // every paint the mode uses has alpha 0 (11.6.4.4)
+    TEXT_VISIBILITY_OCCLUDED,     // fully covered by a later opaque paint (8.1)
+  };
+
+  inline std::string to_string(text_visibility_name name)
+  {
+    switch(name)
+      {
+      case TEXT_VISIBILITY_PAINTED:     return "painted";
+      case TEXT_VISIBILITY_INVISIBLE:   return "invisible";
+      case TEXT_VISIBILITY_CLIP_ONLY:   return "clip-only";
+      case TEXT_VISIBILITY_CLIPPED_OUT: return "clipped-out";
+      case TEXT_VISIBILITY_TRANSPARENT: return "transparent";
+      case TEXT_VISIBILITY_OCCLUDED:    return "occluded";
+      }
+
+    return "painted";
+  }
+
   // State of an ExtGState /SMask entry. A present soft mask is the one
   // transparency parameter whose omission makes the output wrong rather than
   // merely approximate, so absent and /None are kept apart.

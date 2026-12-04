@@ -27,6 +27,24 @@ places words on a character grid to retain columns, indentation and vertical
 spacing. Neither promises character-for-character agreement with pypdf.
 Visitor functions and other pypdf text extraction options are unavailable.
 
+`get_invisible_text_cells` lists the text that leaves no ink, on one page or,
+without `page_no`, in the whole document:
+
+```python
+with PdfEditor(source="document.pdf") as editor:
+    for cell in editor.get_invisible_text_cells(unit="word"):
+        print(cell.page_no, cell.visibility, cell.text, cell.rect.to_bounding_box())
+```
+
+Each `PdfInvisibleTextCell` has the `page_no`, `unit`, `text`, `rect` (a
+docling-core `BoundingRectangle`, origin bottom left), `rendering_mode`,
+`font_name` and `visibility`, which says why: `"invisible"` (rendering mode
+3), `"clip-only"` (mode 7, never painted through), `"clipped-out"` (outside
+the clip), `"transparent"` (alpha 0) or `"occluded"` (under a later opaque
+fill or image). `unit` is `"char"`, `"word"` or `"line"` (default). A word or
+line that a clip or a cover cuts through is visible and not listed; its hidden
+glyphs are, with `unit="char"`.
+
 `mediabox`, `cropbox`, `trimbox`, `bleedbox` and `artbox` are
 `PdfBox(left, bottom, right, top)` values with `width` and `height`.
 Coordinates are in default PDF user space: normally one unit is 1/72 inch;
