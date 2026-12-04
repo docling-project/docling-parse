@@ -766,6 +766,10 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
             print(f"meta: {meta}")
         """
 
+        # the parser keeps a document loaded until it is unloaded: without this
+        # the whole corpus stays in memory until the test ends
+        pdf_doc.unload()
+
     # --- results table ---
     from tabulate import tabulate
 

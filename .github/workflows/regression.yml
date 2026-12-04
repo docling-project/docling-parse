@@ -73,5 +73,13 @@ jobs:
       - name: Regression tests
         env:
           DOCLING_PARSE_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+        # One worker per runner CPU, each taking whole files. time -v reports the
+        # largest single process, so the sampler records the runner's total use.
         run: |
-          /usr/bin/time -v uv run pytest -vvv -s tests/test_regression_*.py
+          (while sleep 5; do free -m | awk '/^Mem:/ {print $3}'; done) > "$RUNNER_TEMP/mem_used_mb.txt" &
+          sampler=$!
+          status=0
+          /usr/bin/time -v uv run pytest -vvv -n 4 --dist loadfile tests/test_regression_*.py || status=$?
+          kill "$sampler"
+          echo "Peak memory used on the runner: $(sort -n "$RUNNER_TEMP/mem_used_mb.txt" | tail -1) MiB"
+          exit "$status"
