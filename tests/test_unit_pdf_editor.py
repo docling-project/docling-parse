@@ -1218,6 +1218,8 @@ def test_add_annotation_validates_its_input():
         {"/A": {"/B": "/"}},
         {"/Contents": "/"},
         {"/A": {"TU": "/"}},
+        {"Contents\n": "/"},
+        {"/Contents\n": "/"},
         {"/Direction": "/L2R", "/Contents": "/x"},
     ],
 )

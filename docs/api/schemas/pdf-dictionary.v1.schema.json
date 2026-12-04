@@ -13,8 +13,8 @@
         "not": { "enum": ["", "/"] }
       },
       "patternProperties": {
-        "^/?(Contents|URI|T|TU|TM|Subj|RC|M|NM|DA|DS|JS|Lang|F|UF|Desc|Reason|ContactInfo|Location)$": {
-          "description": "A text key: a string directly under it is text, \"/\" included.",
+        "^/?(?:Contents|URI|T|TU|TM|Subj|RC|M|NM|DA|DS|JS|Lang|F|UF|Desc|Reason|ContactInfo|Location)(?![\\s\\S])": {
+          "description": "A text key, exactly (the lookahead ends the key in ECMA-262 and in Python's re alike, where $ would also match before a final newline): a string directly under it is text, \"/\" included.",
           "anyOf": [{ "const": "/" }, { "$ref": "#/$defs/value" }]
         }
       },
