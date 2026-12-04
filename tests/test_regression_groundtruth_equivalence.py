@@ -392,3 +392,264 @@ def test_equivalence_on_the_corpus() -> None:
     for d in disagreements:
         print(f"  DISAGREE {d}")
     assert not disagreements, f"{len(disagreements)} disagreements"
+
+
+# --- item 5: perturbations on a sample ----------------------------------------------
+
+# 19 pages over 19 documents that together reach every table and field mutated below:
+# widgets with text, flags and widget cells, links with and without a uri, dashed
+# shapes, images, a /MediaBox repair; annots_01.pdf also carries the qpdf 11 case.
+SAMPLE = [
+    ("acroform_sample.pdf", 1),  # 4 widgets, 1 uri
+    ("form_fields.pdf", 3),  # 122 widgets, widget cells, 326 shapes
+    ("fillable_form.pdf", 1),  # 59 widgets, 1 image
+    ("PLAW-117publ169.pdf", 1),  # 1 widget
+    ("5626934442963300514-10.pdf", 11),  # 2 widgets, 1 uri
+    ("1111108925592240862_007.pdf", 5),  # 1 uri, 1 image
+    ("1477615772991119461-1.pdf", 1),  # 1 uri, 4 images
+    ("IterMethBook_2ndEd.pdf", 1),  # 2304 shapes, 10 dashed
+    ("1105900747325640799_001.pdf", 1),  # images only
+    ("annots_01.pdf", 1),  # 2804 chars, the qpdf 11 document
+    ("10040284511886890357_002.pdf", 1),  # 3186 chars, 1 widget
+    ("dln_23cb379bc6159a37e5488b65bb08ad295ce3ff21d9ddf682064330594ad59db3.pdf", 1),
+    ("dln_50e877ffe930ec0bdd5ddbad2fd9caf41d00d308a0a7aa3aed2a59edbff3c64d.pdf", 1),
+    ("9190696f-d8d5-475b-9d82-70be2ea555af-2.pdf", 1),  # 18 images, 1 char
+    ("broken_media_box_v01.pdf", 1),
+    ("11033738705194660817-2.pdf", 5),
+    ("elsevier-00.pdf", 4),
+    ("ead2c552b489aac1_0004.pdf", 1),  # 2644 images
+    ("2203.01017v2.pdf", 3),  # 12 links without a uri
+]
+OLD_TABLES = {
+    "images": "bitmap_resources",
+    **OLD_CELLS,
+    "shapes": "shapes",
+    "widgets": "widgets",
+    "hyperlinks": "hyperlinks",
+}
+Mutate = Callable[[list, float], None]
+
+
+def _drop(row: int) -> Mutate:
+    def mutate(rows: list, eps: float) -> None:
+        del rows[row]
+        for i, r in enumerate(rows):  # index is the position (L140): keep it so
+            r["index"] = i
+
+    return mutate
+
+
+def _move(row: int, keys: tuple[str, ...], factor: float) -> Mutate:
+    def mutate(rows: list, eps: float) -> None:
+        # an axis box edge moves both its corners (the converter checks the rectangle)
+        for k in keys:
+            rows[row]["rect"][k] += factor * eps
+
+    return mutate
+
+
+def _set(row: int, key: str, value: Callable[[Any], Any]) -> Mutate:
+    def mutate(rows: list, eps: float) -> None:
+        rows[row][key] = value(rows[row].get(key))
+        if key == "text":  # orig is always text (L140)
+            rows[row]["orig"] = rows[row]["text"]
+
+    return mutate
+
+
+def _scalar(row: int, key: str, factor: float) -> Mutate:
+    def mutate(rows: list, eps: float) -> None:
+        rows[row][key] += factor * eps
+
+    return mutate
+
+
+def _point(row: int, factor: float) -> Mutate:
+    def mutate(rows: list, eps: float) -> None:
+        rows[row]["points"][-1][0] += factor * eps
+
+    return mutate
+
+
+def _mutations(table: str, row: int) -> dict[str, tuple[Mutate, bool]]:
+    """name -> (mutation of the old rows, whether the table must fail)."""
+    ms: dict[str, tuple[Mutate, bool]] = {"drop a row": (_drop(row), True)}
+    if table in gp.CELL_KINDS:
+        ms |= {
+            "r_x0 +0.99 eps": (_move(row, ("r_x0",), 0.99), False),
+            "r_x0 +1.01 eps": (_move(row, ("r_x0",), 1.01), True),
+            "r_y2 -1.01 eps": (_move(row, ("r_y2",), -1.01), True),
+            "text changed": (_set(row, "text", lambda t: t + "x"), True),
+            "whitespace only": (
+                _set(row, "text", lambda t: " \t" + t.replace(" ", " \n ") + "  "),
+                False,
+            ),
+            "font_key": (_set(row, "font_key", lambda v: v + "x"), True),
+            "font_name": (_set(row, "font_name", lambda v: v + "x"), True),
+            "widget": (_set(row, "widget", lambda v: not v), True),
+        }
+    elif table == "shapes":
+        ms |= {
+            "point x +0.99 eps": (_point(row, 0.99), False),
+            "point x +1.01 eps": (_point(row, 1.01), True),
+            "line_cap": (_set(row, "line_cap", lambda v: (v + 1) % 3), True),
+            "line_join": (_set(row, "line_join", lambda v: (v + 1) % 3), True),
+            "has_graphics_state": (
+                _set(row, "has_graphics_state", lambda v: not v),
+                True,
+            ),
+            "a dash added": (_set(row, "dash_array", lambda v: [*v, 1.0]), True),
+            "rgb_filling g": (
+                _set(row, "rgb_filling", lambda v: {**v, "g": (v["g"] + 1) % 256}),
+                True,
+            ),
+            "rgb_stroking r": (
+                _set(row, "rgb_stroking", lambda v: {**v, "r": (v["r"] + 1) % 256}),
+                True,
+            ),
+        }
+        for key in ("line_width", "miter_limit", "dash_phase", "flatness"):
+            for factor, fails in ((0.99, False), (1.01, True)):
+                ms[f"{key} +{factor} eps"] = (_scalar(row, key, factor), fails)
+    else:  # images, widgets, hyperlinks: the axis box x0 (r_x0 = r_x3), y1 (r_y2 = r_y3)
+        ms |= {
+            "x0 +0.99 eps": (_move(row, ("r_x0", "r_x3"), 0.99), False),
+            "x0 +1.01 eps": (_move(row, ("r_x0", "r_x3"), 1.01), True),
+            "y1 -1.01 eps": (_move(row, ("r_y2", "r_y3"), -1.01), True),
+        }
+        if table == "widgets":
+            for key in ("text", "description", "field_name", "appearance_state"):
+                ms[f"widget_{key}"] = (
+                    _set(row, f"widget_{key}", lambda v: (v or "") + "x"),
+                    True,
+                )
+            ms["widget_field_flags"] = (
+                _set(row, "widget_field_flags", lambda v: v + 1),
+                True,
+            )
+        if table == "hyperlinks":
+            ms["uri changed"] = (
+                _set(row, "uri", lambda v: "https://example.org/changed"),
+                True,
+            )
+    return ms
+
+
+def _failing(
+    old_dict: dict, legacy_page: Any, native_record: dict, rname: str, n: int
+) -> tuple[set[str], set[str], set[str]]:
+    """The failing tables for (today, native, legacy) with old_dict as the truth."""
+    fname, new_fname = _old_fname(rname, n), _new_fname(rname, n)
+    true_page = SegmentedPdfPage.model_validate_json(json.dumps(old_dict))
+    true_record, _ = gp.convert_page(old_dict)
+    return (
+        _failed(old_verdicts(true_page, legacy_page, fname, Counter())),
+        _failed(new_verdicts(true_record, native_record, new_fname)),
+        _failed(
+            new_verdicts(
+                true_record, gp.record_from_legacy_page(legacy_page), new_fname
+            )
+        ),
+    )
+
+
+def _with_link(legacy_page: Any, native_record: dict, uri: str) -> tuple[Any, dict]:
+    """Both predictions with one more link, as qpdf 11 decodes annots_01.pdf (L38)."""
+    from docling_core.types.doc.page import PdfHyperlink
+
+    page = legacy_page.model_copy(deep=True)
+    rect = dict(
+        r_x0=10.0, r_y0=10.0, r_x1=90.0, r_y1=10.0, r_x2=90.0, r_y2=20.0,
+        r_x3=10.0, r_y3=20.0, coord_origin="BOTTOMLEFT",
+    )  # fmt: skip
+    page.hyperlinks.append(
+        PdfHyperlink.model_validate(
+            {"index": len(page.hyperlinks), "rect": rect, "uri": uri}
+        )
+    )
+    record = copy.deepcopy(native_record)
+    for f, v in zip([*gp.BOX, "uri"], (10.0, 10.0, 90.0, 20.0, uri)):
+        record["hyperlinks"][f].append(v)
+    return page, record
+
+
+def test_perturbations_agree(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DOCLING_PDF_TEST_SYSTEM_QPDF", raising=False)
+    dp.set_log_level(dp.LogLevel.fatal)
+    native = dp.Parser(threads=4)
+    matrix: dict[str, Counter] = {}
+    disagreements: list[str] = []
+
+    def check(key: str, where: str, got: tuple, expected: set[str]) -> None:
+        tally = matrix.setdefault(key, Counter())
+        tally["pages"] += 1
+        if got[0] == got[1] == got[2] == expected:
+            tally["agree"] += 1
+        else:
+            disagreements.append(
+                f"{where} {key}: today {sorted(got[0])}, native {sorted(got[1])}, "
+                f"legacy {sorted(got[2])}, expected {sorted(expected)}"
+            )
+
+    for rname, n in SAMPLE:
+        decoded = Decoded(
+            native, os.path.join(os.path.dirname(old.REGRESSION_FOLDER), rname), [n]
+        )
+        legacy_page = decoded.results[n].get_page()
+        native_record = gp.record_from_page(decoded.native[n].page)
+        decoded.close()
+        base = load_groundtruth_json(_old_fname(rname, n))
+        crop = base["dimension"]["crop_bbox"]
+        eps = max((crop["r"] - crop["l"]) / 100.0, abs(crop["t"] - crop["b"]) / 100.0)
+        where = f"{rname} p{n}"
+        check(
+            "unchanged",
+            where,
+            _failing(base, legacy_page, native_record, rname, n),
+            set(),
+        )
+        for table, old_key in OLD_TABLES.items():
+            if not base[old_key]:
+                continue
+            for name, (mutate, fails) in _mutations(
+                table, len(base[old_key]) // 2
+            ).items():
+                mutated = {**base, old_key: copy.deepcopy(base[old_key])}
+                mutate(mutated[old_key], eps)
+                got = _failing(mutated, legacy_page, native_record, rname, n)
+                check(f"{table}: {name}", where, got, {table} if fails else set())
+
+        if rname == "annots_01.pdf":  # the qpdf 11 rule (scoping §2.5 item 5)
+            right, wrong = "https://riverpublishers.com", "https://example.org"
+            for env, uri, fails in (
+                ("11", right, False),
+                ("11", wrong, True),
+                ("11", None, True),
+                (None, right, True),
+            ):
+                if env:
+                    monkeypatch.setenv("DOCLING_PDF_TEST_SYSTEM_QPDF", env)
+                else:
+                    monkeypatch.delenv("DOCLING_PDF_TEST_SYSTEM_QPDF", raising=False)
+                page, record = (
+                    _with_link(legacy_page, native_record, uri)
+                    if uri
+                    else (legacy_page, native_record)
+                )
+                got = _failing(base, page, record, rname, n)
+                check(
+                    f"qpdf11: env {env}, extra link {uri}",
+                    where,
+                    got,
+                    {"hyperlinks"} if fails else set(),
+                )
+            monkeypatch.delenv("DOCLING_PDF_TEST_SYSTEM_QPDF", raising=False)
+        del legacy_page, decoded
+        gc.collect()
+    native.close()
+
+    for key, tally in matrix.items():
+        print(f"  {key}: {tally['agree']}/{tally['pages']} pages agree")
+    for d in disagreements:
+        print(f"  DISAGREE {d}")
+    assert not disagreements, f"{len(disagreements)} disagreements"
