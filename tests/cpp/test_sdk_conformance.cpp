@@ -1905,6 +1905,27 @@ namespace
     expect(r, dp::page_count(dp::Source::from_file(path_of(r), std::string("secret"))) == 1, "the password without NUL");
   }
 
+  // L132: a PdfEditor string argument with a NUL byte is refused, not cut there (where a name would match another
+  // field): a plain string, an optional, a list item, a struct member and a lookup name.
+  void nul_text_case()
+  {
+    row_t r;
+    r.verb = "nul editor text";
+    const std::string with_nul("a\0zzz", 5);
+    dp::PdfEditor ed;
+    (void)ed.insert_blank_page(1, 200, 200);
+    ed.add_text_field(1, "a", {0, 0, 50, 20}, std::string("keep"));
+    const std::string before = ed.get_fields();
+    expect_status(r, "invalid_argument", [&] { ed.add_text_field(1, "b", {0, 30, 50, 50}, with_nul); });
+    expect_status(r, "invalid_argument", [&] { ed.add_choice_field(1, "c", {0, 60, 50, 80}, {"x", with_nul}); });
+    expect_status(r, "invalid_argument", [&] { ed.add_metadata({{"/Title", with_nul}}); });
+    expect_status(r, "invalid_argument", [&] { (void)ed.add_outline_item({.title = with_nul, .page_no = 1}); });
+    expect_status(r, "invalid_argument", [&] { ed.update_form_field("a", {.tooltip = with_nul}); });
+    expect_status(r, "invalid_argument", [&] { (void)ed.update_form_field_values({{with_nul, "overwritten"}}); });
+    expect_status(r, "invalid_argument", [&] { ed.remove_form_field(with_nul); });
+    expect(r, ed.get_fields() == before, "field a unchanged");
+  }
+
   // The native message survives the SDK (a by-value `err` read before the call loses it).
   void message_case()
   {
@@ -1968,6 +1989,7 @@ int main(int argc, char** argv)
       closed_case();
       message_case();
       nul_password_case();
+      nul_text_case();
       accessor_case();
     }
   catch(const dp::Error& e)

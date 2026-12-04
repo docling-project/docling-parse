@@ -1236,6 +1236,43 @@ def test_dictionary_schema_accepts_what_the_converter_accepts(dictionary):
     assert jsonschema.Draft202012Validator(schema).is_valid(dictionary) == converted
 
 
+NUL = "a\x00zzz"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda d: d.add_text_field(
+            page_no=1, name="b", rect=(0, 30, 50, 50), value=NUL
+        ),
+        lambda d: d.add_text_field(page_no=1, name=NUL, rect=(0, 30, 50, 50)),
+        lambda d: d.add_choice_field(
+            page_no=1, name="c", rect=(0, 60, 50, 80), options=["x", NUL]
+        ),
+        lambda d: d.update_form_field(name="a", tooltip=NUL),
+        lambda d: d.update_form_field_values(fields={NUL: "overwritten"}),
+        lambda d: d.remove_form_field(name=NUL),
+        lambda d: d.add_outline_item(title=NUL, page_no=1),
+        lambda d: d.add_metadata(infos={"/Title": NUL}),
+        lambda d: d.set_page_label(first_page_no=1, last_page_no=1, prefix=NUL),
+        lambda d: d.add_named_destination(title=NUL, page_no=1),
+        lambda d: d.draw_text(page_no=1, text=NUL, x=10, y=10),
+        lambda d: d.add_attachment(filename=NUL, data=b"x"),
+        lambda d: d.add_js(javascript=NUL),
+    ],
+)
+def test_editor_text_with_a_nul_is_refused_not_cut(edit):
+    # L132: the C ABI takes NUL-terminated text; before, "a\0zzz" became "a"
+    # (and a lookup by that name changed field "a")
+    document = PdfEditor(source=THREE)
+    document.add_text_field(page_no=1, name="a", rect=(0, 0, 50, 20), value="keep")
+    with pytest.raises((PdfEditError, ValueError), match="NUL"):
+        edit(document)
+    assert document.get_form_text_fields() == {"a": "keep"}
+    assert document.outline == []
+    assert "a" not in document.named_destinations
+
+
 def test_removing_widgets_removes_their_fields():
     document = PdfEditor(source=FORM)
 

@@ -1771,7 +1771,7 @@ namespace docling_pdf
                             bool linearize = false)
     {
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_editor_set_output_options(get(), compress_streams, object_streams.c_str(), linearize, &err),
+      detail::check(dpdf_editor_set_output_options(get(), compress_streams, c_text(object_streams), linearize, &err),
                     err);
     }
 
@@ -1813,7 +1813,7 @@ namespace docling_pdf
     void set_page_box(int page_no, const std::string& box, const Rect& bounds)
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_set_page_box(get(), page_no, box.c_str(), bounds.x0, bounds.y0, bounds.x1, bounds.y1, err);
+        return dpdf_editor_set_page_box(get(), page_no, c_text(box),bounds.x0, bounds.y0, bounds.x1, bounds.y1, err);
       });
     }
     void scale_page(int page_no, double sx, double sy)
@@ -1864,7 +1864,7 @@ namespace docling_pdf
                    const std::string& font = "Helvetica", const std::array<double, 3>& color = {0, 0, 0})
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_draw_text(get(), page_no, text.c_str(), x, y, size, font.c_str(), color[0], color[1],
+        return dpdf_editor_draw_text(get(), page_no, c_text(text), x, y, size, c_text(font), color[0], color[1],
                                      color[2], err);
       });
     }
@@ -1879,7 +1879,7 @@ namespace docling_pdf
       dpdf_error_t* err = nullptr;
       const dpdf_status status = dpdf_editor_append(get(), source.c_handle(), selection, numbers.size(),
                                                     absent(options.before_page_no), options.import_outline,
-                                                    options.outline_item ? options.outline_item->c_str() : nullptr, &err);
+                                                    c_text(options.outline_item), &err);
       if(status != DPDF_OK) { source.throw_load_error(status, err); } // password_supplied, as open
     }
 
@@ -1900,8 +1900,8 @@ namespace docling_pdf
       std::vector<const char*> keys, values;
       for(const auto& [key, value] : infos)
         {
-          keys.push_back(key.c_str());
-          values.push_back(value ? value->c_str() : nullptr);
+          keys.push_back(c_text(key));
+          values.push_back(c_text(value));
         }
       edit([&](dpdf_error_t** err) { return dpdf_editor_add_metadata(get(), keys.data(), values.data(), keys.size(), err); });
     }
@@ -1921,11 +1921,11 @@ namespace docling_pdf
     // "/OneColumn" …; nullopt clears the setting. set_page_mode: "/UseOutlines" ….
     void set_page_layout(const std::optional<std::string>& layout)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), layout ? layout->c_str() : nullptr, err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), c_text(layout), err); });
     }
     void set_page_mode(const std::optional<std::string>& mode)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), mode ? mode->c_str() : nullptr, err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), c_text(mode), err); });
     }
     // nullopt removes the open action.
     void set_open_destination(std::optional<int> page_no)
@@ -1937,13 +1937,13 @@ namespace docling_pdf
                         const std::optional<std::string>& prefix = std::nullopt, std::optional<int> start = std::nullopt)
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_set_page_label(get(), first_page_no, last_page_no, style ? style->c_str() : nullptr,
-                                          prefix ? prefix->c_str() : nullptr, start.value_or(1), err);
+        return dpdf_editor_set_page_label(get(), first_page_no, last_page_no, c_text(style), c_text(prefix),
+                                          start.value_or(1), err);
       });
     }
     void add_named_destination(const std::string& title, int page_no)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_add_named_destination(get(), title.c_str(), page_no, err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_add_named_destination(get(), c_text(title), page_no, err); });
     }
     // item_id: the OUTLINE table's object. parent nullopt: the top level; index (0-based among the new
     // siblings) nullopt: last.
@@ -1968,9 +1968,9 @@ namespace docling_pdf
       dpdf_outline_item_t c{};
       c.fields = DPDF_OUTLINE_TITLE | DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL | DPDF_OUTLINE_LEFT | DPDF_OUTLINE_TOP
                  | DPDF_OUTLINE_ZOOM | DPDF_OUTLINE_COLOR | DPDF_OUTLINE_BOLD | DPDF_OUTLINE_ITALIC | DPDF_OUTLINE_OPEN;
-      c.title = item.title.c_str();
+      c.title = c_text(item.title);
       c.page_no = absent(item.page_no);
-      c.url_or_null = item.url ? item.url->c_str() : nullptr;
+      c.url_or_null = c_text(item.url);
       c.left_or_null = item.left ? &*item.left : nullptr;
       c.top_or_null = item.top ? &*item.top : nullptr;
       c.zoom_or_null = item.zoom ? &*item.zoom : nullptr;
@@ -1991,9 +1991,9 @@ namespace docling_pdf
       mark(changes.zoom, DPDF_OUTLINE_ZOOM), mark(changes.color, DPDF_OUTLINE_COLOR);
       mark(changes.bold, DPDF_OUTLINE_BOLD), mark(changes.italic, DPDF_OUTLINE_ITALIC);
       mark(changes.is_open, DPDF_OUTLINE_OPEN);
-      if(changes.title) { c.title = changes.title->c_str(); }
+      if(changes.title) { c.title = c_text(*changes.title); }
       if(changes.page_no) { c.page_no = absent(*changes.page_no); }
-      if(changes.url and *changes.url) { c.url_or_null = (*changes.url)->c_str(); }
+      if(changes.url) { c.url_or_null = c_text(*changes.url); }
       if(changes.left and *changes.left) { c.left_or_null = &**changes.left; }
       if(changes.top and *changes.top) { c.top_or_null = &**changes.top; }
       if(changes.zoom and *changes.zoom) { c.zoom_or_null = &**changes.zoom; }
@@ -2009,8 +2009,8 @@ namespace docling_pdf
       std::vector<const char*> names, values;
       for(const auto& [name, value] : fields)
         {
-          names.push_back(name.c_str());
-          values.push_back(value.c_str());
+          names.push_back(c_text(name));
+          values.push_back(c_text(value));
         }
       std::int32_t n = 0;
       edit([&](dpdf_error_t** err) {
@@ -2028,7 +2028,7 @@ namespace docling_pdf
     }
     void remove_form_field(const std::string& name)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_form_field(get(), name.c_str(), err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_form_field(get(), c_text(name), err); });
     }
     // Linked contents pages made from the outline, before before_page_no (4f.2, b11; today's Python defaults);
     // returns views of them, none without an outline. max_depth: bookmarks deeper are left out.
@@ -2040,7 +2040,7 @@ namespace docling_pdf
       const auto [name, dimensions] = page_size_args(page_size);
       const std::int32_t depth = max_depth.value_or(0);
       return new_pages([&](dpdf_page_view_t*** views, std::size_t* count, dpdf_error_t** err) {
-        return dpdf_editor_add_table_of_contents(get(), before_page_no, title.c_str(), font.c_str(), size,
+        return dpdf_editor_add_table_of_contents(get(), before_page_no, c_text(title), c_text(font), size,
                                                  max_depth ? &depth : nullptr, name, dimensions, views, count, err);
       });
     }
@@ -2057,7 +2057,7 @@ namespace docling_pdf
       for(std::size_t i = 0; i < pictures.size(); ++i)
         {
           const Picture& p = pictures[i];
-          c[i] = dpdf_picture_t{p.width, p.height, p.colorspace.c_str(), p.data.data(), p.data.size(), p.is_jpeg,
+          c[i] = dpdf_picture_t{p.width, p.height, c_text(p.colorspace),p.data.data(), p.data.size(), p.is_jpeg,
                                 p.invert, p.alpha.empty() ? nullptr : p.alpha.data(), p.alpha.size(),
                                 p.dpi ? p.dpi->data() : nullptr, p.rotate};
         }
@@ -2075,8 +2075,8 @@ namespace docling_pdf
     {
       const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_text_field(get(), page_no, name.c_str(), r, value ? value->c_str() : nullptr, multiline,
-                                          font_size, read_only, required, tooltip ? tooltip->c_str() : nullptr, err);
+        return dpdf_editor_add_text_field(get(), page_no, c_text(name), r, c_text(value), multiline, font_size,
+                                          read_only, required, c_text(tooltip), err);
       });
     }
     void add_checkbox(int page_no, const std::string& name, const Rect& rect, bool checked = false,
@@ -2085,8 +2085,8 @@ namespace docling_pdf
     {
       const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_checkbox(get(), page_no, name.c_str(), r, checked, read_only, required,
-                                        tooltip ? tooltip->c_str() : nullptr, err);
+        return dpdf_editor_add_checkbox(get(), page_no, c_text(name), r, checked, read_only, required,
+                                        c_text(tooltip), err);
       });
     }
     void add_choice_field(int page_no, const std::string& name, const Rect& rect,
@@ -2098,9 +2098,9 @@ namespace docling_pdf
       const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
       const auto texts = c_strings(options);
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_choice_field(get(), page_no, name.c_str(), r, texts.data(), texts.size(),
-                                            value ? value->c_str() : nullptr, editable, font_size, read_only, required,
-                                            tooltip ? tooltip->c_str() : nullptr, err);
+        return dpdf_editor_add_choice_field(get(), page_no, c_text(name), r, texts.data(), texts.size(),
+                                            c_text(value), editable, font_size, read_only, required, c_text(tooltip),
+                                            err);
       });
     }
     // buttons: each button's state and rectangle, in order (states distinct).
@@ -2113,13 +2113,12 @@ namespace docling_pdf
       std::vector<double> rects;
       for(const auto& [state, rect] : buttons)
         {
-          states.push_back(state.c_str());
+          states.push_back(c_text(state));
           rects.insert(rects.end(), {rect.x0, rect.y0, rect.x1, rect.y1});
         }
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_radio_group(get(), page_no, name.c_str(), states.data(), rects.data(), states.size(),
-                                           selected ? selected->c_str() : nullptr, read_only, required,
-                                           tooltip ? tooltip->c_str() : nullptr, err);
+        return dpdf_editor_add_radio_group(get(), page_no, c_text(name), states.data(), rects.data(), states.size(),
+                                           c_text(selected), read_only, required, c_text(tooltip), err);
       });
     }
     void add_signature_field(int page_no, const std::string& name, const Rect& rect, bool required = false,
@@ -2127,14 +2126,13 @@ namespace docling_pdf
     {
       const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_signature_field(get(), page_no, name.c_str(), r, required,
-                                               tooltip ? tooltip->c_str() : nullptr, err);
+        return dpdf_editor_add_signature_field(get(), page_no, c_text(name), r, required, c_text(tooltip), err);
       });
     }
     void update_form_field(const std::string& name, const FieldChanges& changes)
     {
       dpdf_field_changes_t c{};
-      if(changes.new_name) { c.fields |= DPDF_FIELD_NAME, c.new_name = changes.new_name->c_str(); }
+      if(changes.new_name) { c.fields |= DPDF_FIELD_NAME, c.new_name = c_text(*changes.new_name); }
       if(changes.rect)
         {
           c.fields |= DPDF_FIELD_RECT;
@@ -2145,7 +2143,7 @@ namespace docling_pdf
       if(changes.tooltip)
         {
           c.fields |= DPDF_FIELD_TOOLTIP;
-          c.tooltip_or_null = *changes.tooltip ? (*changes.tooltip)->c_str() : nullptr;
+          c.tooltip_or_null = c_text(*changes.tooltip);
         }
       std::vector<const char*> texts;
       if(changes.options)
@@ -2153,7 +2151,7 @@ namespace docling_pdf
           texts = c_strings(*changes.options);
           c.fields |= DPDF_FIELD_OPTIONS, c.options = texts.data(), c.option_count = texts.size();
         }
-      edit([&](dpdf_error_t** err) { return dpdf_editor_update_form_field(get(), name.c_str(), &c, err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_update_form_field(get(), c_text(name), &c, err); });
     }
 
     // A link over rect on page_no to page target_page_no of this document.
@@ -2167,21 +2165,20 @@ namespace docling_pdf
     // not such an object is InvalidArgumentError. nullopt removes the viewer preferences.
     void set_viewer_preferences(const std::optional<std::string>& json)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_set_viewer_preferences(get(), json ? json->c_str() : nullptr, err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_viewer_preferences(get(), c_text(json), err); });
     }
     // Adds the annotation ("/Subtype" and "/Rect" required) to page_no; returns it as JSON text, in the shape of
     // PdfEditorPage::annotations (F5).
     std::string add_annotation(int page_no, const std::string& json)
     {
       return text([&](char** created, dpdf_error_t** err) {
-        return dpdf_editor_add_annotation(get(), page_no, json.c_str(), created, err);
+        return dpdf_editor_add_annotation(get(), page_no, c_text(json), created, err);
       });
     }
     // From every page; empty: all but form widgets. Returns the number removed.
     int remove_annotations(const std::vector<std::string>& subtypes = {})
     {
-      std::vector<const char*> names;
-      for(const auto& subtype : subtypes) { names.push_back(subtype.c_str()); }
+      const auto names = c_strings(subtypes);
       std::int32_t n = 0;
       edit([&](dpdf_error_t** err) {
         return dpdf_editor_remove_annotations(get(), names.empty() ? nullptr : names.data(), names.size(), &n, err);
@@ -2194,16 +2191,15 @@ namespace docling_pdf
                         const std::optional<std::string>& mime_type = std::nullopt)
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_attachment(get(), filename.c_str(), reinterpret_cast<const std::uint8_t*>(data.data()),
-                                          data.size(), description ? description->c_str() : nullptr,
-                                          mime_type ? mime_type->c_str() : nullptr, err);
+        return dpdf_editor_add_attachment(get(), c_text(filename), reinterpret_cast<const std::uint8_t*>(data.data()),
+                                          data.size(), c_text(description), c_text(mime_type), err);
       });
     }
     // False when there was none.
     bool remove_attachment(const std::string& name)
     {
       bool removed = false;
-      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_attachment(get(), name.c_str(), &removed, err); });
+      edit([&](dpdf_error_t** err) { return dpdf_editor_remove_attachment(get(), c_text(name), &removed, err); });
       return removed;
     }
     std::vector<std::uint8_t> get_attachment(const std::string& name) const
@@ -2211,7 +2207,7 @@ namespace docling_pdf
       std::uint8_t* data = nullptr;
       std::size_t size = 0;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_editor_get_attachment(get(), name.c_str(), &data, &size, &err), err);
+      detail::check(dpdf_editor_get_attachment(get(), c_text(name), &data, &size, &err), err);
       std::unique_ptr<std::uint8_t, void (*)(std::uint8_t*)> owned(data, &dpdf_bytes_release);
       return std::vector<std::uint8_t>(data, data + size);
     }
@@ -2219,7 +2215,7 @@ namespace docling_pdf
     void add_js(const std::string& javascript, const std::optional<std::string>& name = std::nullopt)
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_add_js(get(), javascript.c_str(), name ? name->c_str() : nullptr, err);
+        return dpdf_editor_add_js(get(), c_text(javascript), c_text(name), err);
       });
     }
     // Returns the number of scripts and scripted actions removed.
@@ -2281,7 +2277,7 @@ namespace docling_pdf
       dpdf_page_view_t** views = nullptr;
       std::size_t count = 0;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_editor_get_pages_showing_field(get(), name.c_str(), &views, &count, &err), err);
+      detail::check(dpdf_editor_get_pages_showing_field(get(), c_text(name), &views, &count, &err), err);
       std::vector<PdfEditorPage> pages;
       pages.reserve(count);
       for(std::size_t i = 0; i < count; ++i) { pages.emplace_back(views[i]); } // each view's reference moves
@@ -2302,7 +2298,7 @@ namespace docling_pdf
     static std::pair<const char*, const double*> page_size_args(const std::optional<PageSize>& page_size)
     {
       if(not page_size) { return {nullptr, nullptr}; }
-      if(const auto* name = std::get_if<std::string>(&*page_size)) { return {name->c_str(), nullptr}; }
+      if(const auto* name = std::get_if<std::string>(&*page_size)) { return {c_text(*name), nullptr}; }
       return {nullptr, std::get<std::array<double, 2>>(*page_size).data()};
     }
     template<typename F>
@@ -2318,10 +2314,18 @@ namespace docling_pdf
       dpdf_page_views_release(views, 0); // the array only
       return pages;
     }
+    // The C calls take C strings: a string argument with a NUL byte would be cut there (and a name would match
+    // another field), so it is InvalidArgumentError (L132, as passwords and paths; Rust refuses it too).
+    static const char* c_text(const std::string& text)
+    {
+      if(text.find('\0') != std::string::npos) { throw InvalidArgumentError("editor text cannot hold a NUL byte"); }
+      return text.c_str();
+    }
+    static const char* c_text(const std::optional<std::string>& text) { return text ? c_text(*text) : nullptr; }
     static std::vector<const char*> c_strings(const std::vector<std::string>& texts)
     {
       std::vector<const char*> out;
-      for(const auto& t : texts) { out.push_back(t.c_str()); }
+      for(const auto& t : texts) { out.push_back(c_text(t)); }
       return out;
     }
     static int absent(std::optional<int> page_no)
