@@ -183,6 +183,16 @@ def test_convert_lists_every_problem():
     assert len(info.value.problems) == 2, info.value.problems
 
 
+def test_export_textlines():
+    record = _record()
+    assert gp.export_textlines(record["char_cells"]) == (
+        "(010.00, 700.00) (030.50, 700.00) (030.50, 712.25) (010.00, 712.25)        /F1 Hello"
+        "\t<|special_separator|>\n"
+        "(040.00, 700.00) (060.50, 700.00) (060.50, 712.25) (040.00, 712.25)        /F1 world"
+    )
+    assert gp.export_textlines({f: [] for f in record["char_cells"]}) == ""
+
+
 # --- comparator --------------------------------------------------------------------
 
 # (table, column, row, item in a nested column or None, cell-kind part or "tables")
@@ -373,6 +383,17 @@ def test_writer_and_legacy_adapter_agree(path, tmp_path):
         legacy = gp.record_from_legacy_page(legacy_page)
         assert gp.verify_page(legacy, native, path) == []
         assert gp.verify_page(native, legacy, path) == []
+        for kind, unit in zip(gp.CELL_KINDS, ("char", "word", "line")):
+            lines = legacy_page.export_to_textlines(
+                cell_unit=unit,
+                add_location=True,
+                add_fontkey=True,
+                add_fontname=False,
+                add_text_direction=False,
+            )
+            assert gp.export_textlines(native[kind]) == gp.TEXTLINE_SEPARATOR.join(
+                lines
+            )
 
         # value for value, once the uri is normalised
         native["hyperlinks"]["uri"] = [

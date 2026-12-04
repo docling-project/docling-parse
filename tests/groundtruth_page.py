@@ -25,8 +25,11 @@ the embedded bitmap data, bitmap `mode` and `image` (L147, superseding L144: the
 cannot reproduce it and nothing compares it). A page-level `image` or a bitmap `uri` is
 still refused (unseen keys).
 
-Nothing reads this module yet (5a.1); 5a.2 runs the converter and the equivalence check,
-5a.3 switches the regressions over.
+File names (5a.2): a record is `<doc>.page_no_<n>.page.json` (`.gz` on disk, as
+`groundtruth_io` writes it) beside the old `.py.json`; the textline exports keep their
+names, `<doc>.page_no_<n>.py.json.{char,word,line}.txt`.
+
+5a.2 runs the converter and the equivalence check; 5a.3 switches the regressions over.
 """
 
 from __future__ import annotations
@@ -47,6 +50,8 @@ from tests.groundtruth_io import (
 )
 
 FORMAT = 1
+RECORD_SUFFIX = ".page.json"
+TEXTLINE_SEPARATOR = "\t<|special_separator|>\n"
 CELL_KINDS = ("char_cells", "word_cells", "line_cells")
 RECT = ["r_x0", "r_y0", "r_x1", "r_y1", "r_x2", "r_y2", "r_x3", "r_y3"]
 BOX = ["x0", "y0", "x1", "y1"]
@@ -333,6 +338,20 @@ def record_from_legacy_page(page: Any) -> dict[str, Any]:
     """
     record, _ = convert_page(page.model_dump(by_alias=True, exclude_none=True))
     return record
+
+
+def export_textlines(cells: dict[str, list]) -> str:
+    """One cell table as the old textline export file holds it: docling-core's
+    `export_to_textlines(add_location=True, add_fontkey=True, add_fontname=False,
+    add_text_direction=False)`, one line per cell, joined by TEXTLINE_SEPARATOR."""
+    lines = []
+    for i, text in enumerate(cells["text"]):
+        location = "".join(
+            f"({cells[f'r_x{k}'][i]:06.02f}, {cells[f'r_y{k}'][i]:06.02f}) "
+            for k in range(4)
+        )
+        lines.append(f"{location}{cells['font_key'][i]:>10} {text}")
+    return TEXTLINE_SEPARATOR.join(lines)
 
 
 # --- comparator: a port of test_regression_parse.py verify_SegmentedPdfPage ---------
