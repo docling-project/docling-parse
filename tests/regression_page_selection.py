@@ -33,6 +33,7 @@ REGRESSION_PAGE_SELECTION: Dict[str, List[int]] = {
     "IterMethBook_2ndEd.pdf": [1],
     "PLAW-117publ169.pdf": [1, 2, 3],
     "tr254.pdf": [1, 2, 3],
+    "fawiki-iran-p1.pdf": [1],
     "0060e2bf-aba6-417a-94a6-f6776664ad7d-2.pdf": [1],
     "024805ca-0473-491f-8e49-6444ecac3d4b-5.pdf": [1],
     "06789070-26e8-44e2-9d53-8d1e307b721f-1.pdf": [1],
@@ -338,6 +339,8 @@ REGRESSION_PAGE_SELECTION: Dict[str, List[int]] = {
     "CN102017000717986CN00001077030360BPDFZH20200630CN00Q-1.pdf": [1, 3, 4, 7, 10],
     "CN112019000093292CN00001135187520BPDFZH20230728CN00H-1.pdf": [1, 3, 4, 6, 7],
     "NAB-22-29.pdf": [29],  # Subpixel stroked curve (#393).
+    "TSX_TSB_2004.pdf": [21],  # Hidden table behind the visible index (#76).
+    "page_98.pdf": [1],  # Text hidden by a clipping path (#134).
     "PDF32000_2008.pdf": [
         1,
         2,

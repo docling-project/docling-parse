@@ -362,6 +362,12 @@ class _PageView:
                 self._index, self._generation, layout=layout
             )
 
+    def _invisible_text_cells(self, *, unit: str) -> list[dict[str, Any]]:
+        with _native_errors():
+            return self._owner._native.invisible_text_cells(
+                self._index, self._generation, unit=unit
+            )
+
     @property
     def annotations(self) -> list[dict[str, Any]]:
         """The page's annotations, one dictionary each, keyed by PDF name

@@ -8,6 +8,10 @@ its first glyph's. A word built across a change of class was therefore labelled
 with the wrong class: hidden text drawn straight after a visible word read as
 visible, and mode-3 text drawn straight after mode-7 text read as mode 7.
 
+Each line run is contracted once per visibility class, in the order the classes
+first occur: hidden text inside a visible line becomes its own line, and the
+visible line around it stays whole.
+
 Painted modes still join each other: a producer that emboldens part of a word
 with a stroke, or sets `0 Tr` in the middle of one, draws one word.
 """
@@ -71,11 +75,11 @@ def _invisible_text(cells) -> list[str]:
     return [c.text.strip() for c in cells if int(c.rendering_mode) in INVISIBLE]
 
 
-def test_hidden_text_after_a_visible_word_is_its_own_invisible_word_and_line():
+def test_hidden_text_inside_a_visible_line_leaves_that_line_whole():
     page = _page("0 Tr (Hello) Tj 3 Tr (SECRET) Tj 0 Tr ( world) Tj")
 
-    assert _modes(page.word_cells) == [("Hello", 0), ("SECRET", 3), ("world", 0)]
-    assert _modes(page.textline_cells) == [("Hello", 0), ("SECRET", 3), ("world", 0)]
+    assert _modes(page.word_cells) == [("Hello", 0), ("world", 0), ("SECRET", 3)]
+    assert _modes(page.textline_cells) == [("Hello world", 0), ("SECRET", 3)]
 
 
 def test_visible_word_after_hidden_text_stays_visible():
@@ -95,7 +99,7 @@ def test_hidden_sentence_in_one_glyph_is_not_part_of_the_visible_word():
 
     assert _visible_text(page.word_cells) == ["Total:", "100", "dollars"]
     assert _invisible_text(page.word_cells) == [sentence]
-    assert _visible_text(page.textline_cells) == ["Total:", "100 dollars"]
+    assert _visible_text(page.textline_cells) == ["Total: 100 dollars"]
     assert _invisible_text(page.textline_cells) == [sentence]
 
 
