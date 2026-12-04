@@ -178,6 +178,16 @@ namespace pdflib
     double clip_y0 = 0.0;
     double clip_x1 = 0.0;
     double clip_y1 = 0.0;
+
+    // Whether the glyph puts ink on the page (see text_visibility_name). Set
+    // when the glyph is shown, and revised once the page has been painted:
+    // a later paint inside a Tr 7 clip shows the glyph, a later opaque paint
+    // over it hides it. Words and lines never mix painted glyphs with glyphs
+    // that paint nothing (invisible, clip-only, transparent); an aggregate is
+    // clipped out or occluded only when none of its glyphs is painted.
+    // Consumers should read this instead of inferring visibility from
+    // `rendering_mode`. Not part of the positional JSON record.
+    text_visibility_name visibility = TEXT_VISIBILITY_PAINTED;
   };
 
   page_item<PAGE_CELL>::page_item():

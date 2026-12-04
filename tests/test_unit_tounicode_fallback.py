@@ -15,6 +15,8 @@ on the variant — omits the ligature entry for 0x23.
 
 from io import BytesIO
 
+import pytest
+
 from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
 
 
@@ -24,6 +26,7 @@ def _build_pdf(
     with_tounicode: bool = True,
     with_encoding: bool = True,
     basefont: str = "/Arial",
+    tounicode_object: str | None = None,
 ) -> bytes:
     bfchars = ["<21> <0634>", "<22> <0623>"]  # ش , أ
     if include_ligature:
@@ -59,7 +62,7 @@ def _build_pdf(
         + ("/ToUnicode 6 0 R " if with_tounicode else "")
         + ">>",
         f"<< /Length {len(content)} >>\nstream\n{content}\nendstream",
-        f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream",
+        tounicode_object or f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream",
         f"<< /Type /FontDescriptor /FontName {basefont} /Flags {flags} "
         "/FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 "
         "/CapHeight 700 /StemV 80 >>",
@@ -90,13 +93,19 @@ def _extract_text(
     with_tounicode: bool = True,
     with_encoding: bool = True,
     basefont: str = "/Arial",
+    tounicode_object: str | None = None,
 ) -> str:
     parser = DoclingPdfParser(loglevel="fatal")
     config = DecodeConfig(keep_glyphs=keep_glyphs)
     doc = parser.load(
         path_or_stream=BytesIO(
             _build_pdf(
-                include_ligature, symbolic, with_tounicode, with_encoding, basefont
+                include_ligature,
+                symbolic,
+                with_tounicode,
+                with_encoding,
+                basefont,
+                tounicode_object,
             )
         ),
         decode_config=config,
@@ -178,3 +187,15 @@ def test_default_config_strips_glyph_markers():
     assert "GLYPH" not in text
     assert "#" not in text
     assert "\u0634" in text and "\u0623" in text  # covered codes still resolve
+
+
+@pytest.mark.parametrize("tounicode_object", ["<< /MCID 4 >>", "(abc)", "[1 2]"])
+def test_non_stream_tounicode_is_ignored(tounicode_object: str):
+    # docling-parse#447: a /ToUnicode that is neither a stream nor a name
+    # decodes like no /ToUnicode at all, instead of dropping the page.
+    text = _extract_text(
+        include_ligature=False,
+        symbolic=True,
+        tounicode_object=tounicode_object,
+    )
+    assert text.strip() == '!"#'

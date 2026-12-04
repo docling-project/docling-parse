@@ -35,6 +35,7 @@ namespace docling
     using docling_editor::page_info;
     using docling_editor::extract_text;
     using docling_editor::page_images;
+    using docling_editor::invisible_text_cells;
     using docling_editor::get_source;
     using docling_editor::take_import_source;
     using docling_editor::document_settings;

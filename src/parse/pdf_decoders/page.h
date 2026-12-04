@@ -537,7 +537,8 @@ namespace pdflib
         for(auto& cell : page_cells)
           {
             if(not cell.active or cell.text.empty()) { continue; }
-            if(cell.rendering_mode == 3 or cell.rendering_mode == 7) { continue; }
+            // only text that leaves ink on the page
+            if(cell.visibility != TEXT_VISIBILITY_PAINTED) { continue; }
 
             std::array<double, 4> cell_bbox = {
               std::min({cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3}),
@@ -1058,10 +1059,12 @@ namespace pdflib
       }
     else if(has_parent)
       {
-        auto parent = qpdf_page.getKey("/Parent");
-        if(parent.hasKey("/Resources"))
+        // /Resources is inheritable (sec 7.7.3.4): a page without its own takes
+        // those of the nearest ancestor, which may be any number of levels up
+        QPDFObjectHandle parent_resources = QPDFPageObjectHelper(qpdf_page.getKey("/Parent")).getAttribute("/Resources", false);
+        if(parent_resources.isDictionary())
           {
-            qpdf_resources = parent.getKey("/Resources");
+            qpdf_resources = parent_resources;
 
             LOG_S(INFO) << "parent of page has resources!";
 
@@ -1240,6 +1243,10 @@ namespace pdflib
       {
         LOG_S(WARNING) << "page content is ending with non-zero number of parameters";
       }
+
+    // Before any sanitizer reorders or drops cells: the tracker identifies
+    // glyphs by their drawing order and compares them in page space.
+    stream_decoder.apply_text_visibility();
   }
 
   void pdf_decoder<PAGE>::load_acroform_dr_fonts()
