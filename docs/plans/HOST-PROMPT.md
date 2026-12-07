@@ -224,8 +224,9 @@ tests where possible); host decisions and the split **L166**:
 - **5b.5** scripts (L163).
 - **5b.6** deletions, build/CI/`pyproject.toml`/lock, docs, repository-wide gate (exit amended per L141/L166:
   pydantic test-only), full suite and pre-commit once; then the review gate. **Before 5b.6, bring the user the
-  deletion list item by item (L60)**, including L62 (g)'s deprecated contraction fields and `run_scaling` flags, which
-  only ever were a host decision.
+  items outside the plan's approved 5b scope (L168)**, with the reason for each. Reconcile L60 A5 first: it says
+  `release_native_memory_every_n_pages`, `native_memory.h` and `do_thread_safe` "go with the legacy `DecodeConfig` in
+  5b", while the host's Q51 question (L163) misstated L60 as keeping them untouched; ask the user which holds.
 
 **First thing:** check `git log`/`git status` and whether 5b.1's report is committed; then ask the user for the go
 for 5b.2 (and any decision 5b.1 raised). Brief one agent per sub-step (scoping §6; L40 verification; small checkpoint
@@ -235,7 +236,7 @@ Standing constraints: **L70's principle** (user, verbatim: "The main principle i
 need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
 not really relevant to docling-pdf porting from docling-parse."); L60's no-unrelated-deletions (do not touch
 `release_native_memory_every_n_pages`, `native_memory.h`, `do_thread_safe`, the renderer engine or the parser/renderer
-split; delete only what the new API replaces, ask deletions one by one); L139's fidelity rule; the parser has **no
+split; delete only what the new API replaces, and give the reason for each proposed deletion; L168: there is **no** "ask deletions one by one" rule); L139's fidelity rule; the parser has **no
 random-access page reader**, the editor keeps `ed.page(n)` (L62); no Windows VM unless MSVC-specific code or packaging
 changes, no RHEL replay (L62 (3)); the corpus once through the common engine per slice. Resume dead agents on their
 failure notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
