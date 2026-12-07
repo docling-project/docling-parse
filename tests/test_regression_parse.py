@@ -137,9 +137,9 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
                         content = read_groundtruth_text(_fname)
                         sep = gp.TEXTLINE_SEPARATOR
                         len_true_lines = len(content.split(sep) if content else [])
-                        len_pred_lines = len(
-                            pred_content.split(sep) if pred_content else []
-                        )
+                        # one per cell, as the old export's list: a separator
+                        # inside a cell's text must not count as a cell (L153)
+                        len_pred_lines = len(record[kind]["text"])
 
                         try:
                             assert len_true_lines == len_pred_lines, (
