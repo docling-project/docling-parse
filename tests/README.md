@@ -12,9 +12,10 @@ Every test file declares in its name what it needs to run:
   parser's own output. These need nothing but the extension module, so they
   run on a bare checkout in seconds.
 - `test_regression_*.py` — driven by the regression corpus under
-  `tests/data/regression`, and mostly compared against the stored groundtruth
-  in `tests/data/groundtruth`. These need the Hugging Face snapshot, which the
-  suite downloads at session start.
+  `tests/data/regression`, and mostly compared against the stored references.
+  These need the Hugging Face snapshot, which the suite downloads at session
+  start, and the local docling-pdf dataset folder built from it (see
+  "Reference data" below).
 
 A new test belongs in the first group unless it genuinely needs the corpus: a
 failure there names the operator that broke, while a corpus failure only names
@@ -114,6 +115,51 @@ To force a fresh download of the pinned Hugging Face snapshot:
 DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1 uv run pytest
 ```
 
+## Reference data
+
+The tests that compare against stored references read the PDFs and the
+references from `.references/docling-pdf-dataset/` (git-ignored), the folder of
+the new docling-pdf dataset, laid out as `tests/data`:
+
+```text
+.references/docling-pdf-dataset/
+  manifest.json                                       # every file, its SHA-256 and source
+  regression/<doc>.pdf                                # copies of tests/data/regression
+  groundtruth/parser/<doc>.page_no_<n>.page.json.gz   # parse references, format 1
+  groundtruth/parser/<doc>.page_no_<n>.py.json.{char,word,line}.txt   # textline exports
+  groundtruth/render/{pages,instructions,bitmaps,bitmap_data}/...     # render references
+```
+
+These are `test_regression_parse.py::test_reference_documents_from_filenames`,
+`test_regression_threaded_parse.py::test_threaded_reference_documents_from_filenames`,
+`test_regression_threaded_render.py` (`test_render_reference_documents_from_filenames`,
+`test_rendered_pages_match_groundtruth`); `test_regression_pypdfium_render.py`
+and the opt-in `test_regression_native_parity.py` read their PDFs there too.
+The other regression tests read their PDFs from `tests/data/regression`.
+
+Until the dataset is published, the folder is built locally, once, from the
+downloaded snapshot (about a minute, ~2 GB):
+
+```bash
+uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py
+```
+
+It converts every parse reference of the pinned docling-parse dataset to
+format 1 and copies the PDFs, the textline exports and the render references
+byte for byte, each checked against the pinned revision. A session that needs
+the corpus stops at start with a message naming this script when the folder or
+its `manifest.json` is missing.
+
+**Parse reference format 1** (`tests/groundtruth_page.py`, which documents it in
+full) needs no docling-core: one gzipped JSON record per page, columnar, the
+columns named as the public `docling_pdf` API names them, holding exactly what
+the comparison reads -- the crop box (the tolerance basis), the char, word and
+line cells, shapes, visible images, widgets and hyperlinks. Floats are rounded
+to 3 digits and link uris are stored normalised, as before. `record_from_page`
+builds a record from a public `docling_pdf` page, `record_from_legacy_page`
+from a `DoclingThreadedPdfParser` page (until that parser goes), and
+`verify_page` compares two records with the tolerances of the old comparator.
+
 ## Page Selection
 
 The regression corpus grows by whole documents, but consecutive pages of one
@@ -129,8 +175,9 @@ there. Whether to restore it is open (Q14 in `docs/plans/LEDGER.md`).
 
 ## Updating Groundtruth
 
-Normal test runs are read-only. To intentionally refresh parser and renderer
-groundtruth artifacts, pass `--update-groundtruth`:
+Normal test runs are read-only. A page whose reference is missing fails; it is
+written only when `--update-groundtruth` is given, which rewrites the parser
+and renderer references of every page the test decodes:
 
 ```bash
 uv run pytest tests/test_regression_parse.py::test_reference_documents_from_filenames --update-groundtruth -q
@@ -144,8 +191,11 @@ uv run python tests/update_groundtruth.py
 uv run python tests/update_groundtruth.py tests/test_regression_threaded_render.py::test_rendered_pages_match_groundtruth
 ```
 
-This flag updates checked regression artifacts under `tests/data`, not source
-code in the main repository.
+This flag updates the references under `.references/docling-pdf-dataset/`,
+not source code in the main repository. The parse writer
+(`test_reference_documents_from_filenames`) decodes with the public
+`docling_pdf.Parser` (`keep_glyphs=True`, the crop box) and writes the format-1
+record and the three textline exports.
 
 ### Artifact encoding
 
@@ -191,15 +241,11 @@ from tests.groundtruth_io import (
     groundtruth_exists,  # true for either encoding
     load_groundtruth_json,  # read, auto-detecting encoding
     dump_groundtruth_json,  # write, following DOCLING_PDF_GT_FORMAT
-    load_segmented_page,  # SegmentedPdfPage from either encoding
     read_groundtruth_text,
     write_groundtruth_text,
     resolve_groundtruth_path,  # the path actually on disk, for error messages
 )
 ```
-
-`SegmentedPdfPage.load_from_json()` opens the path itself and so cannot read a
-gzipped artifact; `load_segmented_page()` is the drop-in replacement.
 
 Gzip output is written with `mtime=0`. Without that, gzip stamps the current
 time into the header and unchanged content would produce different bytes on
@@ -247,11 +293,14 @@ commits made after the change.
 
 ### Corpus-driven (`test_regression_*.py`)
 
-- `test_regression_parse.py`: groundtruth writer and regression, on the threaded
-  parser. Compares parsed `SegmentedPdfPage` JSON and text-line exports against
-  `tests/data/groundtruth`.
+- `test_regression_parse.py`: parse reference writer and regression, on the
+  public `docling_pdf.Parser`. Compares the format-1 page records and the
+  text-line export counts against the references in
+  `.references/docling-pdf-dataset/`, and reads each document's outline, info
+  and XMP through `Parser.document_info()` as a smoke test.
 - `test_regression_threaded_parse.py`: threaded parser behavior and content
-  materialization, against the same groundtruth.
+  materialization; its reference test compares the `DoclingThreadedPdfParser`
+  pages against the same references.
 - `test_regression_threaded_render.py`: threaded parse-and-render through
   `DoclingThreadedPdfParser`, against the renderer groundtruth.
 - `test_regression_pypdfium_render.py`: non-failing comparison of the render
@@ -569,8 +618,9 @@ The per-page bitmap JSON stores metadata and hashes for every bitmap; the
 
 ## Working With Dataset Changes
 
-Because `tests/data` is a downloaded snapshot, it is not a nested Git checkout
-by default -- it is gitignored and has no `.git` of its own, so `git status` and
+The references live in `.references/docling-pdf-dataset/` (see "Reference
+data"); like `tests/data`, the downloaded snapshot it is built from, it is not a
+nested Git checkout -- it is gitignored and has no `.git` of its own, so `git status` and
 `git diff` cannot tell you what a refresh changed. Inspect it explicitly before
 publishing a new dataset revision.
 
@@ -584,12 +634,12 @@ Compare content hashes instead:
 S=/tmp/gt-review; mkdir -p $S
 
 # before
-find tests/data/groundtruth/parser -type f | sort | xargs shasum -a 1 > $S/before.sha1
+find .references/docling-pdf-dataset/groundtruth/parser -type f | sort | xargs shasum -a 1 > $S/before.sha1
 
 uv run python tests/update_groundtruth.py
 
 # after
-find tests/data/groundtruth/parser -type f | sort | xargs shasum -a 1 > $S/after.sha1
+find .references/docling-pdf-dataset/groundtruth/parser -type f | sort | xargs shasum -a 1 > $S/after.sha1
 
 # what genuinely changed (CHG), and what is new (NEW)
 join -j 2 -a 2 -e MISSING -o 0,1.1,2.1 \
@@ -599,15 +649,17 @@ join -j 2 -a 2 -e MISSING -o 0,1.1,2.1 \
 
 The `-e MISSING` matters: without it `awk` collapses the empty field and
 misreports new files as changed. Run the same over
-`tests/data/groundtruth/render` when refreshing renderer groundtruth.
+`.references/docling-pdf-dataset/groundtruth/render` when refreshing renderer groundtruth.
 
 A run that changes far more files than the fix you made would explain is the
 signal to stop and look, not to publish.
 
 There is no local undo -- the manifest says what changed but restores nothing.
-Recovery is a re-download of the still-pinned revision
-(`DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1`), which is cheaper than keeping a
-copy of a multi-gigabyte tree. Alternatively, use a managed local checkout of
+Recovery is a rebuild of the folder from the still-pinned snapshot: delete
+`.references/docling-pdf-dataset/` and run
+`scripts/tools/build_docling_pdf_dataset.py` (re-download the snapshot first
+with `DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1` if it was changed), which is
+cheaper than keeping a copy of a multi-gigabyte tree. Alternatively, use a managed local checkout of
 the Hugging Face dataset when doing larger dataset updates.
 
 Do not commit Hugging Face credentials, authenticated remotes, or tokens into
