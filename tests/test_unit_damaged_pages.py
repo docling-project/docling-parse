@@ -18,16 +18,11 @@ present still yields every page: qpdf repairs it and nothing is missing.
 """
 
 import os
-from io import BytesIO
 
 import pytest
 
-from docling_pdf.pdf_errors import PdfLoadError
-from docling_pdf.pdf_parser import (
-    DoclingThreadedPdfParser,
-    ThreadedPdfParserConfig,
-)
-from tests.pdf_builder import build_pdf, content_stream
+import docling_pdf as dp
+from tests.pdf_builder import build_pdf, content_stream, parse_results
 
 # Object numbers in the fixtures below: 1 catalog, 2 pages, 3 font, then one
 # page object per page, then one content stream per page. The content streams
@@ -85,36 +80,28 @@ def _cut_inside_header_of(pdf: bytes, object_number: int) -> bytes:
 
 
 def _threaded_results(pdf: bytes):
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal", threads=1, max_concurrent_results=4
-        )
-    )
     try:
-        try:
-            parser.load(BytesIO(pdf))
-        except PdfLoadError as error:
-            # qpdf < 12 (RHEL 10 ships 11.8) cannot rebuild a file cut before its trailer.
-            # Only the system-qpdf build sets the variable (L38), so bundled builds still fail.
-            if os.getenv(
-                "DOCLING_PDF_TEST_SYSTEM_QPDF"
-            ) == "11" and "unable to find trailer dictionary" in str(error):
-                pytest.skip("qpdf < 12 does not recover a file without a trailer")
-            raise
-        return sorted(parser.iterate_results(), key=lambda r: r.page_number)
-    finally:
-        parser.unload_all()
+        results = parse_results(pdf)
+    except dp.Error as error:
+        # qpdf < 12 (RHEL 10 ships 11.8) cannot rebuild a file cut before its trailer.
+        # Only the system-qpdf build sets the variable (L38), so bundled builds still fail.
+        if os.getenv(
+            "DOCLING_PDF_TEST_SYSTEM_QPDF"
+        ) == "11" and "unable to find trailer dictionary" in str(error):
+            pytest.skip("qpdf < 12 does not recover a file without a trailer")
+        raise
+    return sorted(results.values(), key=lambda r: r.page_number)
 
 
 def _cells(result) -> int:
-    return len(result.get_page().char_cells)
+    return len(result.page.cells(dp.CellKind.char_cells))
 
 
 def test_complete_document_parses_every_page():
     results = _threaded_results(_multi_page(3))
 
     assert [r.page_number for r in results] == [1, 2, 3]
-    assert all(r.success for r in results)
+    assert all(bool(r) for r in results)
     assert all(_cells(r) > 0 for r in results)
 
 
@@ -125,29 +112,29 @@ def test_truncated_document_reports_the_lost_pages():
     assert [r.page_number for r in results] == [1, 2, 3]
 
     # ... the first page keeps its content ...
-    assert results[0].success
+    assert bool(results[0])
     assert _cells(results[0]) > 0
 
     # ... and the pages whose content streams were cut off are failures,
     # not successful blank pages.
     for result, content_object in zip(results[1:], (8, 9)):
-        assert not result.success
-        assert f"/Contents {content_object} 0 R" in result.error_message
-        assert "truncated or damaged" in result.error_message
+        assert not bool(result)
+        assert f"/Contents {content_object} 0 R" in str(result.error)
+        assert "truncated or damaged" in str(result.error)
 
 
 def test_single_page_document_cut_before_its_content():
     (result,) = _threaded_results(_cut_inside_header_of(_multi_page(1), 5))
 
-    assert not result.success
-    assert "/Contents 5 0 R" in result.error_message
+    assert not bool(result)
+    assert "/Contents 5 0 R" in str(result.error)
 
 
 @pytest.mark.parametrize("contents", ["absent", "null", "empty"])
 def test_pages_without_content_are_valid_blank_pages(contents):
     results = _threaded_results(_multi_page(2, contents=contents))
 
-    assert all(r.success for r in results)
+    assert all(bool(r) for r in results)
     assert all(_cells(r) == 0 for r in results)
 
 
@@ -159,7 +146,7 @@ def test_repaired_document_with_all_objects_present_keeps_every_page():
 
     results = _threaded_results(wrong)
 
-    assert all(r.success for r in results)
+    assert all(bool(r) for r in results)
     assert all(_cells(r) > 0 for r in results)
 
 
@@ -199,8 +186,8 @@ def test_lost_resources_object_is_reported(page_extra):
 
     (result,) = _threaded_results(_cut_inside_header_of(pdf, 5))
 
-    assert not result.success
-    assert "/Resources 5 0 R" in result.error_message
+    assert not bool(result)
+    assert "/Resources 5 0 R" in str(result.error)
 
 
 @pytest.mark.parametrize("resources", ["", "/Resources null", "/Resources << >>"])
@@ -223,7 +210,7 @@ def test_repaired_resource_free_pages_are_accepted(resources, content):
     damaged = _cut_inside_header_of(pdf, 5)
 
     (result,) = _threaded_results(damaged)
-    assert result.success
+    assert bool(result)
     assert _cells(result) == 0
 
 
@@ -238,7 +225,7 @@ def test_resources_inherited_from_the_page_tree_are_accepted():
 
     (result,) = _threaded_results(_cut_inside_header_of(pdf, 6))
 
-    assert result.success
+    assert bool(result)
     assert _cells(result) > 0
 
 
@@ -249,5 +236,5 @@ def test_lost_font_object_is_reported():
 
     (result,) = _threaded_results(_cut_inside_header_of(pdf, 5))
 
-    assert not result.success
-    assert "/Resources/Font/F1 5 0 R" in result.error_message
+    assert not bool(result)
+    assert "/Resources/Font/F1 5 0 R" in str(result.error)

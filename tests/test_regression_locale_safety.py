@@ -26,13 +26,9 @@ from typing import Generator, List, Optional, Tuple
 
 import pytest
 
+import docling_pdf as dp
 from docling_pdf import PdfEditor
-from tests.pdf_builder import (
-    build_pdf,
-    legacy_loaded_page_count as loaded_page_count,
-    legacy_parse_results as parse_results,
-    stream_object,
-)
+from tests.pdf_builder import build_pdf, loaded_page_count, parse_results, stream_object
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -118,13 +114,27 @@ def _get_regression_pdfs() -> List[str]:
 
 
 def _parse_first_page(pdf_path: str) -> Tuple:
-    """Parse page 1 of a PDF and return (page, dimension, cells)."""
+    """Parse page 1 of a PDF and return (page, geometry, cells)."""
     page = _first_page(pdf_path)
-    return page, page.dimension, page.char_cells
+    return page, page.geometry, page.cells(dp.CellKind.char_cells)
+
+
+def _box_polygon(box) -> list:
+    """The corners of an axis box, as docling-core's rect of it listed them."""
+    return [(box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1)]
+
+
+def _cell_polygon(cell) -> list:
+    return [
+        (cell.r_x0, cell.r_y0),
+        (cell.r_x1, cell.r_y1),
+        (cell.r_x2, cell.r_y2),
+        (cell.r_x3, cell.r_y3),
+    ]
 
 
 def _first_page(source):
-    return parse_results(source, page_numbers=[1])[1].get_page()
+    return parse_results(source, page_numbers=[1])[1].page
 
 
 # ---------------------------------------------------------------------------
@@ -155,8 +165,8 @@ class TestLocaleIndependentParsing:
             _, hostile_dim, _ = _parse_first_page(baseline_pdf)
 
         # Dimensions must match exactly
-        baseline_rect = baseline_dim.rect.to_polygon()
-        hostile_rect = hostile_dim.rect.to_polygon()
+        baseline_rect = _box_polygon(baseline_dim.crop)
+        hostile_rect = _box_polygon(hostile_dim.crop)
 
         for i in range(4):
             assert abs(baseline_rect[i][0] - hostile_rect[i][0]) < 0.001, (
@@ -184,13 +194,14 @@ class TestLocaleIndependentParsing:
         for pdf_path in pdfs[:5]:  # test first 5 for speed
             locale.setlocale(locale.LC_NUMERIC, "C")
             _, baseline_dim, _ = _parse_first_page(pdf_path)
-            baseline = baseline_dim.crop_bbox
+            baseline = baseline_dim.crop
 
             with hostile_locale():
                 _, hostile_dim, _ = _parse_first_page(pdf_path)
-                hostile = hostile_dim.crop_bbox
+                hostile = hostile_dim.crop
 
-            for attr in ("l", "t", "r", "b"):
+            # docling-core's l, t, r, b of the crop box
+            for attr in ("x0", "y1", "x1", "y0"):
                 assert abs(getattr(baseline, attr) - getattr(hostile, attr)) < 1e-6, (
                     f"crop_bbox.{attr} mismatch in {pdf_path}: "
                     f"baseline={getattr(baseline, attr)} hostile={getattr(hostile, attr)}"
@@ -226,8 +237,8 @@ class TestLocaleIndependentParsing:
         )
 
         for i, (bc, hc) in enumerate(zip(baseline_cells, hostile_cells)):
-            b_rect = bc.rect.to_polygon()
-            h_rect = hc.rect.to_polygon()
+            b_rect = _cell_polygon(bc)
+            h_rect = _cell_polygon(hc)
 
             for v in range(4):
                 assert abs(b_rect[v][0] - h_rect[v][0]) < 0.01, (
@@ -264,10 +275,10 @@ class TestFullPipelineLocaleResilience:
                     ), "every page must produce a result"
 
                     for page_no in sorted(results):
-                        page = results[page_no].get_page()
+                        page = results[page_no].page
                         # Accessing dimension forces coordinate parsing
-                        _ = page.dimension
-                        _ = page.char_cells
+                        _ = page.geometry
+                        _ = page.cells(dp.CellKind.char_cells)
 
                 except Exception as e:
                     failures.append((os.path.basename(pdf_path), str(e)))
@@ -304,7 +315,7 @@ class TestFullPipelineLocaleResilience:
         test_pdf = None
         for pdf_path in pdfs:
             page = _first_page(pdf_path)
-            if len(page.shapes) > 0:
+            if len(page.shapes()) > 0:
                 test_pdf = pdf_path
                 break
 
@@ -312,10 +323,10 @@ class TestFullPipelineLocaleResilience:
             pytest.skip("No regression PDF with shapes found")
 
         locale.setlocale(locale.LC_NUMERIC, "C")
-        baseline_shapes = _first_page(test_pdf).shapes
+        baseline_shapes = _first_page(test_pdf).shapes()
 
         with hostile_locale():
-            hostile_shapes = _first_page(test_pdf).shapes
+            hostile_shapes = _first_page(test_pdf).shapes()
 
         assert len(baseline_shapes) == len(hostile_shapes), (
             f"Shape count: {len(baseline_shapes)} vs {len(hostile_shapes)}"
@@ -325,16 +336,14 @@ class TestFullPipelineLocaleResilience:
             assert abs(bs.line_width - hs.line_width) < 0.001, (
                 f"Shape {i} line_width: {bs.line_width} vs {hs.line_width}"
             )
-            assert len(bs.points) == len(hs.points), (
-                f"Shape {i} point count: {len(bs.points)} vs {len(hs.points)}"
+            # one row per shape: docling-core split a shape into its subpaths
+            bpoints, hpoints = list(zip(bs.x, bs.y)), list(zip(hs.x, hs.y))
+            assert len(bpoints) == len(hpoints), (
+                f"Shape {i} point count: {len(bpoints)} vs {len(hpoints)}"
             )
-            for j, (bp, hp) in enumerate(zip(bs.points, hs.points)):
-                assert abs(bp.x - hp.x) < 0.01, (
-                    f"Shape {i} point {j} X: {bp.x} vs {hp.x}"
-                )
-                assert abs(bp.y - hp.y) < 0.01, (
-                    f"Shape {i} point {j} Y: {bp.y} vs {hp.y}"
-                )
+            for j, ((bx, by), (hx, hy)) in enumerate(zip(bpoints, hpoints)):
+                assert abs(bx - hx) < 0.01, f"Shape {i} point {j} X: {bx} vs {hx}"
+                assert abs(by - hy) < 0.01, f"Shape {i} point {j} Y: {by} vs {hy}"
 
 
 # ---------------------------------------------------------------------------
@@ -360,7 +369,7 @@ class TestNumericEdgeCases:
             page = _first_page(data)
 
             # Must not raise, and dimension must be valid
-            assert page.dimension.crop_bbox.r > 0
+            assert page.geometry.crop.x1 > 0
 
     @requires_comma_locale
     def test_multi_page_document_all_pages_valid(self):
@@ -384,16 +393,12 @@ class TestNumericEdgeCases:
             )
 
             for page_no in sorted(results):
-                page = results[page_no].get_page()
-                dim = page.dimension
+                page = results[page_no].page
+                dim = page.geometry
 
                 # Every page must have positive dimensions
-                assert dim.crop_bbox.r > 0, (
-                    f"Page {page_no}: crop_bbox.r = {dim.crop_bbox.r}"
-                )
-                assert dim.crop_bbox.t > 0, (
-                    f"Page {page_no}: crop_bbox.t = {dim.crop_bbox.t}"
-                )
+                assert dim.crop.x1 > 0, f"Page {page_no}: crop.x1 = {dim.crop.x1}"
+                assert dim.crop.y1 > 0, f"Page {page_no}: crop.y1 = {dim.crop.y1}"
 
     @requires_comma_locale
     def test_widgets_and_hyperlinks_under_comma_locale(self):
@@ -404,20 +409,20 @@ class TestNumericEdgeCases:
         for pdf_path in pdfs:
             page = _first_page(pdf_path)
 
-            if len(page.widgets) > 0 or len(page.hyperlinks) > 0:
+            if len(page.widgets()) > 0 or len(page.hyperlinks()) > 0:
                 # Re-parse under hostile locale
                 with hostile_locale():
                     page2 = _first_page(pdf_path)
 
-                    for w in page2.widgets:
-                        poly = w.rect.to_polygon()
+                    for w in page2.widgets():
+                        poly = _box_polygon(w)
                         for v in range(4):
                             # Coordinates should be finite and reasonable
                             assert -10000 < poly[v][0] < 10000
                             assert -10000 < poly[v][1] < 10000
 
-                    for h in page2.hyperlinks:
-                        poly = h.rect.to_polygon()
+                    for h in page2.hyperlinks():
+                        poly = _box_polygon(h)
                         for v in range(4):
                             assert -10000 < poly[v][0] < 10000
                             assert -10000 < poly[v][1] < 10000
@@ -454,15 +459,15 @@ class TestCoordinateReproducibility:
                 locale.setlocale(locale.LC_NUMERIC, COMMA_LOCALE)
 
             page = _first_page(test_pdf)
-            dim = page.dimension
+            dim = page.geometry
 
             results.append(
                 {
-                    "crop_r": dim.crop_bbox.r,
-                    "crop_t": dim.crop_bbox.t,
-                    "crop_l": dim.crop_bbox.l,
-                    "crop_b": dim.crop_bbox.b,
-                    "n_cells": len(page.char_cells),
+                    "crop_r": dim.crop.x1,
+                    "crop_t": dim.crop.y1,
+                    "crop_l": dim.crop.x0,
+                    "crop_b": dim.crop.y0,
+                    "n_cells": len(page.cells(dp.CellKind.char_cells)),
                 }
             )
 
