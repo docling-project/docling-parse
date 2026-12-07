@@ -119,6 +119,21 @@ def groundtruth_exists(path: StrPath) -> bool:
     return any(candidate.exists() for candidate in _pair(path))
 
 
+def must_write_reference(exists: bool, update_groundtruth: bool, what: object) -> bool:
+    """True when a writer test is to write the reference, False when it is to compare.
+
+    A missing reference fails unless `--update-groundtruth` is given (L62 (f)): written
+    silently, the page would pass against its own output.
+    """
+    if update_groundtruth:
+        return True
+    if not exists:
+        raise AssertionError(
+            f"missing reference {what}; write it with --update-groundtruth"
+        )
+    return False
+
+
 def remove_groundtruth(path: StrPath) -> None:
     """Delete both encodings of an artifact, if present."""
     for candidate in _pair(path):
