@@ -17,7 +17,8 @@ from pathlib import Path
 
 from _performance_memory import peak_bytes
 
-from docling_pdf import PdfEditor, pdf_parsers
+import docling_pdf as dp
+from docling_pdf import PdfEditor
 
 WORKLOADS = (
     "delete",
@@ -108,7 +109,7 @@ def main() -> None:
     # Use the same logging and font initialization on both revisions: the
     # first editor of a process loads the font resources, so build one before
     # any workload is timed.
-    pdf_parsers.set_loglevel("fatal")
+    dp.set_log_level(dp.LogLevel.fatal)
     with PdfEditor(loglevel="fatal"):
         pass
     if args.worker:

@@ -321,9 +321,9 @@ snapshot = Path(snapshot_download(
 root = snapshot / "pdf"
 docling_only = sys.argv[5] == "-1"
 if docling_only:
-    from docling_pdf import pdf_parsers
+    import docling_pdf as dp
 
-    pdf_parsers.set_loglevel("fatal")
+    dp.set_log_level(dp.LogLevel.fatal)
 else:
     import pypdfium2
 
@@ -331,7 +331,10 @@ files = []
 for path in tqdm(sorted(root.rglob("*.pdf")), desc="Verify PDFs and count pages", unit="PDF"):
     if docling_only:
         # -1 for an unreadable PDF, which the check below rejects
-        pages = pdf_parsers.get_number_of_pages(str(path))
+        try:
+            pages = dp.page_count(dp.Source.from_file(str(path)))
+        except dp.Error:
+            pages = -1
     else:
         with pypdfium2.PdfDocument(path) as document:
             pages = len(document)
@@ -359,7 +362,7 @@ def git(*args):
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
-extension = importlib.util.find_spec("docling_pdf.pdf_parsers").origin
+extension = importlib.util.find_spec("docling_pdf._native").origin
 header = Path("externals/include/qpdf/DLL.h").read_text()
 qpdf = re.search(r'^#\s*define QPDF_VERSION "([^"+]+)"', header, re.M).group(1)
 metadata = {

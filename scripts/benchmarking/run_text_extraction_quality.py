@@ -27,7 +27,8 @@ from matplotlib.figure import Figure
 from pypdf import PdfReader
 from run_quality_benchmarking import resolve_quality_pdf_inputs, scheduled_pages
 
-from docling_pdf import PdfEditor, PdfExtractionMode, pdf_parsers
+import docling_pdf as dp
+from docling_pdf import PdfEditor, PdfExtractionMode
 from tests.constants import (
     HF_DATASET_REPO_ID,
     HF_DATASET_REVISION,
@@ -242,7 +243,7 @@ def run(
     pinned = pinned or input_name == HF_DATASET_REPO_ID
     paths, root = resolve_input(input_name, pinned, recursive)
     output.mkdir(parents=True, exist_ok=histograms_only)
-    pdf_parsers.set_loglevel("fatal")
+    dp.set_log_level(dp.LogLevel.fatal)
     results: dict[PdfExtractionMode, list[Row]] = {mode: [] for mode in MODES}
     scores: dict[PdfExtractionMode, list[float]] = {mode: [] for mode in MODES}
     for path in ProgressBar(paths, desc="Comparing PDFs", unit="doc"):

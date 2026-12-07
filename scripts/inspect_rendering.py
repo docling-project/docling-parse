@@ -21,17 +21,15 @@ The page number (``-p/--page``) is 1-indexed; it defaults to the first page.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw, ImageFont
 
-from docling_pdf.pdf_parser import (
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
+import docling_pdf as dp
+from docling_pdf import _native
 
 # Box / label styling.
 PDFIUM_BOX_COLOR = (220, 30, 30)  # red boxes on the pdfium panel
@@ -77,34 +75,26 @@ def render_with_docling(input_path: Path, page: int, scale: float):
     ``text_instructions`` is the list of per-character text render instructions;
     ``crop_bbox`` is the page coordinate window [x0, y0, x1, y1] those boxes live in.
     """
-    render_config = RenderConfig()
-    render_config.render_text = True
-    render_config.scale = scale
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            threads=1,
-            render_config=render_config,
-        ),
-    )
+    # an eager render at the inspected scale, which also sets the image decode
+    # resolution the instructions were exported at
+    config = dp.RenderConfig(scale=scale, render_text=True)
+    parser = dp.Parser(threads=1)
     try:
-        parser.load(str(input_path), page_numbers=[page])
-        result = None
-        for res in parser.iterate_results():
-            if res.page_number == page:
-                result = res
-                break
+        doc = parser.load(dp.Source.from_file(str(input_path)))
+        request = dp.PageRequest.pages(doc, [page], True, eager=config)
+        result = next((r for r in parser.run([request]) if r.page_number == page), None)
         if result is None:
             raise RuntimeError(f"page {page} was not emitted by the parser")
-        if not result.success:
-            raise RuntimeError(
-                f"docling-pdf failed on page {page}: {result.error_message}"
-            )
+        if not result:
+            raise RuntimeError(f"docling-pdf failed on page {page}: {result.error}")
 
-        image = result.get_image(scale=scale).convert("RGB")
-        render_info = result._export_render_instructions_json()
+        with result.page.render(config) as rendered:
+            size, pixels = (rendered.width, rendered.height), rendered.pixels.tobytes()
+        image = Image.frombytes("RGBA", size, pixels).convert("RGB")
+        # the private render export (L158): instructions as JSON text
+        render_info = json.loads(_native._page_render_export(result.page)[0])  # type: ignore[attr-defined]
     finally:
-        parser.unload_all()
+        parser.close()
 
     text_instructions = [
         instr for instr in render_info["instructions"] if instr.get("type") == "text"

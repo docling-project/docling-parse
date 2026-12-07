@@ -31,22 +31,114 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List
 
 from _common import TASK_RENDER, PageRow, ensure_parent_dir, read_page_rows
 from tabulate import tabulate
 
-from docling_pdf.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    Timings,
-    get_decode_page_timing_keys,
-    get_static_timing_keys,
-    is_static_timing_key,
+# -------------- Data types --------------
+
+# The engine's fixed timing keys (`pdf_timings::get_static_keys` in
+# src/parse/utils/pdf_timings.h); any other key a page reports is dynamic.
+# shortcut: a copy of the C++ list, which the native API does not expose;
+# update both together.
+STATIC_TIMING_KEYS = frozenset(
+    {
+        "cmap-parse-endbfchar",
+        "cmap-parse-endbfrange",
+        "cmap-parse-endcodespacerange",
+        "cmap-parse-total",
+        "content_decode_total",
+        "content_parse_interprete_total",
+        "create_line_cells",
+        "create_line_cells.copy_cells",
+        "create_line_cells.remove_duplicate_cells",
+        "create_line_cells.sanitize_bbox",
+        "create_word_cells",
+        "create_word_cells.copy_cells",
+        "create_word_cells.erase_spaces",
+        "create_word_cells.remove_duplicate_cells",
+        "create_word_cells.sanitize_bbox",
+        "decode_annots",
+        "decode_contents",
+        "decode_dimensions",
+        "decode_document",
+        "decode_fonts",
+        "decode_fonts_total",
+        "decode_grphs",
+        "decode_grphs_total",
+        "decode_page",
+        "decode_resources",
+        "decode_xobjects",
+        "decode_xobjects_total",
+        "do_form_machinery_total",
+        "do_image_total",
+        "do_image_total.ccitt",
+        "do_image_total.decode_array",
+        "do_image_total.indexed",
+        "do_image_total.jbig2",
+        "do_image_total.jpeg",
+        "do_image_total.jpx",
+        "do_image_total.soft_mask",
+        "extract_annots_json",
+        "extract_doc_annotations",
+        "extract_structure",
+        "font: font-chars",
+        "font: font-cmap",
+        "font: font-cmap-resources",
+        "font: font-cmap-stream-decode",
+        "font: init-copy",
+        "font: init-metrics",
+        "form_parse_interprete_total",
+        "interprete_ops_total",
+        "parse_stream_total",
+        "process_document_from_bytesio",
+        "process_document_from_file",
+        "qpdf_build_thread_safe_buffer",
+        "qpdf_process",
+        "render_page",
+        "render_page.bitmap",
+        "render_page.bitmap.paint",
+        "render_page.bitmap.prepare",
+        "render_page.bitmap.prepare.convert",
+        "render_page.bitmap.prepare.downsample",
+        "render_page.get_canvas",
+        "render_page.set_size",
+        "render_page.shading",
+        "render_page.shape",
+        "render_page.soft_mask",
+        "render_page.text",
+        "render_page.text.draw",
+        "render_page.text.font_resolve",
+        "render_page.text.glyph_metrics",
+        "render_page.widget",
+        "rotate_contents",
+        "sanitise_contents",
+        "sanitise_contents.copy_cells",
+        "sanitise_contents.sanitize_bbox",
+        "sanitize_cells",
+        "sanitize_cells.remove_duplicate_cells",
+        "sanitize_cells.sanitize_text",
+        "sanitize_orientation",
+        "to_json_page",
+    }
 )
 
-# -------------- Data types --------------
+
+@dataclass
+class Timings:
+    """A page's timings from `Page.timings()`: one summed value per key."""
+
+    data: Dict[str, float] = field(default_factory=dict)
+
+    def get(self, key: str, default: float = 0.0) -> float:
+        return self.data.get(key, default)
+
+    def get_static_timings(self) -> Dict[str, float]:
+        return {k: v for k, v in self.data.items() if k in STATIC_TIMING_KEYS}
+
+    def get_dynamic_timings(self) -> Dict[str, float]:
+        return {k: v for k, v in self.data.items() if k not in STATIC_TIMING_KEYS}
 
 
 @dataclass
@@ -54,7 +146,7 @@ class PageTimings:
     filename: str
     page_number: int
     elapsed_original: float
-    timings: Timings = field(default_factory=lambda: Timings())
+    timings: Timings = field(default_factory=Timings)
 
 
 DECODE_PAGE_CHILDREN = [
@@ -235,65 +327,36 @@ def _materialization_options_from_args(args: argparse.Namespace) -> dict[str, bo
     }
 
 
-def _content_config(
+def _request_options(
     decode_options: dict[str, bool], materialization_options: dict[str, bool]
-) -> ContentConfig:
-    def _level(keep: bool, materialize: bool) -> ContentLevel:
-        if materialize:
-            return ContentLevel.COMPUTE_AND_MATERIALIZE
-        if keep:
-            return ContentLevel.COMPUTE
-        return ContentLevel.SKIP
+) -> dict[str, bool]:
+    """The native `PageRequest` options for the decode and materialize switches.
 
-    return ContentConfig(
-        char_cells_content_level=_level(
-            decode_options["keep_char_cells"],
-            materialization_options["materialize_char_cells"],
-        ),
-        word_cells_content_level=_level(
-            decode_options["create_word_cells"],
-            materialization_options["materialize_word_cells"],
-        ),
-        line_cells_content_level=_level(
-            decode_options["create_line_cells"],
-            materialization_options["materialize_line_cells"],
-        ),
-        shapes_content_level=_level(
-            decode_options["keep_shapes"],
-            materialization_options["materialize_shapes"],
-        ),
-        bitmaps_content_level=_level(
-            decode_options["keep_bitmaps"],
-            materialization_options["materialize_bitmaps"],
-        ),
-        include_bitmap_bytes=materialization_options["materialize_bitmap_bytes"],
+    A materialized kind is computed, as before; the native page has no
+    separate materialize step (it built docling-core objects).
+    """
+    keep_bitmaps = (
+        decode_options["keep_bitmaps"] or materialization_options["materialize_bitmaps"]
     )
+    return {
+        "keep_char_cells": decode_options["keep_char_cells"]
+        or materialization_options["materialize_char_cells"],
+        "create_word_cells": decode_options["create_word_cells"]
+        or materialization_options["materialize_word_cells"],
+        "create_line_cells": decode_options["create_line_cells"]
+        or materialization_options["materialize_line_cells"],
+        "keep_shapes": decode_options["keep_shapes"]
+        or materialization_options["materialize_shapes"],
+        "keep_bitmaps": keep_bitmaps,
+        "keep_image_bytes": keep_bitmaps
+        and materialization_options["materialize_bitmap_bytes"],
+    }
 
 
-def _content_level_name(value: object) -> object:
-    if isinstance(value, ContentLevel):
-        return value.name
-    if isinstance(value, bool):
-        return str(value).lower()
-    return value
-
-
-def print_effective_config(
-    decode_config: DecodeConfig,
-    content_config: ContentConfig,
-) -> None:
-    decode_rows = [
-        [key, _content_level_name(value)]
-        for key, value in sorted(decode_config.model_dump().items())
-    ]
-    content_rows = [
-        [key, _content_level_name(value)]
-        for key, value in content_config.model_dump().items()
-    ]
-    print("\nEffective decode config:")
-    print(tabulate(decode_rows, headers=["field", "value"]))
-    print("\nEffective content config:")
-    print(tabulate(content_rows, headers=["field", "value"]))
+def print_effective_config(request_options: dict[str, bool]) -> None:
+    rows = [[key, str(value).lower()] for key, value in sorted(request_options.items())]
+    print("\nEffective page request options:")
+    print(tabulate(rows, headers=["field", "value"]))
 
 
 # -------------- Timing extraction --------------
@@ -330,12 +393,11 @@ def _resolve_render_scale(csv_path: Path, args) -> float | None:
 
 def analyze_pages_threaded(
     pages_by_file: Dict[str, List[PageRow]],
-    decode_config: DecodeConfig,
-    content_config: ContentConfig,
+    request_options: dict[str, Any],
     scale: float | None,
     loglevel: str,
 ) -> List[PageTimings]:
-    """Re-run the selected pages through the threaded parser, one worker.
+    """Re-run the selected pages through the native parser, one worker.
 
     With `scale`, through the *render* pipeline: analysing a render CSV
     without rendering reports only decoding and leaves rasterisation -- the
@@ -343,35 +405,32 @@ def analyze_pages_threaded(
     and the timings are the page decoder's own. One worker keeps the per-page
     timings free of contention.
     """
-    from docling_pdf.pdf_parsers import RenderConfig  # type: ignore[import]
+    import docling_pdf as dp
 
-    from docling_pdf.pdf_parser import (
-        DoclingThreadedPdfParser,
-        ThreadedPdfParserConfig,
-    )
-
-    render_config = None
-    if scale is not None:
-        render_config = RenderConfig()
-        render_config.scale = scale
+    dp.set_log_level(getattr(dp.LogLevel, loglevel))
+    eager = None if scale is None else dp.RenderConfig(scale=scale)
+    if eager is not None:  # a renderable request must keep what the renderer draws
+        request_options = dict(request_options, keep_shapes=True, keep_bitmaps=True)
 
     results: List[PageTimings] = []
     for filename, pages in pages_by_file.items():
         wanted = sorted({r.page_number for r in pages})
         elapsed_by_page = {r.page_number: r.elapsed_s for r in pages}
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(
-                loglevel=loglevel,
-                threads=1,
-                max_concurrent_results=4,
-                render_config=render_config,
-                page_content_config=content_config,
-            ),
-            decode_config=decode_config,
-        )
+        parser = dp.Parser(threads=1, max_pending_results=4)
         try:
-            parser.load(filename, page_numbers=wanted)
-        except Exception:
+            doc = parser.load(dp.Source.from_file(filename))
+            request = dp.PageRequest.pages(
+                doc, wanted, eager is not None, eager=eager, **request_options
+            )
+            timings_by_page = {
+                result.page_number: (
+                    Timings({t.key: t.seconds for t in result.page.timings()})
+                    if result
+                    else Timings()
+                )
+                for result in parser.run([request])
+            }
+        except dp.Error:
             for r in pages:
                 results.append(
                     PageTimings(
@@ -382,18 +441,7 @@ def analyze_pages_threaded(
                 )
             continue
 
-        for result in parser.iterate_results():
-            page_no = result.page_number
-            timings = Timings()
-            if result.success:
-                try:
-                    timings = (
-                        result.get_timings()
-                        if render_config is None
-                        else result.get_decoder_timings()
-                    )
-                except Exception:
-                    timings = Timings()
+        for page_no, timings in timings_by_page.items():
             results.append(
                 PageTimings(
                     filename=filename,
@@ -409,8 +457,7 @@ def analyze_pages_threaded(
 def analyze_pages(
     csv_path: Path,
     top_n: int | None,
-    decode_config: DecodeConfig,
-    content_config: ContentConfig,
+    request_options: dict[str, bool],
     min_sec: float | None = None,
     *,
     nth: int | None = None,
@@ -449,7 +496,7 @@ def analyze_pages(
     # A render CSV has to be replayed through the render pipeline, or the
     # rasterisation it measured stays invisible.
     return analyze_pages_threaded(
-        pages_by_file, decode_config, content_config, render_scale, loglevel
+        pages_by_file, request_options, render_scale, loglevel
     )
 
 
@@ -466,7 +513,7 @@ def ordered_static_timing_keys() -> List[str]:
             add_children(key)
 
     add_children("pipeline")
-    for key in sorted(set(get_static_timing_keys()) - set(ordered)):
+    for key in sorted(STATIC_TIMING_KEYS - set(ordered)):
         ordered.append(key)
     return ordered
 
@@ -497,7 +544,7 @@ def print_top_summary(pages: List[PageTimings]) -> None:
         return
 
     print(f"\nAnalyzed {len(pages)} pages.")
-    print(f"decode_page timing keys: {get_decode_page_timing_keys()}")
+    print(f"decode_page timing keys: {DECODE_PAGE_CHILDREN}")
 
 
 def print_aggregate_breakdown(pages: List[PageTimings]) -> None:
@@ -514,7 +561,7 @@ def print_aggregate_breakdown(pages: List[PageTimings]) -> None:
     total_elapsed = sum(p.elapsed_original for p in analysed)
     totals = {
         key: sum(p.timings.get(key, 0.0) for p in analysed)
-        for key in get_static_timing_keys()
+        for key in STATIC_TIMING_KEYS
     }
 
     root_total = sum(totals.get(key, 0.0) for key in TIMING_CHILDREN["pipeline"])
@@ -551,7 +598,7 @@ def print_aggregate_breakdown(pages: List[PageTimings]) -> None:
     for scope in TIMING_CHILDREN:
         add_scope(scope)
 
-    for key in sorted(set(get_static_timing_keys()) - seen - NESTED_TIMING_KEYS):
+    for key in sorted(STATIC_TIMING_KEYS - seen - NESTED_TIMING_KEYS):
         key_total = totals.get(key, 0.0)
         if key_total <= 0.0:
             continue
@@ -613,8 +660,8 @@ def print_nth_table(page: PageTimings) -> None:
 
     # Get all keys, separating static and dynamic
     all_keys = list(timings.data.keys())
-    static_keys = [k for k in all_keys if is_static_timing_key(k)]
-    dynamic_keys = [k for k in all_keys if not is_static_timing_key(k)]
+    static_keys = [k for k in all_keys if k in STATIC_TIMING_KEYS]
+    dynamic_keys = [k for k in all_keys if k not in STATIC_TIMING_KEYS]
 
     # Sort each group
     static_keys.sort()
@@ -622,9 +669,7 @@ def print_nth_table(page: PageTimings) -> None:
 
     def add_timing_row(key: str, is_static: bool):
         """Add a row for the given timing key."""
-        values = timings.get_all(key)
-        if not values:
-            values = [timings.get(key, 0.0)]
+        values = [timings.get(key, 0.0)]  # the native table sums repeats
 
         total = sum(values)
         count = len(values)
@@ -799,8 +844,7 @@ def main(argv: List[str]) -> int:
     if args.task == "parse" and not _arg_was_passed(argv, "materialize-bitmaps"):
         args.materialize_bitmaps = "false"
 
-    decode_config = DecodeConfig()
-    content_config = _content_config(
+    request_options = _request_options(
         _decode_options_from_args(args),
         _materialization_options_from_args(args),
     )
@@ -823,8 +867,7 @@ def main(argv: List[str]) -> int:
         pages = analyze_pages(
             csv_path,
             top_n=args.top,
-            decode_config=decode_config,
-            content_config=content_config,
+            request_options=request_options,
             min_sec=args.min_sec,
             nth=args.nth,
             loglevel=args.loglevel,
@@ -844,7 +887,7 @@ def main(argv: List[str]) -> int:
     # Output based on mode
     if args.nth is not None:
         # --nth mode: print detailed table
-        print_effective_config(decode_config, content_config)
+        print_effective_config(request_options)
         print_nth_table(pages[0])
     else:
         # --top mode: write CSV with static timings
@@ -853,7 +896,7 @@ def main(argv: List[str]) -> int:
         )
         write_static_timings_csv(out_path, pages)
         print_top_summary(pages)
-        print_effective_config(decode_config, content_config)
+        print_effective_config(request_options)
         print_aggregate_breakdown(pages)
         print(f"\nWrote static timings CSV: {out_path}")
 

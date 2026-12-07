@@ -49,7 +49,7 @@ def runtime_provenance() -> dict[str, Any]:
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
-    spec = importlib.util.find_spec("docling_pdf.pdf_parsers")
+    spec = importlib.util.find_spec("docling_pdf._native")
     if spec is None or spec.origin is None:
         raise RuntimeError("The installed docling-pdf extension could not be located")
     packages = {}

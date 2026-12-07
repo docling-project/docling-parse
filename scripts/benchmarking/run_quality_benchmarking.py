@@ -153,12 +153,13 @@ def scheduled_pages(
         if page_numbers is None and known_page_counts is not None:
             page_numbers = list(range(1, known_page_counts[pdf_path] + 1))
         if page_numbers is None:
-            from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
+            import docling_pdf as dp
 
-            pdf_parsers.set_loglevel("fatal")
-            count = pdf_parsers.get_number_of_pages(str(pdf_path))
-            if count < 0:
-                raise RuntimeError(f"cannot read the page count of {pdf_path}")
+            dp.set_log_level(dp.LogLevel.fatal)
+            try:
+                count = dp.page_count(dp.Source.from_file(str(pdf_path)))
+            except dp.Error as exc:
+                raise RuntimeError(f"cannot read the page count of {pdf_path}") from exc
             page_numbers = list(range(1, count + 1))
         pages.extend(
             ScheduledPage(pdf_path, page_number) for page_number in page_numbers
@@ -264,78 +265,47 @@ class DoclingPageDecode:
         if self._decoded:
             return
 
-        from docling_pdf.pdf_parser import (
-            ContentConfig,
-            ContentLevel,
-            DoclingThreadedPdfParser,
-            ThreadedPdfParserConfig,
+        import docling_pdf as dp
+
+        dp.set_log_level(dp.LogLevel.fatal)
+        render_config = (
+            build_docling_render_config(self._options) if self._want_image else None
         )
-
-        render_config = None
-        if self._want_image:
-            render_config = build_docling_render_config(self._options)
-
-        content_config = None
-        if self._want_text:
-            content_config = ContentConfig(
-                char_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE
-            )
-
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(
-                loglevel="fatal",
-                threads=self._options.threads,
-                max_concurrent_results=1,
-                render_config=render_config,
-                page_content_config=content_config,
-            )
-        )
-        parser.load(str(self._pdf_path), page_numbers=[self._page_number])
+        parser = dp.Parser(threads=self._options.threads, max_pending_results=1)
         try:
-            for result in parser.iterate_results():
-                if not result.success:
-                    raise RuntimeError(result.error_message)
-                if self._want_image:
-                    self._image = result.get_image().convert("RGBA")
-                if self._want_text and content_config is not None:
-                    page = result.get_page(content_config=content_config)
-                    self._text = "".join(cell.text for cell in page.char_cells)
+            doc = parser.load(dp.Source.from_file(str(self._pdf_path)))
+            request = dp.PageRequest.pages(
+                doc,
+                [self._page_number],
+                renderable=self._want_image,
+                eager=render_config,
+            )
+            for result in parser.run([request]):
+                page = result.page  # raises the page's error
+                if render_config is not None:
+                    with page.render(render_config) as rendered:
+                        size = (rendered.width, rendered.height)
+                        self._image = Image.frombytes(
+                            "RGBA", size, rendered.pixels.tobytes()
+                        )
+                if self._want_text:
+                    cells = page.cells(dp.CellKind.char_cells)
+                    self._text = "".join(cell.text for cell in cells)
                 break
         finally:
             self._decoded = True
-            with contextlib.suppress(Exception):
-                parser.unload_all()
 
 
 def build_docling_render_config(options: DoclingRenderOptions):
-    from docling_pdf.pdf_parser import RenderConfig
+    import docling_pdf as dp
 
-    render_config = RenderConfig()
-    render_config.scale = options.scale
-    render_config.render_text = options.render_text
-    if hasattr(render_config, "render_shapes"):
-        render_config.render_shapes = options.render_shapes
-    elif not options.render_shapes:
-        raise RuntimeError(
-            "This docling_pdf build does not expose RenderConfig.render_shapes; "
-            "rebuild the extension before using --no-docling-render-shapes."
-        )
-    if hasattr(render_config, "render_shadings"):
-        render_config.render_shadings = options.render_shadings
-    elif not options.render_shadings:
-        raise RuntimeError(
-            "This docling_pdf build does not expose RenderConfig.render_shadings; "
-            "rebuild the extension before using --no-docling-render-shadings."
-        )
-    if hasattr(render_config, "render_non_rect_clip_masks"):
-        render_config.render_non_rect_clip_masks = options.render_non_rect_clip_masks
-    elif not options.render_non_rect_clip_masks:
-        raise RuntimeError(
-            "This docling_pdf build does not expose "
-            "RenderConfig.render_non_rect_clip_masks; rebuild the extension before "
-            "using --no-docling-render-non-rect-clip-masks."
-        )
-    return render_config
+    return dp.RenderConfig(
+        scale=options.scale,
+        render_text=options.render_text,
+        render_shapes=options.render_shapes,
+        render_shadings=options.render_shadings,
+        render_non_rect_clip_masks=options.render_non_rect_clip_masks,
+    )
 
 
 def render_docling_pdf(
