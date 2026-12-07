@@ -225,15 +225,14 @@ problems = []
 source = cache.get("CMAKE_HOME_DIRECTORY")
 if not source or Path(source).resolve() != root:
     problems.append(f"cached source directory is {source!r}, expected {str(root)!r}")
-for key in ("PYTHON_EXECUTABLE", "Python_EXECUTABLE"):
-    cached = cache.get(key)
-    if cached:
-        path = Path(cached)
-        current = Path(sys.executable)
-        if (not path.is_file() or path.resolve() != current.resolve()
-                or path.parent.resolve() != current.parent.resolve()):
-            problems.append(f"{key} is {cached!r}, expected this virtualenv's Python {sys.executable!r}")
-if not any(cache.get(key) for key in ("PYTHON_EXECUTABLE", "Python_EXECUTABLE")):
+cached = cache.get("Python_EXECUTABLE")
+if cached:
+    path = Path(cached)
+    current = Path(sys.executable)
+    if (not path.is_file() or path.resolve() != current.resolve()
+            or path.parent.resolve() != current.parent.resolve()):
+        problems.append(f"Python_EXECUTABLE is {cached!r}, expected this virtualenv's Python {sys.executable!r}")
+else:
     problems.append("cached Python executable is missing")
 cached_version = cache.get("PYTHON_VERSION") or cache.get("PYTHON_VERSION_STRING")
 if cached_version:

@@ -17,7 +17,7 @@
 # Word and line cells             | compute and read both (native tables)
 # Shapes                          | compute while rendering; do not materialize
 # Bitmaps                         | read bounds; no image bytes (keep_image_bytes=False)
-# Font-boundary enforcement       | enforce_same_font=True (engine default)
+# Font-boundary enforcement       | no switch (Docling's enforce_same_font was a no-op)
 # Parser threads                  | accelerator environment, otherwise 4
 # Result queue                    | inherit parser default (inspected: 32)
 # Native-memory release           | engine default: none (no Python route, B57)
@@ -1222,7 +1222,7 @@ def configurations(threads):
     render = dp.RenderConfig(scale=1.0)
     # Docling inherits the parser's queue default (inspected: 32).
     parser = {"threads": threads, "max_pending_results": 32}
-    # enforce_same_font=True is the engine default; the native API has no switch.
+    # Docling's enforce_same_font was a no-op engine field (removed in 5b); no switch.
     request = {
         "page_boundary": dp.PageBoundary.crop,
         "keep_char_cells": True,

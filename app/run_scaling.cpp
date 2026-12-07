@@ -292,7 +292,7 @@ namespace
     config.max_num_bitmaps = -1;
     config.create_word_cells = false;
     config.create_line_cells = false;
-    // As the Python replay (Docling's setting), so both drivers release alike.
+    // Docling's setting; the Python replay has no route to it (B57), so the drivers differ here.
     config.release_native_memory_every_n_pages = 128;
     config.keep_glyphs = false;
     config.keep_qpdf_warnings = false;

@@ -85,7 +85,6 @@ def build_local(num_threads: int):
         "-B", f"{BUILD_DIR}",
         f"-DCMAKE_BUILD_TYPE={CMAKE_BUILD_TYPE}",
         f"-DUSE_SYSTEM_DEPS={USE_SYSTEM_DEPS}",
-        f"-DPYTHON_EXECUTABLE={sys.executable}",
         # FindPython uses the mixed-case name.
         f"-DPython_EXECUTABLE={sys.executable}",
         f"-Dnanobind_DIR={nanobind.cmake_dir()}",

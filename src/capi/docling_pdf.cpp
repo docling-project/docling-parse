@@ -501,7 +501,7 @@ namespace
   }
 
   // The page image for `config`, uncut: the eager image when the canvas size and every option
-  // match (b4), else a render of the finished page with fresh caches (as app/pybind_parse.cpp).
+  // match (b4), else a render of the finished page with fresh caches.
   void render_full(const dpdf_page& pg, const pdflib::render_config& config, dpdf_image& image)
   {
     if(pg.eager)

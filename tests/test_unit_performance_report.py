@@ -1521,7 +1521,7 @@ esac
     [
         ("compatible", "CMake cache paths are compatible"),
         ("source", "cached source directory"),
-        ("python", "PYTHON_EXECUTABLE"),
+        ("python", "Python_EXECUTABLE"),
         ("version", "cached Python version"),
         ("sdk", "cached SDK"),
         ("compiler", "CMAKE_CXX_COMPILER executable is missing"),
@@ -1558,7 +1558,7 @@ def test_incremental_launcher_checks_cache_before_building(
     other_compiler.chmod(0o755)
     cache = {
         "CMAKE_HOME_DIRECTORY": str(repo),
-        "PYTHON_EXECUTABLE": str(python),
+        "Python_EXECUTABLE": str(python),
         "PYTHON_VERSION": sys.version.split()[0],
         "CMAKE_OSX_SYSROOT": str(sdk),
         "CMAKE_C_COMPILER": str(compiler),
@@ -1568,7 +1568,7 @@ def test_incremental_launcher_checks_cache_before_building(
     if condition == "source":
         cache["CMAKE_HOME_DIRECTORY"] = str(tmp_path / "old-checkout")
     elif condition == "python":
-        cache["PYTHON_EXECUTABLE"] = str(tmp_path / "old-python")
+        cache["Python_EXECUTABLE"] = str(tmp_path / "old-python")
     elif condition == "version":
         cache["PYTHON_VERSION"] = "0.0.0"
     elif condition == "sdk":
