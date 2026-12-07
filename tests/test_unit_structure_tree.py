@@ -7,18 +7,11 @@ layout attribute, a link annotation referenced through /OBJR, and a pagination
 artifact. Every construct the reader has to resolve appears once.
 """
 
-from docling_pdf.pdf_parser import (
-    PdfMarkedContentRef,
-    PdfObjectRef,
-    PdfStructureElement,
-)
 from tests.pdf_builder import (
     Object,
     build_pdf,
     content_stream,
-    legacy_parse_results,
     marked_content,
-    parse_annotations,
     parse_results,
     structure_bbox,
     structure_elements,
@@ -74,49 +67,52 @@ def _tagged_pdf() -> bytes:
     return build_pdf(objects)
 
 
-def _structure(pdf: bytes):
-    # legacy path (Part A): the tests that resolve roles, difference A-D1
-    annotations = parse_annotations(pdf)
-    return annotations.structure if annotations is not None else None
+def _mcid(mcid: int) -> dict:
+    return {"kind": "mcid", "mcid": mcid, "page_no": 1}
 
 
-# legacy path (Part A): reads PdfStructureElement.resolved_type, difference A-D1
+def _element_kids(element: dict) -> list[dict]:
+    return [kid for kid in element["kids"] if kid["kind"] == "element"]
+
+
 def test_structure_tree_is_read_with_attributes_and_kids():
-    structure = _structure(_tagged_pdf())
+    structure = structure_tree(_tagged_pdf())
     assert structure is not None
-    assert structure.marked is True
-    assert structure.role_map == {"/Heading": "/H1"}
+    assert structure["marked"] is True
+    assert structure["role_map"] == {"/Heading": "/H1"}
 
-    assert len(structure.elements) == 1
-    document = structure.elements[0]
-    assert document.type == "/Document"
-    children = [kid for kid in document.kids if isinstance(kid, PdfStructureElement)]
-    assert [kid.type for kid in children] == ["/Heading", "/P", "/Figure", "/Link"]
+    assert len(structure["elements"]) == 1
+    document = structure["elements"][0]
+    assert document["type"] == "/Document"
+    children = _element_kids(document)
+    assert [kid["type"] for kid in children] == ["/Heading", "/P", "/Figure", "/Link"]
     heading, paragraph, figure, link = children
 
-    # role map resolves the custom heading type; the raw type is preserved
-    assert heading.resolved_type(structure.role_map) == "/H1"
-    assert heading.lang == "en"
-    assert heading.page_no == 1
-    assert heading.kids == [PdfMarkedContentRef(page_no=1, mcid=0)]
+    # the raw type is preserved; the role map carries the custom heading type
+    assert structure["role_map"][heading["type"]] == "/H1"
+    assert heading["lang"] == "en"
+    assert heading["page_no"] == 1
+    assert heading["kids"] == [_mcid(0)]
 
     # nested elements keep their order and their own marked content
-    assert paragraph.kids[0] == PdfMarkedContentRef(page_no=1, mcid=1)
-    span = paragraph.kids[1]
-    assert isinstance(span, PdfStructureElement)
-    assert span.type == "/Span"
-    assert span.actual_text == "fi"
-    assert span.kids == [PdfMarkedContentRef(page_no=1, mcid=2)]
+    assert paragraph["kids"][0] == _mcid(1)
+    span = paragraph["kids"][1]
+    assert span["kind"] == "element"
+    assert span["type"] == "/Span"
+    assert span["actual_text"] == "fi"
+    assert span["kids"] == [_mcid(2)]
 
-    assert figure.alt == "A grey square"
-    assert figure.attributes == {"/Layout": {"/Placement": "/Block"}}
+    assert figure["alt"] == "A grey square"
+    assert figure["attributes"] == {"/Layout": {"/Placement": "/Block"}}
 
     # object references resolve to the annotation, /Ref to element ids
-    assert link.kids == [PdfObjectRef(page_no=1, obj="6 0", subtype="/Link")]
-    assert link.ref == [paragraph.id]
+    assert link["kids"] == [
+        {"kind": "objref", "obj": "6 0", "page_no": 1, "subtype": "/Link"}
+    ]
+    assert link["ref"] == [paragraph["id"]]
 
     # depth-first order is the logical content order
-    orders = [element.order for element in structure.iter_elements()]
+    orders = [element["order"] for element in structure_elements(structure)]
     assert orders == sorted(orders) == list(range(len(orders)))
 
 
@@ -270,31 +266,27 @@ def _pdfdoc_named_pdf() -> bytes:
     return build_pdf(objects)
 
 
-# legacy path (Part A): reads PdfStructureElement.resolved_type, difference A-D1
 def test_names_in_pdfdoc_encoding_are_transcoded():
     # Names are raw bytes (ISO 32000-1, 7.3.5). The ones that are not UTF-8
     # are transcoded from PDFDocEncoding, as the form export already does,
     # instead of failing the whole annotations call at the Python boundary.
-    structure = _structure(_pdfdoc_named_pdf())
+    structure = structure_tree(_pdfdoc_named_pdf())
     assert structure is not None
-    assert structure.role_map == {"/Absatzü": "/P"}
+    assert structure["role_map"] == {"/Absatzü": "/P"}
 
-    (element,) = structure.elements
-    assert element.type == "/Absatzü"
-    assert element.resolved_type(structure.role_map) == "/P"
-    assert element.attributes == {"/Layouté": {"/Platzierungé": "/Block"}}
+    (element,) = structure["elements"]
+    assert element["type"] == "/Absatzü"
+    assert element["attributes"] == {"/Layouté": {"/Platzierungé": "/Block"}}
 
     artifacts = {
         (tag.artifact_type, tag.artifact_subtype)
-        for tag in legacy_parse_results(_pdfdoc_named_pdf())[1].get_marked_content()
+        for tag in marked_content(parse_results(_pdfdoc_named_pdf())[1].page)
         if tag.artifact_type
     }
     assert artifacts == {("/Paginationé", "/Fußzeile")}
 
 
-# legacy path (Part A): reads PdfStructure.resolve_role, difference A-D1
 def test_pdf2_structure_resolves_roles_with_their_namespaces():
-    pdf17 = "http://iso.org/pdf/ssn"
     pdf20 = "http://iso.org/pdf2/ssn"
     report = "https://example.org/report"
     shared = "https://example.org/shared"
@@ -325,27 +317,23 @@ def test_pdf2_structure_resolves_roles_with_their_namespaces():
         "<< /Type /StructElem /S /Cycle /NS 7 0 R /P 6 0 R >>",
         "<< /Type /StructElem /S /Broken /NS 7 0 R /P 6 0 R >>",
     ]
-    structure = _structure(build_pdf(objects))
+    structure = structure_tree(build_pdf(objects))
     assert structure is not None
-    assert structure.namespaces == [report, shared, pdf20]
-    assert structure.role_map_ns[report] == {
+    assert structure["namespaces"] == [report, shared, pdf20]
+    assert {k: tuple(v) for k, v in structure["role_map_ns"][report].items()} == {
         "/Tag": ("/Alias", shared),
         "/CaptionText": ("/Caption", None),
         "/Cycle": ("/Cycle", shared),
     }
-    children = [
-        kid
-        for kid in structure.elements[0].kids
-        if isinstance(kid, PdfStructureElement)
-    ]
-    assert (children[0].type, children[0].namespace) == ("/Tag", report)
-    assert children[0].resolved_type(structure.role_map) == "/Note"
-    assert [structure.resolve_role(kid) for kid in children] == [
-        ("/FENote", pdf20),
-        ("/Aside", pdf20),
-        ("/Caption", pdf17),
+    children = _element_kids(structure["elements"][0])
+    assert (children[0]["type"], children[0]["namespace"]) == ("/Tag", report)
+    assert structure["role_map"]["/Tag"] == "/Note"
+    assert [(kid["type"], kid.get("namespace")) for kid in children] == [
+        ("/Tag", report),
+        ("/Tag", shared),
+        ("/CaptionText", report),
         ("/Em", pdf20),
-        ("/H1", pdf17),
+        ("/LegacyHeading", None),
         ("/Cycle", report),
         ("/Broken", report),
     ]

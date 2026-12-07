@@ -186,28 +186,6 @@ def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
     return result
 
 
-def parse_annotations(source, *, password: str | None = None):
-    """The annotations of a PDF (form, metadata, outline, structure tree), read
-    through the threaded parser without decoding a page."""
-    from io import BytesIO
-
-    from docling_pdf.pdf_parser import (
-        DoclingThreadedPdfParser,
-        ThreadedPdfParserConfig,
-    )
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
-    )
-    if isinstance(source, bytes):
-        source = BytesIO(source)
-    key = parser.load(source, password=password)
-    try:
-        return parser.get_annotations(key)
-    finally:
-        parser.unload(key)
-
-
 def as_source(source, password: str | None = None):
     import docling_pdf as dp
 
@@ -364,46 +342,3 @@ def marked_content(page) -> list[MarkedContentTag]:
         for i, c in enumerate(page.cells(dp.CellKind.char_cells))
         if c.mcid >= 0 or c.artifact_type
     ]
-
-
-def legacy_parse_results(
-    source,
-    *,
-    decode_config=None,
-    content_config=None,
-    boundary_type=None,
-    password: str | None = None,
-    page_numbers: list[int] | None = None,
-) -> dict:
-    """Legacy path (until 5b.6): decode a PDF on the threaded parser and return its results by page number.
-
-    `source` is PDF bytes, a path or a BytesIO; only `page_numbers` are decoded
-    when given. A page that failed is a result with `success == False`, and its
-    `get_page()` raises. The parser is unloaded before returning; the results
-    keep what the tests need.
-    """
-    from io import BytesIO
-
-    from docling_core.types.doc.page import PdfPageBoundaryType
-
-    from docling_pdf.pdf_parser import (
-        DoclingThreadedPdfParser,
-        ThreadedPdfParserConfig,
-    )
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            boundary_type=boundary_type or PdfPageBoundaryType.CROP_BOX,
-            page_content_config=content_config,
-        ),
-        decode_config=decode_config,
-    )
-    if isinstance(source, bytes):
-        source = BytesIO(source)
-    key = parser.load(source, password=password, page_numbers=page_numbers)
-    try:
-        return {result.page_number: result for result in parser.iterate_results()}
-    finally:
-        parser.unload(key)

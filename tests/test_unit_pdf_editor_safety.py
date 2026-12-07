@@ -334,23 +334,19 @@ def test_parser_opens_a_unicode_path(tmp_path):
     assert loaded_page_count(path) == 3
 
 
-# legacy path (Part A): the native load logs other words, difference A-D2
 def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
     path = tmp_path / "source.pdf"
     path.write_bytes(THREE)
     program = textwrap.dedent(
         """
         import sys
+        import docling_pdf as dp
         from docling_pdf import PdfEditor
-        from docling_pdf.pdf_parser import (
-            DoclingThreadedPdfParser,
-            ThreadedPdfParserConfig,
-        )
 
-        parser = DoclingThreadedPdfParser(ThreadedPdfParserConfig(loglevel="info"))
+        dp.set_log_level(dp.LogLevel.info)
         with PdfEditor(loglevel="fatal") as editor:
             editor.append(source=sys.argv[1], page_nos=[1])
-        parser.load(sys.argv[1])
+        dp.Parser(threads=1).load(dp.Source.from_file(sys.argv[1]))
         """
     )
     result = subprocess.run(
@@ -360,7 +356,7 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
         text=True,
         timeout=8,
     )
-    assert "by reading into memory" in result.stderr
+    assert "start processing buffer of size" in result.stderr
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires a POSIX FIFO")
