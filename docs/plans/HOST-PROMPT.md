@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L135; L2 superseded by L6, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
+   (L1–L167; L2 superseded by L6, L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L136**, next question **Q36**.
+   its date, reasoning, and source. Continue the numbering: next decision **L168**, next question **Q53**, next backlog **B58**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -115,7 +115,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - The system-library build is kept, with a per-library opt-in switch and bundled versions by default. It
   targets RHEL 10 only (L11, L12, Q13).
 
-## Operational lessons from steps 1a–4e
+## Operational lessons from steps 1a–5b.1
 
 - **Dead subagents.** Subagents die when this conversation's process exits, and on API connection errors, e.g. when the user closes the lid or the machine sleeps (expected: the user travels; keep-awake cannot be promised). Their work is not lost: builds pause and resume, commits and the agent's transcript are kept. **On a failure notification caused by a connection error, resume the agent at once without asking the user:** check `git log`/`git status`, leftover processes and containers, then `SendMessage` it the state you see and tell it to verify that before continuing. If the app itself was quit, check on the next user message. Every implementation brief asks for **small checkpoint commits** (each building and passing), so a resume is cheap.
 - **No `model: "sonnet"` override.** It fails with HTTP 403 on this API key. Omit `model`.
@@ -172,46 +172,76 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
   - **Byte-hash rows differ across zlib builds:** hash uncompressed output.
   - **The permission check may refuse an agent's commands in `/tmp/step3b1`:** agents then build fresh copies
     elsewhere (4f fix-up: `/tmp/step4f-fixup/`); do not route around a refusal.
+- **Lessons from 5a–5b.1:**
+  - **The user takes the decisions before any implementation** (L136, L157): run the read-only scoping, ask its
+    decisions one by one, and brief each sub-step only on the user's explicit go for that sub-step.
+  - **The user's fidelity rule L139** (verbatim in the ledger) governs every reference change: output matches
+    docling-parse to the letter and the pixel or the difference is explained; references change only in shape; nothing
+    skipped or adjusted. No agent or host accepts a difference; each goes to the user (L143). Check scoping proposals
+    against it before asking (5a: four places would have dropped or adjusted data).
+  - **Check the facts before asking** (Q47: the user asked "Where would we use PdfEditor.annotations directly?"):
+    grep callers, origin and coverage first, then ask with the facts in the question.
+  - **The host prompt can be stale against the ledger** (Q14 was closed by L62 (6) but listed open): the ledger wins;
+    tell the user.
+  - **Agents' reports can be interim:** the 5b.1 agent handed back early "as told" (nobody told it); send it the
+    remaining list. Agents may swap built binaries into `docling_pdf/` (git-ignored; 5b.1 saved the originals in
+    `/tmp/step5b1/orig-modules`) or leave scratch in the home folder: check and have them restore or remove it.
+  - **A commit went in after a failed hook** (5a.2 `d8cc702`): briefs say each commit passes its tests and pre-commit.
+  - The full suite now takes ~33–38 min; B55's editor logging test can time out under its load.
 - **Open items to keep in mind:**
   - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated; 2e's CI exit parts are
     recorded as pending Q16.
   - **Post-v1 backlog** in the ledger (B1–B4): add new non-critical findings there (L42).
   - Deferred into the plan because a step needs them: L29's font-table initialisation race → 3b; L31's thread-start failure →
     4a; the bundled Linux module's exported library symbols → 5c (§13.2).
-  - Q14: restoring the page-selection tool, before 5a.
+  - Q14 is **closed** (L62 (6), B25); not restored.
   - Q15: the new repo needs the `v7.x` tags before the first release.
   - **No CI, Mac only:** steps that touch Windows, RHEL 10, Linux or CI verify on the local routes of plan §13.5 (L26): RHEL 10 and manylinux in **arm64** containers in Rancher Desktop, Windows in the user's UTM VM over `ssh windows-vm`. Never computer use. Q16 (pushing for CI, the only native x86_64 route) is deferred by the user.
 
 ## Current task
 
-Steps 0 to **4f are approved** (L134), except **4d.S** (the structure tree in `DocumentInfo`), which waits for the
-user's **Q18** (structure tree shape; ledger "Open questions"; L113 ties `PdfEditor.annotations` to it). CI exit
-parts pending Q16. Next numbers: decision **L136**, question **Q36**, backlog **B53**.
+Steps 0 to **5a are approved** (L156), 5a **except publication**: the converted dataset lives in the git-ignored
+`.references/docling-pdf-dataset/` (built by `scripts/tools/build_docling_pdf_dataset.py`, `manifest.json`); the user
+names and publishes it (Q41 → L142), decides Q44 (which old-dataset extras to carry) and Q45 (CI until publication;
+host recommends waiting); before publication check the manifest (B53); after it the host pins the revision in
+`tests/constants.py`. That pin bump must land before or with **5b.3** (L166 H6). 4d.S is closed by Q18 → L159 (5b.1).
+CI exit parts pending Q16. Next numbers: decision **L168**, question **Q53**, backlog **B58**.
 
-**Next step: 5a** (plan §14 "5a": docling-pdf-owned groundtruth; a JSON format written from the public API and a
-comparator owned by docling-pdf; mechanical port of the oracle and comparator and conversion of the existing truth,
-proven equivalent with the old comparator; exit: no `docling_core` import in the tests, regression green on converted
-truth, a missing reference fails unless `--update-groundtruth`, L62). **The user's go for 5a is L135** ("handoff prompt for 5a please to start new convo"): run 5a like 4e/4f (L92,
-L109), stopping at every genuine user decision. Ask **Q14** (restoring the page-selection tool, due before 5a) first,
-and Q18 if the user wants to answer it. First thing: brief one subagent for the read-only 5a
-scoping (as 4e's and 4f's: gap table, design points, must-not-touch, verification per L40/L62 (3), a split into
-serial sub-steps sized by context, user decisions (a) separate from host decisions (b), overclaimed plan text,
-findings, risks), report `review/step5a-scoping.md`; then ask its decisions one by one.
+**Step 5b** (remove the old Python path) runs on the user's go L157, sub-step by sub-step, each on its own go.
+Scoping `review/step5b-scoping.md`; the user's decisions **L158–L165** (Q46 private render export, Q18 structure-tree
+JSON, Q47 drop `PdfEditor.annotations`, Q48 drop the raw form dump, Q49 Pillow stays required, Q50 port the scripts,
+Q51 no route for `release_native_memory_every_n_pages` (B57), Q52 delete test groups G1/G2 and port the six form
+tests where possible); host decisions and the split **L166**:
+- **5b.1** native additions (L158, L159), go L167: implemented `663fbf7..9ffb1b1`, corpus proof 0 differences
+  (structure tree 69 documents; render export 1,021 pages, 21,105 bitmaps); its final checks and report
+  `review/step5b1-implementation-report.md` — **see the step log / ledger row after L167 for whether they finished;
+  if not, finish them first** (native ctest, `cargo test` 1.75.0, the sanitizer route `/tmp/step5b1/san/build.sh`,
+  restoring `docling_pdf/` binaries from `/tmp/step5b1/orig-modules`, removing `~/step5b1-bindgen`). Host
+  decision pending: the private-entry convention (`dpdf_private_` prefix, uninstalled `src/capi/docling_pdf_private.h`).
+- **5b.2** native-backed `tests/pdf_builder.py` helpers, then ~70 parse-side test files ported (scoping §2 G3/G4).
+- **5b.3** render-side ports and `region_image` (with the 5a pin bump).
+- **5b.4** delete G1/G2 (L164); port the structure and form tests (L159, L165).
+- **5b.5** scripts (L163).
+- **5b.6** deletions, build/CI/`pyproject.toml`/lock, docs, repository-wide gate (exit amended per L141/L166:
+  pydantic test-only), full suite and pre-commit once; then the review gate. **Before 5b.6, bring the user the
+  deletion list item by item (L60)**, including L62 (g)'s deprecated contraction fields and `run_scaling` flags, which
+  only ever were a host decision.
+
+**First thing:** check `git log`/`git status` and whether 5b.1's report is committed; then ask the user for the go
+for 5b.2 (and any decision 5b.1 raised). Brief one agent per sub-step (scoping §6; L40 verification; small checkpoint
+commits; "if this outgrows your context, commit what passes and report").
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
 need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
 not really relevant to docling-pdf porting from docling-parse."); L60's no-unrelated-deletions (do not touch
 `release_native_memory_every_n_pages`, `native_memory.h`, `do_thread_safe`, the renderer engine or the parser/renderer
-split; delete only what the new API replaces, ask deletions one by one); the parser has **no random-access page
-reader**, the editor keeps `ed.page(n)` (L62); no Windows VM unless MSVC-specific code or packaging changes, no RHEL
-replay (L62 (3); 4f's two extra sessions were the user's L112/L120/L132 amendments for 4f only); a TSV verb only if it
-checks API behaviour (L63); the corpus once through the common engine per slice (opt-in parity,
-`DOCLING_PDF_TEST_NATIVE_PARITY=1`). Resume dead agents on their failure notification. The Mac may sleep: check
-`git log`, `git status` and running processes, then resume.
+split; delete only what the new API replaces, ask deletions one by one); L139's fidelity rule; the parser has **no
+random-access page reader**, the editor keeps `ed.page(n)` (L62); no Windows VM unless MSVC-specific code or packaging
+changes, no RHEL replay (L62 (3)); the corpus once through the common engine per slice. Resume dead agents on their
+failure notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
 
-Baseline after 4f (L130, L133): ctest 22/22 (`build-py`) and 14/14 (`build-native`; the fix-up's builds are in
-`/tmp/step4f-fixup/`, `/tmp/step3b1` is older than HEAD); last whole `uv run pytest tests` 2356 passed / 2 failed /
-18 skipped of 2376 (end of 4f.7; the 2 environment-dependent `test_unit_performance_report` failures; the review
-fix-ups added tests since); 1019 conformance rows (`slice.tsv`, `docinfo.tsv`, `editor.tsv`, `editor4f.tsv`) in C and
-C++, Python 1041 passed, Rust all rows; `cargo test` 27 on 1.100.1 and 1.75.0; 197 `dpdf_*` functions; pre-commit
-green; Windows ARM64 MSVC ctest 11/14 (only B51 and the skipped comma-locale case).
+Baseline after the 5a fix-up (L154) and 5b.1 (reported): whole `uv run pytest tests` 2,467 passed / 3 failed / 18
+skipped of 2,488 (the 2 environment-dependent `test_unit_performance_report` failures and B55's timeout; 5b.1 did not
+rerun it); 5b.1: 198 public `dpdf_*` functions + 1 private; C 1,021 and C++ 1,021 conformance rows, Python 1,043
+passed, `cargo test` 27 on 1.100.1; ctest 22/22 (Python build); pre-commit green. Python runs need
+`DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.
