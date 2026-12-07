@@ -388,7 +388,7 @@ metadata = {
     "native_sha256": digest("build/run_scaling.exe"),
     "extension": extension, "extension_sha256": digest(extension),
     "packages": {name: importlib.metadata.version(name) for name in
-                 ["docling-pdf", "docling-core", "pypdfium2", "pillow", "rtree",
+                 ["docling-pdf", "pypdfium2", "pillow", "rtree",
                   "pymupdf", "pdfplumber", "pdfminer.six", "pypdf", "matplotlib"]},
     "script_sha256": {str(p): digest(p) for p in Path("scripts/benchmarking").glob("*.py")},
     "launcher_sha256": digest("scripts/benchmarking/refresh_performance_benchmarks.sh"),

@@ -20,7 +20,6 @@ from _common import read_page_rows, safe_name, write_page_rows
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = (
     "docling-pdf",
-    "docling-core",
     "pypdfium2",
     "pillow",
     "rtree",

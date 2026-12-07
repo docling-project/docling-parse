@@ -150,9 +150,7 @@ def test_recovery_forks_core_without_relabeling_versions(tmp_path: Path, monkeyp
         (source / name / "raw").write_text("unchanged measurements")
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(b"PDF")
-    packages = dict.fromkeys(
-        ("docling-pdf", "docling-core", "pypdfium2", "pillow", "rtree"), "fixture"
-    )
+    packages = dict.fromkeys(("docling-pdf", "pypdfium2", "pillow", "rtree"), "fixture")
     metadata: dict[str, Any] = {
         "extension_sha256": "extension",
         "native_sha256": "native",
@@ -286,9 +284,7 @@ def test_recovery_rejects_changed_core_environment(
     header.parent.mkdir(parents=True)
     header.write_text('#define QPDF_VERSION "12.4.2"\n')
     monkeypatch.setattr(_RECOVERY, "ROOT", tmp_path)
-    packages = dict.fromkeys(
-        ("docling-pdf", "docling-core", "pypdfium2", "pillow", "rtree"), "same"
-    )
+    packages = dict.fromkeys(("docling-pdf", "pypdfium2", "pillow", "rtree"), "same")
     metadata = {
         "extension_sha256": "same",
         "python": "same",

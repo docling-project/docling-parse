@@ -934,6 +934,37 @@ def _page_indices(page_numbers: List[int] | None, num_pages: int) -> Iterable[in
     return [n - 1 for n in page_numbers if 1 <= n <= num_pages]
 
 
+_WARMED_UP = False
+
+
+def _warm_up_render(
+    schedule: List[Tuple[Path, List[int] | None]], scale: float
+) -> None:
+    """One untimed render before the first measured render series (L179 A-D7).
+
+    The first render initialises the renderer's font state; the old renderer
+    did that at construction, outside the wall clock.
+    """
+    global _WARMED_UP
+    if _WARMED_UP or not schedule:
+        return
+    _WARMED_UP = True
+    import docling_pdf as dp
+
+    path, pages = schedule[0]
+    try:
+        with dp.Parser(threads=1, max_pending_results=1) as parser:
+            doc = parser.load(dp.Source.from_file(str(path)))
+            request = dp.PageRequest.pages(
+                doc, (pages or [1])[:1], True, eager=dp.RenderConfig(scale=scale)
+            )
+            with parser.run([request]) as run:
+                for _ in run:
+                    pass
+    except Exception:  # the measured run reports a document that fails
+        pass
+
+
 def cmp_docling(
     schedule: List[Tuple[Path, List[int] | None]],
     total_pages: int,
@@ -962,6 +993,8 @@ def cmp_docling(
     import docling_pdf as dp
 
     dp.set_log_level(dp.LogLevel.fatal)
+    if render:
+        _warm_up_render(schedule, scale)
     eager = dp.RenderConfig(scale=scale) if render else None
     options: Dict[str, Any] = dict(
         _request_options(decode_options, materialization_options)
