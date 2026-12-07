@@ -147,9 +147,9 @@ uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py
 It converts every parse reference of the pinned docling-parse dataset to
 format 1 and copies the PDFs, the textline exports and the render references
 byte for byte, each checked against the pinned revision. A session that needs
-the corpus stops at start with a message naming this script when the folder or
-its `manifest.json` is missing, and when the manifest records refused files or
-files not at the revision (the script then exits 1).
+the corpus stops at start when the folder or its `manifest.json` is missing
+(with a message naming this script), and when the manifest records refused
+files or files not at the revision (the script then exits 1).
 
 **Parse reference format 1** (`tests/groundtruth_page.py`, which documents it in
 full) needs no docling-core: one gzipped JSON record per page, columnar, the
