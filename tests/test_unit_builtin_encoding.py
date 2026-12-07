@@ -20,6 +20,7 @@ from io import BytesIO
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_page, render_page, simple_page_pdf, stream_object
 from tests.rendering_regression import coverage_ratio, region_image
 
@@ -173,7 +174,7 @@ def _page(
 
 def _text(pdf_bytes: bytes) -> str:
     page = parse_page(pdf_bytes)
-    return "".join(cell.text for cell in page.textline_cells)
+    return "".join(cell.text for cell in page.cells(dp.CellKind.line_cells))
 
 
 def _truetype_page(text: str, *, glyph_names: bool = True, **kwargs) -> bytes:
@@ -220,7 +221,11 @@ def test_cff_custom_encoding_reads_its_own_glyphs():
     )
     # Compare the glyph cells in stream order: the line puts the right-to-left
     # ش first, which is a matter of line assembly, not of decoding.
-    assert [cell.text for cell in parse_page(pdf).char_cells] == ["и", "2", "ش"]
+    assert [cell.text for cell in parse_page(pdf).cells(dp.CellKind.char_cells)] == [
+        "и",
+        "2",
+        "ش",
+    ]
 
 
 def test_builtin_encoding_outranks_a_core_14_alias():

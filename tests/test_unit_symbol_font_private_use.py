@@ -14,7 +14,7 @@ test_unit_cmap_encoding.py, so each test reads as the /ToUnicode map it is
 about.
 """
 
-from docling_pdf.pdf_parser import DecodeConfig
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
@@ -62,10 +62,10 @@ def _identity_h_words(
 def _words(pdf: bytes) -> list[str]:
     page = parse_results(
         pdf,
-        decode_config=DecodeConfig(do_sanitization=True, keep_glyphs=True),
+        keep_glyphs=True,
         page_numbers=[1],
-    )[1].get_page()
-    return [cell.text for cell in page.word_cells]
+    )[1].page
+    return page.cells(dp.CellKind.word_cells).text()
 
 
 def test_symbolmt_bullet_behind_a_private_use_map_is_a_bullet():

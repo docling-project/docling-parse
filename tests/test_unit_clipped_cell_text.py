@@ -7,19 +7,20 @@ keeps the whole string, whose hidden end runs under the next column. The char,
 word and line cells carry the box of that clip, and two glyphs under different
 clips, of which one is cut by its clip, never join into one word or line.
 
-The grouping tests run against any docling-core. The tests that read the box
-off `PdfTextCell.clip_bbox` need the docling-core that has the field
-(docling-project/docling-core#964) and are skipped otherwise, as the parser
-itself fills the field only when the installed model has it.
+The tests read the box off the cell's `clip_*` columns (`has_clip_bbox`).
 """
 
 from __future__ import annotations
 
 import pytest
-from docling_core.types.doc.page import PdfTextCell
 
-from docling_pdf.pdf_parser import ContentConfig, ContentLevel, DecodeConfig
-from tests.pdf_builder import parse_page, parse_results, simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import (
+    cell_box as corner_box,
+    parse_page,
+    parse_results,
+    simple_page_pdf,
+)
 
 ROWS = [
     ("Code", "Description", "Unit", "Amount"),
@@ -31,11 +32,6 @@ COLUMNS = [72, 122, 252, 302, 372]
 TOP, ROW_H = 720, 22
 MEDIA_BOX = "[0 0 612 792]"
 HELVETICA = "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
-
-requires_clip_bbox = pytest.mark.skipif(
-    "clip_bbox" not in PdfTextCell.model_fields,
-    reason="the installed docling-core has no PdfTextCell.clip_bbox (docling-core#964)",
-)
 
 
 def cell_box(row: int, col: int) -> tuple[float, float, float, float]:
@@ -63,18 +59,22 @@ def clipped_table_pdf(media_box: str = MEDIA_BOX) -> bytes:
 
 
 def words_of(page) -> list[str]:
-    return [cell.text for cell in page.word_cells]
+    return [cell.text for cell in page.cells(dp.CellKind.word_cells)]
 
 
 def lines_of(page) -> list[str]:
-    return [cell.text for cell in page.textline_cells]
+    return [cell.text for cell in page.cells(dp.CellKind.line_cells)]
 
 
 def clip_of(cell) -> tuple[float, float, float, float] | None:
-    if cell.clip_bbox is None:
+    if not cell.has_clip_bbox:
         return None
-    bbox = cell.clip_bbox
-    return (round(bbox.l, 3), round(bbox.b, 3), round(bbox.r, 3), round(bbox.t, 3))
+    return (
+        round(cell.clip_x0, 3),
+        round(cell.clip_y0, 3),
+        round(cell.clip_x1, 3),
+        round(cell.clip_y1, 3),
+    )
 
 
 def test_clipped_cell_text_stays_in_its_cell():
@@ -98,28 +98,27 @@ def test_clipped_cell_text_stays_in_its_cell():
     ]  # fmt: skip
     # the hidden tail of the description lies under Unit and Amount by its
     # glyph box
-    by_text = {cell.text: cell for cell in page.word_cells}
-    assert by_text["level"].rect.to_bounding_box().l > COLUMNS[2]
+    by_text = {cell.text: cell for cell in page.cells(dp.CellKind.word_cells)}
+    assert corner_box(by_text["level"]).l > COLUMNS[2]
 
 
-@requires_clip_bbox
 def test_clipped_cell_text_carries_the_box_of_its_cell():
     """Every word and line carries the clip of the cell it was drawn in."""
     page = parse_page(clipped_table_pdf())
 
-    by_text = {cell.text: cell for cell in page.word_cells}
+    by_text = {cell.text: cell for cell in page.cells(dp.CellKind.word_cells)}
     assert clip_of(by_text["AB-1001-XYZ"]) == cell_box(1, 0)
     assert clip_of(by_text["level"]) == cell_box(1, 1)
     assert clip_of(by_text["pcs"]) == cell_box(1, 2)
     assert clip_of(by_text["boards"]) == cell_box(3, 1)
 
-    lines = {cell.text: cell for cell in page.textline_cells}
+    lines = {cell.text: cell for cell in page.cells(dp.CellKind.line_cells)}
     assert clip_of(
         lines["Replacement of the ventilation unit, roof level"]
     ) == cell_box(1, 1)
     assert clip_of(lines["AB-1002 Gutter cleaning"]) is None
 
-    chars = [cell for cell in page.char_cells if cell.text == "Z"]
+    chars = [cell for cell in page.cells(dp.CellKind.char_cells) if cell.text == "Z"]
     assert [clip_of(cell) for cell in chars] == [cell_box(1, 0)]
 
 
@@ -127,24 +126,32 @@ def parse_table_without_shapes(**decode_kwargs):
     """docling skips shapes when it does not render; the clip must survive that."""
     return parse_results(
         clipped_table_pdf(),
-        decode_config=DecodeConfig(**decode_kwargs),
-        content_config=ContentConfig(shapes_content_level=ContentLevel.SKIP),
-    )[1].get_page()
+        keep_shapes=False,
+        **decode_kwargs,
+    )[1].page
 
 
 def test_clips_split_words_without_shapes():
-    page = parse_table_without_shapes()
+    # legacy path (5b.2): native shapes() raises instead of returning [] (5b.2 report)
+    from docling_pdf.pdf_parser import ContentConfig, ContentLevel, DecodeConfig
+    from tests.pdf_builder import legacy_parse_results
+
+    page = legacy_parse_results(
+        clipped_table_pdf(),
+        decode_config=DecodeConfig(),
+        content_config=ContentConfig(shapes_content_level=ContentLevel.SKIP),
+    )[1].get_page()
     assert page.shapes == []
-    assert "AB-1001-XYZ" in words_of(page)
-    assert "AB-1001-XYZReplacement" not in words_of(page)
+    legacy_words = [cell.text for cell in page.word_cells]
+    assert "AB-1001-XYZ" in legacy_words
+    assert "AB-1001-XYZReplacement" not in legacy_words
 
 
-@requires_clip_bbox
 def test_clip_box_is_tracked_without_shapes():
     page = parse_table_without_shapes()
-    assert clip_of(next(c for c in page.word_cells if c.text == "level")) == cell_box(
-        1, 1
-    )
+    assert clip_of(
+        next(c for c in page.cells(dp.CellKind.word_cells) if c.text == "level")
+    ) == cell_box(1, 1)
 
 
 SHIFT_DX, SHIFT_DY = -15.0, -21.0
@@ -166,7 +173,6 @@ def test_a_shifted_page_box_keeps_uncut_lines_whole():
     assert "AB-1002 Gutter cleaning" in lines_of(page)
 
 
-@requires_clip_bbox
 def test_clip_box_moves_with_a_page_box_that_does_not_start_at_zero():
     page = parse_shifted_table()
 
@@ -178,7 +184,7 @@ def test_clip_box_moves_with_a_page_box_that_does_not_start_at_zero():
             box[3] - SHIFT_DY,
         )
 
-    by_text = {cell.text: cell for cell in page.word_cells}
+    by_text = {cell.text: cell for cell in page.cells(dp.CellKind.word_cells)}
     assert clip_of(by_text["AB-1001-XYZ"]) == shifted(cell_box(1, 0))
     assert clip_of(by_text["level"]) == shifted(cell_box(1, 1))
 
@@ -188,10 +194,9 @@ def test_keep_clips_off_restores_the_glyph_only_cells():
     assert "AB-1001-XYZReplacement" in words_of(page)
 
 
-@requires_clip_bbox
 def test_keep_clips_off_leaves_no_clip_box():
     page = parse_table_without_shapes(keep_clips=False)
-    assert all(cell.clip_bbox is None for cell in page.word_cells)
+    assert all(not cell.has_clip_bbox for cell in page.cells(dp.CellKind.word_cells))
 
 
 def run_clipped_pdf(runs: list[tuple[str, float, float, float, float]]) -> bytes:
@@ -229,13 +234,12 @@ def test_runs_under_clips_that_do_not_cut_them_still_join():
     assert lines_of(page) == ["Hello World"]
 
 
-@requires_clip_bbox
 def test_a_word_across_two_clips_carries_no_box():
     """The word that spans two clips carries none; the whole-run word keeps its."""
     page = parse_uncut_runs()
-    assert clip_of(page.word_cells[0]) is None
-    assert clip_of(page.word_cells[1]) == (125.56, 697, 151.67, 709)
-    assert clip_of(page.textline_cells[0]) is None
+    assert clip_of(page.cells(dp.CellKind.word_cells)[0]) is None
+    assert clip_of(page.cells(dp.CellKind.word_cells)[1]) == (125.56, 697, 151.67, 709)
+    assert clip_of(page.cells(dp.CellKind.line_cells)[0]) is None
 
 
 def parse_cut_run(visible_width: float):
@@ -261,12 +265,16 @@ def test_a_cut_run_does_not_join_the_next_clip(visible_width: float):
     assert lines_of(page) == ["Hello", "World"]
 
 
-@requires_clip_bbox
 @pytest.mark.parametrize("visible_width", [12.0, 20.0])
 def test_a_cut_run_and_its_neighbour_carry_their_own_boxes(visible_width: float):
     page = parse_cut_run(visible_width)
-    assert clip_of(page.word_cells[0]) == (100.0, 697, 100.0 + visible_width, 709)
-    assert clip_of(page.word_cells[1]) == (115.0, 697, 141.11, 709)
+    assert clip_of(page.cells(dp.CellKind.word_cells)[0]) == (
+        100.0,
+        697,
+        100.0 + visible_width,
+        709,
+    )
+    assert clip_of(page.cells(dp.CellKind.word_cells)[1]) == (115.0, 697, 141.11, 709)
 
 
 def overflowing_glyph_pdf() -> bytes:
@@ -290,10 +298,9 @@ def test_a_clip_on_the_overflowing_glyph_alone_keeps_the_word():
     assert lines_of(page) == ["Montclair"]
 
 
-@requires_clip_bbox
 def test_a_word_with_one_clipped_glyph_carries_no_box():
     page = parse_page(overflowing_glyph_pdf())
-    assert clip_of(page.word_cells[0]) is None
+    assert clip_of(page.cells(dp.CellKind.word_cells)[0]) is None
 
 
 def test_ink_tight_clips_on_punctuation_do_not_cut():
@@ -361,13 +368,12 @@ def nested_clips_pdf() -> bytes:
     return simple_page_pdf(content, resources=HELVETICA, media_box=MEDIA_BOX)
 
 
-@requires_clip_bbox
 def test_nested_clips_intersect_and_a_restore_brings_the_outer_clip_back():
     """Successive clips intersect (8.5.4): the box is that of the intersection,
     and `Q` restores the box of the enclosing clip."""
     page = parse_page(nested_clips_pdf())
 
-    by_text = {cell.text: cell for cell in page.word_cells}
+    by_text = {cell.text: cell for cell in page.cells(dp.CellKind.word_cells)}
     assert clip_of(by_text["inside"]) == (120.0, 700.0, 220.0, 720.0)
     assert clip_of(by_text["across"]) == (350.0, 640.0, 400.0, 680.0)
     assert clip_of(by_text["outer"]) == (100.0, 600.0, 400.0, 750.0)

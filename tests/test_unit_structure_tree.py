@@ -12,12 +12,12 @@ from docling_pdf.pdf_parser import (
     PdfObjectRef,
     PdfStructureElement,
 )
-from tests.pdf_builder import (
+from tests.pdf_builder import (  # legacy path until 5b.4 (G6)
     Object,
     build_pdf,
     content_stream,
+    legacy_parse_results as parse_results,
     parse_annotations,
-    parse_results,
 )
 
 CONTENT = (

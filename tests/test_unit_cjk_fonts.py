@@ -77,11 +77,12 @@ def _gbk_page(text: str) -> bytes:
 
 
 def _extract_text(text: str) -> str:
+    import docling_pdf as dp
     from tests.pdf_builder import parse_results
 
-    page = parse_results(_gbk_page(text), page_numbers=[1])[1].get_page()
+    page = parse_results(_gbk_page(text), page_numbers=[1])[1].page
 
-    return "".join(cell.text for cell in page.textline_cells)
+    return "".join(cell.text for cell in page.cells(dp.CellKind.line_cells))
 
 
 def _images_differ(first, second) -> float:

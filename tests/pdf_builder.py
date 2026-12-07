@@ -14,6 +14,8 @@ carry a real JPEG or a packed sub-byte raster.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 Object = str | bytes
 
 
@@ -165,7 +167,128 @@ def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
     raise AssertionError(f"page {page_no} produced no render result")
 
 
+def parse_annotations(source, *, password: str | None = None):
+    """The annotations of a PDF (form, metadata, outline, structure tree), read
+    through the threaded parser without decoding a page."""
+    from io import BytesIO
+
+    from docling_pdf.pdf_parser import (
+        DoclingThreadedPdfParser,
+        ThreadedPdfParserConfig,
+    )
+
+    parser = DoclingThreadedPdfParser(
+        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
+    )
+    if isinstance(source, bytes):
+        source = BytesIO(source)
+    key = parser.load(source, password=password)
+    try:
+        return parser.get_annotations(key)
+    finally:
+        parser.unload(key)
+
+
+def as_source(source, password: str | None = None):
+    import docling_pdf as dp
+
+    if hasattr(source, "getvalue"):  # a BytesIO
+        source = source.getvalue()
+    if isinstance(source, bytes):
+        return dp.Source.from_bytes(source, password)
+    return dp.Source.from_file(source, password)
+
+
 def parse_results(
+    source,
+    *,
+    password: str | None = None,
+    page_numbers: list[int] | None = None,
+    **options,
+) -> dict:
+    """Decode a PDF on the native parser and return its results by page number.
+
+    `source` is PDF bytes, a path or a BytesIO; only `page_numbers` are decoded when given;
+    `options` are `PageRequest`'s decode options (`keep_glyphs`, ...). A failed
+    page is a result that is false, and its `.page` raises its error.
+    """
+    import docling_pdf as dp
+
+    parser = dp.Parser(threads=1)
+    doc = parser.load(as_source(source, password))
+    request = (
+        dp.PageRequest.all(doc, **options)
+        if page_numbers is None
+        else dp.PageRequest.pages(doc, page_numbers, **options)
+    )
+    return {result.page_number: result for result in parser.run([request])}
+
+
+def loaded_page_count(source, *, password: str | None = None) -> int:
+    """The page count the native parser reports once `source` is loaded.
+
+    No page is decoded. `source` is PDF bytes, a path or a BytesIO.
+    """
+    import docling_pdf as dp
+
+    parser = dp.Parser(threads=1)
+    return parser.page_count(parser.load(as_source(source, password)))
+
+
+def parse_page(
+    pdf_bytes: bytes, *, page_no: int = 1, do_char_normalization: bool = True
+):
+    """Parse one page of an in-memory PDF on the native parser, glyphs kept."""
+    return parse_results(
+        pdf_bytes,
+        page_numbers=[page_no],
+        keep_glyphs=True,
+        char_normalization=do_char_normalization,
+    )[page_no].page
+
+
+class Box(NamedTuple):
+    l: float  # noqa: E741 (docling-core's name)
+    b: float
+    r: float
+    t: float
+
+    @property
+    def width(self) -> float:
+        return self.r - self.l
+
+    @property
+    def height(self) -> float:
+        return abs(self.t - self.b)
+
+
+def cell_box(cell) -> Box:
+    """The box over a cell's four corners, as docling-core's
+    `BoundingRectangle.to_bounding_box()` computed it (bottom-left origin)."""
+    xs = (cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3)
+    ys = (cell.r_y0, cell.r_y1, cell.r_y2, cell.r_y3)
+    return Box(min(xs), min(ys), max(xs), max(ys))
+
+
+def table_boxes(table) -> list[Box]:
+    """The rows of a table with x0, y0, x1, y1 columns (a `BoxTable`, ...)."""
+    columns = (table.column(f).tolist() for f in ("x0", "y0", "x1", "y1"))
+    return [Box(*row) for row in zip(*columns)]
+
+
+def visible_image_boxes(page) -> list[Box]:
+    """The page's visible images, each by its visible box where it has one: the
+    bitmaps docling-core's page listed (`bitmap_resources`)."""
+    return [
+        Box(i.visible_x0, i.visible_y0, i.visible_x1, i.visible_y1)
+        if i.has_visible_bbox
+        else Box(i.x0, i.y0, i.x1, i.y1)
+        for i in page.images()
+        if i.is_visible
+    ]
+
+
+def legacy_parse_results(
     source,
     *,
     decode_config=None,
@@ -174,7 +297,7 @@ def parse_results(
     password: str | None = None,
     page_numbers: list[int] | None = None,
 ) -> dict:
-    """Decode a PDF on the threaded parser and return its results by page number.
+    """Legacy path (until 5b.6): decode a PDF on the threaded parser and return its results by page number.
 
     `source` is PDF bytes, a path or a BytesIO; only `page_numbers` are decoded
     when given. A page that failed is a result with `success == False`, and its
@@ -208,8 +331,8 @@ def parse_results(
         parser.unload(key)
 
 
-def loaded_page_count(source, *, password: str | None = None) -> int:
-    """The page count the threaded parser reports once `source` is loaded.
+def legacy_loaded_page_count(source, *, password: str | None = None) -> int:
+    """Legacy path (until 5b.6): the page count the threaded parser reports once `source` is loaded.
 
     No page is decoded. `source` is PDF bytes, a path or a BytesIO.
     """
@@ -232,35 +355,13 @@ def loaded_page_count(source, *, password: str | None = None) -> int:
         parser.unload(key)
 
 
-def parse_annotations(source, *, password: str | None = None):
-    """The annotations of a PDF (form, metadata, outline, structure tree), read
-    through the threaded parser without decoding a page."""
-    from io import BytesIO
-
-    from docling_pdf.pdf_parser import (
-        DoclingThreadedPdfParser,
-        ThreadedPdfParserConfig,
-    )
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
-    )
-    if isinstance(source, bytes):
-        source = BytesIO(source)
-    key = parser.load(source, password=password)
-    try:
-        return parser.get_annotations(key)
-    finally:
-        parser.unload(key)
-
-
-def parse_page(
+def legacy_parse_page(
     pdf_bytes: bytes, *, page_no: int = 1, do_char_normalization: bool = True
 ):
-    """Parse one page of an in-memory PDF without rendering it."""
+    """Legacy path (until 5b.6): parse one page of an in-memory PDF without rendering it."""
     from docling_pdf.pdf_parser import DecodeConfig
 
-    results = parse_results(
+    results = legacy_parse_results(
         pdf_bytes,
         page_numbers=[page_no],
         decode_config=DecodeConfig(

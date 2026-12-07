@@ -1,3 +1,4 @@
+import docling_pdf as dp
 from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 
@@ -20,10 +21,10 @@ def _extract_words_and_lines(encoding: str) -> tuple[list[str], list[str]]:
             content_stream(cmap),
         ],
     )
-    page = parse_results(pdf)[1].get_page()
+    page = parse_results(pdf)[1].page
     return (
-        [cell.text for cell in page.word_cells],
-        [cell.text for cell in page.textline_cells],
+        page.cells(dp.CellKind.word_cells).text(),
+        page.cells(dp.CellKind.line_cells).text(),
     )
 
 

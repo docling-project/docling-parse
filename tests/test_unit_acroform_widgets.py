@@ -14,9 +14,9 @@ from docling_pdf.pdf_parser import (
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
+    legacy_parse_page as parse_page,
+    legacy_parse_results as parse_results,
     parse_annotations,
-    parse_page,
-    parse_results,
 )
 
 

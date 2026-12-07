@@ -13,6 +13,7 @@ These tests build the document they are about.
 
 from __future__ import annotations
 
+import docling_pdf as dp
 from tests.pdf_builder import build_pdf, content_stream, parse_page, stream_object
 
 FONT = (
@@ -32,7 +33,7 @@ def _lines(first: bytes, second: bytes) -> list[str]:
             FONT,
         ]
     )
-    return [cell.text for cell in parse_page(pdf).textline_cells]
+    return parse_page(pdf).cells(dp.CellKind.line_cells).text()
 
 
 def test_tj_array_split_across_two_streams_keeps_its_text():
@@ -79,4 +80,4 @@ def test_damaged_middle_stream_keeps_prefix_and_suffix_exactly_once():
         ]
     )
 
-    assert [cell.text for cell in parse_page(pdf).textline_cells] == ["before", "after"]
+    assert parse_page(pdf).cells(dp.CellKind.line_cells).text() == ["before", "after"]

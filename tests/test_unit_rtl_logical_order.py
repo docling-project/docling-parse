@@ -9,7 +9,7 @@ previous one. The painted glyphs abut exactly, but the cursor runs backwards.
 
 import pytest
 
-from docling_pdf.pdf_parser import DecodeConfig
+import docling_pdf as dp
 from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)
@@ -63,9 +63,7 @@ def _parse(content: str):
         media_box="[0 0 300 100]",
         extra_objects=_font_objects(),
     )
-    return parse_results(pdf, decode_config=DecodeConfig(keep_glyphs=True))[
-        1
-    ].get_page()
+    return parse_results(pdf, keep_glyphs=True)[1].page
 
 
 def _logical_order_content(char_spacing: float) -> str:
@@ -92,15 +90,15 @@ def _visual_order_content() -> str:
 @pytest.mark.parametrize("char_spacing", [-1.0, -1.5])
 def test_logical_order_rtl_contracts_into_words(char_spacing):
     page = _parse(_logical_order_content(char_spacing))
-    words = [cell.text for cell in page.word_cells]
-    lines = [cell.text for cell in page.textline_cells]
+    words = page.cells(dp.CellKind.word_cells).text()
+    lines = page.cells(dp.CellKind.line_cells).text()
     assert words == EXPECTED_WORDS
     assert lines == [" ".join(EXPECTED_WORDS)]
 
 
 def test_visual_order_rtl_still_contracts_into_logical_words():
     page = _parse(_visual_order_content())
-    words = sorted(cell.text for cell in page.word_cells)
-    lines = [cell.text for cell in page.textline_cells]
+    words = sorted(page.cells(dp.CellKind.word_cells).text())
+    lines = page.cells(dp.CellKind.line_cells).text()
     assert words == sorted(EXPECTED_WORDS)
     assert lines == [" ".join(EXPECTED_WORDS)]

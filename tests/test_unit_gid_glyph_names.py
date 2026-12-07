@@ -16,7 +16,7 @@ These tests build the PDFs in memory: a Type1 font whose /Differences maps
 codes 0x41-0x43 to gid-style names, drawn as the string (ABC).
 """
 
-from docling_pdf.pdf_parser import DecodeConfig
+import docling_pdf as dp
 from tests.pdf_builder import parse_results
 
 _TOUNICODE = (
@@ -93,7 +93,6 @@ def _extract_text(
     base_font: str = "XXXXXX+FakeSubset",
     text: str = "ABC",
 ) -> str:
-    config = DecodeConfig(keep_glyphs=keep_glyphs)
     page = parse_results(
         _build_pdf(
             glyph_names,
@@ -101,10 +100,10 @@ def _extract_text(
             base_font=base_font,
             text=text,
         ),
-        decode_config=config,
+        keep_glyphs=keep_glyphs,
         page_numbers=[1],
-    )[1].get_page()
-    return "".join(cell.text for cell in page.textline_cells)
+    )[1].page
+    return "".join(page.cells(dp.CellKind.line_cells).text())
 
 
 def test_gid_names_without_tounicode_yield_glyph_markers():

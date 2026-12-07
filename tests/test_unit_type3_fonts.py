@@ -19,14 +19,16 @@ fixtures use deliberately lopsided glyphs and check which way up they land.
 from __future__ import annotations
 
 import pytest
-from docling_core.types.doc.page import TextCellUnit
 
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
+    cell_box,
     content_stream,
     parse_page,
     render_page,
     stream_object,
+    visible_image_boxes,
 )
 from tests.rendering_regression import (
     average_color,
@@ -93,9 +95,9 @@ def test_character_bbox_uses_actual_charproc_bounds():
         )
     )
 
-    cells = list(page.iterate_cells(TextCellUnit.CHAR))
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert len(cells) == 1
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
 
     assert box.width == pytest.approx(0.6 * FONT_SIZE, abs=0.1)
     assert box.height == pytest.approx(FONT_SIZE, abs=0.1)
@@ -113,10 +115,10 @@ def test_blank_charproc_has_advance_but_no_ink_height():
         )
     )
 
-    cells = list(page.iterate_cells(TextCellUnit.CHAR))
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert len(cells) == 1
     assert cells[0].text == " "
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
 
     assert box.width == pytest.approx(FONT_SIZE, abs=0.1)
     assert box.height == pytest.approx(0.0, abs=0.1)
@@ -284,8 +286,8 @@ def test_image_charproc_is_a_glyph_not_a_page_image():
     pdf = _image_xobject_pdf(_rgb_image(2, 2, RED * 4))
 
     page = parse_page(pdf)
-    assert len(list(page.iterate_cells(TextCellUnit.CHAR))) == 1
-    assert len(page.bitmap_resources) == 0
+    assert len(list(page.cells(dp.CellKind.char_cells))) == 1
+    assert len(visible_image_boxes(page)) == 0
 
     artifacts = render_page(pdf)._export_bitmap_artifacts()
     assert [artifact.get("source") for artifact in artifacts] == ["type3_glyph"]

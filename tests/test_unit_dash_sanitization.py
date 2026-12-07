@@ -16,9 +16,11 @@ is emdash (PDF 32000-1, Annex D.2). The code points without a WinAnsi code go
 through a non-embedded Identity-H font whose /ToUnicode maps them directly.
 """
 
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
+    legacy_parse_page,
     parse_page,
     simple_page_pdf,
     stream_object,
@@ -29,14 +31,14 @@ HELVETICA_WINANSI = (
 )
 
 
-def _winansi_page(text: str, *, do_char_normalization: bool = True):
+def _winansi_page(text: str, *, do_char_normalization: bool = True, parse=parse_page):
     pdf = simple_page_pdf(
         f"BT /F1 18 Tf 10 100 Td ({text}) Tj ET",
         resources="/Font << /F1 5 0 R >>",
         media_box="[0 0 400 200]",
         extra_objects=[HELVETICA_WINANSI],
     )
-    return parse_page(pdf, do_char_normalization=do_char_normalization)
+    return parse(pdf, do_char_normalization=do_char_normalization)
 
 
 # Nutshell <U+2014> pages 3<U+2013>5  (emdash 0x97, endash 0x96)
@@ -45,12 +47,12 @@ EN_AND_EM_DASH = r"Nutshell \227 pages 3\2265"
 
 def test_en_and_em_dash_fold_by_default():
     page = _winansi_page(EN_AND_EM_DASH)
-    assert [cell.text for cell in page.textline_cells] == ["Nutshell - pages 3-5"]
+    assert page.cells(dp.CellKind.line_cells).text() == ["Nutshell - pages 3-5"]
 
 
 def test_en_and_em_dash_are_kept_without_normalization():
     page = _winansi_page(EN_AND_EM_DASH, do_char_normalization=False)
-    assert [cell.text for cell in page.textline_cells] == [
+    assert page.cells(dp.CellKind.line_cells).text() == [
         "Nutshell \u2014 pages 3\u20135"
     ]
 
@@ -60,11 +62,15 @@ def test_ascii_hyphen_is_unchanged():
         page = _winansi_page(
             "well-known, 3-5", do_char_normalization=do_char_normalization
         )
-        assert [cell.text for cell in page.textline_cells] == ["well-known, 3-5"]
+        assert page.cells(dp.CellKind.line_cells).text() == ["well-known, 3-5"]
 
 
 def test_orig_matches_text_without_normalization():
-    page = _winansi_page(r"3\2265", do_char_normalization=False)
+    # legacy path (5b.2): the native cell has no `orig`, so this assertion has no
+    # native counterpart; left for the user to decide (5b.2 report)
+    page = _winansi_page(
+        r"3\2265", do_char_normalization=False, parse=legacy_parse_page
+    )
     (cell,) = page.textline_cells
     assert cell.text == "3\u20135"
     assert cell.orig == cell.text
@@ -111,7 +117,7 @@ def _extract_via_tounicode(codes: str, *, do_char_normalization: bool = True) ->
         "/CapHeight 700 /StemV 80 >>",
     ]
     page = parse_page(build_pdf(objects), do_char_normalization=do_char_normalization)
-    return "".join(cell.text for cell in page.textline_cells)
+    return "".join(page.cells(dp.CellKind.line_cells).text())
 
 
 def test_hyphen_variants_fold_to_ascii_hyphen():

@@ -23,6 +23,7 @@ import zlib
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import build_pdf, content_stream, parse_page, stream_object
 
 FONT = (
@@ -45,7 +46,7 @@ def _page_pdf(content_object: bytes, *, height: int = 300) -> bytes:
 
 def _lines(content_object: bytes, *, height: int = 300) -> list[str]:
     page = parse_page(_page_pdf(content_object, height=height))
-    return [cell.text for cell in page.textline_cells]
+    return page.cells(dp.CellKind.line_cells).text()
 
 
 def _before_after(damaged: str) -> str:

@@ -27,7 +27,12 @@ from typing import Generator, List, Optional, Tuple
 import pytest
 
 from docling_pdf import PdfEditor
-from tests.pdf_builder import build_pdf, loaded_page_count, parse_results, stream_object
+from tests.pdf_builder import (
+    build_pdf,
+    legacy_loaded_page_count as loaded_page_count,
+    legacy_parse_results as parse_results,
+    stream_object,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers

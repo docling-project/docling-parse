@@ -15,13 +15,14 @@ writing mode decides, and it is visible without resolving a single glyph.
 from io import BytesIO
 from typing import List
 
+import docling_pdf as dp
 from docling_pdf.pdf_parser import (
     DecodeConfig,
     DoclingThreadedPdfParser,
     RenderConfig,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import parse_results
+from tests.pdf_builder import cell_box, parse_results
 
 PAGE_WIDTH = 200
 PAGE_HEIGHT = 200
@@ -85,15 +86,11 @@ def _build_pdf(content: str, encoding: str, dw2: str = DEFAULT_DW2) -> bytes:
 
 def _char_boxes(content: str, encoding: str, dw2: str = DEFAULT_DW2) -> List[tuple]:
     """(left, bottom, right, top) of each character cell, in reading order."""
-    page = parse_results(
-        _build_pdf(content, encoding, dw2),
-        decode_config=DecodeConfig(),
-        page_numbers=[1],
-    )[1].get_page()
+    page = parse_results(_build_pdf(content, encoding, dw2), page_numbers=[1])[1].page
 
     boxes = []
-    for cell in page.char_cells:
-        rect = cell.rect.to_bounding_box()
+    for cell in page.cells(dp.CellKind.char_cells):
+        rect = cell_box(cell)
         boxes.append((rect.l, rect.b, rect.r, rect.t))
     return boxes
 

@@ -18,8 +18,8 @@ from __future__ import annotations
 import pytest
 
 from tests.pdf_builder import (
-    parse_page,
-    parse_results,
+    legacy_parse_page as parse_page,
+    legacy_parse_results as parse_results,
     render_page,
     simple_page_pdf,
     stream_object,

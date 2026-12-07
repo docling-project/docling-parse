@@ -6,6 +6,7 @@ from math import hypot, sqrt
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import build_pdf, parse_results
 
 
@@ -63,8 +64,8 @@ def _explicit_space_with_irregular_inner_gap_pdf() -> bytes:
 
 def _facing_edge_geometry(first, second) -> tuple[float, float]:
     """Return transverse overlap and forward gap of two LTR cell edges."""
-    a = first.rect
-    b = second.rect
+    a = first
+    b = second
     ux = a.r_x1 - a.r_x0
     uy = a.r_y1 - a.r_y0
     norm = hypot(ux, uy)
@@ -93,7 +94,7 @@ def _projection_bounds(
     nx, ny = -uy, ux
     points = []
     for cell in cells:
-        rect = cell.rect
+        rect = cell
         points.extend(
             [
                 (rect.r_x0, rect.r_y0),
@@ -108,13 +109,13 @@ def _projection_bounds(
 
 
 def test_facing_edges_contract_at_45_degrees():
-    page = parse_results(_rotated_text_pdf(), page_numbers=[1])[1].get_page()
+    page = parse_results(_rotated_text_pdf(), page_numbers=[1])[1].page
 
-    chars = [cell for cell in page.char_cells if cell.text in "ABCD"]
+    chars = [cell for cell in page.cells(dp.CellKind.char_cells) if cell.text in "ABCD"]
     assert [cell.text for cell in chars] == list("ABCD")
 
-    ux = chars[0].rect.r_x1 - chars[0].rect.r_x0
-    uy = chars[0].rect.r_y1 - chars[0].rect.r_y0
+    ux = chars[0].r_x1 - chars[0].r_x0
+    uy = chars[0].r_y1 - chars[0].r_y0
     norm = hypot(ux, uy)
     assert ux / norm == pytest.approx(1 / sqrt(2), abs=1e-5)
     assert uy / norm == pytest.approx(1 / sqrt(2), abs=1e-5)
@@ -125,22 +126,24 @@ def test_facing_edges_contract_at_45_degrees():
     assert geometry[1][1] == pytest.approx(3.336, abs=0.02)
     assert geometry[2][1] == pytest.approx(0.0, abs=0.02)
 
-    assert [cell.text for cell in page.word_cells] == ["AB", "CD"]
-    assert [cell.text for cell in page.textline_cells] == ["AB CD"]
+    assert page.cells(dp.CellKind.word_cells).text() == ["AB", "CD"]
+    assert page.cells(dp.CellKind.line_cells).text() == ["AB CD"]
 
     # The aggregate uses the maximum rotation-aligned envelope of all member
     # characters, including any intermediate ascent/descent extrema.
     char_bounds = _projection_bounds(chars[:2], ux / norm, uy / norm)
-    word_bounds = _projection_bounds(page.word_cells[:1], ux / norm, uy / norm)
+    word_bounds = _projection_bounds(
+        list(page.cells(dp.CellKind.word_cells))[:1], ux / norm, uy / norm
+    )
     assert word_bounds == pytest.approx(char_bounds, abs=1e-6)
 
 
 def test_explicit_space_remains_a_word_boundary():
     page = parse_results(
         _explicit_space_with_irregular_inner_gap_pdf(), page_numbers=[1]
-    )[1].get_page()
+    )[1].page
 
-    words = [cell.text for cell in page.word_cells]
+    words = page.cells(dp.CellKind.word_cells).text()
     assert words[-1] == "CD"
     assert "".join(words[:-1]) == "AB"
-    assert [cell.text for cell in page.textline_cells] == [" ".join(words)]
+    assert page.cells(dp.CellKind.line_cells).text() == [" ".join(words)]

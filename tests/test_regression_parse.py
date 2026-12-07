@@ -37,7 +37,7 @@ from tests.outline_fixtures import (
     build_malformed_outline,
     build_rotated_pages,
 )
-from tests.pdf_builder import parse_annotations, parse_results
+from tests.pdf_builder import legacy_parse_results as parse_results, parse_annotations
 
 GROUNDTRUTH_FOLDER = os.fspath(PARSER_GROUNDTRUTH_DIR)
 REGRESSION_FOLDER = os.fspath(DATASET_REGRESSION_DIR / "*.pdf")

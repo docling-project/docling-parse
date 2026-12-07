@@ -22,6 +22,7 @@ At 12 pt a TJ adjustment of -1000 moves the next glyph by one em.
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_page, simple_page_pdf
 
 HELVETICA = (
@@ -56,8 +57,8 @@ def _cells(
     )
     page = parse_page(pdf)
     return (
-        [cell.text for cell in page.word_cells],
-        [cell.text for cell in page.textline_cells],
+        page.cells(dp.CellKind.word_cells).text(),
+        page.cells(dp.CellKind.line_cells).text(),
     )
 
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_page, simple_page_pdf, stream_object
 
 TEXT = "Büro Fläche Straße ÄÖÜ äöü é è"
@@ -39,7 +40,7 @@ def _page_text(
         extra_objects=[font_dict, *(extra_objects or [])],
     )
     page = parse_page(pdf)
-    return "".join(cell.text for cell in page.char_cells)
+    return "".join(page.cells(dp.CellKind.char_cells).text())
 
 
 def _squash(text: str) -> str:

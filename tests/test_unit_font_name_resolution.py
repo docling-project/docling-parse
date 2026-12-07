@@ -27,6 +27,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import build_pdf, content_stream, parse_results, render_page
 from tests.rendering_regression import coverage_ratio, region_image
 
@@ -88,8 +89,8 @@ def _parse_chars(font_entries: str, code: str) -> list[str]:
             f"<< /Type /Font /Subtype /Type1 {font_entries} >>",
         ]
     )
-    page = parse_results(pdf, page_numbers=[1])[1].get_page()
-    return [cell.text for cell in page.char_cells]
+    page = parse_results(pdf, page_numbers=[1])[1].page
+    return [cell.text for cell in page.cells(dp.CellKind.char_cells)]
 
 
 @pytest.mark.parametrize(

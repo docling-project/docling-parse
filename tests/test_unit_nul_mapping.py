@@ -1,6 +1,6 @@
 import pytest
 
-from docling_pdf.pdf_parser import DecodeConfig
+import docling_pdf as dp
 from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 
@@ -25,11 +25,9 @@ def _extract_character(mapping: str, glyph_name: str) -> str:
             content_stream(cmap),
         ],
     )
-    page = parse_results(pdf, decode_config=DecodeConfig(keep_glyphs=True))[
-        1
-    ].get_page()
-    assert len(page.char_cells) == 1
-    return page.char_cells[0].text
+    page = parse_results(pdf, keep_glyphs=True)[1].page
+    assert len(page.cells(dp.CellKind.char_cells)) == 1
+    return page.cells(dp.CellKind.char_cells).text()[0]
 
 
 def test_authoritative_minus_overrides_conflicting_identity_before_normalization():

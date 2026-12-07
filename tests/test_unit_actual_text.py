@@ -17,7 +17,7 @@ These tests build the PDFs in memory: base-14 Helvetica for regular text plus
 a non-embedded TrueType 'caron' font whose only code 0x4D has zero advance.
 """
 
-from docling_pdf.pdf_parser import DecodeConfig
+import docling_pdf as dp
 from tests.pdf_builder import parse_results
 
 # UTF-16BE hex string for 'š' (U+0161)
@@ -60,11 +60,10 @@ def _build_pdf(content: str) -> bytes:
 
 
 def _extract_text(content: str, apply_actual_text: bool = True) -> str:
-    config = DecodeConfig(apply_actual_text=apply_actual_text)
-    page = parse_results(_build_pdf(content), decode_config=config, page_numbers=[1])[
-        1
-    ].get_page()
-    return "".join(cell.text for cell in page.textline_cells)
+    page = parse_results(
+        _build_pdf(content), apply_actual_text=apply_actual_text, page_numbers=[1]
+    )[1].page
+    return "".join(page.cells(dp.CellKind.line_cells).text())
 
 
 CARON_CONTENT = (

@@ -10,6 +10,7 @@ the parser reports the real per-glyph advances rather than a flat fallback.
 from itertools import pairwise
 from typing import List
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_results
 
 
@@ -52,13 +53,12 @@ def _char_advances(base_font: str, text: str, **kwargs) -> List[float]:
     """Left-edge spacing between consecutive glyphs of the first text line."""
     page = parse_results(_build_pdf(base_font, text, **kwargs), page_numbers=[1])[
         1
-    ].get_page()
-    cells = list(page.char_cells)
+    ].page
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert cells, f"no char cells for {base_font}"
 
     def left(cell) -> float:
-        rect = cell.rect
-        return min(rect.r_x0, rect.r_x1, rect.r_x2, rect.r_x3)
+        return min(cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3)
 
     lefts = sorted(left(cell) for cell in cells)
     return [round(b - a, 3) for a, b in pairwise(lefts)]

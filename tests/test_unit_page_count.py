@@ -17,7 +17,11 @@ from pathlib import Path
 import pytest
 
 from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
-from tests.pdf_builder import build_pdf, content_stream, loaded_page_count
+from tests.pdf_builder import (
+    build_pdf,
+    content_stream,
+    legacy_loaded_page_count as loaded_page_count,
+)
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 

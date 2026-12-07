@@ -12,7 +12,12 @@ from docling_pdf.pdf_parser import (
     PdfStructure,
     ThreadedPdfParserConfig,
 )
-from tests.pdf_builder import Object, build_pdf, content_stream, parse_results
+from tests.pdf_builder import (  # legacy path until 5b.4 (G6)
+    Object,
+    build_pdf,
+    content_stream,
+    legacy_parse_results as parse_results,
+)
 
 
 def _tagged_pdf(

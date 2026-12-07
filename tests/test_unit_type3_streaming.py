@@ -5,10 +5,11 @@ from __future__ import annotations
 import zlib
 
 import pytest
-from docling_core.types.doc.page import TextCellUnit
 
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
+    cell_box,
     content_stream,
     parse_page,
     render_page,
@@ -75,9 +76,9 @@ def test_eager_repair_preserves_damaged_cached_glyph_bounds() -> None:
             stream_object("/Filter /FlateDecode", damaged),
         ]
     )
-    cells = list(parse_page(pdf).iterate_cells(TextCellUnit.CHAR))
+    cells = list(parse_page(pdf).cells(dp.CellKind.char_cells))
     assert len(cells) == 1
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
     assert box.width == pytest.approx(60.0, abs=0.1)
     assert box.height == pytest.approx(100.0, abs=0.1)
 
