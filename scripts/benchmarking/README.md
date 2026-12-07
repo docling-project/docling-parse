@@ -378,11 +378,13 @@ errors still fail validation. Original CSVs, checkpoints and metadata are retain
 Native stage timers and CSV output are enabled. Every repetition runs both
 `render-only` (word/line cell construction disabled) and `render-with-text`
 (both enabled), with separate fresh processes for each profile/thread count.
-`run_scaling` drives the library's threaded engine (`src/engine/`) exactly as
-the replay drives it through Python: one engine per document, each PDF loaded
-from memory (read before its timer), the same queue bound and memory release,
-and the same content read (word and line cells, bitmap bounds, both shape
-queries and an RGB copy of the canvas). Native and replay wall times are both
+`run_scaling` drives the library's threaded engine (`src/engine/`) as the
+replay drove it through Python before step 5b: one engine per document, each
+PDF loaded from memory (read before its timer), the same queue bound and memory
+release, and the same content read (word and line cells, bitmap bounds, both
+shape queries and an RGB copy of the canvas). The ported replay runs on the
+native `Parser`, which has no memory-release setting; `run_scaling` still
+releases every 128 pages. Native and replay wall times are both
 sums of document timers from engine construction through unload. The frozen
 comparison is [the Python-binding gate spec](../../docs/performance_benchmarks/python-binding-gate.md). Comparison wall time comes from the exact completed-series checkpoint,
 including document loading. Older bundles without checkpoints use rounded console
@@ -447,7 +449,8 @@ Supported flags include:
   `--keep-shapes`, `--keep-bitmaps`.
 - `--materialize-char-cells`, `--materialize-word-cells`,
   `--materialize-line-cells`, `--materialize-shapes`,
-  `--materialize-bitmaps`.
+  `--materialize-bitmaps`. On docling-pdf each computes its kind; the native
+  page has no separate materialize step.
 
 Boolean flags take `true` or `false`. Bitmap-byte export is selected by the
 experiment mode; it has no separate CLI switch. Third-party packages are
@@ -475,8 +478,9 @@ measurements. `--threads default` uses accelerator environment resolution;
 explicit counts are labeled scaling overrides.
 
 Outputs contain source/package/configuration provenance, per-document phase
-timings, API/output counters and streamed page metadata. The replay includes
-Python model materialization, separators and RGB images and excludes model
+timings, API/output counters and streamed page metadata. The replay reads the
+native word/line cell tables (no docling-core page models), separators and RGB
+images and excludes model
 inference and Docling framework construction. See the script header for the
 pinned source inspection and limitations. Native CSV, replay JSONL and comparison
 CSV are different formats; they must not be passed interchangeably to plotting
@@ -491,6 +495,10 @@ backend,task,threads,doc_key,page_number,success,elapsed_s,wall_gap_s,
 image_width,image_height,make_page_decoder_s,decode_page_s,
 create_word_cells_s,create_line_cells_s,render_page_s,error_message
 ```
+
+docling-pdf rows of `run_performance_benchmarking.py` take `elapsed_s` from the
+wall clock between results and report `make_page_decoder_s` as 0: the C ABI
+passes neither the per-page total nor that stage (B58).
 
 ```sh
 uv run --group perf python scripts/benchmarking/run_performance_eval.py \
@@ -508,8 +516,8 @@ omit native processing already performed during submission. They do not share
 the corpus-wall boundary of the publication tables. Use
 `run_performance_report.py` for publication runtime and efficiency figures.
 
-Docling page durations are native worker elapsed; reference page durations are
-wall measurements around page operations. Neither distribution is the
+Docling page durations are the wall time between results; reference page
+durations are wall measurements around page operations. Neither distribution is the
 amortized `corpus wall / page count`. Equal-size renders are not automatically
 pixel-equivalent.
 

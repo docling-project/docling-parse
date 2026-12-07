@@ -107,8 +107,8 @@ names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `Unsupp
 builtin `IOError`, an alias of `OSError`), `UnknownError`, `InvalidArgumentError`, `MissingContentError`,
 `ClosedError`, `CancelledError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
 `InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) is an `UnknownError`. They are not
-subclasses of the legacy `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
-the legacy classes go with the legacy parser in 5b). Argument conversion errors stay `TypeError` (for
+subclasses of `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
+`PdfEditor` raises those). Argument conversion errors stay `TypeError` (for
 example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_log_level`).
 
 **Page errors.** A page error has category `UNKNOWN` (the engine does not keep the cause's type) and the 1-based page number. Its message is the engine's
@@ -225,8 +225,8 @@ Before 4f the Python editor kept the NUL.
   previous callback is not called again.
 - The level and the callback belong to the library's own copy of the logging library. In a build against the
   system's shared loguru (`DOCLING_PDF_SYSTEM_LOGURU`) every loguru user in the process shares them: in the RHEL 10
-  build (4a.4, CentOS Stream 10) `pdf_parsers`, `libdocling_pdf` and `_native` load one `libloguru.so.2`, and a
-  record the legacy parser logs reaches a callback set through `_native`.
+  build (4a.4, CentOS Stream 10) `libdocling_pdf` and `_native` load one `libloguru.so.2` (until 5b the legacy
+  `pdf_parsers` module did too, and its records reached a callback set through `_native`).
 - The asset folder (`cmap-resources`, `encodings`, `fonts`, `glyphs`) is found in this order:
   `dpdf_set_resources_dir`, the `DOCLING_PDF_RESOURCES` environment variable, `pdf_resources` beside the loaded
   library. It is read once, when the first parser is created.
@@ -1047,12 +1047,12 @@ reach the library, so for `page_boundary=trim`, `page_text … bad` and `format=
 rows that the new views keep their page alive (`test_content_views_keep_their_owner_alive`; 4c.3:
 `test_image_views_keep_their_owner_alive` for encoded-image bytes, the eager image and a crop; 4d.3:
 `test_info_views_keep_their_owner_alive` for the XMP bytes, DocumentInfo columns, span views and row views).
-`tests/test_regression_native_parity.py` (opt-in, `DOCLING_PDF_TEST_NATIVE_PARITY=1`) compares every 4b field
-through `_native` with the legacy decoder on the regression corpus (4b.3), and (4c.3) the eager image, a render at
-scale 2 after it, a crop and every encoded image with the legacy pipeline's `get_image` and `get_image_as_bytes`;
-(4d.3) every document's `DocumentInfo` with the legacy parser's `get_annotations()` and the legacy editor's reads, and
-the 4b comparison calls `document_info` before each document's run; (4e.3) every page of an unedited `PdfEditor`
-with the `Parser`'s page (§11). Python runs the editor rows' lifetime and copy rules, the ported editor tests and a
+Until 5b deleted it, `tests/test_regression_native_parity.py` (opt-in,
+`DOCLING_PDF_TEST_NATIVE_PARITY=1`) compared every 4b field through `_native` with the legacy decoder on the
+regression corpus (4b.3), and (4c.3) the eager image, a render at scale 2 after it, a crop and every encoded image
+with the legacy pipeline's `get_image` and `get_image_as_bytes`; (4d.3) every document's `DocumentInfo` with the
+legacy parser's `get_annotations()` and the legacy editor's reads, and the 4b comparison called `document_info`
+before each document's run; (4e.3) every page of an unedited `PdfEditor` with the `Parser`'s page (§11). Python runs the editor rows' lifetime and copy rules, the ported editor tests and a
 `close()` racing a `page()` on another thread in `tests/test_unit_native_editor.py` (4e.3).
 
 ## 11. PdfEditor

@@ -864,31 +864,32 @@ def python_experiment_explanation(summary: list[dict[str, Any]]) -> list[str]:
         "|---|---|---|",
         "| PDFium page-image generation | Render at 1.5 times the requested scale, copy the PIL image, "
         "then resize to the requested dimensions | Render directly at the requested scale and obtain a PIL image |",
-        "| PDFium text processing | Read character data, select text geometrically, normalize coordinates, "
-        "merge fragmented cells and construct segmented-page models | Iterate PDFium text rectangles and call "
-        "`get_text_bounded()`; no Docling page models or cell-merging adapter |",
-        "| Docling text output | Compute characters internally; materialize word and line models, "
-        "without character models | Materialize character models; word/line construction is disabled |",
+        "| PDFium text processing | Read character data, select text geometrically, normalize coordinates "
+        "and merge fragmented cells | Iterate PDFium text rectangles and call "
+        "`get_text_bounded()`; no cell-merging adapter |",
+        "| Docling text output | Compute characters internally; read the native word and line cell tables, "
+        "not the character cells | Compute character cells into native tables; word/line construction "
+        "is disabled |",
         "| Docling page-image output | Obtain the rendered page-image and convert it to RGB | Obtain the rendered "
         "image without the replay's explicit RGB conversion |",
         "| Additional geometry | Query separator lines, connected shapes and bitmap bounds | "
         "These adapter queries and separate bitmap-bound outputs are omitted |",
         "| Docling document scheduling | Construct a parser, load, process and unload one document at a time; "
-        "native page work within that document is threaded | Construct one parser and submit all documents "
-        "before consuming results; native work can overlap submission |",
-        "| Native-memory release policy | Every 128 pages | No periodic release (`0`) |",
+        "native page work within that document is threaded | Construct one parser and load every document "
+        "before the run starts; one untimed warm-up render precedes the first measured render series |",
+        "| Native-memory release policy | None (the native API has no release setting) | None |",
         "| Reported wall time | Sum of document timers, including parser construction, loading, processing "
         "and unloading | Corpus timer including document loading and result consumption; parser construction "
         "occurs before this timer |",
         "| Timed bookkeeping | Per-page metadata generation, JSONL writes and progress updates | Per-page "
         "timing collection and progress updates; checkpoint and final CSV writes occur after measurement |",
         "",
-        "Repeated image and segmented-page requests in the replay check caching; they do not repeat "
+        "Repeated image and `get_segmented_page` requests in the replay check caching; they do not repeat "
         "the underlying work. Both render profiles decode the image content needed to draw a page, "
-        "even when exporting bitmap bytes or bitmap bounding-box models is disabled.",
+        "even when exporting bitmap bytes or bitmap bounding-box output is disabled.",
         "",
         "Text geometry is also different **within** the cross-package experiment: docling-pdf "
-        "materializes character cells; PDFium returns text rectangles; PyMuPDF returns `rawdict` "
+        "computes character cells into native tables; PDFium returns text rectangles; PyMuPDF returns `rawdict` "
         "character data; pdfplumber exposes `page.chars`; pdfminer.six walks `LTChar` objects; "
         "and pypdf's visitor exposes text-chunk positions. Its speedups compare these selected API "
         "workloads, not identical output granularity or extraction quality.",
@@ -936,16 +937,16 @@ def python_experiment_explanation(summary: list[dict[str, Any]]) -> list[str]:
             "",
         ]
     lines += [
-        "For PDFium, the replay performs additional text adaptation, geometry queries, model construction "
+        "For PDFium, the replay performs additional text adaptation, geometry queries, cell merging "
         "and image processing. Its intermediate image has approximately **2.25 times as many pixels** "
         "before resizing. These are verified workload differences; the measurements do not isolate "
         "their individual contributions to the timing gap.",
         "",
-        "For Docling, the replay requests additional adapter operations but avoids constructing a Python "
-        "model for every character. It instead materializes word and line models. The cross-package "
-        "character-model construction runs through the Python result consumer; adding native workers "
-        "does not parallelize that Python construction loop. Character-level output therefore introduces "
-        "a possible consumer bottleneck, even though this profile omits several replay operations.",
+        "For Docling, the replay requests additional adapter operations and reads the native word and "
+        "line cell tables. Neither experiment builds a Python object per character. The cross-package "
+        "Docling row copies each eager page-image into a PIL image in the Python result consumer; "
+        "adding native workers does not parallelize that consumer loop, a possible bottleneck even "
+        "though this profile omits several replay operations.",
         "",
     ]
     parse = sorted(
@@ -969,7 +970,7 @@ def python_experiment_explanation(summary: list[dict[str, Any]]) -> list[str]:
     return [
         *lines,
         "**Bottleneck attribution remains an inference.** These runs do not separately time "
-        "character materialization or queue stalls, so they cannot quantify how much of the gap "
+        "the result consumer or queue stalls, so they cannot quantify how much of the gap "
         "comes from either. Document scheduling, memory policy and process/cache state also differ: "
         "the launcher uses a fresh process per replay profile/thread count, while each cross-package "
         "mode runs its references and Docling thread sweep in one process. Use each experiment's "
@@ -1109,7 +1110,7 @@ def write_report(
             section += [
                 "This standalone backend-operation replay creates page-images and text, and requests bitmap "
                 "bounding boxes and separator geometry, including coordinate normalization and text "
-                "cleanup. Docling materializes word/line models; PDFium builds merged textline models "
+                "cleanup. Docling reads native word/line cell tables; PDFium builds merged textline cells "
                 "from its rectangles, so segmentation differs. It excludes OCR, model inference and "
                 "Docling framework construction; it is not a full document-conversion benchmark.",
                 "",
@@ -1117,9 +1118,9 @@ def write_report(
         elif workload == "comparison":
             section += [
                 "This experiment measures package-specific text and geometry APIs, optionally with page "
-                "page-images. Docling materializes character models, PDFium returns rectangle text, and other "
-                "packages expose their own geometry granularity. Word/line construction and separate "
-                "bitmap-bound models are disabled in the Docling profile. These are API workload "
+                "page-images. Docling computes character cells into native tables, PDFium returns rectangle "
+                "text, and other packages expose their own geometry granularity. Word/line construction and "
+                "separate bitmap-bound output are disabled in the Docling profile. These are API workload "
                 "comparisons, with different outputs from the Docling-settings replay.",
                 "",
             ]
@@ -1373,21 +1374,22 @@ def figure_sections(
                 )
             elif workload == "replay":
                 description = (
-                    "This profile follows Docling settings: it creates RGB page-images, consumes word/line "
-                    "text geometry, materializes bitmap bounding boxes and queries reading-order "
+                    "This profile follows Docling settings: it creates RGB page-images, reads the native "
+                    "word/line cell tables and bitmap bounding boxes and queries reading-order "
                     "separators. Text segmentation differs between PDFium and docling-pdf. "
                     "The timer includes per-document parser construction/loading, processing and unloading."
                 )
             else:
                 description = (
                     "This API comparison extracts text with positions using each package's supported "
-                    "geometry API; Docling materializes character models with word/line aggregation disabled. "
+                    "geometry API; Docling computes character cells into native tables with word/line "
+                    "aggregation disabled. "
                     + (
                         "Supported renderers also create page-images. "
                         if task == "parse+render"
                         else "Page-images are not requested. "
                     )
-                    + "Separate bitmap bounding-box models are not materialized. Geometry granularity "
+                    + "Separate bitmap bounding-box output is not requested. Geometry granularity "
                     "differs across packages; the timer includes document loading."
                 )
             lines += [

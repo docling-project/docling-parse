@@ -3,7 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![Pybind11](https://img.shields.io/badge/build-pybind11-blue)](https://github.com/pybind/pybind11/)
+[![nanobind](https://img.shields.io/badge/build-nanobind-blue)](https://github.com/wjakob/nanobind)
 [![Platforms](https://img.shields.io/badge/platform-macos%20|%20linux%20|%20windows-blue)](https://github.com/docling-project/docling-pdf/)
 [![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://opensource.org/licenses/MIT)
 
@@ -75,17 +75,19 @@ iteration then simply stops. Log records go to stderr at level ERROR by
 default; `dp.set_log_callback(fn)` delivers them to `fn(level, message)` on the
 calling thread when a docling-pdf call returns.
 
-### Decode and content configs
+### Page request options
 
-Page parsing takes two public configs:
-
-- `DecodeConfig`: how to compute pages. This is fixed when a document is opened.
-- `ContentConfig`: what to keep or materialize per page. This can be overridden per page.
+What a page computes is set per request, on `PageRequest.all`, `pages` and
+`range`: `keep_char_cells`, `create_word_cells`, `create_line_cells`,
+`keep_shapes`, `keep_bitmaps`, `keep_clips`, `keep_image_bytes`,
+`page_boundary`, `keep_glyphs`, `char_normalization`, `apply_actual_text` and
+`remove_duplicate_cells`. There is no separate content config: a page holds
+what its request computed.
 
 Duplicate removal is enabled by default. It removes exact overprints across
 the page and nearby same-line copies before building words and lines. The
 distance tolerance scales with glyph width so adjacent repeated letters in
-very small text survive. Set `DecodeConfig(do_remove_duplicate_cells=False)`
+very small text survive. Pass `remove_duplicate_cells=False` to a request
 to preserve repeated drawing passes at every cell level.
 
 After construction, repeated words and lines at nearly the same position are
@@ -95,29 +97,39 @@ smaller box dimension. A partial text match or overlapping boxes alone do not
 qualify. These passes can remove shifted copies separated by other lines that
 the character pass leaves in place.
 
-This option is independent of `do_sanitization`. It changes extracted cells;
-the PDF's rendering instructions are preserved.
-The native CLI option to preserve copies is `--do-remove-duplicate-cells=false`.
+This option changes extracted cells; the PDF's rendering instructions are
+preserved. The native CLI option to preserve copies is
+`--do-remove-duplicate-cells=false`.
 
 ### Clipped text
 
 Some producers fit long text into a table cell by clipping it to the cell's
 box (`q <cell> re W n ... Q`): the page shows the part that fits, the text
 layer keeps the whole string. Every char, word and line cell carries the
-bounding box of the clip it was painted under as `clip_bbox` (`None` when
-nothing clipped it), so a consumer can tell which cell a hidden tail belongs
-to. Two glyphs under different clips, of which one is cut by its clip, never
-join into one word or line. Clip paths are tracked even when shapes are
-skipped; `DecodeConfig(keep_clips=False)` turns that off.
+bounding box of the clip it was painted under (`has_clip_bbox`, `clip_x0`,
+`clip_y0`, `clip_x1`, `clip_y1`), so a consumer can tell which cell a hidden
+tail belongs to. Two glyphs under different clips, of which one is cut by its
+clip, never join into one word or line. Clip paths are tracked even when
+shapes are skipped; `keep_clips=False` on the request turns that off.
 
 ### v7 -> v8 migration
 
 v8 renames the package (docling-parse is now docling-pdf), moves the pypdf
-compat classes, and drops some legacy API and platforms:
+compat classes, replaces the legacy Python parser, and drops some legacy API and
+platforms:
 
 - install `docling-pdf` instead of `docling-parse`
-- `import docling_parse` -> `import docling_pdf`; every module moves with it,
-  for example `docling_parse.pdf_parser` -> `docling_pdf.pdf_parser`
+- `import docling_parse` -> `import docling_pdf`; every remaining module moves
+  with it
+- the legacy Python parser is gone: the `docling_pdf.pdf_parser` module
+  (`DoclingThreadedPdfParser`, `DecodeConfig`, `ContentConfig`, `ContentLevel`,
+  pages as docling-core `SegmentedPdfPage`) and the pybind11 module behind it.
+  Parse with `docling_pdf.Parser` (above): its pages are column tables, and
+  docling-core and pydantic are no longer dependencies
+- the non-threaded `DoclingPdfParser` and its `PdfDocument` (random page
+  access) are gone: inspect single pages with `PdfEditor`
+- `PdfEditor.annotations` is gone: `info()` gives the language, XMP, outline
+  and structure tree, `get_fields()` and the pages' widgets the form
 - `PdfReader` and `PdfWriter` moved to `docling_pdf.compat.pypdf`, and the
   `pdf_reader` and `pdf_writer` modules are gone:
   old `from docling_parse import PdfReader, PdfWriter` -> `from docling_pdf.compat.pypdf import PdfReader, PdfWriter`
@@ -128,12 +140,6 @@ compat classes, and drops some legacy API and platforms:
 - importing docling-pdf no longer changes the process locale: v7 switched
   `LC_NUMERIC` to `"C"` at import under a comma-decimal locale, v8 leaves it
   as it is and parses numbers the same under any locale
-- `DoclingThreadedPdfParser.has_tasks()` and `get_task()` are gone; iterate
-  over `iterate_results()` instead. Page-error messages name the 1-based page
-  (`"Error decoding page 1 of …"`), as `page_number` already did
-- the non-threaded `DoclingPdfParser` and its `PdfDocument` (random page
-  access) are gone: parse with `DoclingThreadedPdfParser` (or the new
-  `docling_pdf.Parser` below), inspect single pages with `PdfEditor`
 - `visualize.py` is gone; from a checkout, `scripts/inspect_rendering.py`
   renders a page with its boxes
 - Python 3.11 or newer is required (v7 supported 3.10)
@@ -144,95 +150,44 @@ There is no `docling_parse` alias: old imports fail with `ModuleNotFoundError`.
 
 ### v6 -> v7 migration
 
-The main API break in v7 is that the old public `DecodePageConfig` selection
-flags were split into two concerns:
-
-- `DecodeConfig`: compute-time tuning only
-- `ContentConfig`: what to skip, compute, or materialize per page
-
-In practice:
-
-- open-time `decode_config` replaces the old per-page decode tuning
-- per-page content selection now lives in `content_config`
-- `materialize_bitmap_bytes` became `include_bitmap_bytes`
-- threaded `page_materialization_config` became `page_content_config`
-
-Typical migration examples:
-
-- old `DecodePageConfig.keep_char_cells=True` -> `ContentConfig(char_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE)`
-- old `DecodePageConfig.create_word_cells=True` without surfacing them everywhere -> `ContentConfig(word_cells_content_level=ContentLevel.COMPUTE)`
-- old `materialize_bitmap_bytes=False` -> `ContentConfig(include_bitmap_bytes=False)`
-
-One semantic change matters: `decode_config` is now fixed when the document or
-threaded batch is opened. If you want richer page output later, override
-`content_config` on `result.get_page(...)` instead. You can only materialize
-entities the batch already computed.
+v7 split the old `DecodePageConfig` selection flags into an open-time
+`DecodeConfig` (compute-time tuning) and a per-page `ContentConfig` (what to
+skip, compute or materialize); `materialize_bitmap_bytes` became
+`include_bitmap_bytes`. Both configs went with the legacy parser in v8.
 
 ### Parallel parsing (multi-threaded)
 
-Parse one or more PDFs in parallel with backpressure:
+A `Parser` decodes the pages of one or more loaded documents on its worker
+threads; `max_pending_results` bounds the finished pages waiting to be read
+(backpressure):
 
 ```python
-from docling_pdf.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    ThreadedPdfParserConfig,
-)
+import docling_pdf as dp
 
-parser = DoclingThreadedPdfParser(
-    parser_config=ThreadedPdfParserConfig(
-        loglevel="fatal",
-        threads=4,
-        max_concurrent_results=32,
-        page_content_config=ContentConfig(
-            word_cells_content_level=ContentLevel.COMPUTE,
-            line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        ),
-    ),
-    decode_config=DecodeConfig(),
-)
-
-doc_key = parser.load("doc_a.pdf", page_numbers=[1, 3, 5])
-print(doc_key, parser.page_count(doc_key), parser.scheduled_page_count(doc_key))
-
-for result in parser.iterate_results():
-    if not result.success:
-        print(result.doc_key, result.page_number, result.error_message)
-        continue
-
-    # Batch decode kept word cells in C++, but did not materialize them by default.
-    page = result.get_page(
-        ContentConfig(
-            word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-            line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        )
-    )
-    print(
-        result.doc_key,
-        result.page_number,
-        len(page.word_cells),
-        result.timings.total_s,
-    )
+with dp.Parser(threads=4, max_pending_results=32) as parser:
+    a = parser.load(dp.Source.from_file("doc_a.pdf"))
+    b = parser.load(dp.Source.from_file("doc_b.pdf"))
+    print(parser.page_count(a), parser.page_count(b))
+    requests = [
+        dp.PageRequest.pages(a, [1, 3, 5], create_word_cells=False),
+        dp.PageRequest.all(b, renderable=True, eager=dp.RenderConfig(scale=2.0)),
+    ]
+    with parser.run(requests) as run:
+        for result in run:
+            if not result:
+                print(result.document, result.page_number, result.error)
+                continue
+            lines = result.page.cells(dp.CellKind.line_cells)
+            print(result.document, result.page_number, len(lines))
 ```
 
-For threaded parse-and-render workloads, set
-`ThreadedPdfParserConfig.render_config` and use `result.get_image()`,
-`result.get_image(scale=...)`, or `result.get_image(canvas_size=...)`.
-
-Call `parser.cancel(doc_key)` before or during iteration to discard that
-document's pending pages and unread results. The call returns `None` immediately
-after removing work from the queue. Workers finish pages they already claimed in
-the background and discard their results. Iteration ends as soon as the batch
-has no results left to deliver.
-
-After consuming any remaining results, call `unload()` or `unload_all()`.
-These calls wait for running workers while other Python threads can continue.
-Use `all_scheduled_work_completed()` to check whether all results have been
-consumed or discarded and the workers have already exited. The check does not
-start the batch; `iterate_results()` does. Destroying the parser discards queued work and
-unread results across the batch and joins the workers.
+A renderable request with `eager=` renders each page on its worker;
+`result.page.render(...)` renders a renderable page later, at any scale.
+`run.cancel_document(doc)` drops one document's undelivered pages while the run
+goes on with the others, and `run.cancel()` stops the run, also from another
+thread. `parser.unload(doc)` frees a document once no run has its pages
+outstanding; pages already returned stay valid. Leaving the `with` blocks
+cancels the run and releases the parser.
 
 ## PDF reading and editing
 
@@ -292,7 +247,7 @@ FreeType can open, is skipped rather than fatal:
 
 Setting them is also how a render is made reproducible across machines: pin the
 same file everywhere and the substituted typeface stops being a property of the
-host. Run with `loglevel="info"` to see which file was chosen for each font.
+host. Run with `docling_pdf.set_log_level(docling_pdf.LogLevel.info)` to see which file was chosen for each font.
 
 ## Performance Benchmarks
 

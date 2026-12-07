@@ -18,13 +18,14 @@ A publication updates only its dataset/setup; results from other setups remain a
 | Experiment | What the reported wall time includes |
 |---|---|
 | Native C++ scaling | Per-document engine construction, loading from memory, decoding, optional word/line computation, rasterization, reading the same content as the replay (cells, bitmap bounds, shape queries, an RGB copy of the canvas), timing CSV output and unloading. Reading each file is outside the timer. |
-| Python scaling with Docling settings | Per-document parser construction/loading, processing, text-model and page-image consumption, separator queries, JSONL output and unloading. |
-| Cross-package comparison, when collected | Each selected package's corpus workload, including document loading. The Docling row uses the public threaded Python API. |
+| Python scaling with Docling settings | Per-document parser construction/loading, processing, word/line cell table and page-image consumption, separator queries, JSONL output and unloading. |
+| Cross-package comparison, when collected | Each selected package's corpus workload, including document loading. The Docling row uses the native `Parser`: every document is loaded before the run, and one untimed warm-up render precedes the first measured render series. |
 
-Since step 3a.1 (8.0.0-dev) the native and replay drivers run the same workload
+From step 3a.1 (8.0.0-dev) to step 5b the native and replay drivers ran the same workload
 through the C++ engine and through the Python binding; the
 [Python-binding gate spec](performance_benchmarks/python-binding-gate.md) fixes
-every element. Pages measured before it (7.25.0, 7.26.0) used an earlier native
+every element. Since 5b the replay runs on the native `Parser`, which has no
+memory-release setting, while the native driver still releases every 128 pages. Pages measured before it (7.25.0, 7.26.0) used an earlier native
 workload: all documents preloaded and pipelined through one pool, no memory
 release and no content read, so their native and replay rows are not comparable.
 
@@ -32,8 +33,8 @@ Native profiles produce page-images in native RGBA canvases. `render-only` disab
 word/line cell construction; `render-with-text` enables both. Both decode character
 and bitmap geometry needed for drawing. Neither materializes Python models.
 
-The Python replay loads each PDF from memory, creates RGB page-images, materializes
-word/line models and bitmap bounds, and queries separator geometry. It follows selected backend operations
+The Python replay loads each PDF from memory, creates RGB page-images, reads the
+native word/line cell tables and bitmap bounds, and queries separator geometry. It follows selected backend operations
 from pinned Docling revision `07154cdc82500058ad9377bac92beed3de820458`.
 It excludes OCR, layout/table inference and Docling framework construction.
 Exact parity with the full Docling backend has not been independently established.
@@ -47,7 +48,7 @@ at the requested scale and converts to RGB. Equal dimensions do not establish
 equal pixels or text segmentation.
 
 Cross-package comparisons exercise package-specific text/geometry APIs, optionally
-with rendering. Docling materializes character models; other packages expose
+with rendering. Docling computes character cells into native tables; other packages expose
 different geometry granularity. These experiments do not produce identical output
 models. Subtracting wall times across workloads does not isolate Python overhead.
 

@@ -130,11 +130,10 @@ the new docling-pdf dataset, laid out as `tests/data`:
   groundtruth/render/{pages,instructions,bitmaps,bitmap_data}/...     # render references
 ```
 
-These are `test_regression_parse.py::test_reference_documents_from_filenames`,
-`test_regression_threaded_parse.py::test_threaded_reference_documents_from_filenames`,
-`test_regression_threaded_render.py` (`test_render_reference_documents_from_filenames`,
+These are `test_regression_parse.py::test_reference_documents_from_filenames`
+and `test_regression_threaded_render.py` (`test_render_reference_documents_from_filenames`,
 `test_rendered_pages_match_groundtruth`); `test_regression_pypdfium_render.py`
-and the opt-in `test_regression_native_parity.py` read their PDFs there too.
+reads its PDFs there too.
 The other regression tests read their PDFs from `tests/data/regression`.
 
 Until the dataset is published, the folder is built locally, once, from the
@@ -157,9 +156,8 @@ columns named as the public `docling_pdf` API names them, holding exactly what
 the comparison reads -- the crop box (the tolerance basis), the char, word and
 line cells, shapes, visible images, widgets and hyperlinks. Floats are rounded
 to 3 digits and link uris are stored normalised, as before. `record_from_page`
-builds a record from a public `docling_pdf` page, `record_from_legacy_page`
-from a `DoclingThreadedPdfParser` page (until that parser goes), and
-`verify_page` compares two records with the tolerances of the old comparator.
+builds a record from a public `docling_pdf` page, and `verify_page` compares
+two records with the tolerances of the old comparator.
 
 ## Page Selection
 
@@ -300,11 +298,8 @@ commits made after the change.
   text-line export counts against the references in
   `.references/docling-pdf-dataset/`, and reads each document's outline, info
   and XMP through `Parser.document_info()` as a smoke test.
-- `test_regression_threaded_parse.py`: threaded parser behavior and content
-  materialization; its reference test compares the `DoclingThreadedPdfParser`
-  pages against the same references.
-- `test_regression_threaded_render.py`: threaded parse-and-render through
-  `DoclingThreadedPdfParser`, against the renderer groundtruth.
+- `test_regression_threaded_render.py`: parse-and-render through renderable
+  `docling_pdf.Parser` requests, against the renderer groundtruth.
 - `test_regression_pypdfium_render.py`: non-failing comparison of the render
   output against pypdfium2, with three-panel visualizations.
 - `test_regression_embedded_fonts.py`: embedded-font and font-resolution
@@ -323,7 +318,7 @@ Each builds the document it is about and asserts on the result:
   `font_fallback`, `font_name_resolution`, `gid_glyph_names`,
   `glyph_proportions`, `standard_font_widths`, `text_render_modes`,
   `tounicode_fallback`, `type3_fonts`, `vertical_writing`
-- documents and annotations: `load_failure`, `widget_appearances`
+- documents and annotations: `load_failure_reason`, `widget_appearances`
 
 ### Support modules (not collected)
 
@@ -337,15 +332,15 @@ Each builds the document it is about and asserts on the result:
 
 ## Renderer Regression Checks
 
-Renderer regression tests use the Blend2D rendering path exposed through
-`DoclingThreadedPdfParser`, not the `docling-core` visualizer.
+Renderer regression tests use the Blend2D rendering path of renderable
+`docling_pdf.Parser` requests.
 
 For each selected rendered page, the test can compare:
 
-- full-page PNG output from `PageParseResult.get_image()`;
-- render instruction JSON from `_export_render_instructions_json()`;
-- bitmap artifact metadata and exported bitmap image bytes from
-  `_export_bitmap_artifacts()`.
+- full-page PNG output from the page's eager render;
+- render instruction JSON, bitmap artifact metadata and exported bitmap image
+  bytes from the private, undocumented `_native._page_render_export`, read by
+  `rendering_regression.render_export` (L158).
 
 ### Substituted system fonts
 
