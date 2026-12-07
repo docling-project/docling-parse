@@ -217,17 +217,3 @@ def _round_floats(obj, ndigits=3):
     if isinstance(obj, list):
         return [_round_floats(v, ndigits) for v in obj]
     return obj
-
-
-def load_segmented_page(path: StrPath):
-    """Load a `SegmentedPdfPage` from either encoding.
-
-    `SegmentedPdfPage.load_from_json()` only takes a filename and opens it
-    itself, so it cannot see a gzipped artifact; it is a thin wrapper over
-    `model_validate_json()`, which is what this calls instead.
-
-    Imported lazily to keep this module stdlib-only at import time.
-    """
-    from docling_core.types.doc.page import SegmentedPdfPage
-
-    return SegmentedPdfPage.model_validate_json(read_groundtruth_text(path))

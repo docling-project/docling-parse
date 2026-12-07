@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.data_utils import ensure_test_data_downloaded
+from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded
 
 
 def pytest_addoption(parser) -> None:
@@ -73,3 +73,4 @@ def pytest_sessionstart(session) -> None:
         "yes",
     }
     ensure_test_data_downloaded(force=force)
+    ensure_docling_pdf_dataset()

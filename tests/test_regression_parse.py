@@ -1,31 +1,20 @@
 #!/usr/bin/env python
-import copy
 import glob
-import json
 import os
-import re
-from collections import Counter
 from io import BytesIO
 from typing import Dict, List, Union
 
 import pytest
 from docling_core.types.doc.base import CoordOrigin
 from docling_core.types.doc.page import (
-    BitmapResource,
     PdfDestinationKind,
-    PdfHyperlink,
-    PdfMetaData,
     PdfPageBoundaryType,
-    PdfShape,
     PdfTableOfContents,
-    PdfTextCell,
-    PdfWidget,
     SegmentedPdfPage,
-    TextCell,
-    TextCellUnit,
 )
-from docling_pdf.pdf_parsers import get_number_of_pages  # type: ignore[import]
 
+import docling_pdf
+import tests.groundtruth_page as gp
 from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
@@ -34,15 +23,12 @@ from docling_pdf.pdf_parser import (
     ThreadedPdfParserConfig,
 )
 from tests.constants import PARSER_PAGE_RESTRICTIONS, SAMPLE_PDF
-from tests.data_utils import PARSER_GROUNDTRUTH_DELTA_DIR, PARSER_GROUNDTRUTH_DIR
+from tests.data_utils import DATASET_REGRESSION_DIR, PARSER_GROUNDTRUTH_DIR
 from tests.groundtruth_io import (
-    _round_floats,
-    dump_groundtruth_json,
     groundtruth_exists,
     load_groundtruth_json,
-    load_segmented_page,
+    must_write_reference,
     read_groundtruth_text,
-    resolve_groundtruth_path,
     write_groundtruth_text,
 )
 from tests.outline_fixtures import (
@@ -53,565 +39,22 @@ from tests.outline_fixtures import (
 )
 from tests.pdf_builder import parse_annotations, parse_results
 
-
-def _delta_path(filename: str, unit: str) -> str:
-    """Locate generated diagnostics outside the reference groundtruth tree."""
-    directory = PARSER_GROUNDTRUTH_DELTA_DIR
-    worker = os.getenv("PYTEST_XDIST_WORKER")
-    if worker:
-        directory = directory / worker
-    directory.mkdir(parents=True, exist_ok=True)
-    return os.fspath(directory / f"{os.path.basename(filename)}.{unit}.delta.txt")
-
-
-def write_textline_delta(lines: List[str], filename: str, separator: str) -> None:
-    with open(filename, "w", encoding="utf-8") as fw:
-        fw.write(separator.join(lines))
-
-
-def save_as_json_rounded(page: SegmentedPdfPage, filename, ndigits=3):
-    """Save SegmentedPdfPage as JSON with floats rounded to ndigits."""
-    out = _round_floats(page.export_to_dict(), ndigits=ndigits)
-    dump_groundtruth_json(filename, out)
-
-
 GROUNDTRUTH_FOLDER = os.fspath(PARSER_GROUNDTRUTH_DIR)
-REGRESSION_FOLDER = "tests/data/regression/*.pdf"
-
-
-def _truncate_data_uri(uri, max_chars: int = 64):
-    if uri is None:
-        return uri
-
-    value = str(uri)
-    marker = "base64,"
-    if not value.startswith("data:") or marker not in value:
-        return uri
-
-    prefix, payload = value.split(marker, 1)
-    return f"{prefix}{marker}{payload[:max_chars]}..."
-
-
-def _set_attr(obj, name: str, value) -> None:
-    try:
-        setattr(obj, name, value)
-    except Exception:
-        object.__setattr__(obj, name, value)
-
-
-def _sanitize_bitmap_resources(
-    bitmap_resources: List[BitmapResource],
-) -> List[BitmapResource]:
-    sanitized = copy.deepcopy(bitmap_resources)
-
-    for bitmap_resource in sanitized:
-        if bitmap_resource.uri is not None:
-            _set_attr(
-                bitmap_resource,
-                "uri",
-                _truncate_data_uri(bitmap_resource.uri),
-            )
-
-        if bitmap_resource.image is not None and bitmap_resource.image.uri is not None:
-            _set_attr(
-                bitmap_resource.image,
-                "uri",
-                _truncate_data_uri(bitmap_resource.image.uri),
-            )
-
-    return sanitized
-
-
-def _rounds_to_zero_pixels(bitmap_resource: BitmapResource, page_height: float) -> bool:
-    """Whether docling-core would resize this bitmap to a zero-sized image."""
-    bbox = bitmap_resource.rect.to_top_left_origin(
-        page_height=page_height
-    ).to_bounding_box()
-
-    return round(bbox.r) - round(bbox.l) <= 0 or round(bbox.b) - round(bbox.t) <= 0
-
-
-def render_page_smoke(page: SegmentedPdfPage) -> None:
-    """Render the page for every cell unit, purely to smoke-test the page model.
-
-    docling-core's SegmentedPdfPage.render_as_image() pastes each embedded
-    bitmap at its rounded on-page pixel size, so any image whose placement is
-    thinner than a pixel -- perfectly legal, e.g. `.24 0 0 .48 x y cm /Im Do`
-    -- makes PIL raise "height and width must be > 0". That is a limitation of
-    the visualizer in the dependency, not a parser regression, so it is
-    tolerated here, but only for pages that really do carry such a bitmap; any
-    other render failure still fails the test.
-    """
-    page_height = page.dimension.crop_bbox.height
-
-    for cell_unit in [TextCellUnit.CHAR, TextCellUnit.WORD, TextCellUnit.LINE]:
-        try:
-            page.render_as_image(cell_unit=cell_unit)
-        except ValueError as exc:
-            if "height and width must be > 0" not in str(exc):
-                raise
-            if not any(
-                bitmap_resource.image is not None
-                and _rounds_to_zero_pixels(bitmap_resource, page_height)
-                for bitmap_resource in page.bitmap_resources
-            ):
-                raise
-            return
-
-
-def verify_bitmap_resources(
-    true_bitmap_resources: List[BitmapResource],
-    pred_bitmap_resources: List[BitmapResource],
-    eps: float,
-) -> bool:
-    # true_bitmap_resources = _sanitize_bitmap_resources(true_bitmap_resources)
-    # pred_bitmap_resources = _sanitize_bitmap_resources(pred_bitmap_resources)
-
-    return _verify_bitmap_resources(
-        true_bitmap_resources=true_bitmap_resources,
-        pred_bitmap_resources=pred_bitmap_resources,
-        eps=eps,
-    )
-
-
-def _verify_bitmap_resources(
-    true_bitmap_resources: List[BitmapResource],
-    pred_bitmap_resources: List[BitmapResource],
-    eps: float,
-) -> bool:
-
-    # compare the lengths through local variables: a bare `len(x) == len(y)` makes
-    # pytest inline both collections into the assertion failure report
-    len_true_bitmaps = len(true_bitmap_resources)
-    len_pred_bitmaps = len(pred_bitmap_resources)
-    assert len_true_bitmaps == len_pred_bitmaps, (
-        "bitmap resource count mismatch: "
-        f"expected {len_true_bitmaps}, got {len_pred_bitmaps}"
-    )
-
-    for i, true_bitmap_resource in enumerate(true_bitmap_resources):
-        pred_bitmap_resource = pred_bitmap_resources[i]
-
-        assert true_bitmap_resource.index == pred_bitmap_resource.index, (
-            "true_bitmap_resource.ordering == pred_bitmap_resource.ordering"
-        )
-
-        true_rect = true_bitmap_resource.rect.to_polygon()
-        pred_rect = pred_bitmap_resource.rect.to_polygon()
-
-        for point_idx in range(4):
-            assert abs(true_rect[point_idx][0] - pred_rect[point_idx][0]) < eps, (
-                "abs(true_rect[l][0]-pred_rect[l][0])<eps"
-            )
-            assert abs(true_rect[point_idx][1] - pred_rect[point_idx][1]) < eps, (
-                "abs(true_rect[l][1]-pred_rect[l][1])<eps"
-            )
-
-    return True
-
-
-def normalize_text(text: str) -> str:
-    """
-    Removes multiple consecutive spaces from the given text and replaces them with a single space.
-
-    Args:
-        text (str): The input string.
-
-    Returns:
-        str: The processed string with multiple spaces replaced by a single space.
-    """
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _describe_cell_count_mismatch(
-    true_cells: List[Union[PdfTextCell, TextCell]],
-    pred_cells: List[Union[PdfTextCell, TextCell]],
-    filename: str,
-) -> str:
-    """Dump a cell-count mismatch and return a one-line summary for the assert.
-
-    A count mismatch says nothing about *which* cells appeared or vanished, and
-    the interesting cases so far have been intermittent, so the run that hits
-    one is the only chance to see it. Write the full comparison under
-    tests/data/groundtruth_delta/parser and keep the assertion message short.
-    """
-    delta_path = _delta_path(filename, "cells")
-
-    def key(cell) -> tuple:
-        rect = cell.rect
-        return (round(rect.r_x0, 2), round(rect.r_y0, 2), cell.text)
-
-    true_keys = Counter(key(cell) for cell in true_cells)
-    pred_keys = Counter(key(cell) for cell in pred_cells)
-
-    only_pred = pred_keys - true_keys
-    only_true = true_keys - pred_keys
-
-    def fonts(cells) -> Counter:
-        return Counter(getattr(cell, "font_key", "?") for cell in cells)
-
-    lines = [
-        f"file      : {filename}",
-        f"true cells: {len(true_cells)}",
-        f"pred cells: {len(pred_cells)}",
-        "",
-        f"fonts (true): {dict(fonts(true_cells))}",
-        f"fonts (pred): {dict(fonts(pred_cells))}",
-        "",
-        f"only in pred ({sum(only_pred.values())} cells, by (x0, y0, text)):",
-    ]
-    lines += [f"  {count} x {item!r}" for item, count in only_pred.most_common(200)]
-    lines += ["", f"only in true ({sum(only_true.values())} cells):"]
-    lines += [f"  {count} x {item!r}" for item, count in only_true.most_common(200)]
-
-    first_divergence = next(
-        (i for i, (a, b) in enumerate(zip(true_cells, pred_cells)) if key(a) != key(b)),
-        min(len(true_cells), len(pred_cells)),
-    )
-    lines += ["", f"first index where the sequences differ: {first_divergence}"]
-
-    with open(delta_path, "w", encoding="utf-8") as fw:
-        fw.write("\n".join(lines) + "\n")
-
-    duplicated = sum(count for item, count in only_pred.items() if item in true_keys)
-
-    return (
-        f"{sum(only_pred.values())} cell(s) only in pred "
-        f"({duplicated} of them duplicates of an existing cell), "
-        f"{sum(only_true.values())} only in true, "
-        f"first divergence at index {first_divergence}; see {delta_path}"
-    )
-
-
-def verify_cells(
-    true_cells: List[Union[PdfTextCell, TextCell]],
-    pred_cells: List[Union[PdfTextCell, TextCell]],
-    eps: float,
-    filename: str,
-) -> bool:
-
-    len_true_cells = len(true_cells)
-    len_pred_cells = len(pred_cells)
-    if len_true_cells != len_pred_cells:
-        summary = _describe_cell_count_mismatch(true_cells, pred_cells, filename)
-        raise AssertionError(
-            f"len(true_cells)==len(pred_cells) => {len_true_cells} == "
-            f"{len_pred_cells} for {filename}: {summary}"
-        )
-
-    # print(f"===================== {filename}")
-
-    for i, true_cell in enumerate(true_cells):
-        pred_cell = pred_cells[i]
-
-        assert true_cell.index == pred_cell.index, "true_cell.index == pred_cell.index"
-
-        assert (
-            # true_cell.text == pred_cell.text
-            normalize_text(true_cell.text) == normalize_text(pred_cell.text)
-        ), (
-            f"true_cell.text == pred_cell.text => {true_cell.text} == {pred_cell.text} for {filename}"
-        )
-        assert (
-            # true_cell.orig == pred_cell.orig
-            normalize_text(true_cell.orig) == normalize_text(pred_cell.orig)
-        ), (
-            f"true_cell.orig == pred_cell.orig => {true_cell.orig} == {pred_cell.orig} for {filename}"
-        )
-
-        true_rect = true_cell.rect.to_polygon()
-        pred_rect = pred_cell.rect.to_polygon()
-
-        # print(f"[{i}] true-text: ", true_cell.text, " => ", true_rect)
-        # print(f"[{i}] pred-text: ", pred_cell.text, " => ", pred_rect)
-
-        # if(true_rect[0][1]-pred_rect[0][1])>eps:
-        #     input("continue")
-
-        for point_idx in range(4):
-            assert abs(true_rect[point_idx][0] - pred_rect[point_idx][0]) < eps, (
-                f"abs(true_rect[{point_idx}][0]-pred_rect[{point_idx}][0])<eps -> abs({true_rect[point_idx][0]}-{pred_rect[point_idx][0]})<{eps} for {filename}"
-            )
-
-            assert abs(true_rect[point_idx][1] - pred_rect[point_idx][1]) < eps, (
-                f"abs(true_rect[{point_idx}][1]-pred_rect[{point_idx}][1])<eps -> abs({true_rect[point_idx][1]}-{pred_rect[point_idx][1]})<{eps} for {filename}"
-            )
-
-        if isinstance(true_cell, PdfTextCell) and isinstance(pred_cell, PdfTextCell):
-            assert true_cell.font_key == pred_cell.font_key, (
-                "true_cell.font_key == pred_cell.font_key"
-            )
-            assert true_cell.font_name == pred_cell.font_name, (
-                "true_cell.font_name == pred_cell.font_name"
-            )
-
-            assert true_cell.widget == pred_cell.widget, (
-                "true_cell.widget == pred_cell.widget"
-            )
-
-            assert true_cell.rgba.r == pred_cell.rgba.r, (
-                "true_cell.rgba.r == pred_cell.rgba.r"
-            )
-            assert true_cell.rgba.g == pred_cell.rgba.g, (
-                "true_cell.rgba.g == pred_cell.rgba.g"
-            )
-            assert true_cell.rgba.b == pred_cell.rgba.b, (
-                "true_cell.rgba.b == pred_cell.rgba.b"
-            )
-            assert true_cell.rgba.a == pred_cell.rgba.a, (
-                "true_cell.rgba.a == pred_cell.rgba.a"
-            )
-        else:
-            return False
-
-    return True
-
-
-def verify_shapes(
-    true_shapes: List[PdfShape], pred_shapes: List[PdfShape], eps: float
-) -> bool:
-
-    len_true_shapes = len(true_shapes)
-    len_pred_shapes = len(pred_shapes)
-    assert len_true_shapes == len_pred_shapes, (
-        f"len(true_shapes)==len(pred_shapes) => {len_true_shapes} == {len_pred_shapes}"
-    )
-
-    for i, true_shape in enumerate(true_shapes):
-        pred_shape = pred_shapes[i]
-
-        assert true_shape.index == pred_shape.index, (
-            "true_shape.index == pred_shape.index"
-        )
-
-        assert true_shape.parent_id == pred_shape.parent_id, (
-            "true_shape.parent_id == pred_shape.parent_id"
-        )
-
-        true_points = true_shape.points
-        pred_points = pred_shape.points
-
-        len_true_points = len(true_points)
-        len_pred_points = len(pred_points)
-        assert len_true_points == len_pred_points, (
-            f"len(true_points) == len(pred_points) => {len_true_points} == {len_pred_points}"
-        )
-
-        for point_idx, true_point in enumerate(true_points):
-            assert abs(true_point[0] - pred_points[point_idx][0]) < eps, (
-                "abs(true_point[0]-pred_points[l][0])<eps"
-            )
-            assert abs(true_point[1] - pred_points[point_idx][1]) < eps, (
-                "abs(true_point[1]-pred_points[l][1])<eps"
-            )
-
-        assert true_shape.has_graphics_state == pred_shape.has_graphics_state, (
-            "true_shape.has_graphics_state == pred_shape.has_graphics_state"
-        )
-
-        assert abs(true_shape.line_width - pred_shape.line_width) < eps, (
-            "abs(true_shape.line_width - pred_shape.line_width) < eps"
-        )
-        assert abs(true_shape.miter_limit - pred_shape.miter_limit) < eps, (
-            "abs(true_shape.miter_limit - pred_shape.miter_limit) < eps"
-        )
-        assert true_shape.line_cap == pred_shape.line_cap, (
-            "true_shape.line_cap == pred_shape.line_cap"
-        )
-        assert true_shape.line_join == pred_shape.line_join, (
-            "true_shape.line_join == pred_shape.line_join"
-        )
-        assert abs(true_shape.dash_phase - pred_shape.dash_phase) < eps, (
-            "abs(true_shape.dash_phase - pred_shape.dash_phase) < eps"
-        )
-        len_true_dashes = len(true_shape.dash_array)
-        len_pred_dashes = len(pred_shape.dash_array)
-        assert len_true_dashes == len_pred_dashes, (
-            f"len(true_shape.dash_array) == len(pred_shape.dash_array) => "
-            f"{len_true_dashes} == {len_pred_dashes}"
-        )
-        for j, true_dash in enumerate(true_shape.dash_array):
-            assert abs(true_dash - pred_shape.dash_array[j]) < eps, (
-                "abs(true_dash - pred_shape.dash_array[j]) < eps"
-            )
-        assert abs(true_shape.flatness - pred_shape.flatness) < eps, (
-            "abs(true_shape.flatness - pred_shape.flatness) < eps"
-        )
-
-        assert true_shape.rgb_stroking.r == pred_shape.rgb_stroking.r, (
-            "true_shape.rgb_stroking.r == pred_shape.rgb_stroking.r"
-        )
-        assert true_shape.rgb_stroking.g == pred_shape.rgb_stroking.g, (
-            "true_shape.rgb_stroking.g == pred_shape.rgb_stroking.g"
-        )
-        assert true_shape.rgb_stroking.b == pred_shape.rgb_stroking.b, (
-            "true_shape.rgb_stroking.b == pred_shape.rgb_stroking.b"
-        )
-
-        assert true_shape.rgb_filling.r == pred_shape.rgb_filling.r, (
-            "true_shape.rgb_filling.r == pred_shape.rgb_filling.r"
-        )
-        assert true_shape.rgb_filling.g == pred_shape.rgb_filling.g, (
-            "true_shape.rgb_filling.g == pred_shape.rgb_filling.g"
-        )
-        assert true_shape.rgb_filling.b == pred_shape.rgb_filling.b, (
-            "true_shape.rgb_filling.b == pred_shape.rgb_filling.b"
-        )
-
-    return True
-
-
-def verify_widgets(
-    true_widgets: List[PdfWidget], pred_widgets: List[PdfWidget], eps: float
-) -> bool:
-
-    len_true_widgets = len(true_widgets)
-    len_pred_widgets = len(pred_widgets)
-    assert len_true_widgets == len_pred_widgets, (
-        f"len(true_widgets)==len(pred_widgets) => {len_true_widgets} == {len_pred_widgets}"
-    )
-
-    for i, true_widget in enumerate(true_widgets):
-        pred_widget = pred_widgets[i]
-
-        assert true_widget.index == pred_widget.index, (
-            "true_widget.index == pred_widget.index"
-        )
-
-        true_rect = true_widget.rect.to_polygon()
-        pred_rect = pred_widget.rect.to_polygon()
-
-        for point_idx in range(4):
-            assert abs(true_rect[point_idx][0] - pred_rect[point_idx][0]) < eps, (
-                "abs(true_rect[l][0]-pred_rect[l][0])<eps"
-            )
-            assert abs(true_rect[point_idx][1] - pred_rect[point_idx][1]) < eps, (
-                "abs(true_rect[l][1]-pred_rect[l][1])<eps"
-            )
-
-        assert true_widget.widget_text == pred_widget.widget_text, (
-            "true_widget.widget_text == pred_widget.widget_text"
-        )
-        assert true_widget.widget_description == pred_widget.widget_description, (
-            "true_widget.widget_description == pred_widget.widget_description"
-        )
-        assert true_widget.widget_field_name == pred_widget.widget_field_name, (
-            "true_widget.widget_field_name == pred_widget.widget_field_name"
-        )
-        assert true_widget.widget_field_type == pred_widget.widget_field_type, (
-            "true_widget.widget_field_type == pred_widget.widget_field_type"
-        )
-        assert true_widget.widget_field_flags == pred_widget.widget_field_flags, (
-            "true_widget.widget_field_flags == pred_widget.widget_field_flags"
-        )
-        assert (
-            true_widget.widget_appearance_state == pred_widget.widget_appearance_state
-        ), "true_widget.widget_appearance_state == pred_widget.widget_appearance_state"
-
-    return True
-
-
-def verify_hyperlinks(
-    true_hyperlinks: List[PdfHyperlink],
-    pred_hyperlinks: List[PdfHyperlink],
-    eps: float,
-) -> bool:
-
-    len_true_hyperlinks = len(true_hyperlinks)
-    len_pred_hyperlinks = len(pred_hyperlinks)
-    assert len_true_hyperlinks == len_pred_hyperlinks, (
-        f"len(true_hyperlinks)==len(pred_hyperlinks) => "
-        f"{len_true_hyperlinks} == {len_pred_hyperlinks}"
-    )
-
-    for i, true_hyperlink in enumerate(true_hyperlinks):
-        pred_hyperlink = pred_hyperlinks[i]
-
-        assert true_hyperlink.index == pred_hyperlink.index, (
-            "true_hyperlink.index == pred_hyperlink.index"
-        )
-
-        true_rect = true_hyperlink.rect.to_polygon()
-        pred_rect = pred_hyperlink.rect.to_polygon()
-
-        for point_idx in range(4):
-            assert abs(true_rect[point_idx][0] - pred_rect[point_idx][0]) < eps, (
-                "abs(true_rect[l][0]-pred_rect[l][0])<eps"
-            )
-            assert abs(true_rect[point_idx][1] - pred_rect[point_idx][1]) < eps, (
-                "abs(true_rect[l][1]-pred_rect[l][1])<eps"
-            )
-
-        assert str(true_hyperlink.uri) == str(pred_hyperlink.uri), (
-            "true_hyperlink.uri == pred_hyperlink.uri"
-        )
-
-    return True
-
-
-# Known difference of the system-library build (ledger L38). With
-# DOCLING_PDF_TEST_SYSTEM_QPDF=11 (set by the CentOS Stream 10 job), these
-# documents must show exactly it: qpdf 11.8 keeps the link annotation (object
-# 200001) that qpdf 12, which made the groundtruth, drops as an "impossibly
-# large object id". Any other outcome fails, as xfail(strict=True) would.
-QPDF11_EXTRA_HYPERLINK = {
-    "annots_01.pdf": "https://riverpublishers.com/",
-    "annots_02.pdf": "http://laurainthekitchen.com/",
-}
-
-
-def _expected_qpdf11_hyperlinks(
-    true_page: SegmentedPdfPage, pred_page: SegmentedPdfPage, filename: str
-) -> List[PdfHyperlink] | None:
-    """The hyperlinks to compare against the groundtruth, or None if no exception applies."""
-    document = os.path.basename(filename).split(".page_no_")[0]
-    if os.getenv("DOCLING_PDF_TEST_SYSTEM_QPDF") != "11":
-        return None
-    if document not in QPDF11_EXTRA_HYPERLINK:
-        return None
-    extra = [str(h.uri) for h in pred_page.hyperlinks[len(true_page.hyperlinks) :]]
-    assert extra == [QPDF11_EXTRA_HYPERLINK[document]], (
-        f"{document}: expected the known qpdf 11 difference (one extra hyperlink "
-        f"{QPDF11_EXTRA_HYPERLINK[document]}), got {extra}"
-    )
-    return pred_page.hyperlinks[: len(true_page.hyperlinks)]
-
-
-def verify_SegmentedPdfPage(
-    true_page: SegmentedPdfPage,
-    pred_page: SegmentedPdfPage,
-    filename: str,
-    cell_unit: TextCellUnit | None = None,
-):
-
-    eps = max(true_page.dimension.width / 100.0, true_page.dimension.height / 100.0)
-
-    verify_bitmap_resources(
-        true_page.bitmap_resources, pred_page.bitmap_resources, eps=eps
-    )
-
-    if cell_unit in (None, TextCellUnit.CHAR):
-        verify_cells(
-            true_page.char_cells, pred_page.char_cells, eps=eps, filename=filename
-        )
-    if cell_unit in (None, TextCellUnit.WORD):
-        verify_cells(
-            true_page.word_cells, pred_page.word_cells, eps=eps, filename=filename
-        )
-    if cell_unit in (None, TextCellUnit.LINE):
-        verify_cells(
-            true_page.textline_cells,
-            pred_page.textline_cells,
-            eps=eps,
-            filename=filename,
-        )
-
-    verify_shapes(true_page.shapes, pred_page.shapes, eps=eps)
-    verify_widgets(true_page.widgets, pred_page.widgets, eps=eps)
-    pred_hyperlinks = _expected_qpdf11_hyperlinks(true_page, pred_page, filename)
-    if pred_hyperlinks is None:
-        pred_hyperlinks = pred_page.hyperlinks
-    verify_hyperlinks(true_page.hyperlinks, pred_hyperlinks, eps=eps)
+REGRESSION_FOLDER = os.fspath(DATASET_REGRESSION_DIR / "*.pdf")
+
+# the textline export of each cell kind, as the file names spell it
+TEXTLINE_UNITS = dict(zip(gp.CELL_KINDS, ("char", "word", "line")))
+
+
+def page_failures(true: dict, pred: dict, filename: str) -> list[tuple[str, str]]:
+    """verify_page's failures as (cell unit, message) rows of the results tables: a
+    "tables" failure (bitmaps, shapes, widgets, links) under every unit, as the old
+    comparator reported it (it compared those tables once per unit)."""
+    rows = []
+    for part, msg in gp.verify_page(true, pred, filename):
+        units = TEXTLINE_UNITS.values() if part == "tables" else [TEXTLINE_UNITS[part]]
+        rows += [(unit, msg) for unit in units]
+    return rows
 
 
 def test_reference_documents_from_filenames(update_groundtruth: bool):
@@ -620,48 +63,33 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
 
     assert len(pdf_docs) > 0, "len(pdf_docs)==0 -> nothing to test"
 
-    config = DecodeConfig(
-        keep_glyphs=True, keep_qpdf_warnings=False, do_sanitization=True
-    )
+    # the public parser, decoding as the references were written: keep_glyphs, the crop
+    # box (the default boundary); sanitisation on and qpdf warnings off are its defaults
+    parser = docling_pdf.Parser(threads=4)
 
-    # Each entry: (doc_name, page_no_str, success, error_msg)
+    # Each entry: (doc_name, page_no_str, mode, success, error_msg)
     results: List[tuple] = []
 
     for pdf_doc_path in pdf_docs:
         rname = os.path.basename(pdf_doc_path)
         print(f"parsing {pdf_doc_path}")
 
-        # One parser per document: it decodes only the pages verified below, so
-        # the pages of big pdf's that are not verified are never touched.
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(
-                loglevel="fatal",
-                threads=4,
-                boundary_type=PdfPageBoundaryType.CROP_BOX,  # default: CROP_BOX
-            ),
-            decode_config=config,
-        )
-
-        # don't do all pages of big pdf's
-        requested = PARSER_PAGE_RESTRICTIONS.get(rname)
-        if requested is None:
-            page_numbers = None
-        else:
-            n_pages = get_number_of_pages(pdf_doc_path)
-            page_numbers = sorted(p for p in requested if 1 <= p <= n_pages)
-
         try:
-            key = parser.load(pdf_doc_path, page_numbers=page_numbers)
+            doc = parser.load(docling_pdf.Source.from_file(pdf_doc_path))
         except Exception as exc:
             results.append((rname, "N/A", "parser", False, str(exc)))
             continue
 
-        n_pages = parser.page_count(key)
+        n_pages = parser.page_count(doc)
 
+        # don't do all pages of big pdf's: only the pages verified below are decoded
+        requested = PARSER_PAGE_RESTRICTIONS.get(rname)
         if requested is None:
             page_numbers = list(range(1, n_pages + 1))
+            request = docling_pdf.PageRequest.all(doc, keep_glyphs=True)
         else:
-            assert page_numbers is not None
+            page_numbers = sorted(p for p in requested if 1 <= p <= n_pages)
+            request = docling_pdf.PageRequest.pages(doc, page_numbers, keep_glyphs=True)
             for page_no in sorted(set(requested) - set(page_numbers)):
                 results.append(
                     (
@@ -674,16 +102,11 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
                     )
                 )
 
-        page_results = {
-            result.page_number: result for result in parser.iterate_results()
-        }
+        page_results = {result.page_number: result for result in parser.run([request])}
 
         for page_no in page_numbers:
-            fname = os.path.join(
-                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json"
-            )
-
-            SPECIAL_SEPERATOR = "\t<|special_separator|>\n"
+            stem = os.path.join(GROUNDTRUTH_FOLDER, f"{rname}.page_no_{page_no}")
+            fname = stem + gp.RECORD_SUFFIX
 
             page_failed = False
 
@@ -691,122 +114,62 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
                 if page_no not in page_results:
                     raise AssertionError(f"no result for page {page_no}")
                 # raises with the error message when the page failed to decode
-                pred_page = page_results[page_no].get_page()
-                print(f" -> Page {page_no} has {len(pred_page.textline_cells)} cells.")
+                record = gp.record_from_page(page_results[page_no].page)
+                print(
+                    f" -> Page {page_no} has {len(record['line_cells']['text'])} cells."
+                )
 
-                if update_groundtruth or (not groundtruth_exists(fname)):
-                    save_as_json_rounded(pred_page, fname)
-
-                    for unit in [
-                        TextCellUnit.CHAR,
-                        TextCellUnit.WORD,
-                        TextCellUnit.LINE,
-                    ]:
-                        lines = pred_page.export_to_textlines(
-                            cell_unit=unit,
-                            add_fontkey=True,
-                            add_fontname=False,
-                            add_location=True,
-                            add_text_direction=False,
+                if must_write_reference(
+                    groundtruth_exists(fname), update_groundtruth, fname
+                ):
+                    gp.write_page_record(fname, record)
+                    for kind, unit in TEXTLINE_UNITS.items():
+                        write_groundtruth_text(
+                            f"{stem}.py.json.{unit}.txt",
+                            gp.export_textlines(record[kind]),
                         )
-                        _fname = fname + f".{unit}.txt"
-                        write_groundtruth_text(_fname, SPECIAL_SEPERATOR.join(lines))
                 else:
-                    # print(f"loading from {fname}")
+                    for kind, unit in TEXTLINE_UNITS.items():
+                        _fname = f"{stem}.py.json.{unit}.txt"
+                        delta_fname = gp._delta_path(stem + ".py.json", unit)
 
-                    for unit in [
-                        TextCellUnit.CHAR,
-                        TextCellUnit.WORD,
-                        TextCellUnit.LINE,
-                    ]:
-                        _lines = pred_page.export_to_textlines(
-                            cell_unit=unit,
-                            add_fontkey=True,
-                            add_fontname=False,
-                            add_location=True,
-                            add_text_direction=False,
-                        )
-
-                        _fname = fname + f".{unit}.txt"
-                        delta_fname = _delta_path(fname, str(unit))
-
+                        pred_content = gp.export_textlines(record[kind])
                         content = read_groundtruth_text(_fname)
-                        lines = content.split(SPECIAL_SEPERATOR) if content else []
-
-                        len_true_lines = len(lines)
-                        len_pred_lines = len(_lines)
+                        sep = gp.TEXTLINE_SEPARATOR
+                        len_true_lines = len(content.split(sep) if content else [])
+                        len_pred_lines = len(
+                            pred_content.split(sep) if pred_content else []
+                        )
 
                         try:
                             assert len_true_lines == len_pred_lines, (
                                 f"len(true_lines) == len(pred_lines) => {len_true_lines} == {len_pred_lines} in {unit} from {os.path.basename(_fname)} for {os.path.basename(pdf_doc_path)}"
                             )
-
-                            # this is a bit dangerous due to rounding errors ...
-                            """
-                            for i, line in enumerate(lines):
-                                assert (
-                                    line == _lines[i]
-                                ), f"line == _lines[i] => {line} == {_lines[i]} in line {i} for {_fname}"
-                            """
                         except AssertionError as exc:
-                            write_textline_delta(_lines, delta_fname, SPECIAL_SEPERATOR)
-                            results.append(
-                                (rname, str(page_no), str(unit), False, str(exc))
-                            )
+                            with open(delta_fname, "w", encoding="utf-8") as fw:
+                                fw.write(pred_content)
+                            results.append((rname, str(page_no), unit, False, str(exc)))
                             page_failed = True
                         else:
                             if os.path.exists(delta_fname):
                                 os.remove(delta_fname)
 
-                    true_page = load_segmented_page(fname)
-                    for unit in [
-                        TextCellUnit.CHAR,
-                        TextCellUnit.WORD,
-                        TextCellUnit.LINE,
-                    ]:
-                        try:
-                            verify_SegmentedPdfPage(
-                                true_page, pred_page, filename=fname, cell_unit=unit
-                            )
-                        except Exception as exc:
-                            results.append(
-                                (rname, str(page_no), str(unit), False, str(exc))
-                            )
-                            page_failed = True
-
-                render_page_smoke(pred_page)
+                    true = gp.load_page_record(fname)
+                    for unit, msg in page_failures(true, record, fname):
+                        results.append((rname, str(page_no), unit, False, msg))
+                        page_failed = True
 
                 if not page_failed:
                     results.append((rname, str(page_no), "all", True, ""))
             except Exception as exc:
                 results.append((rname, str(page_no), "page", False, str(exc)))
 
-        # the outline and the metadata are read (and the metadata parsed) as a
-        # smoke test, as before; they have no groundtruth here
-        annotations = parser.get_annotations(key)
-        _toc: PdfTableOfContents | None = (
-            annotations.table_of_contents if annotations is not None else None
-        )
-        """
-        if toc is not None:
-            data = toc.export_to_dict()
-            print("data: \n", json.dumps(data, indent=2))
-        else:
-            print(f"toc: {toc}")
-        """
+        # the outline, the info dictionary and the XMP packet are read as a smoke test;
+        # they have no reference here (L139: replaces docling-core's XMP read)
+        info = parser.document_info(doc)
+        len(info.outline()), len(info.info()), info.xmp_text
 
-        if annotations is not None and isinstance(annotations.meta_xml, str):
-            meta = PdfMetaData(xml=annotations.meta_xml)
-            meta.initialise()
-        """
-        if meta is not None:
-            for key, val in meta.data.items():
-                print(f" => {key}: {val}")
-        else:
-            print(f"meta: {meta}")
-        """
-
-        parser.unload(key)
+        parser.unload(doc)
 
     # --- results table ---
     from tabulate import tabulate

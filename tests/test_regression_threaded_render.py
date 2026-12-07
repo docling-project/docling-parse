@@ -7,12 +7,13 @@ import os
 from io import BytesIO
 from pathlib import Path
 from types import TracebackType
+from typing import Any
 
 import pytest
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
-from docling_core.types.doc.page import SegmentedPdfPage
 from PIL import Image as PILImage
 
+import tests.groundtruth_page as gp
 from docling_pdf.pdf_parser import (
     DecodeConfig,
     DoclingThreadedPdfParser,
@@ -24,7 +25,7 @@ from tests.constants import (
     PARSER_PAGE_RESTRICTIONS,
     SAMPLE_PDF,
 )
-from tests.groundtruth_io import groundtruth_exists, load_segmented_page
+from tests.groundtruth_io import groundtruth_exists, must_write_reference
 from tests.rendering_regression import (
     ImageTolerance,
     compare_bitmap_artifacts,
@@ -36,11 +37,7 @@ from tests.rendering_regression import (
     renderer_groundtruth_exists,
     write_renderer_groundtruth,
 )
-from tests.test_regression_parse import (
-    GROUNDTRUTH_FOLDER,
-    REGRESSION_FOLDER,
-    verify_SegmentedPdfPage,
-)
+from tests.test_regression_parse import GROUNDTRUTH_FOLDER, REGRESSION_FOLDER
 
 RENDERER_IMAGE_TOLERANCE = ImageTolerance(
     pixel_threshold=12,
@@ -610,7 +607,7 @@ def test_render_reference_documents_from_filenames():
         doc_keys[pdf_doc_path] = key
         key_to_path[key] = pdf_doc_path
 
-    results: dict[str, dict[int, SegmentedPdfPage]] = {}
+    results: dict[str, dict[int, Any]] = {}  # legacy pages
     for result in parser.iterate_results():
         assert result.doc_key != "", "doc_key should not be empty"
         if result.success:
@@ -657,7 +654,7 @@ def test_render_reference_documents_from_filenames():
                 continue
 
             fname = os.path.join(
-                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json"
+                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}{gp.RECORD_SUFFIX}"
             )
 
             if not groundtruth_exists(fname):
@@ -668,13 +665,19 @@ def test_render_reference_documents_from_filenames():
                 continue
 
             try:
-                true_page = load_segmented_page(fname)
-                verify_SegmentedPdfPage(true_page, pred_page, filename=fname)
+                failures = gp.verify_page(
+                    gp.load_page_record(fname),
+                    gp.record_from_legacy_page(pred_page),
+                    filename=fname,
+                )
             except Exception as exc:
+                failures = [("all", str(exc))]
+            for part, msg in failures:
+                err = AssertionError(msg)
                 if first_failure is None:
-                    first_failure = (exc, exc.__traceback__)
-                test_results.append((rname, str(page_no), "all", False, str(exc)))
-            else:
+                    first_failure = (err, err.__traceback__)
+                test_results.append((rname, str(page_no), part, False, msg))
+            if not failures:
                 test_results.append((rname, str(page_no), "all", True, ""))
 
     failed = [
@@ -730,8 +733,10 @@ def test_rendered_pages_match_groundtruth(update_groundtruth: bool):
             continue
 
         try:
-            if update_groundtruth or not renderer_groundtruth_exists(
-                rname, result.page_number
+            if must_write_reference(
+                renderer_groundtruth_exists(rname, result.page_number),
+                update_groundtruth,
+                f"render reference of {rname}@{result.page_number}",
             ):
                 write_renderer_groundtruth(rname, result.page_number, result)
             else:

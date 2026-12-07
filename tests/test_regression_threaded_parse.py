@@ -4,11 +4,13 @@
 import glob
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from docling_core.types.doc.base import CoordOrigin
 from docling_core.types.doc.page import PdfPageBoundaryType, SegmentedPdfPage
 
+import tests.groundtruth_page as gp
 from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
@@ -21,12 +23,8 @@ from tests.constants import (
     PARSER_PAGE_RESTRICTIONS,
     SAMPLE_PDF,
 )
-from tests.groundtruth_io import groundtruth_exists, load_segmented_page
-from tests.test_regression_parse import (
-    GROUNDTRUTH_FOLDER,
-    REGRESSION_FOLDER,
-    verify_SegmentedPdfPage,
-)
+from tests.groundtruth_io import groundtruth_exists
+from tests.test_regression_parse import GROUNDTRUTH_FOLDER, REGRESSION_FOLDER
 
 
 def _write_shape_geometry_pdf(path: Path) -> None:
@@ -117,8 +115,7 @@ def test_threaded_reference_documents_from_filenames():
         parser_config=ThreadedPdfParserConfig(
             loglevel="fatal",
             threads=4,
-            max_concurrent_results=32,
-            boundary_type=PdfPageBoundaryType.CROP_BOX,
+            max_concurrent_results=32,  # the default boundary: the crop box
         ),
         decode_config=_make_decode_config(),
     )
@@ -146,7 +143,7 @@ def test_threaded_reference_documents_from_filenames():
         doc_keys[pdf_doc_path] = key
         key_to_path[key] = pdf_doc_path
 
-    results: dict[str, dict[int, SegmentedPdfPage]] = {}
+    results: dict[str, dict[int, Any]] = {}  # legacy pages
     for result in parser.iterate_results():
         assert result.doc_key != "", "doc_key should not be empty"
         if result.success:
@@ -194,7 +191,7 @@ def test_threaded_reference_documents_from_filenames():
                 continue
 
             fname = os.path.join(
-                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json"
+                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}{gp.RECORD_SUFFIX}"
             )
 
             if not groundtruth_exists(fname):
@@ -205,13 +202,19 @@ def test_threaded_reference_documents_from_filenames():
                 continue
 
             try:
-                true_page = load_segmented_page(fname)
-                verify_SegmentedPdfPage(true_page, pred_page, filename=fname)
+                failures = gp.verify_page(
+                    gp.load_page_record(fname),
+                    gp.record_from_legacy_page(pred_page),
+                    filename=fname,
+                )
             except Exception as exc:
+                failures = [("all", str(exc))]
+            for part, msg in failures:
+                err = AssertionError(msg)
                 if first_failure is None:
-                    first_failure = (exc, exc.__traceback__)
-                test_results.append((rname, str(page_no), "all", False, str(exc)))
-            else:
+                    first_failure = (err, err.__traceback__)
+                test_results.append((rname, str(page_no), part, False, msg))
+            if not failures:
                 test_results.append((rname, str(page_no), "all", True, ""))
 
     # --- results table ---

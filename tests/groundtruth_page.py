@@ -29,7 +29,8 @@ File names (5a.2): a record is `<doc>.page_no_<n>.page.json` (`.gz` on disk, as
 `groundtruth_io` writes it) beside the old `.py.json`; the textline exports keep their
 names, `<doc>.page_no_<n>.py.json.{char,word,line}.txt`.
 
-5a.2 runs the converter and the equivalence check; 5a.3 switches the regressions over.
+5a.2 ran the converter and the equivalence check; since 5a.3 the parse regressions compare
+through this module only.
 """
 
 from __future__ import annotations
@@ -563,11 +564,11 @@ def verify_hyperlinks(true: dict, pred: dict, eps: float) -> bool:
 
 
 # Reviewed exceptions. The only one: the known difference of the system-library build
-# (ledger L38), copied unchanged in behaviour from test_regression_parse.py, which keeps
-# its own until 5a.3. With DOCLING_PDF_TEST_SYSTEM_QPDF=11 (set by the CentOS Stream 10
-# job), these documents must show exactly it: qpdf 11.8 keeps the link annotation (object
-# 200001) that qpdf 12, which made the groundtruth, drops as an "impossibly large object
-# id". Any other outcome fails, as xfail(strict=True) would.
+# (ledger L38), moved unchanged in behaviour from test_regression_parse.py (5a.3). With
+# DOCLING_PDF_TEST_SYSTEM_QPDF=11 (set by the CentOS Stream 10 job), these documents must
+# show exactly it: qpdf 11.8 keeps the link annotation (object 200001) that qpdf 12, which
+# made the groundtruth, drops as an "impossibly large object id". Any other outcome fails,
+# as xfail(strict=True) would.
 QPDF11_EXTRA_HYPERLINK = {
     "annots_01.pdf": "https://riverpublishers.com/",
     "annots_02.pdf": "http://laurainthekitchen.com/",

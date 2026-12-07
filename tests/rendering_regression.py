@@ -306,7 +306,8 @@ def write_renderer_groundtruth(doc_name: str, page_no: int, result) -> None:
 def renderer_groundtruth_exists(doc_name: str, page_no: int) -> bool:
     """True when every renderer groundtruth artifact of this page is present.
 
-    A page whose groundtruth is incomplete is regenerated as a whole, so that
+    A page whose groundtruth is incomplete counts as missing (it fails, and
+    --update-groundtruth regenerates it as a whole), so that
     the png, the instructions and the bitmaps always describe the same render.
     The stored metadata names the retained bitmaps, so this answers without
     re-exporting the artifacts.
