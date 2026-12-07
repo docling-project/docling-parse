@@ -7,6 +7,7 @@ import zlib
 import pytest
 
 from tests.pdf_builder import render_page, simple_page_pdf, stream_object
+from tests.rendering_regression import render_export
 
 
 def _gray_image_pdf(samples: bytes, decode: str | None) -> bytes:
@@ -56,7 +57,7 @@ def test_single_component_decode_samples(
     # Exercise the scalar/table boundary and every byte value in larger images.
     samples = bytes(index % 256 for index in range(sample_count))
     result = render_page(_gray_image_pdf(samples, decode))
-    artifacts = result._export_bitmap_artifacts()
+    artifacts = render_export(result.page)[1]
     assert len(artifacts) == 1
     assert bytes(artifacts[0]["raw_data"]) == bytes(
         expected_mapping[value] for value in samples
@@ -99,6 +100,6 @@ def test_inline_rgb_png_predictors_restore_samples(height: int, filter_chain: st
         + b"\nEI Q\n"
     )
     result = render_page(simple_page_pdf(content.decode("latin-1")))
-    artifacts = result._export_bitmap_artifacts()
+    artifacts = render_export(result.page)[1]
     assert len(artifacts) == 1
     assert bytes(artifacts[0]["raw_data"]) == b"".join(rows)

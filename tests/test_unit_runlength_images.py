@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 
 from tests.pdf_builder import render_page, simple_page_pdf, stream_object
+from tests.rendering_regression import render_export
 
 WIDTH = HEIGHT = 16
 
@@ -88,7 +89,7 @@ def test_runlength_image_xobject_is_decoded(filter_chain: str):
         extra_objects=[image],
     )
 
-    artifacts = render_page(pdf)._export_bitmap_artifacts()
+    artifacts = render_export(render_page(pdf).page)[1]
 
     assert len(artifacts) == 1
     assert bytes(artifacts[0]["raw_data"]) == data
@@ -107,9 +108,9 @@ def test_runlength_inline_image_is_decoded(filter_chain: str):
         + b"\nEI Q\n"
     )
 
-    artifacts = render_page(
-        simple_page_pdf(content.decode("latin-1"))
-    )._export_bitmap_artifacts()
+    artifacts = render_export(
+        render_page(simple_page_pdf(content.decode("latin-1"))).page
+    )[1]
 
     assert len(artifacts) == 1
     assert bytes(artifacts[0]["raw_data"]) == data

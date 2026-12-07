@@ -22,7 +22,7 @@ import pytest
 
 import docling_pdf as dp
 from tests.pdf_builder import parse_page, render_page, simple_page_pdf, stream_object
-from tests.rendering_regression import coverage_ratio, region_image
+from tests.rendering_regression import coverage_ratio, region_image, render_export
 
 pytest.importorskip("fontTools", reason="building the test fonts needs fontTools")
 
@@ -253,7 +253,7 @@ def test_visible_glyph_at_space_code_keeps_its_render_height(base_font: str):
         base_font=base_font,
     )
     result = render_page(pdf)
-    instructions = result._export_render_instructions_json()["instructions"]
+    instructions = render_export(result.page)[0]["instructions"]
     text = [item for item in instructions if item["type"] == "text"]
     assert len(text) == 1
     assert text[0]["text"] == "2"

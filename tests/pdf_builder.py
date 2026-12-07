@@ -122,49 +122,67 @@ def exponential_function(c0: str, c1: str, *, domain: str = "[0 1]") -> str:
     return f"<< /FunctionType 2 /Domain {domain} /C0 {c0} /C1 {c1} /N 1 >>"
 
 
-def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
-    """Parse and render one page of an in-memory PDF.
+class RenderedPage:
+    """A renderable native page with its eager render: what the legacy threaded
+    parser's render result gave the tests, under its names. `options` are the
+    `RenderConfig` the eager render was made with (`scale`, ...)."""
 
-    Returns the threaded parser's result object, so a caller can reach both the
-    rendered image and the parsed page. The parser is unloaded before returning;
-    the result keeps what the tests need.
+    def __init__(self, page, **options):
+        self.page = page
+        self.options = options
+
+    def get_image(self, scale: float | None = None, crop=None):
+        """The page as a PIL RGBA image: the eager render, or a render with the
+        same options at `scale`; `crop` is a `docling_pdf.Rect` in the cell frame
+        (bottom-left origin)."""
+        from PIL import Image
+
+        import docling_pdf as dp
+
+        options = dict(self.options, crop=crop)
+        if scale is not None:
+            options["scale"] = scale
+        with self.page.render(dp.RenderConfig(**options)) as image:
+            size, data = (image.width, image.height), image.pixels.tobytes()
+        return Image.frombytes("RGBA", size, data)
+
+
+def render_results(
+    source,
+    *,
+    page_numbers: list[int] | None = None,
+    decode: dict | None = None,
+    **render_options,
+) -> dict:
+    """Decode and render a PDF on the native parser: `RenderedPage`s by page number.
+
+    `decode` holds `PageRequest`'s decode options (the defaults otherwise);
+    `render_options` are the eager `RenderConfig`'s (`scale`, ...). A failed page
+    raises its error.
     """
-    from io import BytesIO
+    import docling_pdf as dp
 
-    from docling_pdf.pdf_parser import (
-        DecodeConfig,
-        DoclingThreadedPdfParser,
-        RenderConfig,
-        ThreadedPdfParserConfig,
+    results = parse_results(
+        source,
+        page_numbers=page_numbers,
+        renderable=True,
+        eager=dp.RenderConfig(**render_options),
+        **(decode or {}),
     )
+    return {n: RenderedPage(r.page, **render_options) for n, r in results.items()}
 
-    render_config = RenderConfig()
-    render_config.scale = scale
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=4,
-            render_config=render_config,
-        ),
-        decode_config=DecodeConfig(
-            do_sanitization=True,
-            keep_glyphs=True,
-            keep_qpdf_warnings=False,
-        ),
-    )
-    key = parser.load(BytesIO(pdf_bytes), page_numbers=[page_no])
-    try:
-        for result in parser.iterate_results():
-            if result.doc_key == key and result.page_number == page_no:
-                assert result.success, result.error_message
-                # touch the image while the page is still loaded
-                result.get_image()
-                return result
-    finally:
-        parser.unload_all()
 
-    raise AssertionError(f"page {page_no} produced no render result")
+def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
+    """Parse and render one page of an in-memory PDF on the native parser.
+
+    Glyphs kept and the page renderable, with an eager render at `scale`, as the
+    legacy threaded parser rendered it. The result keeps what the tests need.
+    """
+    result = render_results(
+        pdf_bytes, page_numbers=[page_no], decode={"keep_glyphs": True}, scale=scale
+    ).get(page_no)
+    assert result is not None, f"page {page_no} produced no render result"
+    return result
 
 
 def parse_annotations(source, *, password: str | None = None):

@@ -42,59 +42,44 @@ NON_ASCII_DIR_NAME = "docling_é_한글_Привет"
 _PARSE_WITH_RELOCATED_PACKAGE = textwrap.dedent(
     """
     import sys
-    from io import BytesIO
     from pathlib import Path
 
     import docling_pdf
-    from docling_pdf.pdf_parser import (
-        DoclingThreadedPdfParser,
-        RenderConfig,
-        ThreadedPdfParserConfig,
-    )
+    import docling_pdf as dp
 
     assert Path(docling_pdf.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
-    source = BytesIO(sys.stdin.buffer.read())
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal", threads=1,
-            render_config=RenderConfig() if sys.argv[2] == "rendered" else None,
-        )
-    )
-    parser.load(source)
-    results = list(parser.iterate_results())
+    rendered = sys.argv[2] == "rendered"
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=1)
+    doc = parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
+    eager = dp.RenderConfig() if rendered else None
+    results = list(parser.run([dp.PageRequest.all(doc, rendered, eager=eager)]))
     assert len(results) == 1
-    assert results[0].success, results[0].error_message
-    page = results[0].get_page()
-    if sys.argv[2] == "rendered":
-        assert results[0].get_image().width > 0
-    text = "".join(cell.text for cell in page.textline_cells)
+    assert results[0], results[0].error
+    page = results[0].page
+    if rendered:
+        assert page.render(dp.RenderConfig()).width > 0
+    text = "".join(cell.text for cell in page.cells(dp.CellKind.line_cells))
     assert "Title Case Workers" in text, repr(text)
     assert "\\u4e2d\\u6587" in text, repr(text)
-    parser.unload_all()
+    parser.close()
     """
 )
 
 _RENDER_ONE_PAGE = textwrap.dedent(
     """
     import sys
-    from io import BytesIO
 
-    from docling_pdf.pdf_parser import (
-        DoclingThreadedPdfParser,
-        RenderConfig,
-        ThreadedPdfParserConfig,
-    )
+    import docling_pdf as dp
 
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal", threads=1, render_config=RenderConfig()
-        )
-    )
-    parser.load(BytesIO(sys.stdin.buffer.read()))
-    for result in parser.iterate_results():
-        assert result.success, result.error_message
-        assert result.get_image().width > 0
-    parser.unload_all()
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=1)
+    doc = parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
+    request = dp.PageRequest.all(doc, True, eager=dp.RenderConfig())
+    for result in parser.run([request]):
+        assert result, result.error
+        assert result.page.render(dp.RenderConfig()).width > 0
+    parser.close()
     """
 )
 

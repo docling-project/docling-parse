@@ -36,6 +36,7 @@ from tests.rendering_regression import (
     ink_bounds,
     quadrant_coverage,
     region_image,
+    render_export,
 )
 
 FONT_SIZE = 100
@@ -289,5 +290,5 @@ def test_image_charproc_is_a_glyph_not_a_page_image():
     assert len(list(page.cells(dp.CellKind.char_cells))) == 1
     assert len(visible_image_boxes(page)) == 0
 
-    artifacts = render_page(pdf)._export_bitmap_artifacts()
+    artifacts = render_export(render_page(pdf).page)[1]
     assert [artifact.get("source") for artifact in artifacts] == ["type3_glyph"]

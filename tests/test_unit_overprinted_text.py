@@ -10,19 +10,10 @@ sequential, threaded and rendering workflows.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
-from docling_core.types.doc.page import SegmentedPdfPage
 
 import docling_pdf as dp
-from docling_pdf.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
-from tests.pdf_builder import legacy_parse_results, parse_results, simple_page_pdf
+from tests.pdf_builder import parse_results, simple_page_pdf
 
 HELVETICA = "/Font << /F1 5 0 R >>"
 FONT_OBJECT = (
@@ -50,15 +41,6 @@ def _page(pdf: bytes, remove_duplicates: bool = True) -> dp.Page:
     )[1].page
 
 
-def _legacy_page(
-    pdf: bytes, decode_config: DecodeConfig | None = None
-) -> SegmentedPdfPage:
-    # legacy path: the threaded workflow test, a 5b.3 item (5b.2 report)
-    return legacy_parse_results(pdf, decode_config=decode_config, page_numbers=[1])[
-        1
-    ].get_page()
-
-
 def _lines(draws: list[tuple[float, float, str]], remove_duplicates: bool) -> list[str]:
     page = _page(_pdf(draws), remove_duplicates)
     return [cell.text for cell in page.cells(dp.CellKind.line_cells)]
@@ -67,11 +49,6 @@ def _lines(draws: list[tuple[float, float, str]], remove_duplicates: bool) -> li
 @pytest.fixture(params=[False, True], ids=["preserve", "deduplicate"])
 def remove_duplicates(request) -> bool:
     return request.param
-
-
-@pytest.fixture(params=[False, True], ids=["preserve", "deduplicate"])
-def decode_config(request) -> DecodeConfig:
-    return DecodeConfig(do_remove_duplicate_cells=request.param)
 
 
 def test_a_line_painted_three_times_in_succession(remove_duplicates):
@@ -389,38 +366,29 @@ def test_explicit_setting_controls_both_scans(remove_duplicates, offset):
 
 
 @pytest.mark.parametrize("render", [False, True], ids=["parser", "renderer"])
-# legacy path (5b.2): see the 5b.2 report
-def test_threaded_workflows_honor_duplicate_setting(decode_config, render):
+def test_threaded_workflows_honor_duplicate_setting(remove_duplicates, render):
     block = [(72, 700, FIRST), (72, 660, SECOND)]
     shifted = [(x + 0.01, y + 0.01, text) for x, y, text in block]
     pdf = _pdf(block + shifted)
-    expected = _legacy_page(pdf, decode_config)
-    assert [c.text for c in expected.textline_cells] == (
-        [FIRST, SECOND]
-        if decode_config.do_remove_duplicate_cells
-        else [FIRST, SECOND] * 2
+    expected = _page(pdf, remove_duplicates)
+    assert [c.text for c in expected.cells(dp.CellKind.line_cells)] == (
+        [FIRST, SECOND] if remove_duplicates else [FIRST, SECOND] * 2
     )
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=2,
-            max_concurrent_results=2,
-            render_config=RenderConfig() if render else None,
-        ),
-        decode_config=decode_config,
+    parser = dp.Parser(threads=2, max_pending_results=2)
+    doc = parser.load(dp.Source.from_bytes(pdf))
+    request = dp.PageRequest.all(
+        doc,
+        render,
+        remove_duplicate_cells=remove_duplicates,
+        eager=dp.RenderConfig() if render else None,
     )
-    key = parser.load(BytesIO(pdf))
-    try:
-        results = list(parser.iterate_results())
-        assert len(results) == 1
-        result = results[0]
-        assert result.success, result.error_message
-        page = result.get_page()
-        for field in ("char_cells", "word_cells", "textline_cells"):
-            assert [c.text for c in getattr(page, field)] == [
-                c.text for c in getattr(expected, field)
-            ]
-        if render:
-            assert result.get_image().size == (612, 792)
-    finally:
-        parser.unload(key)
+    results = list(parser.run([request]))
+    assert len(results) == 1
+    page = results[0].page  # raises the page's error
+    for kind in ("char_cells", "word_cells", "line_cells"):
+        assert [c.text for c in page.cells(getattr(dp.CellKind, kind))] == [
+            c.text for c in expected.cells(getattr(dp.CellKind, kind))
+        ]
+    if render:
+        image = page.render(dp.RenderConfig())
+        assert (image.width, image.height) == (612, 792)

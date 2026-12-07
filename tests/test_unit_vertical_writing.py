@@ -12,17 +12,11 @@ These tests assert on cell geometry rather than pixels: the layout is what the
 writing mode decides, and it is visible without resolving a single glyph.
 """
 
-from io import BytesIO
 from typing import List
 
 import docling_pdf as dp
-from docling_pdf.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
 from tests.pdf_builder import cell_box, parse_results
+from tests.rendering_regression import render_export
 
 PAGE_WIDTH = 200
 PAGE_HEIGHT = 200
@@ -98,24 +92,14 @@ def _char_boxes(content: str, encoding: str, dw2: str = DEFAULT_DW2) -> List[tup
 def _text_render_instructions(
     content: str, encoding: str, dw2: str = DEFAULT_DW2
 ) -> List[dict]:
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=1,
-            render_config=RenderConfig(),
-        ),
-        decode_config=DecodeConfig(),
-    )
-    parser.load(BytesIO(_build_pdf(content, encoding, dw2)))
-
-    try:
-        result = next(parser.iterate_results())
-        assert result.success, result.error_message
-        instructions = result._export_render_instructions_json()["instructions"]
-        return [item for item in instructions if item.get("type") == "text"]
-    finally:
-        parser.unload_all()
+    page = parse_results(
+        _build_pdf(content, encoding, dw2),
+        page_numbers=[1],
+        renderable=True,
+        eager=dp.RenderConfig(),
+    )[1].page
+    instructions = render_export(page)[0]["instructions"]
+    return [item for item in instructions if item.get("type") == "text"]
 
 
 # three CIDs at 20 pt from (100, 150). The size lives in the text matrix and

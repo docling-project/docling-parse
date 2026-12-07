@@ -1,4 +1,5 @@
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -71,6 +72,20 @@ def renderer_bitmaps_path(doc_name: str, page_no: int) -> Path:
     )
 
 
+def render_export(page) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """A renderable native page's render instructions and bitmap artifacts, read
+    through the private export (L158) in the legacy shapes: each artifact row
+    holds its decoded samples and its encoding at the keys the export leaves null."""
+    from docling_pdf import _native
+
+    instructions, bitmaps, buffers = _native._page_render_export(page)  # type: ignore[attr-defined]
+    artifacts = json.loads(bitmaps)
+    assert len(buffers) == 2 * len(artifacts)
+    for i, row in enumerate(artifacts):
+        row["raw_data"], row["encoded_data"] = buffers[2 * i], buffers[2 * i + 1]
+    return json.loads(instructions), artifacts
+
+
 def page_bitmap_artifacts(result) -> tuple[list[dict[str, Any]], int]:
     """Split the exported artifacts into page bitmaps and a Type3 glyph count.
 
@@ -83,7 +98,7 @@ def page_bitmap_artifacts(result) -> tuple[list[dict[str, Any]], int]:
     bitmaps = []
     glyphs = 0
 
-    for artifact in result._export_bitmap_artifacts():
+    for artifact in render_export(result.page)[1]:
         if artifact.get("source") == "type3_glyph":
             glyphs += 1
         else:
@@ -141,7 +156,7 @@ def _load_json(path: Path) -> Any:
 
 
 def normalized_render_instructions(result) -> dict[str, Any]:
-    return _round_floats(result._export_render_instructions_json(), ndigits=3)
+    return _round_floats(render_export(result.page)[0], ndigits=3)
 
 
 # The /Filter entries whose decoder inverse-transforms in floating point, so
@@ -1046,15 +1061,14 @@ def region_image(result, box: tuple[float, float, float, float], *, scale: float
     """Render one page-coordinate box of an already-parsed page.
 
     `box` is (left, top, right, bottom) in PDF points from the top-left of the
-    page, matching how the renderer's crop is specified.
+    page; the native crop takes it in the cell frame, from the bottom-left.
     """
-    from docling_core.types.doc.base import BoundingBox, CoordOrigin
+    import docling_pdf as dp
 
     left, top, right, bottom = box
-    cropbox = BoundingBox(
-        l=left, t=top, r=right, b=bottom, coord_origin=CoordOrigin.TOPLEFT
-    )
-    return flatten_on_white(result.get_image(scale=scale, cropbox=cropbox))
+    height = result.page.geometry.height
+    crop = dp.Rect(left, height - bottom, right, height - top)
+    return flatten_on_white(result.get_image(scale=scale, crop=crop))
 
 
 def average_color(image: Image.Image) -> tuple[float, float, float]:

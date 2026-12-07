@@ -13,6 +13,7 @@ import pytest
 from docling_core.types.doc.base import BoundingBox, CoordOrigin
 from PIL import Image as PILImage
 
+import docling_pdf as dp
 import tests.groundtruth_page as gp
 from docling_pdf.pdf_parser import (
     DecodeConfig,
@@ -26,6 +27,7 @@ from tests.constants import (
     SAMPLE_PDF,
 )
 from tests.groundtruth_io import groundtruth_exists, must_write_reference
+from tests.pdf_builder import RenderedPage, render_results, visible_image_boxes
 from tests.rendering_regression import (
     ImageTolerance,
     compare_bitmap_artifacts,
@@ -509,20 +511,14 @@ def test_matplotlib_table_repro_renders_subpixel_ruling_lines(tmp_path: Path):
     pdf_path = tmp_path / "table_repro.pdf"
     _write_matplotlib_table_repro_pdf(pdf_path, linewidth=0.4)
 
-    render_config = RenderConfig()
-    render_config.scale = 1.0
-    parser = _make_parser(threads=1, max_concurrent=2, render_config=render_config)
-    parser.load(str(pdf_path), page_numbers=[1])
+    result = render_results(
+        str(pdf_path), page_numbers=[1], decode={"keep_glyphs": True}, scale=1.0
+    )[1]
 
-    result = next(parser.iterate_results())
-    assert result.success, result.error_message
-    assert result.has_image
-
-    page = result.get_page()
     subpixel_shapes = [
         shape
-        for shape in page.shapes
-        if 0.0 < shape.line_width < 1.0 and len(shape.points) >= 4
+        for shape in result.page.shapes()
+        if 0.0 < shape.line_width < 1.0 and len(shape.x) >= 4
     ]
     assert len(subpixel_shapes) >= 12
 
@@ -545,22 +541,22 @@ def test_inline_image_mask_renders_dotted_blue_separator():
         / "dln_5db56eedc88aada588e42fcd8795b61cef1b384b57f66e86a11803530534b02c.pdf"
     )
 
-    render_config = RenderConfig()
-    render_config.scale = 2.0
-    parser = _make_parser(threads=1, max_concurrent=2, render_config=render_config)
-    parser.load(str(pdf_path), page_numbers=[1])
+    result = render_results(
+        str(pdf_path), page_numbers=[1], decode={"keep_glyphs": True}, scale=2.0
+    )[1]
 
-    result = next(parser.iterate_results())
-    assert result.success, result.error_message
-
-    page = result.get_page()
+    # the visible images, each by its visible box where it has one
     separator_masks = [
-        bitmap
-        for bitmap in page.bitmap_resources
-        if abs(bitmap.rect.r_y0 - 610.5) < 0.01 and abs(bitmap.rect.r_y2 - 611.5) < 0.01
+        image
+        for image, box in zip(
+            [i for i in result.page.images() if i.is_visible],
+            visible_image_boxes(result.page),
+            strict=True,
+        )
+        if abs(box.b - 610.5) < 0.01 and abs(box.t - 611.5) < 0.01
     ]
     assert len(separator_masks) == 2
-    assert sorted(mask.image.size.width for mask in separator_masks) == [509, 1992]
+    assert sorted(mask.image_width for mask in separator_masks) == [509, 1992]
 
     image = result.get_image().convert("RGB")
     blue_pixels = 0
@@ -580,79 +576,57 @@ def test_inline_image_mask_renders_dotted_blue_separator():
 
 
 def test_render_reference_documents_from_filenames():
-    """Render all regression PDFs and verify parse output against groundtruth."""
+    """Render all regression PDFs and verify parse output against groundtruth:
+    the native comparator on renderable requests."""
     pdf_docs = sorted(glob.glob(REGRESSION_FOLDER))
     assert len(pdf_docs) > 0, "len(pdf_docs)==0 -> nothing to test"
 
-    parser = _make_parser(threads=4, max_concurrent=32)
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=4, max_pending_results=32)
 
     test_results: list[tuple[str, str, str, bool, str]] = []
     first_failure: tuple[BaseException, TracebackType | None] | None = None
-    doc_keys: dict[str, str] = {}
-    key_to_path: dict[str, str] = {}
 
     for pdf_doc_path in pdf_docs:
         rname = os.path.basename(pdf_doc_path)
         try:
-            # page_numbers=None renders the whole document; restricted documents
-            # never render the pages that are not verified
-            key = parser.load(
-                pdf_doc_path, page_numbers=PARSER_PAGE_RESTRICTIONS.get(rname)
-            )
+            doc = parser.load(dp.Source.from_file(pdf_doc_path))
         except Exception as exc:
             if first_failure is None:
                 first_failure = (exc, exc.__traceback__)
             test_results.append((rname, "N/A", "parser", False, str(exc)))
             continue
-        doc_keys[pdf_doc_path] = key
-        key_to_path[key] = pdf_doc_path
 
-    results: dict[str, dict[int, Any]] = {}  # legacy pages
-    for result in parser.iterate_results():
-        assert result.doc_key != "", "doc_key should not be empty"
-        if result.success:
-            results.setdefault(result.doc_key, {})[result.page_number] = (
-                result.get_page()
-            )
-            assert result.get_image().mode == "RGBA"
-        else:
-            pdf_doc_path = key_to_path.get(result.doc_key, result.doc_key)
-            err = AssertionError(result.error_message)
-            if first_failure is None:
-                first_failure = (err, err.__traceback__)
-            test_results.append(
-                (
-                    os.path.basename(pdf_doc_path),
-                    str(result.page_number),
-                    "render",
-                    False,
-                    result.error_message,
+        # restricted documents never render the pages that are not verified
+        selection = PARSER_PAGE_RESTRICTIONS.get(rname)
+        options: dict[str, Any] = {"keep_glyphs": True, "eager": dp.RenderConfig()}
+        request = (
+            dp.PageRequest.all(doc, True, **options)
+            if selection is None
+            else dp.PageRequest.pages(doc, selection, True, **options)
+        )
+        pages: dict[int, Any] = {}
+        for result in parser.run([request]):
+            if result:
+                pages[result.page_number] = result.page
+                assert RenderedPage(result.page).get_image().mode == "RGBA"
+            else:
+                err = AssertionError(str(result.error))
+                if first_failure is None:
+                    first_failure = (err, err.__traceback__)
+                test_results.append(
+                    (rname, str(result.page_number), "render", False, str(result.error))
                 )
-            )
+        parser.unload(doc)
 
-    for pdf_doc_path in pdf_docs:
-        if pdf_doc_path not in doc_keys:
-            continue
-
-        key = doc_keys[pdf_doc_path]
-        if key not in results:
+        if not pages:
             err = AssertionError(f"No results found for {pdf_doc_path}")
             if first_failure is None:
                 first_failure = (err, err.__traceback__)
-            test_results.append(
-                (os.path.basename(pdf_doc_path), "N/A", "render", False, str(err))
-            )
+            test_results.append((rname, "N/A", "render", False, str(err)))
             continue
 
-        rname = os.path.basename(pdf_doc_path)
-
-        for page_no, pred_page in sorted(results[key].items()):
-            if (
-                rname in PARSER_PAGE_RESTRICTIONS
-                and page_no not in PARSER_PAGE_RESTRICTIONS[rname]
-            ):
-                continue
-
+        for page_no, pred_page in sorted(pages.items()):
             fname = os.path.join(
                 GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}{gp.RECORD_SUFFIX}"
             )
@@ -667,7 +641,7 @@ def test_render_reference_documents_from_filenames():
             try:
                 failures = gp.verify_page(
                     gp.load_page_record(fname),
-                    gp.record_from_legacy_page(pred_page),
+                    gp.record_from_page(pred_page),
                     filename=fname,
                 )
             except Exception as exc:
@@ -679,7 +653,9 @@ def test_render_reference_documents_from_filenames():
                 test_results.append((rname, str(page_no), part, False, msg))
             if not failures:
                 test_results.append((rname, str(page_no), "all", True, ""))
+        del pages
 
+    parser.close()
     failed = [
         (doc, page, mode, err) for doc, page, mode, ok, err in test_results if not ok
     ]
@@ -701,70 +677,75 @@ def test_rendered_pages_match_groundtruth(update_groundtruth: bool):
     pdf_docs = sorted(glob.glob(REGRESSION_FOLDER))
     assert len(pdf_docs) > 0, "len(pdf_docs)==0 -> nothing to test"
 
-    parser = _make_parser(
-        threads=4,
-        max_concurrent=32,
-        render_config=_make_groundtruth_render_config(),
-    )
-
-    key_to_path: dict[str, str] = {}
-    for pdf_doc_path in pdf_docs:
-        rname = os.path.basename(pdf_doc_path)
-        key = parser.load(
-            pdf_doc_path,
-            page_numbers=PARSER_PAGE_RESTRICTIONS.get(rname),
-        )
-        key_to_path[key] = pdf_doc_path
+    # the route the references were written on: glyphs kept, an eager render at
+    # scale 2 (which also sets the image decode resolution)
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=4, max_pending_results=32)
+    options: dict[str, Any] = {
+        "keep_glyphs": True,
+        "eager": dp.RenderConfig(scale=2.0),
+    }
 
     checked_pages = 0
     first_failure: tuple[BaseException, TracebackType | None] | None = None
     failures: list[str] = []
     image_comparisons = []
 
-    for result in parser.iterate_results():
-        pdf_doc_path = key_to_path[result.doc_key]
+    for pdf_doc_path in pdf_docs:
         rname = os.path.basename(pdf_doc_path)
+        doc = parser.load(dp.Source.from_file(pdf_doc_path))
+        selection = PARSER_PAGE_RESTRICTIONS.get(rname)
+        request = (
+            dp.PageRequest.all(doc, True, **options)
+            if selection is None
+            else dp.PageRequest.pages(doc, selection, True, **options)
+        )
 
-        if not result.success:
-            err = AssertionError(result.error_message)
-            if first_failure is None:
-                first_failure = (err, err.__traceback__)
-            failures.append(f"{rname}@{result.page_number}[render]")
-            continue
+        for page_result in parser.run([request]):
+            page_no = page_result.page_number
+            if not page_result:
+                err = AssertionError(str(page_result.error))
+                if first_failure is None:
+                    first_failure = (err, err.__traceback__)
+                failures.append(f"{rname}@{page_no}[render]")
+                continue
 
-        try:
-            if must_write_reference(
-                renderer_groundtruth_exists(rname, result.page_number),
-                update_groundtruth,
-                f"render reference of {rname}@{result.page_number}",
-            ):
-                write_renderer_groundtruth(rname, result.page_number, result)
-            else:
-                compare_render_instructions(rname, result.page_number, result)
-                compare_bitmap_artifacts(rname, result.page_number, result)
-                tolerance = _image_tolerance_for(rname)
-                comparison = measure_image_comparison(
-                    rname,
-                    result.page_number,
-                    result.get_image(),
-                    tolerance=tolerance,
-                )
-                image_comparisons.append(comparison)
-                if image_comparison_failed(comparison, tolerance=tolerance):
-                    compare_images(
+            result = RenderedPage(page_result.page, scale=2.0)
+            try:
+                if must_write_reference(
+                    renderer_groundtruth_exists(rname, page_no),
+                    update_groundtruth,
+                    f"render reference of {rname}@{page_no}",
+                ):
+                    write_renderer_groundtruth(rname, page_no, result)
+                else:
+                    compare_render_instructions(rname, page_no, result)
+                    compare_bitmap_artifacts(rname, page_no, result)
+                    tolerance = _image_tolerance_for(rname)
+                    comparison = measure_image_comparison(
                         rname,
-                        result.page_number,
+                        page_no,
                         result.get_image(),
                         tolerance=tolerance,
                     )
-        except Exception as exc:
-            if first_failure is None:
-                first_failure = (exc, exc.__traceback__)
-            failures.append(f"{rname}@{result.page_number}[groundtruth]")
-        else:
-            checked_pages += 1
+                    image_comparisons.append(comparison)
+                    if image_comparison_failed(comparison, tolerance=tolerance):
+                        compare_images(
+                            rname,
+                            page_no,
+                            result.get_image(),
+                            tolerance=tolerance,
+                        )
+            except Exception as exc:
+                if first_failure is None:
+                    first_failure = (exc, exc.__traceback__)
+                failures.append(f"{rname}@{page_no}[groundtruth]")
+            else:
+                checked_pages += 1
+            del result, page_result
+        parser.unload(doc)
 
-    parser.unload_all()
+    parser.close()
 
     if image_comparisons:
         print(format_image_comparison_table(image_comparisons))
