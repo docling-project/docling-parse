@@ -71,6 +71,8 @@ dev = [
     "tabulate>=0.9.0,<1.0.0",    
     # tests/groundtruth_page.py compares link uris through pydantic's URL type (L141)
     "pydantic>=2.0.0",
+    # tests/test_unit_pdf_editor.py checks docs/api/schemas against the converter (came with docling-core before)
+    "jsonschema>=4.0.0",
 ]
 perf = [
     "matplotlib>=3.10.8",
