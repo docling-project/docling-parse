@@ -5,6 +5,13 @@ the C++ API on the same workload, so that the gap between them is the binding.
 It was committed (step 3a.1, ledger L44) before the baseline run it governs.
 A run that departs from any item below is not a gate measurement.
 
+**Historical (step 5b).** The Python driver below ran on the pybind11
+`DoclingThreadedPdfParser`, which 5b removes, and built docling-core pages.
+The ported replay runs on the native `Parser` without docling-core and with the
+engine-default memory release (none), so it departs from the Python driver,
+loading and memory-release items below. Results measured under this spec are
+historical.
+
 ## Drivers
 
 | Side | Driver | Engine |
