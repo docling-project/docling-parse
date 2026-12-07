@@ -58,3 +58,28 @@ Fix: a short correction note in the Part B report's §7; the original text stays
 | 2 | Part B report's skip and collection attribution | LEGITIMATE-MINOR | introduced (`e4e01fb`) | correction note |
 
 Nothing goes to the backlog.
+
+## Fix-up applied
+
+Commits (as the user, signed off): `0737a31` analysis fix, its test and the Part B report
+correction note; `f3cc9ed` L182 P1 and P4.
+
+- **Finding 1 (analysis).** `analyze_pages_threaded` catches `dp.Error` only around the load, and treats pages
+  outside `page_count` as the legacy load did (empty rows). Request and run errors propagate. New test
+  `test_unit_performance_runtime.py::test_analysis_replay_raises_refused_options_and_keeps_load_failures` (fails
+  before the fix, passes after). Sample run, all cell switches off: exit 1 with the native
+  `InvalidArgumentError` (`/tmp/step5b-fixup/analysis-after.log`); with defaults, exit 0 with `render_page`
+  timings.
+- **Finding 2.** Correction note added to `step5b-partB-implementation-report.md` §7; the original text stays.
+- **L182 P1.** `local_build.py` passes only `Python_EXECUTABLE`; `refresh_performance_benchmarks.sh` checks only
+  `Python_EXECUTABLE` (rest of the check unchanged); the test's cache model uses that name.
+- **L182 P4.** Comments only: `app/run_scaling.cpp` (release setting vs the replay, B57), the replay's two
+  `enforce_same_font` comments, `src/capi/docling_pdf.cpp` (pybind reference dropped). Left: the replay's
+  `--help` epilog still says `enforce_same_font=True` (user-visible text, not a comment).
+
+**Tests.** `tests/test_unit_performance_{report,runtime,docs,memory}.py`: 182 passed, 2 failed. The 2 are the known
+launcher-cache pair (`[compatible-…]`, `[after-sync-…]`), which fail the same way at `dcbbb51` (checked on an
+archive of HEAD); they now name `Python_EXECUTABLE`. Benchmark sample with all cell switches off: exit 1, native
+message, unchanged. Compile check: fresh configure in `/tmp/step5b-fixup/build`, `run_scaling.exe` and
+`docling_pdf` built, no warnings in the changed files. `pre-commit run --all-files`: all hooks pass (one ruff
+reformat of the new test on the first run, before any commit; rerun clean). No full suite (L40).
