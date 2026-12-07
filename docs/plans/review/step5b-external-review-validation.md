@@ -75,7 +75,8 @@ correction note; `f3cc9ed` L182 P1 and P4.
   `Python_EXECUTABLE` (rest of the check unchanged); the test's cache model uses that name.
 - **L182 P4.** Comments only: `app/run_scaling.cpp` (release setting vs the replay, B57), the replay's two
   `enforce_same_font` comments, `src/capi/docling_pdf.cpp` (pybind reference dropped). Left: the replay's
-  `--help` epilog still says `enforce_same_font=True` (user-visible text, not a comment).
+  `--help` epilog (fixed in the follow-up below).
+- **Host follow-up (L42 (a)).** The replay's `--help` epilog no longer says `enforce_same_font=True` (text only).
 
 **Tests.** `tests/test_unit_performance_{report,runtime,docs,memory}.py`: 182 passed, 2 failed. The 2 are the known
 launcher-cache pair (`[compatible-…]`, `[after-sync-…]`), which fail the same way at `dcbbb51` (checked on an
