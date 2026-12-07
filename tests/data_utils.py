@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -66,5 +67,15 @@ def ensure_docling_pdf_dataset() -> Path:
             f"{DOCLING_PDF_DATASET_DIR} is missing or incomplete (no manifest.json). "
             "Build it from the downloaded tests/data with: uv run --no-sync python "
             "scripts/tools/build_docling_pdf_dataset.py"
+        )
+    manifest = json.loads((DOCLING_PDF_DATASET_DIR / "manifest.json").read_text())
+    errors = {
+        k: len(manifest[k]) for k in ("refused", "not_at_revision") if manifest[k]
+    }
+    if errors:
+        raise pytest.UsageError(
+            f"{DOCLING_PDF_DATASET_DIR} was built with errors {errors} (listed in its "
+            "manifest.json); delete the folder and rebuild it from a complete, pinned "
+            "tests/data"
         )
     return DOCLING_PDF_DATASET_DIR

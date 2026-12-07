@@ -199,7 +199,8 @@ def main() -> int:
         f"refused {len(refused)}, not at the revision {len(not_at_revision)}, "
         f"outside the selection {len(outside)}, other files {len(others)}"
     )
-    return 0
+    # the manifest stays as the diagnostic; tests refuse it (ensure_docling_pdf_dataset)
+    return 1 if refused or not_at_revision else 0
 
 
 if __name__ == "__main__":
