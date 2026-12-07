@@ -292,12 +292,6 @@ namespace
     config.max_num_bitmaps = -1;
     config.create_word_cells = false;
     config.create_line_cells = false;
-    config.enforce_same_font = true;
-    config.horizontal_cell_tolerance = 1.0;
-    config.word_space_width_factor_for_merge = 0.33;
-    config.line_space_width_factor_for_merge = 1.0;
-    config.line_space_width_factor_for_merge_with_space = 0.33;
-    config.do_thread_safe = true;
     // As the Python replay (Docling's setting), so both drivers release alike.
     config.release_native_memory_every_n_pages = 128;
     config.keep_glyphs = false;
@@ -974,11 +968,6 @@ namespace
       ("max-num-bitmaps", "Cap on number of bitmaps per page", cxxopts::value<int>())
       ("create-word-cells", "Build word-level cells", cxxopts::value<std::string>())
       ("create-line-cells", "Build line-level cells", cxxopts::value<std::string>())
-      ("enforce-same-font", "Require same font within a word/line cell", cxxopts::value<std::string>())
-      ("horizontal-cell-tolerance", "Horizontal merge tolerance", cxxopts::value<double>())
-      ("word-space-factor", "Space-width factor for word merging", cxxopts::value<double>())
-      ("line-space-factor", "Space-width factor for line merging", cxxopts::value<double>())
-      ("line-space-factor-with-space", "Space-width factor for line merging with space", cxxopts::value<double>())
       ("keep-glyphs", "Keep unmapped GLYPH<...> tokens", cxxopts::value<std::string>())
       ("keep-qpdf-warnings", "Emit QPDF warnings", cxxopts::value<std::string>())
       ("h,help", "Print usage");
@@ -1056,15 +1045,9 @@ namespace
     if(result.count("max-num-bitmaps")) { decode_config.max_num_bitmaps = result["max-num-bitmaps"].as<int>(); }
     if(result.count("create-word-cells")) { decode_config.create_word_cells = parse_bool(result["create-word-cells"].as<std::string>()); }
     if(result.count("create-line-cells")) { decode_config.create_line_cells = parse_bool(result["create-line-cells"].as<std::string>()); }
-    if(result.count("enforce-same-font")) { decode_config.enforce_same_font = parse_bool(result["enforce-same-font"].as<std::string>()); }
-    if(result.count("horizontal-cell-tolerance")) { decode_config.horizontal_cell_tolerance = result["horizontal-cell-tolerance"].as<double>(); }
-    if(result.count("word-space-factor")) { decode_config.word_space_width_factor_for_merge = result["word-space-factor"].as<double>(); }
-    if(result.count("line-space-factor")) { decode_config.line_space_width_factor_for_merge = result["line-space-factor"].as<double>(); }
-    if(result.count("line-space-factor-with-space")) { decode_config.line_space_width_factor_for_merge_with_space = result["line-space-factor-with-space"].as<double>(); }
     if(result.count("keep-glyphs")) { decode_config.keep_glyphs = parse_bool(result["keep-glyphs"].as<std::string>()); }
     if(result.count("keep-qpdf-warnings")) { decode_config.keep_qpdf_warnings = parse_bool(result["keep-qpdf-warnings"].as<std::string>()); }
 
-    decode_config.do_thread_safe = true;
     return cli;
   }
 }

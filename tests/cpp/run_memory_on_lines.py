@@ -728,7 +728,7 @@ def main() -> None:
         "pattern_repeats": args.pattern_repeats,
         "baseline": str(args.baseline.resolve()) if args.baseline else None,
         "slowdown_review_limit_pct": args.slowdown_limit_pct,
-        "probe": {"do_thread_safe": True, "render_scale": 1.0, "pause_seconds": 0},
+        "probe": {"render_scale": 1.0, "pause_seconds": 0},
         "raw_token_scope": "one page, Form leaf, appearance, CharProc, mask or pattern source; not execution",
         "note": "No compilation or PDF Python bindings; each child is a fresh process.",
     }

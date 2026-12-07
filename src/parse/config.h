@@ -8,10 +8,6 @@ namespace pdflib
 
   struct decode_config
   {
-    static constexpr double DEFAULT_HORIZONTAL_CELL_TOLERANCE = 1.0;
-    static constexpr double DEFAULT_WORD_SPACE_WIDTH_FACTOR_FOR_MERGE = 0.33;
-    static constexpr double DEFAULT_LINE_SPACE_WIDTH_FACTOR_FOR_MERGE = 1.0;
-    static constexpr double DEFAULT_LINE_SPACE_WIDTH_FACTOR_FOR_MERGE_WITH_SPACE = 0.33;
     static constexpr double DEFAULT_MIN_VISIBLE_CLIP_EXTENT = 1e-3;
 
     std::string page_boundary = "crop_box";
@@ -36,16 +32,6 @@ namespace pdflib
 
     bool create_word_cells = true;
     bool create_line_cells = true;
-
-    // Deprecated compatibility fields. The adaptive cell contractor no longer
-    // uses these values; they remain serialized/bound so existing callers and
-    // saved configurations continue to load.
-    bool enforce_same_font = true;
-    double horizontal_cell_tolerance = DEFAULT_HORIZONTAL_CELL_TOLERANCE;
-    double word_space_width_factor_for_merge = DEFAULT_WORD_SPACE_WIDTH_FACTOR_FOR_MERGE;
-    double line_space_width_factor_for_merge = DEFAULT_LINE_SPACE_WIDTH_FACTOR_FOR_MERGE;
-    double line_space_width_factor_for_merge_with_space =
-      DEFAULT_LINE_SPACE_WIDTH_FACTOR_FOR_MERGE_WITH_SPACE;
 
     bool populate_json_objects = false;
 
@@ -89,7 +75,6 @@ namespace pdflib
     double bitmap_target_pixels_per_unit = 0.0;
 
     // threading
-    bool do_thread_safe = true; // slight compute/memory overhead in single threaded case
     int release_native_memory_every_n_pages = 0; // 0 disables allocator trimming
 
     // honor /ActualText marked-content replacement text (PDF 32000-1, 14.9.4):
@@ -134,14 +119,6 @@ namespace pdflib
 
     j["create_word_cells"] = create_word_cells;
     j["create_line_cells"] = create_line_cells;
-    j["enforce_same_font"] = enforce_same_font;
-
-    j["horizontal_cell_tolerance"] = horizontal_cell_tolerance;
-
-    j["word_space_width_factor_for_merge"] = word_space_width_factor_for_merge;
-
-    j["line_space_width_factor_for_merge"] = line_space_width_factor_for_merge;
-    j["line_space_width_factor_for_merge_with_space"] = line_space_width_factor_for_merge_with_space;
 
     j["populate_json_objects"] = populate_json_objects;
     j["extract_font_programs"] = extract_font_programs;
@@ -176,14 +153,6 @@ namespace pdflib
 
     if(j.count("create_word_cells")) { create_word_cells = j["create_word_cells"]; }
     if(j.count("create_line_cells")) { create_line_cells = j["create_line_cells"]; }
-    if(j.count("enforce_same_font")) { enforce_same_font = j["enforce_same_font"]; }
-
-    if(j.count("horizontal_cell_tolerance")) { horizontal_cell_tolerance = j["horizontal_cell_tolerance"]; }
-
-    if(j.count("word_space_width_factor_for_merge")) { word_space_width_factor_for_merge = j["word_space_width_factor_for_merge"]; }
-
-    if(j.count("line_space_width_factor_for_merge")) { line_space_width_factor_for_merge = j["line_space_width_factor_for_merge"]; }
-    if(j.count("line_space_width_factor_for_merge_with_space")) { line_space_width_factor_for_merge_with_space = j["line_space_width_factor_for_merge_with_space"]; }
 
     if(j.count("populate_json_objects")) { populate_json_objects = j["populate_json_objects"]; }
     if(j.count("extract_font_programs")) { extract_font_programs = j["extract_font_programs"]; }
@@ -246,14 +215,8 @@ namespace pdflib
        << std::setw(48) << "min_visible_clip_extent" << min_visible_clip_extent << "\n"
        << std::setw(48) << "create_word_cells" << (create_word_cells ? "true" : "false") << "\n"
        << std::setw(48) << "create_line_cells" << (create_line_cells ? "true" : "false") << "\n"
-       << std::setw(48) << "enforce_same_font" << (enforce_same_font ? "true" : "false") << "\n"
-       << std::setw(48) << "horizontal_cell_tolerance" << horizontal_cell_tolerance << "\n"
-       << std::setw(48) << "word_space_width_factor_for_merge" << word_space_width_factor_for_merge << "\n"
-       << std::setw(48) << "line_space_width_factor_for_merge" << line_space_width_factor_for_merge << "\n"
-       << std::setw(48) << "line_space_width_factor_for_merge_with_space" << line_space_width_factor_for_merge_with_space << "\n"
        << std::setw(48) << "populate_json_objects" << (populate_json_objects ? "true" : "false") << "\n"
        << std::setw(48) << "extract_font_programs" << (extract_font_programs ? "true" : "false") << "\n"
-       << std::setw(48) << "do_thread_safe" << (do_thread_safe ? "true" : "false") << "\n"
        << std::setw(48) << "release_native_memory_every_n_pages" << release_native_memory_every_n_pages << "\n"
        << std::setw(48) << "apply_actual_text" << (apply_actual_text ? "true" : "false") << "\n"
        << std::setw(48) << "do_char_normalization" << (do_char_normalization ? "true" : "false") << "\n"

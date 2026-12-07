@@ -274,9 +274,6 @@ namespace docling
         set_loglevel_with_label(*loglevel);
       }
 
-    // Force thread-safe mode since we're doing parallel decoding
-    this->config.do_thread_safe = true;
-
     std::string pdf_resources_dir = utils::filesystem::to_utf8(resource_utils::get_resources_dir(true));
     LOG_S(WARNING) << "pdf_resources_dir: " << pdf_resources_dir;
 
