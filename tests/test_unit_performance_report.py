@@ -2,6 +2,7 @@
 
 import ast
 import csv
+import enum
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -1335,58 +1336,42 @@ def test_replay_config_suppression_preserves_parser_initialization(suppress, cap
         Path(__file__).parents[1]
         / "scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py"
     )
-    function = next(
+    functions = [
         node
         for node in ast.parse(path.read_text()).body
-        if isinstance(node, ast.FunctionDef) and node.name == "print_settings"
-    )
-    level = SimpleNamespace(name="COMPUTE")
-    content = SimpleNamespace(
-        **dict.fromkeys(
-            (
-                "char_cells_content_level",
-                "word_cells_content_level",
-                "line_cells_content_level",
-                "shapes_content_level",
-                "bitmaps_content_level",
-            ),
-            level,
-        ),
-        include_bitmap_bytes=False,
-    )
-    config = SimpleNamespace(
-        page_content_config=content,
-        max_concurrent_results=32,
-        boundary_type=SimpleNamespace(value="crop_box"),
-        render_config=SimpleNamespace(to_string=lambda: "render settings"),
-    )
+        if isinstance(node, ast.FunctionDef)
+        and node.name in ("print_settings", "serialize")
+    ]
+    parser_options = {"threads": 1, "max_pending_results": 32}
+    request = {
+        "page_boundary": SimpleNamespace(name="crop"),
+        "keep_char_cells": "request settings",
+    }
+    render = SimpleNamespace(scale="render settings")
     initialized = []
 
     def parser(**kwargs):
         initialized.append(kwargs)
-        return SimpleNamespace(
-            _parser=SimpleNamespace(
-                decode_config=SimpleNamespace(to_string=lambda: "decode settings")
-            )
-        )
+        return SimpleNamespace(close=lambda: None)
 
     namespace = {
-        "configurations": lambda _count: (config, "decode"),
-        "DoclingThreadedPdfParser": parser,
+        "configurations": lambda _count: (parser_options, request, render),
+        "dp": SimpleNamespace(Parser=parser),
+        "enum": enum,
         "sys": sys,
     }
     exec(
-        compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"),
+        compile(ast.Module(body=functions, type_ignores=[]), str(path), "exec"),
         namespace,
     )
     namespace["print_settings"]("threaded", [1], "1", suppress=suppress)
-    assert initialized == [{"parser_config": config, "decode_config": "decode"}]
+    assert initialized == [parser_options]
     output = capsys.readouterr().out
     if suppress:
         assert output == ""
     else:
         assert "Benchmark config:" in output
-        assert "decode settings" in output and "render settings" in output
+        assert "request settings" in output and "render settings" in output
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The Bash launcher targets macOS and Linux")
