@@ -15,6 +15,7 @@ from docling_core.types.doc.page import (
 
 import docling_pdf
 import tests.groundtruth_page as gp
+import tests.pdf_builder as builder
 from docling_pdf.pdf_parser import (
     ContentConfig,
     ContentLevel,
@@ -37,7 +38,10 @@ from tests.outline_fixtures import (
     build_malformed_outline,
     build_rotated_pages,
 )
-from tests.pdf_builder import legacy_parse_results as parse_results, parse_annotations
+from tests.pdf_builder import (  # legacy path until 5b.4 (G2)
+    legacy_parse_results as parse_results,
+    parse_annotations,
+)
 
 GROUNDTRUTH_FOLDER = os.fspath(PARSER_GROUNDTRUTH_DIR)
 REGRESSION_FOLDER = os.fspath(DATASET_REGRESSION_DIR / "*.pdf")
@@ -202,13 +206,13 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
 
 
 def test_fillable_form_widget_field_identity():
-    page = parse_results("tests/data/regression/fillable_form.pdf", page_numbers=[1])[
-        1
-    ].get_page()
-    widgets = {widget.widget_field_name: widget for widget in page.widgets}
+    page = builder.parse_results(
+        "tests/data/regression/fillable_form.pdf", page_numbers=[1]
+    )[1].page
+    widgets = {widget.field_name: widget for widget in page.widgets()}
 
-    assert widgets["Invoice date.0"].widget_field_flags == 8388608
-    assert widgets["Ult Consignee Type"].widget_field_flags == 131072
+    assert widgets["Invoice date.0"].field_flags == 8388608
+    assert widgets["Ult Consignee Type"].field_flags == 131072
 
 
 def test_load_two_distinct_docs():
@@ -395,6 +399,29 @@ def _by_title(toc: PdfTableOfContents) -> Dict[str, PdfTableOfContents]:
     return {entry.text: entry for _, entry in toc.iterate()}
 
 
+def _native_outline(source: Union[str, bytes]) -> List[docling_pdf.OutlineItem]:
+    """The document's (non-empty) outline, depth first, from `document_info()`.
+
+    An item's destination is its page (`has_page`, `page`), `kind`, point
+    (`has_point`, `x`, `y`) and page size; docling-core's tree held it as
+    `destination`, None where the page did not resolve.
+    """
+    parser = docling_pdf.Parser(threads=1)
+    doc = parser.load(builder.as_source(source))
+    items = list(parser.document_info(doc).outline())
+    assert items, "the document should have an outline"
+    return items
+
+
+def _native_by_title(items: List[docling_pdf.OutlineItem]) -> dict:
+    return {item.title: item for item in items}
+
+
+def _kind(item: docling_pdf.OutlineItem) -> docling_pdf.DestinationKind:
+    return docling_pdf.DestinationKind(item.kind)
+
+
+# legacy path (5b.2): the "<root>" node and the cached tree have no native counterpart
 def test_table_of_contents():
     """Test table of contents extraction from PDF documents."""
     parser, key, toc = _outline(TOC_PDF)
@@ -440,6 +467,7 @@ def test_table_of_contents():
     parser.unload(key)
 
 
+# legacy path (5b.2): the outline item has no coord_origin (5b.2 report)
 def test_table_of_contents_resolves_named_goto_destinations():
     """The outline of table_of_contents_01.pdf reaches its pages via /A /GoTo names."""
     parser, key, toc = _outline(TOC_PDF)
@@ -483,56 +511,53 @@ def test_table_of_contents_resolves_named_goto_destinations():
 
 def test_outline_destination_kinds():
     """Every explicit-destination syntax of ISO 32000-1, table 151, is understood."""
-    parser, key, toc = _outline(build_destination_kinds())
-    entries = _by_title(toc)
+    entries = _native_by_title(_native_outline(build_destination_kinds()))
+    K = docling_pdf.DestinationKind
 
     expected_kinds = {
-        "XYZ": PdfDestinationKind.XYZ,
-        "XYZ null top": PdfDestinationKind.XYZ,
-        "XYZ all null": PdfDestinationKind.XYZ,
-        "Fit": PdfDestinationKind.FIT,
-        "FitH": PdfDestinationKind.FIT_H,
-        "FitV": PdfDestinationKind.FIT_V,
-        "FitR": PdfDestinationKind.FIT_R,
-        "FitB": PdfDestinationKind.FIT_B,
-        "FitBH": PdfDestinationKind.FIT_BH,
-        "FitBV": PdfDestinationKind.FIT_BV,
-        "no kind": PdfDestinationKind.UNKNOWN,
+        "XYZ": K.xyz,
+        "XYZ null top": K.xyz,
+        "XYZ all null": K.xyz,
+        "Fit": K.fit,
+        "FitH": K.fit_h,
+        "FitV": K.fit_v,
+        "FitR": K.fit_r,
+        "FitB": K.fit_b,
+        "FitBH": K.fit_bh,
+        "FitBV": K.fit_bv,
+        "no kind": K.unknown,
     }
     for title, kind in expected_kinds.items():
-        dest = entries[title].destination
-        assert dest is not None, f"'{title}' should resolve to a destination"
-        assert dest.kind == kind, f"'{title}' should have kind {kind}"
-        assert dest.page_no == 1, f"'{title}' should target the first page"
+        dest = entries[title]
+        assert dest.has_page, f"'{title}' should resolve to a destination"
+        assert _kind(dest) == kind, f"'{title}' should have kind {kind}"
+        assert dest.page == 1, f"'{title}' should target the first page"
 
     # only the syntaxes that carry a vertical position produce a point
     with_point = {"XYZ", "FitH", "FitR", "FitBH"}
     for title in expected_kinds:
-        dest = entries[title].destination
-        assert dest is not None
-        assert (dest.point is not None) == (title in with_point), (
+        dest = entries[title]
+        assert dest.has_page
+        assert dest.has_point == (title in with_point), (
             f"'{title}' should {'' if title in with_point else 'not '}carry a point"
         )
 
-    xyz = entries["XYZ"].destination
-    assert xyz is not None and xyz.point is not None
-    assert abs(xyz.point.x - 108.0) < 1e-3
-    assert abs(xyz.point.y - 702.0) < 1e-3
+    xyz = entries["XYZ"]
+    assert xyz.has_page and xyz.has_point
+    assert abs(xyz.x - 108.0) < 1e-3
+    assert abs(xyz.y - 702.0) < 1e-3
 
     # a null coordinate means "retain the current value", so it is not a position
-    assert entries["XYZ null top"].destination.point is None
-    assert entries["XYZ all null"].destination.point is None
+    assert not entries["XYZ null top"].has_point
+    assert not entries["XYZ all null"].has_point
 
     # an item without /Dest and without /A has nowhere to go
-    assert entries["no destination"].destination is None
-
-    parser.unload(key)
+    assert not entries["no destination"].has_page
 
 
 def test_outline_destination_references():
     """Explicit, named and action destinations all reach the same page."""
-    parser, key, toc = _outline(build_destination_references())
-    entries = _by_title(toc)
+    entries = _native_by_title(_native_outline(build_destination_references()))
 
     for title in [
         "explicit",
@@ -541,20 +566,19 @@ def test_outline_destination_references():
         "goto action",
         "goto action named",
     ]:
-        dest = entries[title].destination
-        assert dest is not None, f"'{title}' should resolve to a destination"
-        assert dest.page_no == 2, f"'{title}' should target page 2"
-        assert dest.point is not None
-        assert abs(dest.point.y - 702.0) < 1e-3
+        dest = entries[title]
+        assert dest.has_page, f"'{title}' should resolve to a destination"
+        assert dest.page == 2, f"'{title}' should target page 2"
+        assert dest.has_point
+        assert abs(dest.y - 702.0) < 1e-3
 
     # /GoToR points into another document, so it has no page in this one
-    assert entries["remote action"].destination is None, (
+    assert not entries["remote action"].has_page, (
         "a remote destination should not resolve to a page of this document"
     )
 
-    parser.unload(key)
 
-
+# legacy path (5b.2): the outline item has no coord_origin (5b.2 report)
 def test_outline_destinations_follow_page_rotation():
     """A destination lands on its heading whatever the page's /Rotate angle."""
     parser, key, toc = _outline(build_rotated_pages())
@@ -601,37 +625,36 @@ def test_outline_destinations_follow_page_rotation():
 
 def test_outline_survives_malformed_entries():
     """Cycles, missing titles and dangling pages degrade instead of throwing."""
-    parser, key, toc = _outline(build_malformed_outline())
-
-    entries = list(toc.iterate())
+    entries = _native_outline(build_malformed_outline())
     assert 0 < len(entries) < 100, "a cyclic outline must not walk forever"
 
-    titles = [entry.text for _, entry in entries]
+    titles = [entry.title for entry in entries]
     assert "looping next" in titles
     assert "looping child" in titles
     assert "dangling page" in titles
     assert "" in titles, "an item without /Title should keep an empty title"
 
-    by_title = _by_title(toc)
+    by_title = _native_by_title(entries)
 
     # a /FitH destination on a real page still resolves
-    untitled = by_title[""].destination
-    assert untitled is not None
-    assert untitled.page_no == 2
-    assert untitled.kind == PdfDestinationKind.FIT_H
+    untitled = by_title[""]
+    assert untitled.has_page
+    assert untitled.page == 2
+    assert _kind(untitled) == docling_pdf.DestinationKind.fit_h
 
     # a destination page that is not in the page tree cannot be numbered
-    assert by_title["dangling page"].destination is None
-
-    parser.unload(key)
+    assert not by_title["dangling page"].has_page
 
 
 def test_table_of_contents_none_for_pdf_without_toc():
     """Test that TOC is None for PDFs without table of contents."""
     # font_01.pdf is a simple PDF without TOC
-    annotations = parse_annotations("tests/data/regression/font_01.pdf")
-    assert annotations is not None, "Annotations should not be None even without TOC"
-    assert annotations.table_of_contents is None, (
+    parser = docling_pdf.Parser(threads=1)
+    doc = parser.load(docling_pdf.Source.from_file("tests/data/regression/font_01.pdf"))
+    info = parser.document_info(doc)
+    assert info is not None, "Annotations should not be None even without TOC"
+    # docling-core's None outline is an empty table
+    assert len(info.outline()) == 0, (
         "table_of_contents should be None for PDF without TOC"
     )
 

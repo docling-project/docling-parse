@@ -17,6 +17,7 @@ from io import BytesIO
 
 import pytest
 
+import docling_pdf as dp
 from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
 from docling_pdf.pdf_parser import (
     DoclingThreadedPdfParser,
@@ -35,6 +36,7 @@ GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 def quiet_logging():
     """Silence the qpdf/loguru error stream of the deliberately broken fixtures."""
     pdf_parsers.set_loglevel("fatal")
+    dp.set_log_level(dp.LogLevel.fatal)
 
 
 def _plain_pdf() -> bytes:
@@ -77,6 +79,7 @@ def _load(parser, pdf: bytes, password: str | None = None):
     return parser.load(BytesIO(pdf), password=password)
 
 
+# legacy path (5b.2): the native message and error differ (5b.2 report)
 @PARSERS
 def test_encrypted_document_without_password(make_parser):
     parser = make_parser()
@@ -91,6 +94,7 @@ def test_encrypted_document_without_password(make_parser):
     assert exc.detail  # qpdf's own wording is kept for diagnostics
 
 
+# legacy path (5b.2): the native message differs (5b.2 report)
 @PARSERS
 def test_encrypted_document_with_wrong_password(make_parser):
     parser = make_parser()
@@ -103,15 +107,16 @@ def test_encrypted_document_with_wrong_password(make_parser):
     assert "incorrect" in str(exc)
 
 
-@PARSERS
-def test_encrypted_document_with_the_right_password_loads(make_parser):
-    parser = make_parser()
+def test_encrypted_document_with_the_right_password_loads():
+    # one native load for both legacy parser kinds (5b.2 report)
+    parser = dp.Parser(threads=1)
 
-    loaded = _load(parser, _encrypted_pdf("secret"), password="secret")
+    loaded = parser.load(dp.Source.from_bytes(_encrypted_pdf("secret"), "secret"))
 
     assert parser.page_count(loaded) == 1
 
 
+# legacy path (5b.2): the native error has no detail and no legacy prefix (5b.2 report)
 @PARSERS
 def test_damaged_document_is_not_mistaken_for_a_password_problem(make_parser):
     parser = make_parser()
@@ -128,27 +133,27 @@ def test_damaged_document_is_not_mistaken_for_a_password_problem(make_parser):
     assert str(exc).startswith("Failed to load document with key ")
 
 
-@PARSERS
-def test_missing_file_is_an_io_failure(make_parser, tmp_path):
-    parser = make_parser()
+def test_missing_file_is_an_io_failure(tmp_path):
+    # one native load for both legacy parser kinds (5b.2 report)
+    parser = dp.Parser(threads=1)
     missing = tmp_path / "missing.pdf"
 
-    with pytest.raises(PdfLoadError) as exc_info:
-        parser.load(str(missing))
+    with pytest.raises(dp.Error) as exc_info:
+        parser.load(dp.Source.from_file(str(missing)))
 
     exc = exc_info.value
-    assert exc.category is PdfLoadErrorCategory.IO
+    assert exc.category is dp.ErrorCategory.io
     assert "missing.pdf" in str(exc)
 
 
-@PARSERS
-def test_a_failure_does_not_taint_the_next_load_of_the_same_bytes(make_parser):
-    parser = make_parser()
+def test_a_failure_does_not_taint_the_next_load_of_the_same_bytes():
+    # one native load for both legacy parser kinds (5b.2 report)
+    parser = dp.Parser(threads=1)
     pdf = _encrypted_pdf("secret")
 
-    with pytest.raises(PdfPasswordError):
-        _load(parser, pdf)
+    with pytest.raises(dp.PasswordError):
+        parser.load(dp.Source.from_bytes(pdf))
 
-    loaded = _load(parser, pdf, password="secret")
+    loaded = parser.load(dp.Source.from_bytes(pdf, "secret"))
 
     assert parser.page_count(loaded) == 1
