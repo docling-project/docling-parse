@@ -296,3 +296,50 @@ reader may question.
     decide.
 - **In-tree binaries:** they are now from `ebca1ab`, which includes 5b.1, and were left in place. They find their
   resources next to the module.
+
+## 10. D1–D7 ports (L173)
+
+The user accepted the native value for all seven differences (L173), so the 20 tests (36 items) of §4 were ported
+with option (a) of §7 in `35f6e11` (9 files, +157/−312). Everything else they assert is
+unchanged (L139).
+
+- **D1:** the two `orig` tests keep asserting `text` on the native line cell. Only the `orig == text` line is
+  gone. `_winansi_page` lost its `parse=` parameter.
+- **D2:** `test_shifted_line_is_deduplicated_after_contraction`, `test_default_removes_copies` and
+  `test_explicit_setting_controls_both_scans` keep the `do_sanitization=True` half, on the native
+  `remove_duplicates` fixture. `test_default_removes_copies` passes no duplicate option, so it still tests the
+  default. The False half and the `DecodeConfig` JSON round-trip are gone (16 → 8 items).
+- **D3:** `test_clips_split_words_without_shapes` asserts `MissingContentError` from `shapes()`. Its word
+  assertions are unchanged.
+- **D4:** the three load-failure tests check the category, `password_supplied` and the native wording
+  (`"invalid password"`, `"unable to find trailer dictionary"`). One native parser replaces the two legacy
+  kinds (6 → 3 items). There is no `detail` and no legacy prefix.
+- **D5:** the four sentinel tests and the encrypted-without-password test assert the raised category (`damaged`,
+  `io`, `invalid_argument`, `password`). The tests that named the sentinel were renamed to `…_raises` /
+  `…_raise`. The BytesIO rewind and non-stream argument tests are deleted.
+- **D6:** the resource test checks `"asset folder not found: <path>"` through the native probe.
+- **D7:** the three outline tests assert titles, levels, children (through `_children`), pages, points and page
+  sizes on the flat `document_info().outline()` list. The rotation test reads the native word cells. The
+  `<root>`, cache identity and `coord_origin` checks are gone.
+
+Scaffolding removed with them:
+
+- the `pdf_parsers` and `DoclingThreadedPdfParser` imports and the legacy parser fixtures in
+  `test_unit_page_count.py` and `test_unit_load_failure_reason.py`;
+- `LEGACY_PROBE` in `test_unit_resource_lookup.py`;
+- `_outline`, `_by_title` and their docling-core imports in `test_regression_parse.py`;
+- `legacy_parse_page` and `legacy_loaded_page_count` in `tests/pdf_builder.py`, which nothing uses any more.
+
+`legacy_parse_results` and `parse_annotations` stay: G2/G6 use them, and so does the 5b.3 item
+`test_threaded_workflows_honor_duplicate_setting`, through `_legacy_page` and the `decode_config` fixture.
+
+Before and after, on the 8 touched test files with the two G2 corpus tests deselected, as in §3 (logs
+`/tmp/step5b2/d/before.log` and `after.log`): **151 passed → 138 passed, 0 failed**. All 13 fewer items are
+expected:
+
+- `_load_failure_reason` 9 → 6 (D4);
+- `_overprinted_text` 71 → 63 (D2);
+- `_page_count` 20 → 18 (D5, two tests deleted).
+
+`pre-commit run --all-files` passed. No test in the tree stays on the legacy path because of a native
+difference any more.
