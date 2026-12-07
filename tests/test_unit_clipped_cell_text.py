@@ -132,19 +132,11 @@ def parse_table_without_shapes(**decode_kwargs):
 
 
 def test_clips_split_words_without_shapes():
-    # legacy path (5b.2): native shapes() raises instead of returning [] (5b.2 report)
-    from docling_pdf.pdf_parser import ContentConfig, ContentLevel, DecodeConfig
-    from tests.pdf_builder import legacy_parse_results
-
-    page = legacy_parse_results(
-        clipped_table_pdf(),
-        decode_config=DecodeConfig(),
-        content_config=ContentConfig(shapes_content_level=ContentLevel.SKIP),
-    )[1].get_page()
-    assert page.shapes == []
-    legacy_words = [cell.text for cell in page.word_cells]
-    assert "AB-1001-XYZ" in legacy_words
-    assert "AB-1001-XYZReplacement" not in legacy_words
+    page = parse_table_without_shapes()
+    with pytest.raises(dp.MissingContentError):  # no shapes kept (L173 D3)
+        page.shapes()
+    assert "AB-1001-XYZ" in words_of(page)
+    assert "AB-1001-XYZReplacement" not in words_of(page)
 
 
 def test_clip_box_is_tracked_without_shapes():

@@ -7,10 +7,10 @@ failure surfaced as the same `RuntimeError("Failed to load document with key
 ...")`, so docling's default backend could not distinguish an encrypted PDF
 from a corrupt one (docling#4829).
 
-The parsers now keep qpdf's error code and message when a load fails and
-raise PdfLoadError, or PdfPasswordError for an encrypted document. Both are
+The parser now keeps qpdf's error code and message when a load fails and
+raises a typed error, PasswordError for an encrypted document. Both are
 subclasses of RuntimeError, so handlers written for the old error keep
-working, and the message keeps its old prefix.
+working.
 """
 
 from io import BytesIO
@@ -18,15 +18,6 @@ from io import BytesIO
 import pytest
 
 import docling_pdf as dp
-from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
-from docling_pdf.pdf_parser import (
-    DoclingThreadedPdfParser,
-    PdfLoadError,
-    PdfLoadErrorCategory,
-    PdfPasswordError,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
 from tests.pdf_builder import simple_page_pdf
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
@@ -35,7 +26,6 @@ GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 @pytest.fixture(autouse=True)
 def quiet_logging():
     """Silence the qpdf/loguru error stream of the deliberately broken fixtures."""
-    pdf_parsers.set_loglevel("fatal")
     dp.set_log_level(dp.LogLevel.fatal)
 
 
@@ -58,53 +48,29 @@ def _encrypted_pdf(password: str) -> bytes:
     return out.getvalue()
 
 
-def _threaded_parser():
-    return DoclingThreadedPdfParser()
+# one native parser stands in for both legacy parser kinds (5b.2 report);
+# the messages are the native wording (L173 D4)
+def test_encrypted_document_without_password():
+    parser = dp.Parser(threads=1)
 
-
-def _threaded_renderer():
-    return DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(render_config=RenderConfig())
-    )
-
-
-PARSERS = pytest.mark.parametrize(
-    "make_parser",
-    [_threaded_parser, _threaded_renderer],
-    ids=["threaded", "renderer"],
-)
-
-
-def _load(parser, pdf: bytes, password: str | None = None):
-    return parser.load(BytesIO(pdf), password=password)
-
-
-# legacy path (5b.2): the native message and error differ (5b.2 report)
-@PARSERS
-def test_encrypted_document_without_password(make_parser):
-    parser = make_parser()
-
-    with pytest.raises(PdfPasswordError) as exc_info:
-        _load(parser, _encrypted_pdf("secret"))
+    with pytest.raises(dp.PasswordError) as exc_info:
+        parser.load(dp.Source.from_bytes(_encrypted_pdf("secret")))
 
     exc = exc_info.value
-    assert exc.category is PdfLoadErrorCategory.PASSWORD
+    assert exc.category is dp.ErrorCategory.password
     assert exc.password_supplied is False
-    assert "requires a password" in str(exc)
-    assert exc.detail  # qpdf's own wording is kept for diagnostics
+    assert "invalid password" in str(exc)
 
 
-# legacy path (5b.2): the native message differs (5b.2 report)
-@PARSERS
-def test_encrypted_document_with_wrong_password(make_parser):
-    parser = make_parser()
+def test_encrypted_document_with_wrong_password():
+    parser = dp.Parser(threads=1)
 
-    with pytest.raises(PdfPasswordError) as exc_info:
-        _load(parser, _encrypted_pdf("secret"), password="not-it")
+    with pytest.raises(dp.PasswordError) as exc_info:
+        parser.load(dp.Source.from_bytes(_encrypted_pdf("secret"), "not-it"))
 
     exc = exc_info.value
     assert exc.password_supplied is True
-    assert "incorrect" in str(exc)
+    assert "invalid password" in str(exc)
 
 
 def test_encrypted_document_with_the_right_password_loads():
@@ -116,21 +82,19 @@ def test_encrypted_document_with_the_right_password_loads():
     assert parser.page_count(loaded) == 1
 
 
-# legacy path (5b.2): the native error has no detail and no legacy prefix (5b.2 report)
-@PARSERS
-def test_damaged_document_is_not_mistaken_for_a_password_problem(make_parser):
-    parser = make_parser()
+def test_damaged_document_is_not_mistaken_for_a_password_problem():
+    parser = dp.Parser(threads=1)
 
-    with pytest.raises(PdfLoadError) as exc_info:
-        _load(parser, GARBAGE)
+    with pytest.raises(dp.Error) as exc_info:
+        parser.load(dp.Source.from_bytes(GARBAGE))
 
     exc = exc_info.value
-    assert not isinstance(exc, PdfPasswordError)
-    assert exc.category is PdfLoadErrorCategory.DAMAGED
-    assert exc.detail
-    # the old generic prefix and type survive for existing handlers
+    assert not isinstance(exc, dp.PasswordError)
+    assert exc.category is dp.ErrorCategory.damaged
+    # qpdf's own wording is kept for diagnostics
+    assert "unable to find trailer dictionary" in str(exc)
+    # the old type survives for existing handlers
     assert isinstance(exc, RuntimeError)
-    assert str(exc).startswith("Failed to load document with key ")
 
 
 def test_missing_file_is_an_io_failure(tmp_path):

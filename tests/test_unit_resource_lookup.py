@@ -8,11 +8,6 @@ from pathlib import Path
 from docling_pdf import _native
 
 PROBE = "import docling_pdf as dp; dp.set_log_level(dp.LogLevel.warning); dp.Parser()"
-# legacy path (5b.2): the native error names the folder in other words (5b.2 report)
-LEGACY_PROBE = (
-    "from docling_pdf.pdf_parsers import _threaded_pdf_parser; "
-    "_threaded_pdf_parser('warning')"
-)
 
 
 def _construct(probe: str = PROBE, **env: str) -> subprocess.CompletedProcess:
@@ -37,6 +32,6 @@ def test_assets_beside_the_native_module():
 
 def test_environment_variable_overrides_the_lookup(tmp_path: Path):
     missing = tmp_path / "no-assets"
-    result = _construct(LEGACY_PROBE, DOCLING_PDF_RESOURCES=str(missing))
+    result = _construct(DOCLING_PDF_RESOURCES=str(missing))
     assert result.returncode != 0
-    assert f"no existing pdf_resources_dir: {missing}" in result.stderr
+    assert f"asset folder not found: {missing}" in result.stderr  # L173 D6

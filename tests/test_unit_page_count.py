@@ -1,13 +1,12 @@
 #!/usr/bin/env python
 """Counting pages must not require loading the document.
 
-The module functions `pdf_parsers.get_number_of_pages` and
-`get_number_of_pages_from_bytesio` open a local QPDF, walk the page tree and
-drop it again, without registering a decoder or touching any page content.
+`dp.page_count` opens a local QPDF, walks the page tree and
+drops it again, without registering a decoder or touching any page content.
 The point is that callers who only need the page count pay for the page tree
 and nothing else, so the
-tests here check the count itself, that a broken document reports the -1
-sentinel rather than raising, and that the count agrees with what a full load
+tests here check the count itself, that a broken document raises a typed
+error, and that the count agrees with what a full load
 reports for the same bytes.
 """
 
@@ -17,7 +16,6 @@ from pathlib import Path
 import pytest
 
 import docling_pdf as dp
-from docling_pdf import pdf_parsers  # type: ignore[attr-defined]
 from tests.pdf_builder import build_pdf, content_stream, loaded_page_count
 
 GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
@@ -27,12 +25,7 @@ PAGE_COUNTS = [1, 3, 7]
 
 @pytest.fixture(autouse=True)
 def quiet_logging():
-    """Silence the qpdf/loguru error stream of the deliberately broken fixtures.
-
-    loguru's verbosity is process-global and the counters have no instance to
-    configure, so the module-level setter is used.
-    """
-    pdf_parsers.set_loglevel("fatal")
+    """Silence the qpdf error stream of the deliberately broken fixtures."""
     dp.set_log_level(dp.LogLevel.fatal)
 
 
@@ -124,43 +117,38 @@ def test_nested_page_tree_is_walked():
     assert dp.page_count(dp.Source.from_bytes(nested_page_tree_pdf())) == 3
 
 
-# legacy path (5b.2): a native source is bytes, with no read position (5b.2 report)
-def test_bytesio_is_rewound_before_reading():
-    """A stream already read to the end is still counted, and the caller's own
-    read position is not what the count depends on."""
-    stream = BytesIO(multi_page_pdf(3))
-    stream.read()
-
-    assert pdf_parsers.get_number_of_pages_from_bytesio(stream) == 3
+# a broken document raises a typed error instead of returning -1 (L173 D5)
+def _count_error(source) -> dp.ErrorCategory:
+    with pytest.raises(dp.Error) as exc_info:
+        dp.page_count(source())
+    return exc_info.value.category
 
 
-# legacy path (5b.2): the native count raises instead of returning -1 (5b.2 report)
-def test_garbage_file_returns_the_sentinel(tmp_path):
+def test_garbage_file_raises(tmp_path):
     filename = write_pdf(tmp_path, "garbage.pdf", GARBAGE)
 
-    assert pdf_parsers.get_number_of_pages(filename) == -1
+    assert (
+        _count_error(lambda: dp.Source.from_file(filename)) is dp.ErrorCategory.damaged
+    )
 
 
-# legacy path (5b.2): the native count raises instead of returning -1 (5b.2 report)
-def test_garbage_bytesio_returns_the_sentinel():
-    assert pdf_parsers.get_number_of_pages_from_bytesio(BytesIO(GARBAGE)) == -1
+def test_garbage_bytes_raise():
+    assert (
+        _count_error(lambda: dp.Source.from_bytes(GARBAGE)) is dp.ErrorCategory.damaged
+    )
 
 
-# legacy path (5b.2): the native count raises instead of returning -1 (5b.2 report)
-def test_missing_file_returns_the_sentinel(tmp_path):
-    assert pdf_parsers.get_number_of_pages(str(tmp_path / "does-not-exist.pdf")) == -1
+def test_missing_file_raises(tmp_path):
+    missing = str(tmp_path / "does-not-exist.pdf")
+
+    assert _count_error(lambda: dp.Source.from_file(missing)) is dp.ErrorCategory.io
 
 
-# legacy path (5b.2): the native count raises instead of returning -1 (5b.2 report)
-def test_empty_bytesio_returns_the_sentinel():
-    assert pdf_parsers.get_number_of_pages_from_bytesio(BytesIO(b"")) == -1
-
-
-# legacy path (5b.2): legacy argument check, no native counterpart (5b.2 report)
-def test_non_stream_argument_raises():
-    """bytes has no read(): that is a caller error, not a broken document."""
-    with pytest.raises(RuntimeError, match="Expected a BytesIO object"):
-        pdf_parsers.get_number_of_pages_from_bytesio(multi_page_pdf(1))
+def test_empty_bytes_raise():
+    assert (
+        _count_error(lambda: dp.Source.from_bytes(b""))
+        is dp.ErrorCategory.invalid_argument
+    )
 
 
 def test_unicode_filename(tmp_path):
@@ -189,10 +177,10 @@ def test_encrypted_document_with_password(tmp_path):
     assert dp.page_count(dp.Source.from_bytes(payload, "secret")) == 3
 
 
-# legacy path (5b.2): the native count raises instead of returning -1 (5b.2 report)
 def test_encrypted_document_without_password(tmp_path):
     payload = _encrypted_pdf("secret", 3)
     filename = write_pdf(tmp_path, "encrypted.pdf", payload)
 
-    assert pdf_parsers.get_number_of_pages(filename) == -1
-    assert pdf_parsers.get_number_of_pages_from_bytesio(BytesIO(payload)) == -1
+    password = dp.ErrorCategory.password
+    assert _count_error(lambda: dp.Source.from_file(filename)) is password
+    assert _count_error(lambda: dp.Source.from_bytes(payload)) is password

@@ -5,11 +5,8 @@ from io import BytesIO
 from typing import Dict, List, Union
 
 import pytest
-from docling_core.types.doc.base import CoordOrigin
 from docling_core.types.doc.page import (
-    PdfDestinationKind,
     PdfPageBoundaryType,
-    PdfTableOfContents,
     SegmentedPdfPage,
 )
 
@@ -374,31 +371,6 @@ def verify_annotations_recursive(true_annots, pred_annots):
 TOC_PDF = "tests/data/regression/table_of_contents_01.pdf"
 
 
-def _outline(
-    source: Union[str, bytes],
-) -> tuple[DoclingThreadedPdfParser, str, PdfTableOfContents]:
-    """Load a document and return the parser and its key together with the
-    document's (non-empty) outline root.
-
-    `bytes` come from tests.outline_fixtures, which builds its PDFs in memory
-    because tests/data is a pinned Hugging Face snapshot, not repository content.
-    """
-    path_or_stream = BytesIO(source) if isinstance(source, bytes) else source
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
-    )
-    key = parser.load(path_or_stream=path_or_stream)
-    annotations = parser.get_annotations(key)
-    toc = annotations.table_of_contents if annotations is not None else None
-    assert toc is not None, "the document should have an outline"
-    return parser, key, toc
-
-
-def _by_title(toc: PdfTableOfContents) -> Dict[str, PdfTableOfContents]:
-    return {entry.text: entry for _, entry in toc.iterate()}
-
-
 def _native_outline(source: Union[str, bytes]) -> List[docling_pdf.OutlineItem]:
     """The document's (non-empty) outline, depth first, from `document_info()`.
 
@@ -421,16 +393,27 @@ def _kind(item: docling_pdf.OutlineItem) -> docling_pdf.DestinationKind:
     return docling_pdf.DestinationKind(item.kind)
 
 
-# legacy path (5b.2): the "<root>" node and the cached tree have no native counterpart
+def _children(items: List[docling_pdf.OutlineItem], title: str) -> List[str]:
+    """The titles one level below `title` in the depth-first list."""
+    start = next(i for i, item in enumerate(items) if item.title == title)
+    level = items[start].level
+    children = []
+    for item in items[start + 1 :]:
+        if item.level <= level:
+            break
+        if item.level == level + 1:
+            children.append(item.title)
+    return children
+
+
+# a flat list: no "<root>" node and no cached tree to compare (L173 D7)
 def test_table_of_contents():
     """Test table of contents extraction from PDF documents."""
-    parser, key, toc = _outline(TOC_PDF)
-
-    assert toc.text == "<root>", "Root TOC entry should have text '<root>'"
-    assert len(toc.children) > 0, "Root TOC should have at least one child"
+    items = _native_outline(TOC_PDF)
 
     # Verify expected top-level entries exist
-    top_level_titles = [child.text for child in toc.children]
+    top_level_titles = [item.title for item in items if item.level == 0]
+    assert len(top_level_titles) > 0, "Root TOC should have at least one child"
     assert "Introduction" in top_level_titles, "TOC should contain 'Introduction'"
     assert "Model Architecture" in top_level_titles, (
         "TOC should contain 'Model Architecture'"
@@ -438,75 +421,56 @@ def test_table_of_contents():
     assert "Conclusion" in top_level_titles, "TOC should contain 'Conclusion'"
 
     # Verify nested structure exists
-    model_arch_entry = next(
-        (child for child in toc.children if child.text == "Model Architecture"), None
-    )
-    assert model_arch_entry is not None, "Should find 'Model Architecture' entry"
-    assert len(model_arch_entry.children) >= 2, (
+    nested_titles = _children(items, "Model Architecture")
+    assert len(nested_titles) >= 2, (
         "'Model Architecture' should have at least 2 children"
     )
-
-    nested_titles = [child.text for child in model_arch_entry.children]
     assert "Dense Models" in nested_titles, "Should contain 'Dense Models' nested entry"
     assert "Mixture-of-Expert models" in nested_titles, (
         "Should contain 'Mixture-of-Expert models' nested entry"
     )
 
-    # iterate() derives the level from the depth in the tree
-    levels = {entry.text: level for level, entry in toc.iterate()}
+    levels = {item.title: item.level for item in items}
     assert levels["Introduction"] == 0, "Top-level entries should be at level 0"
     assert levels["Dense Models"] == 1, "Nested entries should be at level 1"
 
-    # Test caching - calling again should return same instance
-    annotations = parser.get_annotations(key)
-    assert annotations is not None, "Annotations should not be None"
-    assert annotations.table_of_contents is toc, (
-        "get_annotations() should return the cached outline tree"
-    )
 
-    parser.unload(key)
-
-
-# legacy path (5b.2): the outline item has no coord_origin (5b.2 report)
+# the outline item has no coord_origin: points are in PDF page space (L173 D7)
 def test_table_of_contents_resolves_named_goto_destinations():
     """The outline of table_of_contents_01.pdf reaches its pages via /A /GoTo names."""
-    parser, key, toc = _outline(TOC_PDF)
+    items = _native_outline(TOC_PDF)
 
-    number_of_pages = parser.page_count(key)
-    entries = _by_title(toc)
+    number_of_pages = builder.loaded_page_count(TOC_PDF)
+    entries = _native_by_title(items)
 
     # 'Introduction' is /A << /S /GoTo /D (section.1) >>, resolved through the
     # /Names /Dests name tree to [<page 2> /XYZ 108 490.534 null]
-    introduction = entries["Introduction"].destination
-    assert introduction is not None, "'Introduction' should resolve to a destination"
-    assert introduction.page_no == 2
-    assert introduction.kind == PdfDestinationKind.XYZ
-    assert introduction.coord_origin == CoordOrigin.BOTTOMLEFT
-    assert introduction.point is not None
-    assert abs(introduction.point.x - 108.0) < 1e-3
-    assert abs(introduction.point.y - 490.534) < 1e-3
-    assert abs(introduction.page_size.width - 612.0) < 1e-3
-    assert abs(introduction.page_size.height - 792.0) < 1e-3
+    introduction = entries["Introduction"]
+    assert introduction.has_page, "'Introduction' should resolve to a destination"
+    assert introduction.page == 2
+    assert _kind(introduction) == docling_pdf.DestinationKind.xyz
+    assert introduction.has_point
+    assert abs(introduction.x - 108.0) < 1e-3
+    assert abs(introduction.y - 490.534) < 1e-3
+    assert abs(introduction.page_width - 612.0) < 1e-3
+    assert abs(introduction.page_height - 792.0) < 1e-3
 
-    assert entries["Model Architecture"].destination is not None
-    assert entries["Model Architecture"].destination.page_no == 3
+    assert entries["Model Architecture"].has_page
+    assert entries["Model Architecture"].page == 3
 
     # Every resolved destination lands on a real page, at a position on that page.
     resolved = 0
-    for _, entry in toc.iterate():
-        dest = entry.destination
-        if dest is None:
+    for dest in items:
+        if not dest.has_page:
             # this fixture is a 4-page excerpt, so later sections target pages that
             # were cut away and are no longer part of the page tree
             continue
         resolved += 1
-        assert 1 <= dest.page_no <= number_of_pages
-        assert dest.point is not None
-        assert 0.0 <= dest.point.y <= dest.page_size.height
+        assert 1 <= dest.page <= number_of_pages
+        assert dest.has_point
+        assert 0.0 <= dest.y <= dest.page_height
 
     assert resolved > 0, "at least some destinations should resolve"
-
-    parser.unload(key)
 
 
 def test_outline_destination_kinds():
@@ -578,49 +542,47 @@ def test_outline_destination_references():
     )
 
 
-# legacy path (5b.2): the outline item has no coord_origin (5b.2 report)
+# no coord_origin to compare: outline points and cells share PDF page space (L173 D7)
 def test_outline_destinations_follow_page_rotation():
     """A destination lands on its heading whatever the page's /Rotate angle."""
-    parser, key, toc = _outline(build_rotated_pages())
-    entries = _by_title(toc)
-    pages = {result.page_number: result for result in parser.iterate_results()}
+    entries = _native_by_title(_native_outline(build_rotated_pages()))
+    pages = builder.parse_results(build_rotated_pages())
 
     for page_no, title in enumerate(
         ["Rotate0", "Rotate90", "Rotate180", "Rotate270"], start=1
     ):
-        dest = entries[title].destination
-        assert dest is not None, f"'{title}' should resolve to a destination"
-        assert dest.page_no == page_no
-        assert dest.point is not None
+        dest = entries[title]
+        assert dest.has_page, f"'{title}' should resolve to a destination"
+        assert dest.page == page_no
+        assert dest.has_point
 
-        page = pages[page_no].get_page()
-        cells = [c for c in page.word_cells if c.text.strip() == title]
+        page = pages[page_no].page
+        cells = [
+            c
+            for c in page.cells(docling_pdf.CellKind.word_cells)
+            if c.text.strip() == title
+        ]
         assert len(cells) == 1, f"page {page_no} should hold exactly one '{title}'"
 
-        bbox = cells[0].rect.to_bounding_box()
-        assert bbox.coord_origin == dest.coord_origin, (
-            "the destination and the cells must share a coordinate origin"
-        )
+        bbox = builder.cell_box(cells[0])
 
         # The destination points at the top-left of the heading, so it sits within a
         # line's height of the decoded cell. Without the /Rotate transform it would
         # be most of a page away on three of these four pages.
         eps = 20.0
-        assert bbox.l - eps <= dest.point.x <= bbox.r + eps, (
-            f"'{title}' destination x={dest.point.x} is not near the cell {bbox}"
+        assert bbox.l - eps <= dest.x <= bbox.r + eps, (
+            f"'{title}' destination x={dest.x} is not near the cell {bbox}"
         )
-        assert bbox.b - eps <= dest.point.y <= bbox.t + eps, (
-            f"'{title}' destination y={dest.point.y} is not near the cell {bbox}"
+        assert bbox.b - eps <= dest.y <= bbox.t + eps, (
+            f"'{title}' destination y={dest.y} is not near the cell {bbox}"
         )
 
         # the rotated page is reported upright, so the size follows the rotation.
         # The 90/270 rotation matrix goes through the media box corners, so the
         # dimensions come back with a floating-point residue instead of exactly.
         width, height = (792.0, 612.0) if page_no in (2, 4) else (612.0, 792.0)
-        assert abs(dest.page_size.width - width) < 1e-3
-        assert abs(dest.page_size.height - height) < 1e-3
-
-    parser.unload(key)
+        assert abs(dest.page_width - width) < 1e-3
+        assert abs(dest.page_height - height) < 1e-3
 
 
 def test_outline_survives_malformed_entries():

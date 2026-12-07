@@ -19,7 +19,6 @@ import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
-    legacy_parse_page,
     parse_page,
     simple_page_pdf,
     stream_object,
@@ -63,12 +62,10 @@ def test_orig_matches_folded_text():
         media_box="[0 0 400 200]",
         extra_objects=[HELVETICA_WINANSI],
     )
-    # legacy path (5b.2): the native cell has no `orig`, so this assertion has no
-    # native counterpart; left for the user to decide (5b.2 report)
-    page = legacy_parse_page(pdf)
-    (cell,) = page.textline_cells
+    # the native cell has no `orig` (L173 D1)
+    page = parse_page(pdf)
+    (cell,) = page.cells(dp.CellKind.line_cells)
     assert cell.text == '36"'
-    assert cell.orig == cell.text
 
 
 # U+201B and U+201F have no WinAnsi code, so the full block goes through a

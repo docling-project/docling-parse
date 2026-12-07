@@ -20,7 +20,6 @@ import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
-    legacy_parse_page,
     parse_page,
     simple_page_pdf,
     stream_object,
@@ -31,14 +30,14 @@ HELVETICA_WINANSI = (
 )
 
 
-def _winansi_page(text: str, *, do_char_normalization: bool = True, parse=parse_page):
+def _winansi_page(text: str, *, do_char_normalization: bool = True):
     pdf = simple_page_pdf(
         f"BT /F1 18 Tf 10 100 Td ({text}) Tj ET",
         resources="/Font << /F1 5 0 R >>",
         media_box="[0 0 400 200]",
         extra_objects=[HELVETICA_WINANSI],
     )
-    return parse(pdf, do_char_normalization=do_char_normalization)
+    return parse_page(pdf, do_char_normalization=do_char_normalization)
 
 
 # Nutshell <U+2014> pages 3<U+2013>5  (emdash 0x97, endash 0x96)
@@ -66,14 +65,10 @@ def test_ascii_hyphen_is_unchanged():
 
 
 def test_orig_matches_text_without_normalization():
-    # legacy path (5b.2): the native cell has no `orig`, so this assertion has no
-    # native counterpart; left for the user to decide (5b.2 report)
-    page = _winansi_page(
-        r"3\2265", do_char_normalization=False, parse=legacy_parse_page
-    )
-    (cell,) = page.textline_cells
+    # the native cell has no `orig` (L173 D1)
+    page = _winansi_page(r"3\2265", do_char_normalization=False)
+    (cell,) = page.cells(dp.CellKind.line_cells)
     assert cell.text == "3\u20135"
-    assert cell.orig == cell.text
 
 
 # U+2010..U+2015 and U+2212 through a /ToUnicode cmap: codes 0x0001..0x0006

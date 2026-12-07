@@ -53,7 +53,7 @@ def _page(pdf: bytes, remove_duplicates: bool = True) -> dp.Page:
 def _legacy_page(
     pdf: bytes, decode_config: DecodeConfig | None = None
 ) -> SegmentedPdfPage:
-    # legacy path (5b.2): the native request has no do_sanitization option
+    # legacy path: the threaded workflow test, a 5b.3 item (5b.2 report)
     return legacy_parse_results(pdf, decode_config=decode_config, page_numbers=[1])[
         1
     ].get_page()
@@ -220,22 +220,21 @@ def test_different_comparison_operators_are_both_kept(remove_duplicates):
     ]
 
 
-@pytest.mark.parametrize("do_sanitization", [False, True])
-# legacy path (5b.2): see the 5b.2 report
-def test_shifted_line_is_deduplicated_after_contraction(decode_config, do_sanitization):
+# the engine always sanitizes: only the do_sanitization=True half ports (L173 D2)
+def test_shifted_line_is_deduplicated_after_contraction(remove_duplicates):
     draws = [(72, 700, FIRST), (72, 660, SECOND), (72.01, 700.01, FIRST)]
-    config = decode_config.model_copy(update={"do_sanitization": do_sanitization})
-    page = _legacy_page(_pdf(draws), config)
+    page = _page(_pdf(draws), remove_duplicates)
     # The intervening line prevents tolerant character cleanup, and no glyph
     # is exactly repeated. Only the word/line passes can remove this copy.
-    assert "".join(c.text for c in page.char_cells) == FIRST + SECOND + FIRST
+    chars = page.cells(dp.CellKind.char_cells)
+    assert "".join(c.text for c in chars) == FIRST + SECOND + FIRST
     expected_lines = [FIRST, SECOND]
     expected_words = FIRST.split() + SECOND.split()
-    if not config.do_remove_duplicate_cells:
+    if not remove_duplicates:
         expected_lines.append(FIRST)
         expected_words.extend(FIRST.split())
-    assert [c.text for c in page.textline_cells] == expected_lines
-    assert [c.text for c in page.word_cells] == expected_words
+    assert [c.text for c in page.cells(dp.CellKind.line_cells)] == expected_lines
+    assert [c.text for c in page.cells(dp.CellKind.word_cells)] == expected_words
 
 
 def test_word_deduplication_keeps_distinct_complete_lines(remove_duplicates):
@@ -339,18 +338,16 @@ def test_different_fonts_preserve_overlapping_text(remove_duplicates):
     assert [c.text for c in page.cells(dp.CellKind.word_cells)].count(".") == 2
 
 
-@pytest.mark.parametrize("do_sanitization", [False, True])
+# the engine always sanitizes: only the do_sanitization=True half ports (L173 D2)
 @pytest.mark.parametrize("offset", [0.0, 0.3], ids=["exact", "nearby"])
-# legacy path (5b.2): see the 5b.2 report
-def test_default_removes_copies(do_sanitization, offset):
-    single = _legacy_page(
-        _pdf([(72, 700, FIRST)]), DecodeConfig(do_sanitization=do_sanitization)
-    )
-    repeated = _legacy_page(
-        _pdf([(72, 700, FIRST), (72 + offset, 700, FIRST)]),
-        DecodeConfig(do_sanitization=do_sanitization),
-    )
-    assert [c.text for c in repeated.char_cells] == [c.text for c in single.char_cells]
+def test_default_removes_copies(offset):
+    def chars(draws):
+        page = parse_results(_pdf(draws), page_numbers=[1])[1].page
+        return [c.text for c in page.cells(dp.CellKind.char_cells)]
+
+    single = chars([(72, 700, FIRST)])
+    repeated = chars([(72, 700, FIRST), (72 + offset, 700, FIRST)])
+    assert repeated == single
 
 
 def test_omitted_decode_config_removes_copies():
@@ -378,19 +375,17 @@ def test_small_text_keeps_repeated_letters(size, copies):
     assert [c.text for c in _page(pdf).cells(dp.CellKind.line_cells)] == [text]
 
 
-@pytest.mark.parametrize("do_sanitization", [False, True])
+# only the do_sanitization=True half ports; no DecodeConfig to round-trip (L173 D2)
 @pytest.mark.parametrize("offset", [0.0, 0.3], ids=["exact", "nearby"])
-# legacy path (5b.2): see the 5b.2 report
-def test_explicit_setting_controls_both_scans(decode_config, do_sanitization, offset):
-    config = decode_config.model_copy(update={"do_sanitization": do_sanitization})
-    # Round-trip a saved public configuration before it reaches the native decoder.
-    config = DecodeConfig.model_validate_json(config.model_dump_json())
-    single = _legacy_page(_pdf([(72, 700, FIRST)]), config)
-    repeated = _legacy_page(_pdf([(72, 700, FIRST), (72 + offset, 700, FIRST)]), config)
-    expected = [c.text for c in single.char_cells]
-    if not config.do_remove_duplicate_cells:
+def test_explicit_setting_controls_both_scans(remove_duplicates, offset):
+    single = _page(_pdf([(72, 700, FIRST)]), remove_duplicates)
+    repeated = _page(
+        _pdf([(72, 700, FIRST), (72 + offset, 700, FIRST)]), remove_duplicates
+    )
+    expected = [c.text for c in single.cells(dp.CellKind.char_cells)]
+    if not remove_duplicates:
         expected *= 2
-    assert [c.text for c in repeated.char_cells] == expected
+    assert [c.text for c in repeated.cells(dp.CellKind.char_cells)] == expected
 
 
 @pytest.mark.parametrize("render", [False, True], ids=["parser", "renderer"])
