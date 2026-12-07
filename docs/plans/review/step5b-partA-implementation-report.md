@@ -239,10 +239,23 @@ the native values.
 | A-D6 | `run_performance_benchmarking.py`, the measured work of the docling-pdf rows | A materialize switch built docling-core pages for each result inside the wall time. Documents were loaded while the threaded parser already worked on earlier ones. A render did not force shapes or bitmaps. | A materialize switch computes its kind; nothing is built (as in the analysis script, §2). The run starts after every document is loaded, because a native parser cannot load during a run. A renderable request keeps shapes and bitmaps, which the native API requires. The eager image still becomes a PIL image. | (a) Accept native: the workload as described. (b) Read the native tables of each materialized kind inside the timed loop, as the counterpart of building pages. |
 | A-D7 | Both ported scripts, the first rendering series or document of a process | Each legacy renderer warmed its font resolver when it was constructed: outside the benchmark's wall clock, and inside each replay document's timed construction. | The first native render of a process costs more: a probe shows about 45 ms more for the first 3-page run than for later runs, most likely the lazy warm-up of the process-wide font resolver (not traced). That cost falls into the benchmark's first measured series, or into the replay's first document (labelled `first-document-in-run`). | (a) Accept native. (b) API gap: an explicit warm-up or initialization call. |
 
-Until the user decides, A-D1 and A-D2 stay on the legacy path, each with a
-`# legacy path (Part A) ... difference A-Dn` comment. A-D3 to A-D7 are in
-scripts, which already run on the native values; no test depends on them. Because of A-D1,
-`legacy_parse_results` and `parse_annotations` stay in `pdf_builder.py`.
+**A-D1 and A-D2 are ported, option (a), as the user accepted (L177).**
+- A-D1: the three structure-tree tests read the L159 JSON. They assert the
+  raw types, the `role_map` / `role_map_ns` entries and every other value as
+  before. Only the role-resolution assertions are dropped: `resolved_type` and
+  `resolve_role`. In their place, the PDF 2.0 test asserts each child's raw
+  type and namespace.
+- A-D2: the editor logging test sets `dp.set_log_level(info)`, opens an editor
+  at fatal, then does a native load, and asserts the native info line
+  `start processing buffer of size`. Without the info level, the line does not
+  appear.
+- `legacy_parse_results` and `parse_annotations` are removed from
+  `pdf_builder.py`; nothing else used them.
+- Counts: the two test files went 39 → 39 passed. The 89 users of
+  `pdf_builder` went 2056 passed and 2 skipped before and after, with no change in any file.
+
+A-D3 to A-D7 are in scripts, which already run on the native values; no test
+depends on them.
 
 Mappings, not differences (same data, a different source):
 - `region_image` uses the native crop (proven equal in 4c.3).
@@ -339,9 +352,8 @@ Addendum (§9 list), at 78a3bdf:
 - `tests/test_regression_native_export_equality.py` goes with the pybind11
   module.
 - The `PdfEditor.annotations` property is deleted in Part B (L160).
-- `legacy_parse_results` and `parse_annotations` in `pdf_builder.py` go once
-  A-D1 is decided. A-D1 (a) leaves them unused; A-D1 (b) needs the resolver
-  first.
+- `legacy_parse_results` and `parse_annotations` are already removed (L177,
+  §4).
 - `tests/outline_fixtures.py:9` and `tests/groundtruth_io.py:20` mention
   `DoclingThreadedPdfParser` and docling-core in docstrings only.
 - `docling-core` is still in three package-version lists, which fail once it
