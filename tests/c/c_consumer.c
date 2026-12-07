@@ -11,6 +11,7 @@
  * fixture is read before, and the locale must be unchanged after (rule 5). */
 
 #include <docling_pdf.h>
+#include "../../src/capi/docling_pdf_private.h" /* render_export_case only (5b.1, L158) */
 
 #include <locale.h>
 #include <math.h>
@@ -3120,6 +3121,73 @@ static void typed_spec_case(void)
     dpdf_source_release(source);
 }
 
+static size_t count_of(const dpdf_span_t* text, const char* needle)
+{
+    size_t n = 0, at, len = strlen(needle);
+    for (at = 0; at + len <= (size_t)text->length; ++at) {
+        n += memcmp((const char*)text->data + at, needle, len) == 0;
+    }
+    return n;
+}
+
+/* 5b.1 (L158): the private render export, no row (Python's corpus harness checks the shapes against the
+   legacy export). images.pdf: page 1 is a 256 x 256 grey /DCTDecode image (PNG-encoded), page 2 four more;
+   the export is cached on the page and outlives the run, parser and source; NULL and a page that is not
+   renderable are refused. */
+static void render_export_case(void)
+{
+    row_t r;
+    doc_t d;
+    dpdf_error_t* err = NULL;
+    dpdf_span_t instructions = {NULL, 0}, bitmaps = {NULL, 0}, again = {NULL, 0};
+    const dpdf_span_t* buffers = NULL;
+    const dpdf_span_t* buffers_again = NULL;
+    int64_t count = -1, count_again = -1;
+    dpdf_page_t* page = NULL;
+    int n;
+    memset(&r, 0, sizeof r);
+    snprintf(r.verb, sizeof r.verb, "render export");
+    snprintf(r.file, sizeof r.file, "images.pdf");
+    snprintf(r.exp[0], sizeof r.exp[0], "invalid_argument");
+    expect_status(&r, dpdf_private_page_render_export(NULL, &instructions, &bitmaps, &buffers, &count, &err), &err);
+    if (!open_doc(&r, 1, true, NULL, &d)) {
+        return;
+    }
+    expect_status(&r, dpdf_private_page_render_export(d.pages[1], &instructions, &bitmaps, NULL, &count, &err), &err);
+    for (n = 2; n >= 1; --n) {
+        if (!ok(&r, dpdf_private_page_render_export(d.pages[n], &instructions, &bitmaps, &buffers, &count, &err), &err,
+                "render_export")) {
+            break;
+        }
+        if (count < 2 || count % 2 != 0 || (size_t)count != 2 * count_of(&bitmaps, "\"raw_data\":null") ||
+            count_of(&bitmaps, "\"encoded_data\":null") * 2 != (size_t)count ||
+            count_of(&instructions, "\"type\":\"bitmap\"") * 2 != (size_t)count ||
+            count_of(&instructions, "{\"instructions\":[") != 1 || count_of(&instructions, "\"size_instruction\":") != 1) {
+            row_fail(&r, "the export's rows and buffers disagree");
+        }
+    }
+    if (count >= 2 && (buffers[0].length != 256 * 256 || buffers[1].length < 8 ||
+                       memcmp(buffers[1].data, "\x89PNG", 4) != 0)) {
+        row_fail(&r, "page 1: not the 256 x 256 grey samples and their PNG");
+    }
+    page = d.pages[1];
+    dpdf_page_retain(page);
+    close_doc(&d); /* the run, parser, source and the other pages go */
+    if (ok(&r, dpdf_private_page_render_export(page, &again, &bitmaps, &buffers_again, &count_again, &err), &err,
+           "render_export again") &&
+        (again.data != instructions.data || buffers_again != buffers || count_again != count ||
+         memcmp(buffers[0].data, buffers_again[0].data, (size_t)buffers[0].length) != 0)) {
+        row_fail(&r, "a second call did not return the cached export");
+    }
+    dpdf_page_release(page);
+    if (open_doc(&r, 1, false, NULL, &d)) {
+        snprintf(r.exp[0], sizeof r.exp[0], "missing_content");
+        expect_status(&r, dpdf_private_page_render_export(d.pages[1], &instructions, &bitmaps, &buffers, &count, &err),
+                      &err);
+        close_doc(&d);
+    }
+}
+
 int main(int argc, char** argv)
 {
     char fixture[2048];
@@ -3174,6 +3242,7 @@ int main(int argc, char** argv)
         run_row(&rows[i]);
     }
     typed_spec_case();
+    render_export_case();
 
     if (saved_locale[0] != '\0' && strcmp(setlocale(LC_ALL, NULL), saved_locale) != 0) {
         fprintf(stderr, "FAIL: the locale changed to %s\n", setlocale(LC_ALL, NULL));

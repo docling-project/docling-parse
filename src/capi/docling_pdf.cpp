@@ -7,6 +7,7 @@
 // blocks: MSVC's /EHsc assumes a function with C linkage never throws and drops the try around its call (W1).
 
 #include <docling_pdf.h>
+#include <capi/docling_pdf_private.h>
 
 #include <algorithm>
 #include <array>
@@ -35,6 +36,7 @@
 #include <capi/xmp_text.h>
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
+#include <parse/page_items/render_instructions_export.h>
 #include <render/blend2d_renderer.h>
 
 static_assert(sizeof(int) == 4 and sizeof(bool) == 1 and sizeof(std::uint32_t) == 4,
@@ -254,6 +256,12 @@ struct dpdf_page : refcounted
   // dpdf_page_text by mode - 1: built on the first call, under the once_flag (b2)
   mutable std::once_flag text_once[2];
   mutable std::string text[2];
+  // dpdf_private_page_render_export (5b.1, L158): built on the first call, under the once_flag
+  mutable std::once_flag render_export_once;
+  mutable std::string render_instructions, bitmap_artifacts;
+  mutable std::vector<std::shared_ptr<std::vector<std::uint8_t>>> bitmap_raw;
+  mutable std::vector<std::vector<std::uint8_t>> bitmap_encoded;
+  mutable std::vector<dpdf_span_t> bitmap_buffers; // raw 0, encoded 0, raw 1, ...
 };
 
 namespace
@@ -1995,6 +2003,42 @@ DPDF_API dpdf_status dpdf_page_render_with_config(const dpdf_page_t* page, const
     *out = nullptr;
     require_valid(cfg.config);
     *out = render_page_image(pg, cfg);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_private_page_render_export(const dpdf_page_t* page, dpdf_span_t* instructions,
+                                                     dpdf_span_t* bitmaps, const dpdf_span_t** buffers,
+                                                     int64_t* buffer_count, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(instructions, "instructions");
+    require_out(bitmaps, "bitmaps");
+    require_out(buffers, "buffers");
+    require_out(buffer_count, "buffer_count");
+    if(not pg.renderable) { fail(DPDF_ERR_MISSING_CONTENT, "the page was parsed without renderable = true"); }
+    std::call_once(pg.render_export_once, [&] {
+      pg.bitmap_buffers.clear(); // a call that threw part-way did not set the flag
+      auto& recorded = pg.storage->get_instructions();
+      pg.render_instructions = pdflib::export_render_instructions(recorded).dump();
+      auto artifacts = pdflib::export_bitmap_artifacts(recorded);
+      pg.bitmap_artifacts = artifacts.rows.dump();
+      pg.bitmap_raw = std::move(artifacts.raw);
+      pg.bitmap_encoded = std::move(artifacts.encoded);
+      for(std::size_t i = 0; i < pg.bitmap_raw.size(); ++i)
+        {
+          const auto& raw = pg.bitmap_raw[i];
+          const auto& encoded = pg.bitmap_encoded[i];
+          pg.bitmap_buffers.push_back(raw ? dpdf_span_t{raw->data(), static_cast<int64_t>(raw->size())}
+                                          : dpdf_span_t{nullptr, 0});
+          pg.bitmap_buffers.push_back({encoded.data(), static_cast<int64_t>(encoded.size())});
+        }
+    });
+    *instructions = span_of(pg.render_instructions);
+    *bitmaps = span_of(pg.bitmap_artifacts);
+    *buffers = pg.bitmap_buffers.empty() ? nullptr : pg.bitmap_buffers.data();
+    *buffer_count = static_cast<int64_t>(pg.bitmap_buffers.size());
     return DPDF_OK;
   });
 }

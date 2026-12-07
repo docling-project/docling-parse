@@ -26,6 +26,7 @@
 //   and in set_log_callback.
 
 #include <docling_pdf.hpp>
+#include "../capi/docling_pdf_private.h" // the private render export (L158): not the SDK
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
@@ -225,6 +226,12 @@ namespace
 
   private:
     std::optional<nb::gil_scoped_release> release_;
+  };
+
+  // The C handle of an SDK page, for the private entry (L158); handle::get() is protected.
+  struct private_page_access : dp::Page
+  {
+    static const dpdf_page_t* of(const dp::Page& page) { return (page.*&private_page_access::get)(); }
   };
 
   // ---- Parser and Run --------------------------------------------------------
@@ -1062,6 +1069,33 @@ NB_MODULE(_native, m)
       },
       nb::arg("tolerance") = 0.0, "The bounds of each group of visible shapes whose boxes touch within `tolerance`.");
   handle_idioms(page);
+  // Private (5b.1, L158): not in the spec or the public stubs; for the tree's tests and scripts.
+  m.def(
+    "_page_render_export",
+    [](const dp::Page& p) {
+      dp::Page local = p;
+      dpdf_span_t instructions{}, bitmaps{};
+      const dpdf_span_t* buffers = nullptr;
+      std::int64_t count = 0;
+      {
+        release_gil r; // the first call builds the export
+        dpdf_error_t* err = nullptr;
+        dp::detail::check(dpdf_private_page_render_export(private_page_access::of(local), &instructions, &bitmaps,
+                                                          &buffers, &count, &err),
+                          err);
+      }
+      const auto text = [](const dpdf_span_t& s) {
+        return nb::str(static_cast<const char*>(s.data), static_cast<std::size_t>(s.length));
+      };
+      nb::list bytes;
+      for(std::int64_t i = 0; i < count; ++i)
+        {
+          bytes.append(nb::bytes(buffers[i].data, static_cast<std::size_t>(buffers[i].length)));
+        }
+      return nb::make_tuple(text(instructions), text(bitmaps), bytes);
+    },
+    nb::arg("page"),
+    "Private: (instructions JSON, bitmap artifacts JSON, [raw 0, encoded 0, raw 1, ...]) of a renderable page.");
 
   // ---- DocumentInfo (spec §5.1) ----------------------------------------------
 
