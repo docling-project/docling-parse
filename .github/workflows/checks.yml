@@ -68,7 +68,7 @@ jobs:
           # setuptools' editable_wheel demotes native build failures to a
           # warning, leaving an importable package without the extension;
           # fail loudly here instead of at pytest collection.
-          ls docling_pdf/pdf_parsers*.so docling_pdf/_native*.so docling_pdf/libdocling_pdf.so
+          ls docling_pdf/_native*.so docling_pdf/libdocling_pdf.so
       - name: Run styling check
         run: |
           uv run pre-commit run --all-files
@@ -95,8 +95,7 @@ jobs:
         run: |
           cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
             -DDOCLING_PDF_BUILD_C_API=ON \
-            -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON \
-            -DCMAKE_DISABLE_FIND_PACKAGE_pybind11=ON
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
           cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric page_finalization docling_pdf c_consumer sdk_conformance run_lifecycle font_init_concurrency --parallel 4
           ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Test the Rust crates against the no-Python build
@@ -134,7 +133,7 @@ jobs:
           USE_SYSTEM_DEPS: "ON"
         run: |
           python3 -m venv /tmp/venv
-          /tmp/venv/bin/pip install uv setuptools pybind11 wheel
+          /tmp/venv/bin/pip install uv setuptools wheel
           # The test dependencies at the versions of uv.lock.
           /tmp/venv/bin/uv export --frozen --all-extras --no-emit-project --no-hashes -o /tmp/requirements.txt
           /tmp/venv/bin/pip install -r /tmp/requirements.txt
@@ -145,8 +144,8 @@ jobs:
       - name: Check that the system libraries are linked
         run: |
           pkg=$(/tmp/venv/bin/python -c "import docling_pdf, pathlib; print(pathlib.Path(docling_pdf.__file__).parent)")
-          # The pybind11 module and libdocling_pdf (which _native loads) both link the core.
-          for so in "$pkg"/pdf_parsers*.so "$pkg"/libdocling_pdf.so; do
+          # libdocling_pdf (which _native loads) links the core.
+          for so in "$pkg"/libdocling_pdf.so; do
             ldd "$so"
             for lib in libqpdf libjpeg libopenjp2 liblcms2 libfreetype libz libloguru; do
               ldd "$so" | grep -q "$lib\.so" || { echo "$lib is not linked into $so"; exit 1; }
@@ -162,6 +161,4 @@ jobs:
           DOCLING_PDF_TEST_SYSTEM_QPDF: "11"
         run: |
           /tmp/venv/bin/python -m pytest -v tests/test_unit_*.py
-          # One file per process: the threaded regression alone peaks near 15 GB RSS.
-          /tmp/venv/bin/python -m pytest -v tests/test_regression_threaded_parse.py
           /tmp/venv/bin/python -m pytest -v tests/test_regression_parse.py

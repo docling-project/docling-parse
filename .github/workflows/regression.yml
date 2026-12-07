@@ -60,7 +60,7 @@ jobs:
       - name: Sync and install with uv
         run: |
           uv sync --frozen --all-extras
-          ls docling_pdf/pdf_parsers*.so
+          ls docling_pdf/_native*.so docling_pdf/libdocling_pdf.so
       - name: Ensure HF regression corpus is downloaded
         run: uv run python -c "from tests.data_utils import ensure_test_data_downloaded; ensure_test_data_downloaded()"
       - name: Save HF regression corpus
