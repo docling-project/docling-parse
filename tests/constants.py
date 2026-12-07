@@ -5,12 +5,6 @@ HF_DATASET_REVISION = "7f1cfbf1e6a91d6cbc5683e74b4d2004cbda10d0"
 
 REGRESSION_DIR = "tests/data/regression"
 
-# Individual documents used by the standalone (non-regression) tests. These come
-# from the downloaded dataset, not from docs/, so that the test-suite has a
-# single source of pdf's.
-SAMPLE_PDF = f"{REGRESSION_DIR}/dln-v1.pdf"
-LARGE_SAMPLE_PDF = f"{REGRESSION_DIR}/PDF32000_2008.pdf"
-
 # Which pages of each regression document are decoded and verified. Consecutive
 # pages of one document mostly repeat each other's code paths, so the suite
 # samples a handful per document instead of decoding every page of every

@@ -1,17 +1,11 @@
 """The format-1 parser groundtruth record (tests/groundtruth_page.py, step 5a.1) on small
-synthetic records, and its writer and legacy adapter on committed fixtures."""
+synthetic records."""
 
 import copy
 
 import pytest
 
 import tests.groundtruth_page as gp
-from docling_pdf import _native as dp
-from docling_pdf.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    ThreadedPdfParserConfig,
-)
 
 CROP = [0.0, 0.0, 600.0, 800.0]  # eps = 8.0
 EPS = 8.0
@@ -346,65 +340,3 @@ def test_qpdf11_exception(monkeypatch):
     assert gp.verify_page(true, pred, name) == []
     assert [p for p, _ in gp.verify_page(true, _record(), name)] == ["tables"]
     assert [p for p, _ in gp.verify_page(true, pred, FILE)] == ["tables"]
-
-
-# --- writer and legacy adapter on committed fixtures --------------------------------
-
-FIXTURES = ["tests/conformance/content.pdf", "tests/conformance/slice.pdf"]
-
-
-def _pages(path):
-    """(native page, legacy page) per page, decoded as the parse regression does."""
-    dp.set_log_level(dp.LogLevel.fatal)
-    parser = dp.Parser(threads=1)
-    doc = parser.load(dp.Source.from_file(path))
-    native = {
-        r.page_number: r.page
-        for r in parser.run([dp.PageRequest.all(doc, keep_glyphs=True)])
-    }
-    legacy_parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1),
-        decode_config=DecodeConfig(
-            keep_glyphs=True, keep_qpdf_warnings=False, do_sanitization=True
-        ),
-    )
-    legacy_parser.load(path)
-    legacy = {r.page_number: r.get_page() for r in legacy_parser.iterate_results()}
-    assert sorted(native) == sorted(legacy)
-    return [(native[n], legacy[n]) for n in sorted(native)]
-
-
-@pytest.mark.parametrize("path", FIXTURES)
-def test_writer_and_legacy_adapter_agree(path, tmp_path):
-    pages = _pages(path)
-    tables = {"cells": 0, "shapes": 0, "images": 0, "widgets": 0, "hyperlinks": 0}
-    for native_page, legacy_page in pages:
-        native = gp.record_from_page(native_page)
-        legacy = gp.record_from_legacy_page(legacy_page)
-        assert gp.verify_page(legacy, native, path) == []
-        assert gp.verify_page(native, legacy, path) == []
-        for kind, unit in zip(gp.CELL_KINDS, ("char", "word", "line")):
-            lines = legacy_page.export_to_textlines(
-                cell_unit=unit,
-                add_location=True,
-                add_fontkey=True,
-                add_fontname=False,
-                add_text_direction=False,
-            )
-            assert gp.export_textlines(native[kind]) == gp.TEXTLINE_SEPARATOR.join(
-                lines
-            )
-
-        # value for value, once the uri is normalised
-        native["hyperlinks"]["uri"] = [
-            gp.normalize_uri(u) for u in native["hyperlinks"]["uri"]
-        ]
-        assert native == legacy
-
-        gp.write_page_record(tmp_path / FILE, native)
-        assert gp.load_page_record(tmp_path / FILE) == gp._round_floats(native)
-        tables["cells"] += sum(gp._rows(native[k]) for k in gp.CELL_KINDS)
-        for k in ("shapes", "images", "widgets", "hyperlinks"):
-            tables[k] += gp._rows(native[k])
-    # the fixtures reach every table (content.pdf) and a /Rotate 90 page (slice.pdf)
-    assert all(tables.values()) if "content" in path else tables["shapes"]

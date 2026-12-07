@@ -329,18 +329,6 @@ def convert_page(old: dict[str, Any]) -> tuple[dict[str, Any], Counter]:
     return record, mapped
 
 
-def record_from_legacy_page(page: Any) -> dict[str, Any]:
-    """The record of a legacy `DoclingThreadedPdfParser` page (a docling-core
-    `SegmentedPdfPage` at run time, until 5b), for the two legacy regressions.
-
-    Reads the attributes through pydantic's Python-mode dump (floats, NaN included, as
-    the attributes hold them) and the converter, so the placeholder and axis-rectangle
-    checks hold on this side too. The uri is the model's normalised string.
-    """
-    record, _ = convert_page(page.model_dump(by_alias=True, exclude_none=True))
-    return record
-
-
 def export_textlines(cells: dict[str, list]) -> str:
     """One cell table as the old textline export file holds it: docling-core's
     `export_to_textlines(add_location=True, add_fontkey=True, add_fontname=False,

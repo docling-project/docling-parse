@@ -12,13 +12,9 @@ font programs:
   the embedded face is used for drawing directly.
 """
 
-from docling_pdf.pdf_parsers import (  # type: ignore[import]
-    DecodePageConfig as _DecodePageConfig,
-)
 from PIL import Image as PILImage
 
 import docling_pdf as dp
-from docling_pdf.pdf_parser import RenderConfig
 from tests.pdf_builder import RenderedPage, parse_results, render_results
 from tests.rendering_regression import render_export
 
@@ -43,28 +39,6 @@ def _render_page(page_number: int, **render_options) -> PILImage.Image:
 def _is_blank(image: PILImage.Image) -> bool:
     lo, hi = image.convert("L").getextrema()
     return lo == hi
-
-
-def test_render_config_exposes_use_embedded_fonts():
-    """RenderConfig exposes the embedded-font opt-out, defaulting to on."""
-    render_config = RenderConfig()
-    assert render_config.use_embedded_fonts is True
-
-    render_config.use_embedded_fonts = False
-    assert render_config.use_embedded_fonts is False
-
-
-def test_decode_page_config_exposes_extract_font_programs():
-    """The C++ decode config exposes extraction, defaulting to off.
-
-    Parse-only pipelines must not pay for font stream decoding; the threaded
-    render pipeline switches it on internally.
-    """
-    cpp_config = _DecodePageConfig()
-    assert cpp_config.extract_font_programs is False
-
-    cpp_config.extract_font_programs = True
-    assert cpp_config.extract_font_programs is True
 
 
 def test_embedded_truetype_changes_rendering():

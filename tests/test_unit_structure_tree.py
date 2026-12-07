@@ -12,12 +12,17 @@ from docling_pdf.pdf_parser import (
     PdfObjectRef,
     PdfStructureElement,
 )
-from tests.pdf_builder import (  # legacy path until 5b.4 (G6)
+from tests.pdf_builder import (
     Object,
     build_pdf,
     content_stream,
-    legacy_parse_results as parse_results,
+    legacy_parse_results,
+    marked_content,
     parse_annotations,
+    parse_results,
+    structure_bbox,
+    structure_elements,
+    structure_tree,
 )
 
 CONTENT = (
@@ -70,10 +75,12 @@ def _tagged_pdf() -> bytes:
 
 
 def _structure(pdf: bytes):
+    # legacy path (Part A): the tests that resolve roles, difference A-D1
     annotations = parse_annotations(pdf)
     return annotations.structure if annotations is not None else None
 
 
+# legacy path (Part A): reads PdfStructureElement.resolved_type, difference A-D1
 def test_structure_tree_is_read_with_attributes_and_kids():
     structure = _structure(_tagged_pdf())
     assert structure is not None
@@ -114,28 +121,26 @@ def test_structure_tree_is_read_with_attributes_and_kids():
 
 
 def test_cells_carry_innermost_mcid_and_artifact_type():
-    result = parse_results(_tagged_pdf())[1]
-    page = result.get_page()
-    tags = {tag.index: tag for tag in result.get_marked_content()}
+    # the tags in char cell order, as the legacy loop over the char cells met them
+    tags = {
+        tag.index: tag for tag in marked_content(parse_results(_tagged_pdf())[1].page)
+    }
 
     by_mcid: dict[int, str] = {}
     artifacts: dict[str, str] = {}
-    for cell in page.char_cells:
-        tag = tags.get(cell.index)
-        if tag is None:
-            continue
+    for tag in tags.values():
         if tag.mcid >= 0:
-            by_mcid[tag.mcid] = by_mcid.get(tag.mcid, "") + cell.text
+            by_mcid[tag.mcid] = by_mcid.get(tag.mcid, "") + tag.text
         if tag.artifact_type:
             artifacts[tag.artifact_type] = (
-                artifacts.get(tag.artifact_type, "") + cell.text
+                artifacts.get(tag.artifact_type, "") + tag.text
             )
 
     assert by_mcid[0] == "Title"
     # tags carry their own text and geometry for consumers without char cells
     first = tags[min(tags)]
-    assert first.text == first.text.strip() != "" and first.rect is not None
-    assert first.rect.to_bounding_box().width > 0
+    assert first.text == first.text.strip() != "" and first.box is not None
+    assert first.box.width > 0
     # the span's glyph was substituted by /ActualText and keeps the inner MCID
     assert by_mcid[2] == "fi"
     assert by_mcid[1] == "Bodytext"
@@ -157,8 +162,8 @@ def test_untagged_document_has_no_structure():
         content_stream("BT /F1 10 Tf 20 150 Td (Plain) Tj ET"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    assert _structure(build_pdf(objects)) is None
-    assert parse_results(build_pdf(objects))[1].get_marked_content() == []
+    assert structure_tree(build_pdf(objects)) is None
+    assert marked_content(parse_results(build_pdf(objects))[1].page) == []
 
 
 ROTATIONS = [0, 90, 180, 270]
@@ -204,17 +209,17 @@ def _rotated_pdf() -> bytes:
 
 
 def test_layout_bbox_lands_on_its_cells_in_the_cell_frame():
-    structure = _structure(_rotated_pdf())
+    structure = structure_tree(_rotated_pdf())
     results = parse_results(_rotated_pdf())
     assert structure is not None
-    paragraphs = [e for e in structure.iter_elements() if e.type == "/P"]
-    assert [p.page_no for p in paragraphs] == [1, 2, 3, 4]
+    paragraphs = [e for e in structure_elements(structure) if e["type"] == "/P"]
+    assert [p["page_no"] for p in paragraphs] == [1, 2, 3, 4]
 
     for rotate, paragraph in zip(ROTATIONS, paragraphs):
-        bbox = paragraph.bbox
+        bbox = structure_bbox(paragraph)
         assert bbox is not None, rotate
         # the authored attribute is kept as written, in default user space
-        assert paragraph.attributes["/Layout"]["/BBox"] == [95, 95, 135, 115]
+        assert paragraph["attributes"]["/Layout"]["/BBox"] == [95, 95, 135, 115]
 
         # a quarter turn swaps the box's extent
         width, height = (40, 20) if rotate in (0, 180) else (20, 40)
@@ -222,18 +227,17 @@ def test_layout_bbox_lands_on_its_cells_in_the_cell_frame():
         assert abs(bbox.height - height) < 1e-3, rotate
 
         # and the box surrounds the text it tags, as the page reports that text
-        page_no = paragraph.page_no
+        page_no = paragraph["page_no"]
         assert page_no is not None
-        tags = [t for t in results[page_no].get_marked_content() if t.mcid == 0]
+        tags = [t for t in marked_content(results[page_no].page) if t.mcid == 0]
         assert "".join(t.text for t in tags) == "Box", rotate
         for tag in tags:
-            assert tag.rect is not None
-            cell = tag.rect.to_bounding_box()
+            cell = tag.box
             cx, cy = (cell.l + cell.r) / 2, (cell.b + cell.t) / 2
             assert bbox.l < cx < bbox.r and bbox.b < cy < bbox.t, (rotate, cell, bbox)
 
     # unrotated, the crop-box origin is all that moves the box
-    first = paragraphs[0].bbox
+    first = structure_bbox(paragraphs[0])
     assert first is not None
     assert (first.l, first.b, first.r, first.t) == (85, 75, 125, 95)
 
@@ -266,6 +270,7 @@ def _pdfdoc_named_pdf() -> bytes:
     return build_pdf(objects)
 
 
+# legacy path (Part A): reads PdfStructureElement.resolved_type, difference A-D1
 def test_names_in_pdfdoc_encoding_are_transcoded():
     # Names are raw bytes (ISO 32000-1, 7.3.5). The ones that are not UTF-8
     # are transcoded from PDFDocEncoding, as the form export already does,
@@ -281,12 +286,13 @@ def test_names_in_pdfdoc_encoding_are_transcoded():
 
     artifacts = {
         (tag.artifact_type, tag.artifact_subtype)
-        for tag in parse_results(_pdfdoc_named_pdf())[1].get_marked_content()
+        for tag in legacy_parse_results(_pdfdoc_named_pdf())[1].get_marked_content()
         if tag.artifact_type
     }
     assert artifacts == {("/Paginationé", "/Fußzeile")}
 
 
+# legacy path (Part A): reads PdfStructure.resolve_role, difference A-D1
 def test_pdf2_structure_resolves_roles_with_their_namespaces():
     pdf17 = "http://iso.org/pdf/ssn"
     pdf20 = "http://iso.org/pdf2/ssn"

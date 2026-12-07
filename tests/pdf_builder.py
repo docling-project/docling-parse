@@ -14,6 +14,7 @@ carry a real JPEG or a packed sub-byte raster.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import NamedTuple
 
 Object = str | bytes
@@ -303,6 +304,65 @@ def visible_image_boxes(page) -> list[Box]:
         else Box(i.x0, i.y0, i.x1, i.y1)
         for i in page.images()
         if i.is_visible
+    ]
+
+
+def structure_tree(source, *, password: str | None = None) -> dict | None:
+    """The document's structure tree as the native `DocumentInfo` JSON (L159), or None."""
+    import json
+
+    import docling_pdf as dp
+
+    parser = dp.Parser(threads=1)
+    tree = parser.document_info(parser.load(as_source(source, password))).structure_tree
+    return None if tree is None else json.loads(tree)
+
+
+def structure_elements(tree: dict) -> list[dict]:
+    """Every element of a structure tree, depth first (the logical content order)."""
+    stack = list(reversed(tree.get("elements", [])))
+    elements = []
+    while stack:
+        element = stack.pop()
+        elements.append(element)
+        stack.extend(
+            k for k in reversed(element.get("kids", [])) if k["kind"] == "element"
+        )
+    return elements
+
+
+def structure_bbox(element: dict) -> Box | None:
+    """An element's Layout /BBox in the cell frame, as the JSON carries it."""
+    bbox = element.get("bbox")
+    return None if bbox is None else Box(bbox["l"], bbox["b"], bbox["r"], bbox["t"])
+
+
+@dataclass(frozen=True)
+class MarkedContentTag:
+    index: int  # the char cell's row
+    text: str
+    box: Box
+    mcid: int
+    artifact_type: str | None
+    artifact_subtype: str | None
+
+
+def marked_content(page) -> list[MarkedContentTag]:
+    """The char cells inside a marked-content sequence with an /MCID or inside an
+    /Artifact: the legacy `get_marked_content()` tags, read from the native cells."""
+    import docling_pdf as dp
+
+    return [
+        MarkedContentTag(
+            i,
+            c.text,
+            cell_box(c),
+            c.mcid,
+            c.artifact_type or None,
+            c.artifact_subtype or None,
+        )
+        for i, c in enumerate(page.cells(dp.CellKind.char_cells))
+        if c.mcid >= 0 or c.artifact_type
     ]
 
 

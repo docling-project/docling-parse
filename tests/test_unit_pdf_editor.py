@@ -2307,8 +2307,6 @@ def test_editor_reads_until_first_change():
         assert editor.is_modified is True
         assert editor.extract_text(page_no=1) == "alpha"
 
-        assert isinstance(editor.annotations, dict)
-
 
 OBJECT_REFERENCE = re.compile(r"^\d+ \d+( R)?$")
 
@@ -2351,8 +2349,20 @@ def test_clone_keeps_document_level_content(build, marker):
     form and the outline survive an edit and a rewrite without remapping."""
     source = build()
 
+    def document_level(editor) -> list[str]:
+        # the editor's raw document dump is gone (L160): the structure tree of
+        # info(), the fields and the outline show the same content (L165)
+        tree = editor.info().structure_tree
+        return text_leaves(
+            [
+                None if tree is None else json.loads(tree),
+                editor.get_fields(),
+                editor.outline,
+            ]
+        )
+
     with PdfEditor(source=source) as editor:
-        before = text_leaves(editor.annotations)
+        before = document_level(editor)
         assert marker in before
         assert editor.is_modified is False
 
@@ -2361,11 +2371,11 @@ def test_clone_keeps_document_level_content(build, marker):
         editor.set_page_box(page_no=1, box="crop", bounds=page.mediabox)
         assert editor.is_modified is True
 
-        assert text_leaves(editor.annotations) == before
+        assert document_level(editor) == before
         data = editor.to_bytes()
 
     with PdfEditor(source=data) as reopened:
-        assert text_leaves(reopened.annotations) == before
+        assert document_level(reopened) == before
 
 
 def encrypted_pdf(password: str) -> bytes:

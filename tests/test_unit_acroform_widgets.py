@@ -4,12 +4,12 @@
 import pytest
 
 import docling_pdf as dp
+from docling_pdf import PdfEditor
 from tests.pdf_builder import (
     Box,
     build_pdf,
     cell_box,
     content_stream,
-    parse_annotations,
     parse_page,
     parse_results,
 )
@@ -214,16 +214,11 @@ def _form_with_gbk_font_keys() -> bytes:
 
 
 def test_dictionary_keys_that_are_not_utf8_keep_the_form():
-    # The export cannot know the code page of a name, so the keys come out
-    # transcoded from PDFDocEncoding like every other name it cannot read as
-    # UTF-8. What matters is that the form loads and the keys stay distinct:
-    # replacing the bytes with U+FFFD would merge the two font entries.
-    annotations = parse_annotations(_form_with_gbk_font_keys())
-    assert annotations is not None and annotations.form is not None
-
-    fonts = annotations.form["/DR"]["/Font"]
-    assert sorted(fonts) == [
-        "/Helv",
-        "/" + bytes.fromhex("cbcecce5").decode("latin-1"),
-        "/" + bytes.fromhex("cce5cbce").decode("latin-1"),
-    ]
+    # The default-resources keys were only visible in the form dump, which is
+    # gone (L161): the field still reads from the page widgets and the editor's
+    # fields, so the non-UTF-8 keys do not cost the form (L165).
+    pdf = _form_with_gbk_font_keys()
+    page = parse_results(pdf)[1].page
+    assert [(w.field_name, w.field_type) for w in page.widgets()] == [("name", "/Tx")]
+    with PdfEditor(source=pdf) as editor:
+        assert {n: f["type"] for n, f in editor.get_fields().items()} == {"name": "/Tx"}

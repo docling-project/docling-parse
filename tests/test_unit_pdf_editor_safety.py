@@ -334,6 +334,7 @@ def test_parser_opens_a_unicode_path(tmp_path):
     assert loaded_page_count(path) == 3
 
 
+# legacy path (Part A): the native load logs other words, difference A-D2
 def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
     path = tmp_path / "source.pdf"
     path.write_bytes(THREE)
