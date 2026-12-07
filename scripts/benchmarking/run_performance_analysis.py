@@ -807,37 +807,37 @@ def main(argv: List[str]) -> int:
         ap,
         "materialize-char-cells",
         default=False,
-        help="Materialize character cells into SegmentedPdfPage",
+        help="Materialize character cells (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-word-cells",
         default=False,
-        help="Materialize word cells into SegmentedPdfPage",
+        help="Materialize word cells (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-line-cells",
         default=True,
-        help="Materialize line cells into SegmentedPdfPage",
+        help="Materialize line cells (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-shapes",
         default=False,
-        help="Materialize vector shapes into SegmentedPdfPage",
+        help="Materialize vector shapes (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-bitmaps",
         default=True,
-        help="Materialize bitmap locations into SegmentedPdfPage",
+        help="Materialize bitmap locations (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-bitmap-bytes",
         default=False,
-        help="Materialize bitmap image bytes when bitmap locations are materialized",
+        help="Keep bitmap image bytes when bitmaps are kept",
     )
 
     args = ap.parse_args(argv)
