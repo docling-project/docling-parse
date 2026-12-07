@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L167; L2 superseded by L6, L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
+   (L1–L168; L2 superseded by L6, L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L168**, next question **Q53**, next backlog **B58**.
+   its date, reasoning, and source. Continue the numbering: next decision **L169**, next question **Q53**, next backlog **B58**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -205,7 +205,7 @@ Steps 0 to **5a are approved** (L156), 5a **except publication**: the converted 
 names and publishes it (Q41 → L142), decides Q44 (which old-dataset extras to carry) and Q45 (CI until publication;
 host recommends waiting); before publication check the manifest (B53); after it the host pins the revision in
 `tests/constants.py`. That pin bump must land before or with **5b.3** (L166 H6). 4d.S is closed by Q18 → L159 (5b.1).
-CI exit parts pending Q16. Next numbers: decision **L168**, question **Q53**, backlog **B58**.
+CI exit parts pending Q16. Next numbers: decision **L169**, question **Q53**, backlog **B58**.
 
 **Step 5b** (remove the old Python path) runs on the user's go L157, sub-step by sub-step, each on its own go.
 Scoping `review/step5b-scoping.md`; the user's decisions **L158–L165** (Q46 private render export, Q18 structure-tree
