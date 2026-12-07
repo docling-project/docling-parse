@@ -13,6 +13,7 @@
 
 // Include parse headers for typed bindings
 #include <parse.h>
+#include <parse/page_items/render_instructions_export.h>
 
 // Include edit headers for the lightweight, document-less helpers
 #include <edit.h>
@@ -23,327 +24,6 @@
 
 namespace
 {
-  const char* pixel_format_name(pdflib::pixel_format fmt)
-  {
-    switch(fmt)
-      {
-      case pdflib::PIXEL_FORMAT_GRAY: return "gray";
-      case pdflib::PIXEL_FORMAT_RGB: return "rgb";
-      case pdflib::PIXEL_FORMAT_CMYK: return "cmyk";
-      default: return "unknown";
-      }
-  }
-
-  const char* instruction_name(pdflib::RENDER_INSTRUCTION_NAME name)
-  {
-    switch(name)
-      {
-      case pdflib::SIZE_INSTRUCTION: return "size";
-      case pdflib::TEXT_RENDER_INSTRUCTION: return "text";
-      case pdflib::TEXT_WIDGET_RENDER_INSTRUCTION: return "widget";
-      case pdflib::BITMAP_RENDER_INSTRUCTION: return "bitmap";
-      case pdflib::SHAPE_RENDER_INSTRUCTION: return "shape";
-      case pdflib::SHADING_RENDER_INSTRUCTION: return "shading";
-      default: return "unknown";
-      }
-  }
-
-  pybind11::dict make_quad_dict(double x0, double y0,
-                                double x1, double y1,
-                                double x2, double y2,
-                                double x3, double y3)
-  {
-    pybind11::dict quad;
-    quad["r_x0"] = x0;
-    quad["r_y0"] = y0;
-    quad["r_x1"] = x1;
-    quad["r_y1"] = y1;
-    quad["r_x2"] = x2;
-    quad["r_y2"] = y2;
-    quad["r_x3"] = x3;
-    quad["r_y3"] = y3;
-    return quad;
-  }
-
-  struct render_instruction_export_visitor
-  {
-    pybind11::dict root;
-    pybind11::list instructions;
-
-    render_instruction_export_visitor()
-    {
-      root["instructions"] = instructions;
-    }
-
-    void set_size(pdflib::size_instruction& instr)
-    {
-      pybind11::dict size;
-      size["type"] = instruction_name(pdflib::SIZE_INSTRUCTION);
-      size["media_bbox"] = instr.media_bbox;
-      size["crop_bbox"] = instr.crop_bbox;
-      size["angle"] = instr.angle;
-      root["size_instruction"] = size;
-    }
-
-    void render_text(pdflib::text_instruction& instr)
-    {
-      pybind11::dict row;
-      row["type"] = instruction_name(pdflib::TEXT_RENDER_INSTRUCTION);
-      row["text"] = instr.get_text();
-      row["font_enc"] = instr.get_font_enc();
-      row["font_key"] = instr.get_font_key();
-      row["font_name"] = instr.get_font_name();
-      row["encoding_name"] = instr.get_encoding_name();
-      row["base_font"] = instr.get_base_font();
-      row["font_size"] = instr.get_font_size();
-      row["font_ascent_norm"] = instr.get_font_ascent_norm();
-      row["font_descent_norm"] = instr.get_font_descent_norm();
-      row["base_x0"] = instr.get_base_x0();
-      row["base_y0"] = instr.get_base_y0();
-      row["char_code"] = instr.get_char_code();
-      row["glyph_name"] = instr.get_glyph_name();
-      // Embedded font metadata only — never the raw font bytes.
-      row["has_embedded_font"] = instr.has_embedded_font();
-      if(instr.has_embedded_font())
-        {
-          const auto& blob = instr.get_embedded_font();
-          pybind11::dict embedded;
-          embedded["source_key"] = blob->get_source_key();
-          embedded["format"] = pdflib::to_string(blob->get_format());
-          embedded["byte_size"] = blob->byte_size();
-          embedded["cache_key"] = blob->get_cache_key();
-          embedded["is_cid_font"] = blob->get_is_cid_font();
-          embedded["cid_to_gid_identity"] = blob->get_cid_to_gid_identity();
-          row["embedded_font"] = embedded;
-        }
-      row["quad"] = make_quad_dict(
-        instr.get_r_x0(), instr.get_r_y0(),
-        instr.get_r_x1(), instr.get_r_y1(),
-        instr.get_r_x2(), instr.get_r_y2(),
-        instr.get_r_x3(), instr.get_r_y3());
-      instructions.append(row);
-    }
-
-    void render_widget(pdflib::text_widget_instruction& instr)
-    {
-      pybind11::dict row;
-      row["type"] = instruction_name(pdflib::TEXT_WIDGET_RENDER_INSTRUCTION);
-      row["text"] = instr.get_text();
-      row["bbox"] = std::array<double, 4>{
-        instr.get_x0(), instr.get_y0(), instr.get_x1(), instr.get_y1()};
-      row["quad"] = make_quad_dict(
-        instr.get_r_x0(), instr.get_r_y0(),
-        instr.get_r_x1(), instr.get_r_y1(),
-        instr.get_r_x2(), instr.get_r_y2(),
-        instr.get_r_x3(), instr.get_r_y3());
-      instructions.append(row);
-    }
-
-    void render_bitmap(pdflib::bitmap_instruction& instr)
-    {
-      pybind11::dict row;
-      row["type"] = instruction_name(pdflib::BITMAP_RENDER_INSTRUCTION);
-      row["xobject_key"] = instr.get_key();
-      row["source"] = pdflib::to_string(instr.get_source());
-      row["shape"] = instr.get_shape();
-      row["pixel_format"] = pixel_format_name(instr.get_pixel_format());
-      row["image_mask"] = instr.is_image_mask();
-      row["has_soft_mask"] = instr.has_alpha_data();
-      row["rgb_filling"] = instr.get_rgb_filling();
-      row["quad"] = make_quad_dict(
-        instr.get_r_x0(), instr.get_r_y0(),
-        instr.get_r_x1(), instr.get_r_y1(),
-        instr.get_r_x2(), instr.get_r_y2(),
-        instr.get_r_x3(), instr.get_r_y3());
-      instructions.append(row);
-    }
-
-    void render_shape(pdflib::shape_instruction& instr)
-    {
-      pybind11::dict row;
-      row["type"] = instruction_name(pdflib::SHAPE_RENDER_INSTRUCTION);
-
-      pybind11::list subpaths;
-      for(const auto& sp : instr.get_subpaths())
-        {
-          pybind11::dict sub;
-          sub["x0"] = sp.get_x0();
-          sub["y0"] = sp.get_y0();
-
-          pybind11::list ops;
-          for(const auto op : sp.get_ops())
-            {
-              ops.append(static_cast<int>(op));
-            }
-          sub["ops"] = ops;
-          sub["px"] = sp.get_px();
-          sub["py"] = sp.get_py();
-
-          sub["closing_type"] = static_cast<int>(sp.get_closing_type());
-          sub["shape_type"] = static_cast<int>(sp.get_shape_type());
-          subpaths.append(sub);
-        }
-      row["subpaths"] = subpaths;
-
-      row["paint_mode"] = static_cast<int>(instr.get_paint_mode());
-      row["fill_rule"] = static_cast<int>(instr.get_fill_rule());
-      row["line_width"] = instr.get_line_width();
-      row["line_cap"] = instr.get_line_cap();
-      row["line_join"] = instr.get_line_join();
-      row["miter_limit"] = instr.get_miter_limit();
-      row["dash_array"] = instr.get_dash_array();
-      row["dash_phase"] = instr.get_dash_phase();
-      row["rgb_stroking"] = instr.get_rgb_stroking();
-      row["rgb_filling"] = instr.get_rgb_filling();
-      row["stroke_alpha"] = instr.get_stroke_alpha();
-      row["fill_alpha"] = instr.get_fill_alpha();
-      instructions.append(row);
-    }
-
-    void render_shading(pdflib::shading_instruction& instr)
-    {
-      pybind11::dict row;
-      row["type"] = instruction_name(pdflib::SHADING_RENDER_INSTRUCTION);
-      row["shading_key"] = instr.get_key();
-      row["geometry"] = static_cast<int>(instr.get_geometry());
-      row["coords"] = instr.get_coords();
-      row["matrix"] = instr.get_matrix();
-      row["extend_start"] = instr.get_extend_start();
-      row["extend_end"] = instr.get_extend_end();
-      row["fill_alpha"] = instr.get_fill_alpha();
-
-      // The colour ramp is a fixed-resolution resampling; only its endpoints
-      // and its length are stable enough to be worth exporting.
-      pybind11::list stops;
-      for(const auto& stop : instr.get_stops())
-        {
-          pybind11::dict entry;
-          entry["offset"] = stop.get_offset();
-          entry["rgb"] = stop.get_rgb();
-          stops.append(entry);
-        }
-      row["stops"] = stops;
-
-      instructions.append(row);
-    }
-  };
-
-  struct bitmap_artifact_export_visitor
-  {
-    pybind11::list artifacts;
-    int bitmap_index = 0;
-
-    void set_size(pdflib::size_instruction&) {}
-    void render_text(pdflib::text_instruction&) {}
-    void render_widget(pdflib::text_widget_instruction&) {}
-    void render_shape(pdflib::shape_instruction&) {}
-    void render_shading(pdflib::shading_instruction&) {}
-
-    void render_bitmap(pdflib::bitmap_instruction& instr)
-    {
-      ++bitmap_index;
-
-      pybind11::dict row;
-      row["index"] = bitmap_index;
-      row["xobject_key"] = instr.get_key();
-      row["source"] = pdflib::to_string(instr.get_source());
-      // The decode path the samples came out of, as the PDF spells it. It is
-      // what says whether these bytes are reproducible: only /JPXDecode is
-      // inverse-transformed in floating point, and only it can round a sample
-      // differently on a different machine.
-      row["filters"] = instr.get_filters();
-      row["shape"] = instr.get_shape();
-      row["pixel_format"] = pixel_format_name(instr.get_pixel_format());
-      row["image_mask"] = instr.is_image_mask();
-      row["has_soft_mask"] = instr.has_alpha_data();
-      row["rgb_filling"] = instr.get_rgb_filling();
-      row["quad"] = make_quad_dict(
-        instr.get_r_x0(), instr.get_r_y0(),
-        instr.get_r_x1(), instr.get_r_y1(),
-        instr.get_r_x2(), instr.get_r_y2(),
-        instr.get_r_x3(), instr.get_r_y3());
-
-      std::vector<uint8_t> encoded;
-      std::string extension = ".bin";
-
-      auto const& data = instr.get_data();
-      auto const& alpha_data = instr.get_alpha_data();
-      if(data)
-        {
-          row["raw_data"] = pybind11::bytes(
-            reinterpret_cast<char const*>(data->data()),
-            data->size());
-        }
-      else
-        {
-          row["raw_data"] = pybind11::bytes();
-        }
-
-      if(instr.has_data())
-        {
-          auto const& shape = instr.get_shape();
-          const int height = shape[0];
-          const int width = shape[1];
-
-          if(instr.get_pixel_format() == pdflib::PIXEL_FORMAT_GRAY)
-            {
-              encoded = pdflib::ccitt::encode_debug_png(*data, width, height);
-              extension = ".png";
-            }
-          else if(instr.get_pixel_format() == pdflib::PIXEL_FORMAT_RGB
-                  or instr.get_pixel_format() == pdflib::PIXEL_FORMAT_CMYK)
-            {
-              std::vector<uint8_t> composited;
-              auto const* export_data = data.get();
-              if(instr.get_pixel_format() == pdflib::PIXEL_FORMAT_RGB
-                 and instr.has_alpha_data()
-                 and alpha_data->size() >= static_cast<size_t>(width) * height)
-                {
-                  composited.resize(static_cast<size_t>(width) * height * 3);
-                  for(int i = 0; i < width * height; ++i)
-                    {
-                      const uint8_t alpha = alpha_data->at(i);
-                      for(int c = 0; c < 3; ++c)
-                        {
-                          const uint8_t src = data->at(static_cast<size_t>(i) * 3 + c);
-                          composited[static_cast<size_t>(i) * 3 + c] =
-                            static_cast<uint8_t>((static_cast<unsigned int>(src) * alpha
-                                                  + 255u * (255u - alpha)) / 255u);
-                        }
-                    }
-                  export_data = &composited;
-                }
-
-              pdflib::jpeg::jpeg_parameters params;
-              params.width = width;
-              params.height = height;
-              params.bits_per_component = 8;
-              params.color_space =
-                (instr.get_pixel_format() == pdflib::PIXEL_FORMAT_RGB)
-                ? pdflib::jpeg::ColorSpace::RGB
-                : pdflib::jpeg::ColorSpace::CMYK;
-              encoded = pdflib::jpeg::write_jpeg_from_raw_pixels_to_memory(
-                reinterpret_cast<unsigned char const*>(export_data->data()),
-                export_data->size(),
-                params);
-              extension = ".jpg";
-            }
-
-          if(encoded.empty())
-            {
-              encoded.assign(data->begin(), data->end());
-              extension = ".bin";
-            }
-        }
-
-      row["extension"] = extension;
-      row["encoded_data"] = pybind11::bytes(
-        reinterpret_cast<char const*>(encoded.data()),
-        encoded.size());
-      artifacts.append(row);
-    }
-  };
-
   int count_pages_from_file(const std::string& filename,
                             std::optional<std::string> password,
                             bool keep_qpdf_warnings)
@@ -815,16 +495,26 @@ PYBIND11_MODULE(pdf_parsers, m) {
 	 "Get only dynamic timing keys as Dict[str, float]")
     .def("export_render_instructions_json",
          [](pdflib::page_storage& self) -> pybind11::dict {
-           render_instruction_export_visitor visitor;
-           self.get_instructions().iterate_over_instructions(visitor);
-           return visitor.root;
+           // shared with the private C entry (5b.1, L158)
+           return pyjson::from_json(pdflib::export_render_instructions(self.get_instructions()))
+             .cast<pybind11::dict>();
          },
          "Export render instructions in deterministic decode order")
     .def("export_bitmap_artifacts",
          [](pdflib::page_storage& self) -> pybind11::list {
-           bitmap_artifact_export_visitor visitor;
-           self.get_instructions().iterate_over_instructions(visitor);
-           return visitor.artifacts;
+           // shared with the private C entry (5b.1, L158); the bytes go where the rows hold null
+           auto exported = pdflib::export_bitmap_artifacts(self.get_instructions());
+           auto artifacts = pyjson::from_json(exported.rows).cast<pybind11::list>();
+           for(std::size_t i = 0; i < exported.raw.size(); ++i)
+             {
+               auto row = artifacts[i].cast<pybind11::dict>();
+               const auto& raw = exported.raw[i];
+               row["raw_data"] = raw ? pybind11::bytes(reinterpret_cast<char const*>(raw->data()), raw->size())
+                                     : pybind11::bytes();
+               const auto& encoded = exported.encoded[i];
+               row["encoded_data"] = pybind11::bytes(reinterpret_cast<char const*>(encoded.data()), encoded.size());
+             }
+           return artifacts;
          },
          "Export bitmap artifacts as inspectable image bytes plus raw payload bytes")
     .def("render_image",
