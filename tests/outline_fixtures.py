@@ -5,8 +5,7 @@ Hugging Face snapshot rather than repository content, so these fixtures are
 assembled here from raw objects and handed to the parser as bytes. Every construct
 comes from ISO 32000-1: destinations from 12.3.2, the outline hierarchy from 12.3.3.
 
-The builders return `bytes`; `tests.test_regression_parse` wraps them in a
-`BytesIO`, which `DoclingThreadedPdfParser.load()` accepts directly.
+The builders return `bytes`, which the tests open as a `docling_pdf.Source`.
 """
 
 from __future__ import annotations
