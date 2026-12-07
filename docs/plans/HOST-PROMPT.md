@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L168; L2 superseded by L6, L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
+   (L1–L169; L2 superseded by L6, L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L169**, next question **Q53**, next backlog **B58**.
+   its date, reasoning, and source. Continue the numbering: next decision **L170**, next question **Q53**, next backlog **B58**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -205,19 +205,17 @@ Steps 0 to **5a are approved** (L156), 5a **except publication**: the converted 
 names and publishes it (Q41 → L142), decides Q44 (which old-dataset extras to carry) and Q45 (CI until publication;
 host recommends waiting); before publication check the manifest (B53); after it the host pins the revision in
 `tests/constants.py`. That pin bump must land before or with **5b.3** (L166 H6). 4d.S is closed by Q18 → L159 (5b.1).
-CI exit parts pending Q16. Next numbers: decision **L169**, question **Q53**, backlog **B58**.
+CI exit parts pending Q16. Next numbers: decision **L170**, question **Q53**, backlog **B58**.
 
 **Step 5b** (remove the old Python path) runs on the user's go L157, sub-step by sub-step, each on its own go.
 Scoping `review/step5b-scoping.md`; the user's decisions **L158–L165** (Q46 private render export, Q18 structure-tree
 JSON, Q47 drop `PdfEditor.annotations`, Q48 drop the raw form dump, Q49 Pillow stays required, Q50 port the scripts,
 Q51 no route for `release_native_memory_every_n_pages` (B57), Q52 delete test groups G1/G2 and port the six form
 tests where possible); host decisions and the split **L166**:
-- **5b.1** native additions (L158, L159), go L167: implemented `663fbf7..9ffb1b1`, corpus proof 0 differences
-  (structure tree 69 documents; render export 1,021 pages, 21,105 bitmaps); its final checks and report
-  `review/step5b1-implementation-report.md` — **see the step log / ledger row after L167 for whether they finished;
-  if not, finish them first** (native ctest, `cargo test` 1.75.0, the sanitizer route `/tmp/step5b1/san/build.sh`,
-  restoring `docling_pdf/` binaries from `/tmp/step5b1/orig-modules`, removing `~/step5b1-bindgen`). Host
-  decision pending: the private-entry convention (`dpdf_private_` prefix, uninstalled `src/capi/docling_pdf_private.h`).
+- **5b.1** done (L169): `4d1b2f9..9ffb1b1` + report `29ef79b`, 0 differences on the corpus (structure tree 69
+  documents; render export 1,021 pages, 21,105 bitmaps); private-entry convention accepted (`dpdf_private_`,
+  uninstalled `src/capi/docling_pdf_private.h`). The in-tree `docling_pdf/` binaries are the 4 Dec ones: **5b.2 must
+  rebuild them** first (they lack `structure_tree` and `_page_render_export`).
 - **5b.2** native-backed `tests/pdf_builder.py` helpers, then ~70 parse-side test files ported (scoping §2 G3/G4).
 - **5b.3** render-side ports and `region_image` (with the 5a pin bump).
 - **5b.4** delete G1/G2 (L164); port the structure and form tests (L159, L165).
@@ -228,8 +226,8 @@ tests where possible); host decisions and the split **L166**:
   `release_native_memory_every_n_pages`, `native_memory.h` and `do_thread_safe` "go with the legacy `DecodeConfig` in
   5b", while the host's Q51 question (L163) misstated L60 as keeping them untouched; ask the user which holds.
 
-**First thing:** check `git log`/`git status` and whether 5b.1's report is committed; then ask the user for the go
-for 5b.2 (and any decision 5b.1 raised). Brief one agent per sub-step (scoping §6; L40 verification; small checkpoint
+**First thing:** check `git log`/`git status`; then ask the user the open L168 question (the three L60 A5 settings in
+5b.6) and for the go for 5b.2. Brief one agent per sub-step (scoping §6; L40 verification; small checkpoint
 commits; "if this outgrows your context, commit what passes and report").
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
@@ -241,8 +239,9 @@ random-access page reader**, the editor keeps `ed.page(n)` (L62); no Windows VM 
 changes, no RHEL replay (L62 (3)); the corpus once through the common engine per slice. Resume dead agents on their
 failure notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
 
-Baseline after the 5a fix-up (L154) and 5b.1 (reported): whole `uv run pytest tests` 2,467 passed / 3 failed / 18
+Baseline after the 5a fix-up (L154) and 5b.1 (L169): whole `uv run pytest tests` 2,467 passed / 3 failed / 18
 skipped of 2,488 (the 2 environment-dependent `test_unit_performance_report` failures and B55's timeout; 5b.1 did not
 rerun it); 5b.1: 198 public `dpdf_*` functions + 1 private; C 1,021 and C++ 1,021 conformance rows, Python 1,043
-passed, `cargo test` 27 on 1.100.1; ctest 22/22 (Python build); pre-commit green. Python runs need
+passed, `cargo test` 27 on 1.100.1; `cargo test` 27 on 1.75.0 too; ctest 22/22 (Python build) and 14/14 (`/tmp/step5b1/build`); ASan/UBSan C and C++ runners
+clean; pre-commit green. Python runs need
 `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.
