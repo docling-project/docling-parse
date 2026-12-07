@@ -54,7 +54,7 @@ public:
   }
 
   // Folder of the shared library or executable this code is linked into: the
-  // pybind11 module in the wheel. Empty if the platform cannot tell.
+  // libdocling_pdf in the wheel. Empty if the platform cannot tell.
   static std::filesystem::path loaded_binary_dir()
   {
 #if defined(_WIN32)

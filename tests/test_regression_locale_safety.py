@@ -594,7 +594,7 @@ class TestImportKeepsLocale:
         code = (
             "import locale; "
             f"locale.setlocale(locale.LC_NUMERIC, {COMMA_LOCALE!r}); "
-            "import docling_pdf, docling_pdf.pdf_parser; "
+            "import docling_pdf; "
             "print(locale.setlocale(locale.LC_NUMERIC))"
         )
         result = subprocess.run(

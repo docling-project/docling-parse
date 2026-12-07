@@ -16,8 +16,7 @@ from pathlib import Path
 # string enter the link on every platform, and whether they survive into the final
 # artifact depends purely on how well the linker dead-strips:
 #
-#   macOS        ld64 drops unreferenced cstring literal atoms, plus pybind11's
-#                POST_BUILD `strip -x`.
+#   macOS        ld64 drops unreferenced cstring literal atoms.
 #   manylinux    -ffunction-sections + -Wl,--gc-sections; the literal lives in a
 #                SHF_MERGE|SHF_STRINGS .rodata.str1.1 and is dropped along with it.
 #   win_arm64    MSVC: /O2 implies /Gy, the linker's /OPT:REF drops the COMDAT, and

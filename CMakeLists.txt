@@ -307,7 +307,7 @@ endif()
 
 # OFF configures the core and the C++ tests without looking for Python.
 # Declared before the C ABI section, whose install rules read it.
-option(DOCLING_PDF_BUILD_PYTHON "Build the pybind11 Python module (needs Python and pybind11)" ON)
+option(DOCLING_PDF_BUILD_PYTHON "Build the Python module docling_pdf._native (needs Python and nanobind)" ON)
 
 # libdocling_pdf: the C ABI (include/docling_pdf.h). ON since 3c: the Python
 # module docling_pdf._native links it. Its tests build with the threaded tests.
@@ -417,23 +417,7 @@ endif()
 # ***************************
 
 if(DOCLING_PDF_BUILD_PYTHON)
-    # https://pybind11.readthedocs.io/en/stable/compiling.html
-    # https://pybind11.readthedocs.io/en/stable/compiling.html#configuration-variables
-    # One interpreter for pybind11 and nanobind: pybind11 reuses a Python found before it.
     find_package(Python 3.11 COMPONENTS Interpreter Development.Module REQUIRED)
-    find_package(pybind11 CONFIG REQUIRED)
-
-    pybind11_add_module(pdf_parsers "${TOPLEVEL_PREFIX_PATH}/app/pybind_parse.cpp")
-
-    add_dependencies(pdf_parsers docling_pdf_core)
-
-    target_include_directories(pdf_parsers INTERFACE ${DEPENDENCIES})
-
-    target_compile_definitions(pdf_parsers PRIVATE VERSION_INFO=${CMAKE_PROJECT_VERSION})
-
-    target_link_libraries(pdf_parsers PRIVATE docling_pdf_core)
-
-    install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
 
     # docling_pdf._native (plan §9.3): nanobind over the C++ SDK, linked to libdocling_pdf.
     if(DOCLING_PDF_BUILD_C_API)

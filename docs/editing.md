@@ -100,8 +100,7 @@ and `has_xfa` as properties. [Form inspection](editing/forms.md#read-fields)
 These are detached Python values, not pypdf's `DocumentInformation`,
 `Destination` or `Field` objects. Editing a returned dictionary does not edit
 the PDF. On `PdfEditor`, `get_object(object_id=12, depth=2)`, `trailer` and
-`root_object` provide read-only object views; `annotations` returns the current
-document's form, language, XMP, outline and structure information.
+`root_object` provide read-only object views.
 
 ## Behavior to know about
 

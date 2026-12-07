@@ -7,23 +7,9 @@ import sys
 import subprocess
 from typing import List
 import nanobind
-import pybind11
 
 ROOT_DIR = os.path.abspath("./")
 BUILD_DIR = os.path.join(ROOT_DIR, "build")
-
-def get_pybind11_cmake_args():
-        pybind11_sys_path = os.getenv("PYBIND11_SYSPATH")
-        if pybind11_sys_path:
-            # pybind11_include_dir = os.path.join(pybind11_sys_path, "include")
-            pybind11_cmake_dir = os.path.join(pybind11_sys_path, "share", "cmake", "pybind11")
-        else:
-            # pybind11_include_dir = pybind11.get_include()
-            pybind11_cmake_dir = pybind11.get_cmake_dir()
-        # print(f"{pybind11_include_dir=}")
-        print(f"{pybind11_cmake_dir=}")
-        return [f"-Dpybind11_DIR={pybind11_cmake_dir}"]
-
 
 def get_cross_python_cmake_args():
     """Forward the target-Python headers/libs to CMake when cibuildwheel
@@ -33,7 +19,7 @@ def get_cross_python_cmake_args():
     In that mode cibuildwheel runs a host (amd64) interpreter and passes the
     arm64 target's include/library dirs to distutils build_ext through the file
     named by DIST_EXTRA_CONFIG. This build drives CMake directly and never runs
-    distutils build_ext, so pybind11 would otherwise resolve the host amd64
+    distutils build_ext, so FindPython would otherwise resolve the host amd64
     pythonXY.lib and the arm64 extension fails to link (unresolved __imp_Py*
     symbols). Re-export those dirs to CMake's modern FindPython instead.
     """
@@ -55,11 +41,8 @@ def get_cross_python_cmake_args():
     library_dir = cfg.get("build_ext", "library_dirs", fallback="").strip().splitlines()
 
     args = []
-    # Switch pybind11 to CMake's modern FindPython, which honors the explicit
-    # Python_INCLUDE_DIR / Python_LIBRARY hints below (the legacy
-    # FindPythonLibsNew derives them from the host interpreter's arch).
-    args.append("-DPYBIND11_FINDPYTHON=ON")
-    # FindPython uses the mixed-case name; pin it to the build interpreter so it
+    # FindPython honors the explicit Python_INCLUDE_DIR / Python_LIBRARY hints
+    # below. It uses the mixed-case name; pin it to the build interpreter so it
     # does not pick a different Python off PATH.
     args.append(f"-DPython_EXECUTABLE={sys.executable}")
     if include_dir:
@@ -103,7 +86,7 @@ def build_local(num_threads: int):
         f"-DCMAKE_BUILD_TYPE={CMAKE_BUILD_TYPE}",
         f"-DUSE_SYSTEM_DEPS={USE_SYSTEM_DEPS}",
         f"-DPYTHON_EXECUTABLE={sys.executable}",
-        # FindPython (both bindings) uses the mixed-case name.
+        # FindPython uses the mixed-case name.
         f"-DPython_EXECUTABLE={sys.executable}",
         f"-Dnanobind_DIR={nanobind.cmake_dir()}",
         "-DCMAKE_BUILD_TYPE=Release",
@@ -128,7 +111,6 @@ def build_local(num_threads: int):
         import shlex
         config_cmd.extend(shlex.split(cmake_args_env))
 
-    config_cmd.extend(get_pybind11_cmake_args())
     config_cmd.extend(get_cross_python_cmake_args())
     success = run(config_cmd, cwd=ROOT_DIR)
     if not success:

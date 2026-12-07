@@ -85,7 +85,7 @@ target_link_options(
 # static Blend2D archive are exported, they become linker roots and section
 # GC cannot remove bl_runtime_assertion_failure(). Hide static-archive
 # symbols from the final Windows GNU extension export table while preserving
-# explicitly exported symbols such as the pybind module initializer.
+# explicitly exported symbols such as the Python module initializer.
 set(BLEND2D_MINGW_EXCLUDE_STATIC_EXPORTS "$<AND:$<NOT:$<CONFIG:Debug>>,$<PLATFORM_ID:Windows>,$<CXX_COMPILER_ID:GNU>>")
 target_link_options(
     blend2d

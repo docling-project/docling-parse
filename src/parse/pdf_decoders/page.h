@@ -38,7 +38,7 @@ namespace pdflib
 
     bool is_thread_safe() const { return thread_safe; }
 
-    // Typed accessors for direct pybind11 binding
+    // Typed accessors
     page_item<PAGE_CELLS>& get_page_cells() { return page_cells; }
     page_item<PAGE_SHAPES>& get_page_shapes() { return page_shapes; }
     page_item<PAGE_IMAGES>& get_page_images() { return page_images; }

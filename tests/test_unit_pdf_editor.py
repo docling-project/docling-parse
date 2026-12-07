@@ -2618,17 +2618,11 @@ def test_imports_stay_free_of_heavy_dependencies():
         "import docling_pdf\n"
         "from docling_pdf import PdfEditor\n"
         "from docling_pdf.compat.pypdf import PdfReader, PdfWriter\n"
-        "heavy = [m for m in ('docling_core', 'pydantic', 'PIL', "
-        "'docling_pdf.pdf_parser') if m in sys.modules]\n"
+        "heavy = [m for m in ('docling_core', 'pydantic', 'PIL') "
+        "if m in sys.modules]\n"
         "print(','.join(heavy))\n"
     )
     result = subprocess.run(
         [sys.executable, "-c", script], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == ""
-
-
-def test_load_errors_are_the_parser_s_classes():
-    from docling_pdf import pdf_parser
-
-    assert pdf_parser.PdfLoadError is PdfLoadError

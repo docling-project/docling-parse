@@ -22,10 +22,7 @@ from collections.abc import Iterable, Sequence
 from enum import Enum
 from typing import Any, BinaryIO, Literal
 
-from docling_pdf import (
-    _native,
-    pdf_parsers as _legacy,  # type: ignore[attr-defined]
-)
+from docling_pdf import _native
 from docling_pdf._pdf_document import (
     _UNSET,
     STANDARD_FONTS,
@@ -262,28 +259,6 @@ class PdfEditor(_PdfEditing):
         """A read-only view of the document catalog."""
         with _native_errors():
             return _json(self._native.root_object)
-
-    @property
-    def annotations(self) -> Any:
-        """Form, language, XMP, outline and structure tree of the document
-        as it currently is, including edits not yet written."""
-        # Read by the pybind11 engine from the current state until Q18
-        # decides its final form (L113). The state is written unencrypted
-        # through a second native editor: `source()` carries the password of
-        # an encrypted source or of pending output encryption.
-        with _native_errors():
-            with _native.PdfEditor(source=self._native.source()) as current:
-                data = bytes(current.to_bytes())
-        reader = _legacy.pdf_editor("fatal")
-        try:
-            if not reader.open_bytes(data, None, []):
-                raise PdfEditError(
-                    PdfEditErrorCategory.UNKNOWN,
-                    reader.take_open_error().get("message", ""),
-                )
-            return reader.annotations()
-        finally:
-            reader.close()
 
     def open(
         self, *, source: PdfSource | _PdfDocument, password: str | bytes | None = None
