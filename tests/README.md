@@ -148,7 +148,8 @@ It converts every parse reference of the pinned docling-parse dataset to
 format 1 and copies the PDFs, the textline exports and the render references
 byte for byte, each checked against the pinned revision. A session that needs
 the corpus stops at start with a message naming this script when the folder or
-its `manifest.json` is missing.
+its `manifest.json` is missing, and when the manifest records refused files or
+files not at the revision (the script then exits 1).
 
 **Parse reference format 1** (`tests/groundtruth_page.py`, which documents it in
 full) needs no docling-core: one gzipped JSON record per page, columnar, the
@@ -171,7 +172,7 @@ regression test honours it.
 
 The tool that generated this sample is missing: it was removed upstream in
 `38bf252`, and its `PINNED_PAGES` and `ALWAYS_KEEP_PAGES` lists lived only
-there. Whether to restore it is open (Q14 in `docs/plans/LEDGER.md`).
+there. It is not restored (Q14, closed by L62; B25 in `docs/plans/LEDGER.md`).
 
 ## Updating Groundtruth
 
@@ -195,7 +196,8 @@ This flag updates the references under `.references/docling-pdf-dataset/`,
 not source code in the main repository. The parse writer
 (`test_reference_documents_from_filenames`) decodes with the public
 `docling_pdf.Parser` (`keep_glyphs=True`, the crop box) and writes the format-1
-record and the three textline exports.
+record and the three textline exports. It does not update the folder's
+`manifest.json`, which describes the build.
 
 ### Artifact encoding
 
