@@ -304,3 +304,33 @@ def test_recovery_rejects_changed_core_environment(
         provenance[changed] = "changed"
     with pytest.raises(ValueError):
         _RECOVERY.validate_environment(metadata, provenance)
+
+
+def test_analysis_replay_raises_refused_options_and_keeps_load_failures(
+    tmp_path: Path,
+):
+    import docling_pdf as dp
+
+    sys.path.insert(0, str(_SCRIPTS))
+    try:
+        analysis = importlib.import_module("run_performance_analysis")
+    finally:
+        sys.path.pop(0)
+    pdf = str(Path(__file__).parent / "data/regression/font_01.pdf")
+    missing = str(tmp_path / "missing.pdf")
+
+    def rows(doc, page):
+        return {
+            doc: [_COMMON.PageRow("docling-pdf", "render", 1, doc, page, True, 0.5)]
+        }
+
+    no_cells = dict(
+        keep_char_cells=False, create_word_cells=False, create_line_cells=False
+    )
+    with pytest.raises(dp.InvalidArgumentError):
+        analysis.analyze_pages_threaded(rows(pdf, 1), no_cells, 1.0, "fatal")
+    (rendered,) = analysis.analyze_pages_threaded(rows(pdf, 1), {}, 1.0, "fatal")
+    assert rendered.timings.data
+    for doc, page in ((missing, 1), (pdf, 99)):
+        (result,) = analysis.analyze_pages_threaded(rows(doc, page), {}, None, "fatal")
+        assert result.timings.data == {}

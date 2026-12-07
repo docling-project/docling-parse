@@ -196,6 +196,12 @@ resident 7.8 GB (`/usr/bin/time -l`).
 - Passed: 2,467 → 2,377 = −90. Of that, −82 is deleted passes and −9 is the jsonschema cases moving to skipped;
   +1 is B55 passing.
 
+**Correction (review fix-up, `step5b-external-review-validation.md` finding 2).** The totals above stand; their
+attribution was wrong. 9 of the 14 skips that went are the clip cases that now run and pass (5b.2 M4), not deleted
+tests. The −96 is net: 98 baseline tests deleted, 2 `test_unit_native_conformance.py` cases added (the 5b.1 equality
+pair was added and removed again, net 0). So: skips −9 clip, −5 deleted (inferred), +9 jsonschema; passes −93
+deleted, +9 clip, −9 jsonschema, +2 conformance, +1 B55.
+
 **Pre-commit, run once on all files** (`UV_NO_SYNC=1 uv run --no-sync pre-commit run --all-files`, on the tree with
 `fada198`): ruff-format, ruff, mypy, uv-lock and the locale number check all pass.
 

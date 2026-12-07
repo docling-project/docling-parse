@@ -417,20 +417,14 @@ def analyze_pages_threaded(
         wanted = sorted({r.page_number for r in pages})
         elapsed_by_page = {r.page_number: r.elapsed_s for r in pages}
         parser = dp.Parser(threads=1, max_pending_results=4)
+        # Only a load or page-selection failure gives empty rows, as the legacy
+        # load did; option and run errors propagate.
         try:
             doc = parser.load(dp.Source.from_file(filename))
-            request = dp.PageRequest.pages(
-                doc, wanted, eager is not None, eager=eager, **request_options
-            )
-            timings_by_page = {
-                result.page_number: (
-                    Timings({t.key: t.seconds for t in result.page.timings()})
-                    if result
-                    else Timings()
-                )
-                for result in parser.run([request])
-            }
+            loaded = 1 <= wanted[0] and wanted[-1] <= parser.page_count(doc)
         except dp.Error:
+            loaded = False
+        if not loaded:
             for r in pages:
                 results.append(
                     PageTimings(
@@ -441,6 +435,17 @@ def analyze_pages_threaded(
                 )
             continue
 
+        request = dp.PageRequest.pages(
+            doc, wanted, eager is not None, eager=eager, **request_options
+        )
+        timings_by_page = {
+            result.page_number: (
+                Timings({t.key: t.seconds for t in result.page.timings()})
+                if result
+                else Timings()
+            )
+            for result in parser.run([request])
+        }
         for page_no, timings in timings_by_page.items():
             results.append(
                 PageTimings(
