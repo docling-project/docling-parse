@@ -507,6 +507,10 @@ DPDF_API dpdf_status dpdf_document_info_page_mode(const dpdf_document_info_t* in
 /* The catalog's /ViewerPreferences as JSON text (the legacy editor's bounded view); has false without one. */
 DPDF_API dpdf_status dpdf_document_info_viewer_preferences(const dpdf_document_info_t* info,
                                                            bool* has_preferences, dpdf_span_t* json);
+/* The structure tree (/StructTreeRoot) as compact JSON text in the legacy get_structure shape (5b.1, L159);
+ * has_structure false (NULL, 0) without one. Owned by the info. */
+DPDF_API dpdf_status dpdf_document_info_structure_tree(const dpdf_document_info_t* info, bool* has_structure,
+                                                       dpdf_span_t* json);
 /* A DPDF_TABLE_* DocumentInfo kind (OUTLINE ... SCRIPTS); a page table kind is refused. The table retains
  * the info. */
 DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, int32_t kind,

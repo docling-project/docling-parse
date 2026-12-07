@@ -1523,7 +1523,7 @@ namespace
       {
         // language: the text | absent; xmp: the byte count and the first four bytes in hex | absent; marked;
         // 4d.2: version, encryption, page_label n, page_layout, page_mode, viewer_preferences; 4f.1: xmp_text (the
-        // byte count, then the first 48 bytes of the text)
+        // byte count, then the first 48 bytes of the text); 5b.1: structure_tree (the same)
         const auto info = d.info();
         const auto& what = r.args[0];
         std::string got = "absent";
@@ -1545,9 +1545,10 @@ namespace
                           : what == "page_mode" ? info.page_mode()
                           : what == "viewer_preferences" ? info.viewer_preferences() : std::nullopt;
         if(text) { got = *text; }
-        if(const auto xmp = info.xmp_text(); what == "xmp_text" and xmp)
+        if(const auto xmp = what == "xmp_text" ? info.xmp_text() : what == "structure_tree" ? info.structure_tree()
+                                                                                           : std::nullopt)
           {
-            got = std::to_string(xmp->size()) + " " + xmp->substr(0, 48);
+            got = std::to_string(xmp->size()) + " " + xmp->substr(0, 48); // 5b.1: structure_tree the same
           }
         if(const auto xmp = info.xmp(); r.args[0] == "xmp" and xmp)
           {

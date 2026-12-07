@@ -1582,6 +1582,12 @@ class DocumentInfo:
     def viewer_preferences(self) -> str | None:
         """/ViewerPreferences as JSON text, or None."""
 
+    @property
+    def structure_tree(self) -> str | None:
+        """
+        The structure tree as JSON text (json.loads; the legacy get_structure shape), or None.
+        """
+
     def outline(self) -> OutlineTable: ...
 
     def info(self) -> InfoTable: ...

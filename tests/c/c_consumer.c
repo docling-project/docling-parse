@@ -2630,7 +2630,8 @@ static void run_row(const row_t* r)
            another document id, for this one (L97). 4d.2:
            version (version, extension level), encryption (encrypted, R, V, P, the three methods),
            page_label n (the label | status), page_layout, page_mode, viewer_preferences (text | absent);
-           4f.1: xmp_text (the byte count, then the first 48 bytes of the text | absent) */
+           4f.1: xmp_text (the byte count, then the first 48 bytes of the text | absent); 5b.1: structure_tree
+           (the same) */
         dpdf_document_info_t* info = NULL;
         if (strcmp(r->args[0], "unknown_doc") == 0) {
             expect_status(r, dpdf_parser_document_info(d.parser, d.doc + 1, &info, &err), &err);
@@ -2684,8 +2685,12 @@ static void run_row(const row_t* r)
                         snprintf(got, sizeof got, "%u %02x%02x%02x%02x", (unsigned)size, b[0], b[1], b[2], b[3]);
                     }
                 }
-            } else if (strcmp(r->args[0], "xmp_text") == 0) { /* 4f.1: the byte count, the first 48 bytes */
-                if (ok(r, dpdf_document_info_xmp_text(info, &has, &span), NULL, "xmp_text") && has) {
+            } else if (strcmp(r->args[0], "xmp_text") == 0 || strcmp(r->args[0], "structure_tree") == 0) {
+                /* 4f.1: the byte count, the first 48 bytes; 5b.1: structure_tree the same */
+                dpdf_status (*read)(const dpdf_document_info_t*, bool*, dpdf_span_t*) =
+                    strcmp(r->args[0], "xmp_text") == 0 ? dpdf_document_info_xmp_text
+                                                        : dpdf_document_info_structure_tree;
+                if (ok(r, read(info, &has, &span), NULL, r->args[0]) && has) {
                     snprintf(got, sizeof got, "%u %.*s", (unsigned)span.length,
                              (int)(span.length < 48 ? span.length : 48), (const char*)span.data);
                 }

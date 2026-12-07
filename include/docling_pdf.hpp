@@ -1155,6 +1155,8 @@ namespace docling_pdf
     std::optional<std::string> page_mode() const { return text(dpdf_document_info_page_mode); }
     // /ViewerPreferences as JSON text, or none.
     std::optional<std::string> viewer_preferences() const { return text(dpdf_document_info_viewer_preferences); }
+    // The structure tree as JSON text in the legacy get_structure shape (5b.1), or none.
+    std::optional<std::string> structure_tree() const { return text(dpdf_document_info_structure_tree); }
 
     OutlineTable outline() const { return OutlineTable(table(DPDF_TABLE_OUTLINE)); }
     InfoTable info() const { return InfoTable(table(DPDF_TABLE_INFO)); }

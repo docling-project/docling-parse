@@ -228,6 +228,11 @@ impl DocumentInfo {
         self.text(sys::dpdf_document_info_viewer_preferences)
     }
 
+    /// The structure tree as compact JSON text in the legacy `get_structure` shape, or `None`.
+    pub fn structure_tree(&self) -> Option<String> {
+        self.text(sys::dpdf_document_info_structure_tree)
+    }
+
     fn table(&self, kind: i32) -> Result<Handle<sys::dpdf_table_t>> {
         Handle::create(|out, err| unsafe {
             sys::dpdf_document_info_table(self.0.as_ptr(), kind, out, err)

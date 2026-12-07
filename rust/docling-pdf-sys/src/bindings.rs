@@ -1030,6 +1030,13 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_document_info_structure_tree(
+        info: *const dpdf_document_info_t,
+        has_structure: *mut bool,
+        json: *mut dpdf_span_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_document_info_table(
         info: *const dpdf_document_info_t,
         kind: i32,

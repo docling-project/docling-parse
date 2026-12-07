@@ -634,9 +634,14 @@ fn info_row(row: &Row) -> Check {
         "page_layout" => info.page_layout(),
         "page_mode" => info.page_mode(),
         "viewer_preferences" => info.viewer_preferences(),
-        "xmp_text" => {
-            // 4f.1: the byte count, then the first 48 bytes of the text (as the C runner)
-            let got = info.xmp_text().map_or(b"absent".to_vec(), |t| {
+        "xmp_text" | "structure_tree" => {
+            // 4f.1: the byte count, then the first 48 bytes of the text (as the C runner); 5b.1 the same
+            let text = if what == "xmp_text" {
+                info.xmp_text()
+            } else {
+                info.structure_tree()
+            };
+            let got = text.map_or(b"absent".to_vec(), |t| {
                 let mut got = format!("{} ", t.len()).into_bytes();
                 got.extend_from_slice(&t.as_bytes()[..t.len().min(48)]);
                 got

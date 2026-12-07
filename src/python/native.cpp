@@ -1095,6 +1095,8 @@ NB_MODULE(_native, m)
     .def_prop_ro("page_layout", &dp::DocumentInfo::page_layout)
     .def_prop_ro("page_mode", &dp::DocumentInfo::page_mode)
     .def_prop_ro("viewer_preferences", &dp::DocumentInfo::viewer_preferences, "/ViewerPreferences as JSON text, or None.")
+    .def_prop_ro("structure_tree", &dp::DocumentInfo::structure_tree,
+                 "The structure tree as JSON text (json.loads; the legacy get_structure shape), or None.")
     .def("outline", [](const dp::DocumentInfo& i) { return outline_table(i.outline()); })
     .def("info", [](const dp::DocumentInfo& i) { return info_table(i.info()); })
     .def("named_destinations", [](const dp::DocumentInfo& i) { return named_destination_table(i.named_destinations()); })

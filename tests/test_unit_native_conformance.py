@@ -795,8 +795,9 @@ def _info_row(row: Row, d: AnyDoc) -> None:
         got = " ".join(str(int(x)) for x in values + [m.value for m in methods])
     elif what == "page_label":
         got = info.page_label(int(row.args[1]))
-    elif what == "xmp_text":  # 4f.1: the UTF-8 byte count, then the first 48 bytes
-        text = info.xmp_text
+    elif what in ("xmp_text", "structure_tree"):
+        # 4f.1: the UTF-8 byte count, then the first 48 bytes; 5b.1: structure_tree the same
+        text = getattr(info, what)
         if text is not None:
             data = text.encode()
             got = f"{len(data)} {data[:48].decode()}"

@@ -322,6 +322,7 @@ struct dpdf_document_info : refcounted
   std::optional<std::string> xmp;
   std::optional<std::string> xmp_text; // xmp decoded (4f.1, b6)
   bool marked = false;
+  std::optional<std::string> structure_tree; // the structure reader's JSON as compact text (5b.1, L159)
   std::vector<outline_row> outline;
 
   std::string pdf_version;
@@ -866,6 +867,10 @@ namespace
     read_section("structure", [&] {
       const auto structure = pdflib::pdf_structure(qpdf, pages).get();
       info->marked = structure.is_object() and structure.value("marked", false);
+      if(not structure.is_null()) // as viewer_preferences: invalid UTF-8 replaced
+        {
+          info->structure_tree = structure.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        }
     });
     read_section("outline", [&] {
       auto items = pdflib::pdf_outline(qpdf, pages).get_items();
@@ -2380,6 +2385,12 @@ DPDF_API dpdf_status dpdf_document_info_viewer_preferences(const dpdf_document_i
                                                            bool* has_preferences, dpdf_span_t* json)
 {
   return optional_text(info ? &info->viewer_preferences : nullptr, has_preferences, json);
+}
+
+DPDF_API dpdf_status dpdf_document_info_structure_tree(const dpdf_document_info_t* info, bool* has_structure,
+                                                       dpdf_span_t* json)
+{
+  return optional_text(info ? &info->structure_tree : nullptr, has_structure, json);
 }
 
 DPDF_API dpdf_status dpdf_document_info_table(const dpdf_document_info_t* info, int32_t kind,

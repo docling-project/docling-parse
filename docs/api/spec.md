@@ -173,7 +173,7 @@ finish the pages they are decoding. `dpdf_run_create` starts the workers and ret
 `dpdf_parser_document_info` builds the whole snapshot now (b2: no laziness, no cache, nothing at load): it reads the
 catalog, the trailer's `/Info`, the `/Metadata` stream, the outline and the named and open destinations with each target
 page's dictionary (for the destination geometry), the page labels, the attachments' file specifications (not their
-bytes), the scripts and the structure tree (for `/MarkInfo /Marked`), but decodes no page; it waits while a worker copies a page out of the same
+bytes), the scripts and the structure tree (`/MarkInfo /Marked` and the tree's JSON text, 5b.1), but decodes no page; it waits while a worker copies a page out of the same
 document. The editor (4e.1): `dpdf_editor_open` reads the file structure (with `strict`, every page's content too);
 `dpdf_editor_page` decodes the page now; `dpdf_editor_info` builds a snapshot as `dpdf_parser_document_info`;
 `dpdf_editor_to_bytes` writes the whole document unless nothing changed since its last write (the written bytes are
@@ -492,8 +492,8 @@ walk's destination record (§8.7: 1-based pages, b5's integer-page rule). Their 
 name may hold any bytes); on valid input it is the editor's text unchanged. A section whose reader fails fails the
 whole call (L97): no snapshot, the reader's qpdf error category (`DAMAGED`, `UNSUPPORTED`, `UNKNOWN`), other reader errors
 `UNKNOWN`, with a message naming the section (one reader gives version, `/Info`, XMP and encryption); out of
-memory is `INTERNAL` with the allocator's message, which need not name the section. Each call builds a new snapshot; nothing is cached. The structure tree follows in
-4d.S (Q18).
+memory is `INTERNAL` with the allocator's message, which need not name the section. Each call builds a new snapshot; nothing is cached. The structure tree
+is one JSON text in the legacy shape (5b.1, L159; it closes 4d.S).
 There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` table (§8.4).
 
 | C | C++ (`DocumentInfo`) | Python | Rust | Returns | Errors |
@@ -507,6 +507,7 @@ There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` 
 | `dpdf_document_info_page_label(const dpdf_document_info_t*, int32_t page, dpdf_span_t* label, err)` | `std::string page_label(int page)` (a copy) | `page_label(page: int) -> str` | `page_label(&self, page: i32) -> Result<String>` | the label of the **1-based** page as a viewer shows it (prefix and number in the range's style); `"1"`, `"2"`, … without `/PageLabels`. No list by position (b7) | `INVALID_ARGUMENT` (NULL; `page` outside `1..page count`) |
 | `dpdf_document_info_page_layout(const dpdf_document_info_t*, bool* has_layout, dpdf_span_t* layout)`, `dpdf_document_info_page_mode(…, bool* has_mode, dpdf_span_t* mode)` | `std::optional<std::string> page_layout()`, `page_mode()` | `page_layout`, `page_mode: str \| None` | `page_layout(&self)`, `page_mode(&self) -> Option<String>` | the catalog's `/PageLayout`, `/PageMode` name with its slash (`/TwoColumnLeft`, `/UseOutlines`), as the legacy editor; `has_*` false (`{NULL, 0}`) when the entry is missing or not a name | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_viewer_preferences(const dpdf_document_info_t*, bool* has_preferences, dpdf_span_t* json)` | `std::optional<std::string> viewer_preferences()` | `viewer_preferences: str \| None` | `viewer_preferences(&self) -> Option<String>` | `/ViewerPreferences` as compact JSON text (b10): the legacy editor's bounded view (three levels deep, cycles cut, names keep their slash, keys sorted, `{"/Direction":"/R2L","/HideToolbar":true}`); `has_preferences` false when it is not a dictionary | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_structure_tree(const dpdf_document_info_t*, bool* has_structure, dpdf_span_t* json)` (5b.1) | `std::optional<std::string> structure_tree()` | `structure_tree: str \| None` | `structure_tree(&self) -> Option<String>` | the structure tree reader's output (the one the legacy `get_structure()` returned, L159) as compact JSON text (`json.loads`), invalid UTF-8 replaced as for `viewer_preferences`: an object with `marked`, `role_map`, `namespaces` and `role_map_ns` when the tree has `/Namespaces`, `elements` (each element's type, text entries, attributes, 1-based `page_no` and kids, depth first), keys sorted; byte-equal to the legacy output on the regression corpus (5b.1); `has_structure` false (`NULL`, 0) without a `/StructTreeRoot` dictionary | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_table(const dpdf_document_info_t*, int32_t kind, dpdf_table_t** out, err)` | `OutlineTable outline()`, `InfoTable info()`, `NamedDestinationTable named_destinations()`, `OpenDestinationTable open_destination()`, `AttachmentTable attachments()`, `ScriptTable scripts()` | `outline()`, `info()`, `named_destinations()`, `open_destination()`, `attachments()`, `scripts()`, the C++ names | the C++ names, `-> Result<OutlineTable>` … `Result<ScriptTable>` | a DocumentInfo table: `DPDF_TABLE_OUTLINE 9` (§8.7), `INFO 10` (§8.8), `NAMED_DESTINATIONS 11` (§8.9), `OPEN_DESTINATION 12` (§8.10), `ATTACHMENTS 13` (§8.11), `SCRIPTS 14` (§8.12); the table retains the info | `INVALID_ARGUMENT` (NULL; a page table kind 1–8 or an unknown kind). `dpdf_page_table` refuses the DocumentInfo kinds in the same way |
 | `dpdf_document_info_retain` / `dpdf_document_info_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` (`Clone + Send + Sync`) | | |
 
@@ -968,7 +969,7 @@ row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`
 | `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws `UnknownError`) |
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
-| `info` | `language` \| `xmp` \| `marked` \| `unknown_doc`; 4f.1 (`editor4f.tsv`): `xmp_text` (the byte count, then the text's first 48 bytes); 4d.2: `version` \| `encryption` password-or-`-` \| `page_label` page \| `page_layout` \| `page_mode` \| `viewer_preferences` | the text \| the byte count and the first four bytes in hex \| 0 or 1 \| version and extension level \| encrypted, R, V, P and the three method codes; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know; `encryption` loads the file with the password; `page_label 0` and past the last page are `invalid_argument` |
+| `info` | `language` \| `xmp` \| `marked` \| `unknown_doc`; 4f.1 (`editor4f.tsv`): `xmp_text` (the byte count, then the text's first 48 bytes); 4d.2: `version` \| `encryption` password-or-`-` \| `page_label` page \| `page_layout` \| `page_mode` \| `viewer_preferences`; 5b.1: `structure_tree` (as `xmp_text`) | the text \| the byte count and the first four bytes in hex \| 0 or 1 \| version and extension level \| encrypted, R, V, P and the three method codes; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know; `encryption` loads the file with the password; `page_label 0` and past the last page are `invalid_argument` |
 | `info_after_unload` | — | row 0's `title` and `page`, the language | `document_info` while a run is running (b2), then its outline columns after the info and table wrappers are released, the document is unloaded (a later `document_info` of it is `invalid_argument`) and the run, parser and source are gone (4d.1) |
 
 Python checks the class of every expected error and `password_supplied` (no row), and runs the deferred log
@@ -1298,6 +1299,5 @@ Python's `write(target=stream)` (any `write`-able object) stays in Python.
 
 Plan §14: `annotations()` and `diagnostics()` are out of 4b (L69);
 no `RenderContext` (L62 (4))
-and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): the structure tree (4d.S, after Q18);
-link destinations and page-label ranges (4e). The editor (§11):
+and no other pixel format (L80 A3) are planned. `DocumentInfo` (§5.1): link destinations and page-label ranges (4e). The editor (§11):
 a view's `images` (L117 (4): 4f.6); the reopen is Python's own (`open()`, 4f.6).

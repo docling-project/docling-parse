@@ -23,6 +23,10 @@ docinfo.pdf	info	marked	1	-
 slice.pdf	info	language	absent	-
 slice.pdf	info	xmp	absent	-
 slice.pdf	info	marked	0	-
+# 5b.1 (L159): the structure tree as JSON text in the legacy get_structure shape, keys sorted: the byte count,
+# then the first 48 bytes (as xmp_text); the whole text is {"elements":[{"id":"18 0","kids":[{"kind":"mcid","mcid":0,"page_no":1}],"order":0,"page_no":1,"type":"/P"}],"marked":true,"role_map":{}}
+docinfo.pdf	info	structure_tree	136 {"elements":[{"id":"18 0","kids":[{"kind":"mcid"	-
+slice.pdf	info	structure_tree	absent	-
 docinfo.pdf	info	unknown_doc	invalid_argument	-
 # a section whose reader fails fails the call (L97): /Metadata says /FlateDecode, holds no deflate data
 docinfo_damaged.pdf	info	call	unsupported	-
