@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
-image_name.pdf, not_a_pdf.bin).
+image_name.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -64,6 +64,46 @@ def damaged_page_pdf() -> bytes:
     the construction of tests/test_unit_damaged_pages.py, docling-parse#374)."""
     pdf = pages_pdf(2)
     return pdf[: pdf.index(b"7 0 obj") + 5]
+
+
+def form_pdf(draws: list[int | None], page_1_form: int | None = None) -> bytes:
+    """Two pages and len(draws) form XObjects (5c part 1, the form guard): form i draws form
+    draws[i], or shows the word Deep for None. Page 2 draws form 0; page 1 draws form
+    page_1_form, or shows the word P1."""
+    first = 8  # the object number of form 0
+
+    def xobject(i: int) -> str:
+        return f"/XObject << /Fm0 {first + i} 0 R >>"
+
+    page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 3 0 R >>"
+    word = "BT /F1 12 Tf 20 100 Td ({}) Tj ET"
+    page_1 = (
+        ("/Fm0 Do", xobject(page_1_form))
+        if page_1_form is not None
+        else (word.format("P1"), "")
+    )
+    objects: list[str | bytes] = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>",
+        FONT,
+        f"{page} {page_1[1]} >> /Contents 5 0 R >>",
+        content_stream(page_1[0]),
+        f"{page} {xobject(0)} >> /Contents 7 0 R >>",
+        content_stream("/Fm0 Do"),
+    ]
+    for target in draws:
+        resources, body = (
+            ("/Font << /F1 3 0 R >>", word.format("Deep"))
+            if target is None
+            else (xobject(target), "/Fm0 Do")
+        )
+        objects.append(
+            stream_object(
+                f"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << {resources} >>",
+                body.encode("latin-1"),
+            )
+        )
+    return build_pdf(objects)
 
 
 def encrypted_pdf() -> bytes:
@@ -386,4 +426,9 @@ if __name__ == "__main__":
     (HERE / "editor.pdf").write_bytes(editor_pdf())
     (HERE / "destinations.pdf").write_bytes(destinations_pdf())
     (HERE / "image_name.pdf").write_bytes(image_name_pdf())
+    # form 0 draws itself; forms 0 and 1 draw each other
+    (HERE / "form_self.pdf").write_bytes(form_pdf([0]))
+    (HERE / "form_cycle.pdf").write_bytes(form_pdf([1, 0]))
+    # 33 nested forms from page 2, 32 from page 1 (the guard's cap is 32, stream.h do_form)
+    (HERE / "form_deep.pdf").write_bytes(form_pdf([*range(1, 33), None], page_1_form=1))
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

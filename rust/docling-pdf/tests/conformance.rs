@@ -162,6 +162,7 @@ fn kind_name(kind: ErrorKind) -> &'static str {
         ErrorKind::Unsupported => "unsupported",
         ErrorKind::Io => "io",
         ErrorKind::Unknown => "unknown",
+        ErrorKind::OverLimit => "over_limit",
         ErrorKind::InvalidEdit => "invalid_edit",
         ErrorKind::StaleHandle => "stale_handle",
         ErrorKind::Write => "write",

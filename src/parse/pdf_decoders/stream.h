@@ -1888,6 +1888,10 @@ namespace pdflib
             {
               throw;
             }
+          catch(const page_error&)
+            {
+              throw;
+            }
           catch(const std::exception& e)
             {
               LOG_S(WARNING) << "pattern " << pattern_name << ": cell decode failed: " << e.what();
@@ -2018,6 +2022,23 @@ namespace pdflib
     double interprete_seconds   = 0.0;
 
     const pdf_resource<PAGE_XOBJECT_FORM>& xobj = page_xobjects->get_form(xobj_name);
+
+    // The forms being drawn on this thread (L188 (1)): a form that draws itself, directly or
+    // through others, or a chain deeper than the cap fails the page instead of the stack.
+    constexpr std::size_t max_form_depth = 32;
+    static thread_local std::vector<QPDFObjGen> forms_drawn;
+    const QPDFObjGen form_id = xobj.get_stream().getObjGen();
+    if(std::find(forms_drawn.begin(), forms_drawn.end(), form_id) != forms_drawn.end())
+      {
+        throw page_error(load_error::DAMAGED, "form XObject `" + xobj_name + "` draws itself");
+      }
+    if(forms_drawn.size() >= max_form_depth)
+      {
+        throw page_error(load_error::OVER_LIMIT, "form XObjects nest deeper than "
+                         + std::to_string(max_form_depth) + " levels");
+      }
+    forms_drawn.push_back(form_id);
+    struct form_scope { ~form_scope() { forms_drawn.pop_back(); } } drawing;
 
     std::array<double, 4> bbox = xobj.get_bbox();
     LOG_S(INFO) << "form bbox: ["
@@ -2469,6 +2490,10 @@ namespace pdflib
     catch(const std::bad_alloc&)
       {
         // Exhaustion is a consumer failure, not an unreadable mask source.
+        throw;
+      }
+    catch(const page_error&)
+      {
         throw;
       }
     catch(const std::exception& exc)

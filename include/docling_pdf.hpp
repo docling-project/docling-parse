@@ -41,6 +41,7 @@ namespace docling_pdf
     unsupported = DPDF_ERR_UNSUPPORTED,
     io = DPDF_ERR_IO,
     unknown = DPDF_ERR_UNKNOWN,
+    over_limit = DPDF_ERR_OVER_LIMIT,
     invalid_edit = DPDF_ERR_INVALID_EDIT,
     stale_handle = DPDF_ERR_STALE_HANDLE,
     write = DPDF_ERR_WRITE,
@@ -80,6 +81,7 @@ namespace docling_pdf
   using UnsupportedError = CategoryError<ErrorCategory::unsupported>;
   using IoError = CategoryError<ErrorCategory::io>;
   using UnknownError = CategoryError<ErrorCategory::unknown>;
+  using OverLimitError = CategoryError<ErrorCategory::over_limit>;
   using InvalidArgumentError = CategoryError<ErrorCategory::invalid_argument>;
   using MissingContentError = CategoryError<ErrorCategory::missing_content>;
   using ClosedError = CategoryError<ErrorCategory::closed>;
@@ -116,6 +118,7 @@ namespace docling_pdf
         case ErrorCategory::unsupported: throw UnsupportedError(std::move(m), page);
         case ErrorCategory::io: throw IoError(std::move(m), page);
         case ErrorCategory::unknown: throw UnknownError(std::move(m), page);
+        case ErrorCategory::over_limit: throw OverLimitError(std::move(m), page);
         case ErrorCategory::invalid_edit: throw InvalidEditError(std::move(m), page);
         case ErrorCategory::stale_handle: throw StaleHandleError(std::move(m), page);
         case ErrorCategory::write: throw WriteError(std::move(m), page);

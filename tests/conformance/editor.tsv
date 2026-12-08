@@ -36,6 +36,10 @@ slice.pdf	editor_page	renderable=1 1 eager	invalid_argument	-
 slice.pdf	editor_page	renderable=1 keep_shapes=0 1	invalid_argument	-
 damaged_page.pdf	editor_page	1	ok	-
 damaged_page.pdf	editor_page	2	damaged	-
+form_self.pdf	editor_page	2	damaged	-
+form_cycle.pdf	editor_page	2	damaged	-
+form_deep.pdf	editor_page	1	ok	-
+form_deep.pdf	editor_page	2	over_limit	-
 # set_output_options, the one edit of 4e.1: the status, then is_modified; a refused edit changes nothing
 slice.pdf	edit	set_output_options 1 preserve 0	ok 1	-
 slice.pdf	edit	set_output_options 0 generate 1	ok 1	-

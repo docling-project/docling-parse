@@ -135,6 +135,7 @@
 #include <parse/pdf_states/global.h>
 
 #include <parse/pdf_decoder.h>
+#include <parse/qpdf/page_error.h>
 #include <parse/pdf_decoders/stream_enums.h>
 #include <parse/pdf_decoders/stream.h>
 #include <parse/pdf_decoders/page_storage.h>

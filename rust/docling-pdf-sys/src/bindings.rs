@@ -7,6 +7,7 @@ pub const DPDF_ERR_DAMAGED: i32 = 2;
 pub const DPDF_ERR_UNSUPPORTED: i32 = 3;
 pub const DPDF_ERR_IO: i32 = 4;
 pub const DPDF_ERR_UNKNOWN: i32 = 5;
+pub const DPDF_ERR_OVER_LIMIT: i32 = 6;
 pub const DPDF_ERR_INVALID_EDIT: i32 = 10;
 pub const DPDF_ERR_STALE_HANDLE: i32 = 11;
 pub const DPDF_ERR_WRITE: i32 = 12;

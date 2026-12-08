@@ -105,6 +105,7 @@ ERROR_TYPES = {
     dp.ErrorCategory.unsupported: dp.UnsupportedError,
     dp.ErrorCategory.io: dp.IoError,
     dp.ErrorCategory.unknown: dp.UnknownError,
+    dp.ErrorCategory.over_limit: dp.OverLimitError,
     dp.ErrorCategory.invalid_edit: dp.InvalidEditError,
     dp.ErrorCategory.stale_handle: dp.StaleHandleError,
     dp.ErrorCategory.write: dp.WriteError,

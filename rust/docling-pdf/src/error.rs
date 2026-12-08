@@ -17,6 +17,8 @@ pub enum ErrorKind {
     Io,
     /// A load or page failure without a finer category.
     Unknown,
+    /// A page over a cap: form XObjects nested too deep (5c part 1).
+    OverLimit,
     /// An edit the editor refuses: a `read_only` editor, an argument it does not accept (4e).
     InvalidEdit,
     /// A read or use of a [`PdfEditorPage`](crate::PdfEditorPage) after its editor's page list
@@ -42,6 +44,7 @@ impl ErrorKind {
             sys::DPDF_ERR_UNSUPPORTED => ErrorKind::Unsupported,
             sys::DPDF_ERR_IO => ErrorKind::Io,
             sys::DPDF_ERR_UNKNOWN => ErrorKind::Unknown,
+            sys::DPDF_ERR_OVER_LIMIT => ErrorKind::OverLimit,
             sys::DPDF_ERR_INVALID_EDIT => ErrorKind::InvalidEdit,
             sys::DPDF_ERR_STALE_HANDLE => ErrorKind::StaleHandle,
             sys::DPDF_ERR_WRITE => ErrorKind::Write,

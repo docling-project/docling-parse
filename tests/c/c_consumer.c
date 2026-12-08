@@ -203,6 +203,7 @@ static const char* status_name(dpdf_status s)
     case DPDF_ERR_UNSUPPORTED: return "unsupported";
     case DPDF_ERR_IO: return "io";
     case DPDF_ERR_UNKNOWN: return "unknown";
+    case DPDF_ERR_OVER_LIMIT: return "over_limit";
     case DPDF_ERR_INVALID_EDIT: return "invalid_edit";
     case DPDF_ERR_STALE_HANDLE: return "stale_handle";
     case DPDF_ERR_WRITE: return "write";

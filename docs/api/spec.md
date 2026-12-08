@@ -80,6 +80,7 @@ argument have no `err` parameter.
 | 3 | `DPDF_ERR_UNSUPPORTED` | a feature the reader does not implement (load; a DocumentInfo section) | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
 | 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
+| 6 | `DPDF_ERR_OVER_LIMIT` | a page over a cap (5c part 1, L205 (1)): form XObjects nested deeper than 32 levels | `over_limit` | `ErrorCategory.over_limit` | `OverLimit` |
 | 10 | `DPDF_ERR_INVALID_EDIT` | an edit the editor refuses: a `read_only` editor, an option value it does not know (4e.1); an edit that cannot apply (4e.2) | `invalid_edit` | `ErrorCategory.invalid_edit` | `InvalidEdit` |
 | 11 | `DPDF_ERR_STALE_HANDLE` | a read of an editor page view (4e.2b, §11), or its use as an edit's source page (4e.2c), after its editor's page list changed (a page removed or moved, one inserted before the last) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
 | 12 | `DPDF_ERR_WRITE` | writing the document failed (`to_bytes`, `source()` of an edited document; 4f: to a path) | `write` | `ErrorCategory.write` | `Write` |
@@ -95,7 +96,7 @@ An error carries a category (its status code), a UTF-8 message, and a page numbe
 **C++.** Every non-OK status becomes an exception of its category's type, all derived from
 `docling_pdf::Error : std::exception`, which has `category()` (`ErrorCategory`, the codes above), `what()` (the
 message) and `std::optional<int> page_number()`: `PasswordError` (with `bool password_supplied()`: the source
-carried a password, so it was wrong), `DamagedError`, `UnsupportedError`, `IoError`, `UnknownError`,
+carried a password, so it was wrong), `DamagedError`, `UnsupportedError`, `IoError`, `UnknownError`, `OverLimitError`,
 `InvalidArgumentError`, `MissingContentError`, `ClosedError`, `FatalError`, `InternalError`,
 and (4e.1) `InvalidEditError`, `StaleHandleError`, `WriteError`. The SDK throws the type itself, also when it
 rethrows a stored page error (`PageResult::page()`), so `catch (const DamagedError&)` works; it converts on its
@@ -104,7 +105,7 @@ own side: no exception crosses the library boundary.
 **Python.** The base `docling_pdf._native.Error(RuntimeError)` has `category` (`ErrorCategory`),
 `page_number` (`int | None`) and `str(e)` = the message. Each category raises its own subclass, with the C++
 names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `UnsupportedError`, `IoError` (not the
-builtin `IOError`, an alias of `OSError`), `UnknownError`, `InvalidArgumentError`, `MissingContentError`,
+builtin `IOError`, an alias of `OSError`), `UnknownError`, `OverLimitError`, `InvalidArgumentError`, `MissingContentError`,
 `ClosedError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
 `InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) has its page-error category's class. They are not
 subclasses of `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
@@ -113,7 +114,10 @@ example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_
 
 **Page errors.** A page error has a category and the 1-based page number. The category (5c part 1, L190): a qpdf
 error by its code (`DAMAGED`, `UNSUPPORTED`, `IO`), an object the page needs that is missing from the file
-`DAMAGED`, out of memory `INTERNAL`, any other cause `UNKNOWN`; the editor's `page(n)` uses the same rule. Its message is the engine's
+`DAMAGED`, out of memory `INTERNAL`, any other cause `UNKNOWN`; the editor's `page(n)` uses the same rule.
+A form XObject that draws itself, directly or through other forms, fails its page as `DAMAGED`; forms nested
+deeper than 32 levels fail it as `OVER_LIMIT` (L188 (1), L205 (2)). This holds wherever the form is drawn: page
+content, an annotation appearance, a Type 3 glyph, a tiling cell or a soft-mask group. Its message is the engine's
 and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; plan §10).
 
 ### 1.4 Threads, blocking and memory

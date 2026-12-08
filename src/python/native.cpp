@@ -708,6 +708,7 @@ NB_MODULE(_native, m)
     .value("unsupported", dp::ErrorCategory::unsupported)
     .value("io", dp::ErrorCategory::io)
     .value("unknown", dp::ErrorCategory::unknown)
+    .value("over_limit", dp::ErrorCategory::over_limit)
     .value("invalid_edit", dp::ErrorCategory::invalid_edit)
     .value("stale_handle", dp::ErrorCategory::stale_handle)
     .value("write", dp::ErrorCategory::write)
@@ -803,6 +804,7 @@ NB_MODULE(_native, m)
       {dp::ErrorCategory::unsupported, "UnsupportedError"},
       {dp::ErrorCategory::io, "IoError"},
       {dp::ErrorCategory::unknown, "UnknownError"},
+      {dp::ErrorCategory::over_limit, "OverLimitError"},
       {dp::ErrorCategory::invalid_edit, "InvalidEditError"},
       {dp::ErrorCategory::stale_handle, "StaleHandleError"},
       {dp::ErrorCategory::write, "WriteError"},

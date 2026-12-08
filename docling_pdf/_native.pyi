@@ -17,6 +17,8 @@ class ErrorCategory(enum.Enum):
 
     unknown = 5
 
+    over_limit = 6
+
     invalid_edit = 10
 
     stale_handle = 11
@@ -159,6 +161,9 @@ class IoError(Error):
     """A docling-pdf error of this category."""
 
 class UnknownError(Error):
+    """A docling-pdf error of this category."""
+
+class OverLimitError(Error):
     """A docling-pdf error of this category."""
 
 class InvalidEditError(Error):

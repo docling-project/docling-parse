@@ -96,6 +96,7 @@ namespace
     if(category == pdflib::load_error::UNSUPPORTED) { return DPDF_ERR_UNSUPPORTED; }
     if(category == pdflib::load_error::IO) { return DPDF_ERR_IO; }
     if(category == pdflib::load_error::INTERNAL) { return DPDF_ERR_INTERNAL; }
+    if(category == pdflib::load_error::OVER_LIMIT) { return DPDF_ERR_OVER_LIMIT; }
     return DPDF_ERR_UNKNOWN;
   }
 

@@ -156,6 +156,7 @@ namespace
       case dp::ErrorCategory::unsupported: return "unsupported";
       case dp::ErrorCategory::io: return "io";
       case dp::ErrorCategory::unknown: return "unknown";
+      case dp::ErrorCategory::over_limit: return "over_limit";
       case dp::ErrorCategory::invalid_edit: return "invalid_edit";
       case dp::ErrorCategory::stale_handle: return "stale_handle";
       case dp::ErrorCategory::write: return "write";
@@ -178,6 +179,7 @@ namespace
       case dp::ErrorCategory::unsupported: return dynamic_cast<const dp::UnsupportedError*>(&e) != nullptr;
       case dp::ErrorCategory::io: return dynamic_cast<const dp::IoError*>(&e) != nullptr;
       case dp::ErrorCategory::unknown: return dynamic_cast<const dp::UnknownError*>(&e) != nullptr;
+      case dp::ErrorCategory::over_limit: return dynamic_cast<const dp::OverLimitError*>(&e) != nullptr;
       case dp::ErrorCategory::invalid_argument: return dynamic_cast<const dp::InvalidArgumentError*>(&e) != nullptr;
       case dp::ErrorCategory::missing_content: return dynamic_cast<const dp::MissingContentError*>(&e) != nullptr;
       case dp::ErrorCategory::closed: return dynamic_cast<const dp::ClosedError*>(&e) != nullptr;
