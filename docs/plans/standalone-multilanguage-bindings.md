@@ -79,6 +79,8 @@ proportional to the claim; the full suite runs once, at the end of the step (L40
   axis box and the destination points (their rows below). Any other difference goes to the owner. If an allowed
   change touches stored reference data, the part report lists every changed file, and the owner sees the list before
   the commit.
+- **The README stays true (L209).** Each part fixes the `README.md` examples and statements its own API changes
+  make wrong (part 2's Python editor is the main case). The full rewrite waits for 5d.
 - **A part report** `review/step5c-partN-implementation-report.md`: commits, what ran, the differences found.
 
 #### Part 1 — engine fixes and small API (master 2.1, 2.2, 3.3, 3.4, 3.5, 3.9; about 2 weeks)
@@ -148,7 +150,10 @@ Starts after 5c is approved, with its own scoping. Scope: §14's "5c" text, plus
   here** (Q54); win_arm64 ships as untested (L193); one Windows VM session and one RHEL replay;
 - 4.3 licence notices in the wheel and sdist; 4.4 the installed layout, a clean sdist, clean-prefix clients;
 - 4.6 leak checks over open/run/cancel/close cycles and a fuzz smoke run;
-- 4.7 the docling-pdf `AGENTS.md` and the v7→v8 migration notes.
+- 4.7 the docling-pdf `AGENTS.md` and the v7→v8 migration notes;
+- the `README.md` rewrite after the ABI 1 freeze (L209): what docling-pdf is, how to install it, a short example in
+  each of C, C++, Python and Rust, the link to the spec, and the migration notes; it replaces 4.7's fix of the
+  README's stale flag and module names.
 
 Then **4.8, the single upstream port** (L191): lock new pull requests on docling-parse for the window, port the
 upstream commits since the fork and the new reference revision, list their output changes for the owner (L139), and
