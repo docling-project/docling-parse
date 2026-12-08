@@ -17,10 +17,10 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   **§14 "4d"** (exit).
 - `docs/plans/review/step4d-scoping.md` (where it differs from L87–L94, the ledger wins) and
   `docs/plans/review/step4d-docling-form-check.md` (why there is no form).
-- The implementation: `git log --oneline a5dca75..968b5f1`, `git diff a5dca75..968b5f1 -- . ':!docs/plans'`
-  (4d.1 `6010632..588cc25` handle, builder, typed outline walk, destination record, language, XMP, marked in C/C++;
-  4d.2 `9bad2d7..94e44a5` editor-read sections in C/C++, ASan/UBSan, the TSan case; 4d.3 `20c66f8..1f4053d` Python
-  and the corpus parity run; 4d.4 `29253f2..968b5f1` Rust and final checks). Host ledger commits are interleaved and are
+- The implementation: `git log --oneline 7750a71..8316f10`, `git diff 7750a71..8316f10 -- . ':!docs/plans'`
+  (4d.1 `17ea89a..b7e08e3` handle, builder, typed outline walk, destination record, language, XMP, marked in C/C++;
+  4d.2 `7fc98b5..a208d67` editor-read sections in C/C++, ASan/UBSan, the TSan case; 4d.3 `78710b5..177b5a4` Python
+  and the corpus parity run; 4d.4 `654a198..8316f10` Rust and final checks). Host ledger commits are interleaved and are
   not part of the implementation.
 - Reports: `docs/plans/review/step4d1-implementation-report.md`, `step4d2-…`, `step4d3-…`,
   `step4d4-implementation-report.md`.

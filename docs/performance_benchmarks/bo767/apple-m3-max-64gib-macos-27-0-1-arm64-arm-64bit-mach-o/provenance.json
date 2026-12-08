@@ -82,7 +82,7 @@
     "scripts/benchmarking/run_text_extraction_quality.py": "ac343dd0e0bdbc6edb09e7967e816704f1ec842db7d3c6c3f9a0e78123f8c87f"
   },
   "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "source_revision": "9cb5cf445a787121c6af714bea368f2285ace56e",
+  "source_revision": "783518989908893319a47d1e70ffef85ae6ff34e",
   "threads": [
     12
   ],

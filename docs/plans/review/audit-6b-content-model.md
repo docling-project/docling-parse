@@ -6,7 +6,7 @@
 > - §6 says B35 is post-v1. The owner's S6 makes decoded images a requirement; shape and timing are D20.
 > - §11: merged into the master list (6b-1 → D17, 6b-2 → D18, 6b-3 → D19, 6b-6 → D20, 6b-7 → D21; 6b-4 and 6b-5 are host work, B73 and step 3.7).
 
-Re-investigation of nine questions the owner raised after the post-5b audit (L184). HEAD `f8ff92f`, fork base
+Re-investigation of nine questions the owner raised after the post-5b audit (L184). HEAD `80969cf`, fork base
 `2c1d106` (docling-parse 7.28.0). Builds on audit-1 §2.3, audit-2 §2, audit-4 §1/§4.1 and audit-5 R5; where they
 are wrong, this report says so (§10).
 

@@ -5,7 +5,7 @@ IS using acroform data". Docling read at **`4335cd36`** (v2.155.0, 2026-11-30) i
 `<dev>/docling_release` with `git show`/`git grep` (the checkout's HEAD is a local feature
 branch, `e034779b`). Upstream `docling-project/docling` `main` is `d7d3c58a` (2026-12-01): one commit ahead of
 `4335cd36` (`gh api .../compare/4335cd36...main`), touching only `cli/main.py`, `pipeline_options.py` (the VLM preset
-default), a doc and a test, so nothing below changes there. docling-core at `cad9c48c`. docling-pdf at `bc43315`.
+default), a doc and a test, so nothing below changes there. docling-core at `cad9c48c`. docling-pdf at `84b15bc`.
 Nothing was built, run or committed; this file is the only write.
 
 ## 1. Verdict
@@ -31,7 +31,7 @@ What the scoping says, line by line:
 
 ### (a) From docling-parse: page widgets (AcroForm field state per widget)
 
-**Source, docling-parse side** (docling-pdf `bc43315`):
+**Source, docling-parse side** (docling-pdf `84b15bc`):
 
 - `src/parse/pdf_decoders/page.h:812-817`: each page `/Annots` entry with `/Subtype /Widget` and an array `/Rect`
   goes to `add_page_widget_from_annot`.

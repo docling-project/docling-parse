@@ -1,13 +1,13 @@
 # Step 5a scoping: docling-pdf-owned groundtruth (plan §14 "5a", §12.3, T15, T20; L62 (2), (f))
 
-Read-only investigation at `a2eb3a0` (branch `main`, tree clean). Inputs: `LEDGER.md` (L3, L4, L17, L18, L40, L42,
+Read-only investigation at `0f5f372` (branch `main`, tree clean). Inputs: `LEDGER.md` (L3, L4, L17, L18, L40, L42,
 L60, L62, L63, L70, L135, step log, backlog B1–B52, open questions), plan rev 3 §11, §12.2, §12.3 (`:354`), §14
 migration rule (`:435`) and "5a" (`:469`), Appendix A T15/T20, `review/step4f-scoping.md` (shape only), the 4f.7 and
 4f fix-up reports (commands), and the code: `tests/test_regression_{parse,threaded_parse,threaded_render,native_parity}.py`,
 `tests/{groundtruth_io,rendering_regression,pdf_builder,conftest,data_utils,constants,update_groundtruth}.py`,
 `tests/README.md`, `scripts/tools/update_regression_dataset.py`, `docling_pdf/pdf_parser.py` (the legacy
 `SegmentedPdfPage` builder), `docling_pdf/_native.pyi`, `docs/api/spec.md` §8, the installed docling-core 2.103.1
-(`docling_core/types/doc/page.py`). Line numbers are at `a2eb3a0`.
+(`docling_core/types/doc/page.py`). Line numbers are at `0f5f372`.
 
 Three small probes ran from `/tmp/step5a-scoping/` (nothing in the repo tree), on samples, not the corpus:
 `probe_links.py` (4 documents, 20 pages: truth constants and uri/None mapping against the native parser),

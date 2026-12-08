@@ -7,7 +7,7 @@
 
 Re-investigation of seven owner questions after the post-5b audit (L184). Read first: audit-1 §2.3, §3.7;
 `through-5b-performance-audit.md` "Repeated OCR crops"; audit-2 §2; audit-3 §3.4. Old = docling-parse 7.28.0 at
-`2c1d106` (`git show 2c1d106:<path>`); HEAD = `f8ff92f`. **[M]** = measured here, **[R]** = read in code only.
+`2c1d106` (`git show 2c1d106:<path>`); HEAD = `80969cf`. **[M]** = measured here, **[R]** = read in code only.
 
 Scratch and raw data: `bench/audit-6a/` (scripts, recorded calls, `replay.tsv`). Corrections to earlier audits
 are collected in §8.
@@ -75,7 +75,7 @@ calls. Both sides: one parser per document, 4 threads (Docling's default `num_th
 `fatal` log level, no memory trim; each request returns a PIL RGB image as Docling's backend does. Routes:
 **old** = Docling's exact call; **(a) new-crop** = `render(RenderConfig(scale, crop))` per request; **(b)
 new-slice** = one `render(scale)` per (page, scale), kept, then a PIL crop; **(c) new-np** = as (b) but a numpy
-slice of the RGBA buffer, converted to RGB only for the crop. HEAD module: the through-5b build of `f8ff92f`
+slice of the RGBA buffer, converted to RGB only for the crop. HEAD module: the through-5b build of `80969cf`
 (`/tmp/docling-pdf-through-5b-perf/package`, dylib SHA-256 `adb8c298…`); old: the 7.28.0 wheel in
 `docling_release/.venv` (CPython 3.12.15). 3 fresh processes per cell, order rotated (Apple M3 Max). A parallel audit agent ran short probes during part
 of the window; the spread within each cell is ≤ 3 % and every repetition gives the same order.

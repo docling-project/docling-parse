@@ -1,7 +1,7 @@
 # Step 2e.2 (Windows amd64 on MSVC `/MD`): implementation report
 
 - Scope: ledger L37 (2e.2 only), L10 Q12, L26/L27, L24, L33/L35, L34; plan §13.1, §13.2, §13.5, §14 "2e".
-- Base: `f3ed15f` on `main`. Commits `75a7bfa..d2d4ef2` plus this report: `75a7bfa` build (`wheels.yml`, `local_build.py`), `b44c7ca` fix (libjpeg-turbo CRT), `6eaa985` fix (qpdf `/EHsc`), `1b0cca9` fix (Windows temporary-file DACL), `ea3f6b9` docs (stale MinGW comments), `b426169` fix (publication-path check on Windows), `d2d4ef2` test (benchmark-tooling tests on Windows). 11 files, +59/−74. Nothing pushed; no branch, worktree or config edit on the Mac; `LEDGER.md` and `HOST-PROMPT.md` not edited. The VM's sshd and firewall were not touched.
+- Base: `915dc79` on `main`. Commits `caf89a5..9b50f87` plus this report: `caf89a5` build (`wheels.yml`, `local_build.py`), `02fa4a5` fix (libjpeg-turbo CRT), `0baf05e` fix (qpdf `/EHsc`), `c95862d` fix (Windows temporary-file DACL), `59afb33` docs (stale MinGW comments), `ea264d1` fix (publication-path check on Windows), `9b50f87` test (benchmark-tooling tests on Windows). 11 files, +59/−74. Nothing pushed; no branch, worktree or config edit on the Mac; `LEDGER.md` and `HOST-PROMPT.md` not edited. The VM's sshd and firewall were not touched.
 - Verdict: **done, with two decisions for the user (§9).** win_amd64 builds with MSVC and the release DLL CRT, the wheel holds no DLL at all, and in a clean venv under x64 emulation the unit tests pass (1093 passed, 86 skipped, 0 failed). win_arm64 builds the same way and passes everything except 3 blend-mode tests, which fail because the pinned Blend2D fork builds without its JIT on MSVC ARM64 (pre-existing; §7). The first Windows compile of 2b's asset lookup and 2d's locale guard works: the no-Python ctest passes 5/5 on win_arm64, `locale_numeric` under `de_DE.UTF-8`. Two real `/MD`-related defects in the bundled dependencies were found and fixed (§5), and one Windows-on-ARM write failure in the Python layer (§5).
 
 ## 1. What changed
@@ -55,7 +55,7 @@ For win_amd64 the whole build runs under x64 emulation where it matters: the x64
 
 The generated `.vcxproj` files of the build show `MultiThreadedDLL` for every Release configuration; the only `MultiThreaded`/`MultiThreadedDebug` entries are in project files the upstream sources ship and our CMake build never uses (lcms2 `Projects/VC20xx`, FreeType `builds/windows/vc2010`).
 
-**Before the fixes** (`75a7bfa`, win_arm64 build): `jpeg-static.lib` (linked into the module) carried `DEFAULTLIB:LIBCMT`, i.e. the static CRT; the link printed `LNK4098: defaultlib 'LIBCMT' conflicts with use of other libs`; and the qpdf sources compiled with repeated `C4530: C++ exception handler used, but unwind semantics are not enabled. Specify /EHsc`. Both are fixed (§5). This state is what the win_arm64 CI wheel has shipped so far.
+**Before the fixes** (`caf89a5`, win_arm64 build): `jpeg-static.lib` (linked into the module) carried `DEFAULTLIB:LIBCMT`, i.e. the static CRT; the link printed `LNK4098: defaultlib 'LIBCMT' conflicts with use of other libs`; and the qpdf sources compiled with repeated `C4530: C++ exception handler used, but unwind semantics are not enabled. Specify /EHsc`. Both are fixed (§5). This state is what the win_arm64 CI wheel has shipped so far.
 
 Wheel contents (both identical apart from the module): `docling_pdf/{__init__,_pdf_document,_pdf_images,_pdf_output,_pdf_password,pdf_editor,pdf_errors,pdf_parser}.py`, `py.typed`, `compat/…` (4 files), `pdf_resources/…` (the assets), `pdf_parsers.cp313-win_arm64.pyd` (7,204,864 B) or `pdf_parsers.cp313-win_amd64.pyd` (8,188,928 B), `dist-info` (LICENSE, METADATA, WHEEL, top_level.txt, RECORD). Wheel sizes 9,749,495 B (arm64), 10,189,732 B (amd64).
 
@@ -129,9 +129,9 @@ All non-Normal blend modes paint nothing on win_arm64 (Multiply, Screen, Darken,
 
 ## 11. macOS (unchanged behaviour)
 
-Same host and commands as the 2e.1 report (`check.sh` / `native.sh`, copied to `/tmp/step2e2/`), at `d2d4ef2`: `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf`; a fresh CMake build with the threaded, structure, memory-probe and Blend2D tests and `ctest --no-tests=error`; `pytest tests/ -n 8 --dist loadfile`; `pre-commit run --all-files`; then the no-Python build from a `git archive` with no Python on `PATH`. The VM was idle during the run.
+Same host and commands as the 2e.1 report (`check.sh` / `native.sh`, copied to `/tmp/step2e2/`), at `9b50f87`: `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf`; a fresh CMake build with the threaded, structure, memory-probe and Blend2D tests and `ctest --no-tests=error`; `pytest tests/ -n 8 --dist loadfile`; `pre-commit run --all-files`; then the no-Python build from a `git archive` with no Python on `PATH`. The VM was idle during the run.
 
-| Check | Baseline (2e.1) | `d2d4ef2` |
+| Check | Baseline (2e.1) | `9b50f87` |
 |---|---|---|
 | build (`uv sync`) | ok | ok |
 | ctest (normal) | 13/13 | **13/13** |
@@ -151,7 +151,7 @@ The changed macOS-visible code is Python/test only (`_pdf_output.py`'s Windows f
 
 ## 13. Follow-up: the MSVC C++ runtime bundled with delvewheel (L39, D1)
 
-Host decision L39 on D1; D2 became Q17 and is untouched. Commits `4535371` (build) and `0004f7a` (test). This section supersedes "the wheel bundles no DLL" in §1, §3 and the verdict: the Windows wheels now carry exactly one DLL, the C++ runtime.
+Host decision L39 on D1; D2 became Q17 and is untouched. Commits `3e88b63` (build) and `2ac63f4` (test). This section supersedes "the wheel bundles no DLL" in §1, §3 and the verdict: the Windows wheels now carry exactly one DLL, the C++ runtime.
 
 - **`wheels.yml`:** `CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair -w {dest_dir} {wheel}"` (was `""`) and `CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel==1.13.3"`, for both Windows jobs; `/MD` unchanged. `local_build.py` has no repair step, so it is unchanged (only CI produces repaired wheels).
 - **`tests/test_unit_unicode_paths.py`:** `test_parse_from_non_ascii_package_directory` relocates the installed package by copying `docling_pdf/`; with a repaired wheel the module imports `msvcp140-<hash>.dll` from the sibling `docling_pdf.libs/`, so all 6 cases failed with "DLL load failed while importing pdf_parsers". The test now copies `docling_pdf.libs/` too when it exists (a no-op on macOS/Linux).

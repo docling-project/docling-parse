@@ -1,6 +1,6 @@
 # Step 4d.3 implementation report: DocumentInfo in Python, and the corpus parity run
 
-Base `9ba564d` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1–U9, L40, L42, L60, L62, L63, L70, L87–L93),
+Base `077c85a` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1–U9, L40, L42, L60, L62, L63, L70, L87–L93),
 `review/step4d-scoping.md` §3.4, §5, §6 row 4d.3, §7 (b) b2, b13–b15, b18 (amended by L88–L93),
 `review/step4d1-implementation-report.md`, `review/step4d2-implementation-report.md`, the 4b.3 and 4c.3 reports,
 `docs/api/spec.md`. Route: macOS arm64, Apple clang, CPython 3.15 (`.venv`), nanobind 3.1. No VM, no container, no
@@ -16,15 +16,15 @@ builder) gave 1,890; the 4b page parity, now with `document_info` called before 
 mismatches** over 99,718,260 values. No C ABI, C++ SDK, engine, legacy-path or Rust change. No user decision is
 open.
 
-## 1. Commits (`9ba564d..`, this report last)
+## 1. Commits (`077c85a..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `20c66f8` | feat(4d.3): _native binds Parser.document_info, DocumentInfo, its six tables and row views, Encryption, DestinationKind, EncryptionMethod and the I64 dtype |
-| `d772950` | test(4d.3): corpus parity of DocumentInfo against the legacy parser and editor readers (opt-in); spec Python column |
+| `78710b5` | feat(4d.3): _native binds Parser.document_info, DocumentInfo, its six tables and row views, Encryption, DestinationKind, EncryptionMethod and the I64 dtype |
+| `edd6232` | test(4d.3): corpus parity of DocumentInfo against the legacy parser and editor readers (opt-in); spec Python column |
 | (last) | docs(4d.3): implementation report |
 
-All committed as the configured user with `-s` and the `Co-Authored-By` trailer. `git diff --numstat 9ba564d d772950`:
+All committed as the configured user with `-s` and the `Co-Authored-By` trailer. `git diff --numstat 077c85a edd6232`:
 6 files, +1227/−107 (`native.cpp` +105/−2, the stub +502, `__init__.py` +32, the conformance runner +194/−47, the
 parity test +324/−1, `spec.md` +70/−57). Files: `src/python/native.cpp`,
 `docling_pdf/_native.pyi`, `docling_pdf/__init__.py`, `tests/test_unit_native_conformance.py`,

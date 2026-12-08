@@ -1,6 +1,6 @@
 # Step 2d external review: validation
 
-Validates `step2d-external-review-codex.md` (Codex, REQUEST CHANGES) against the code at `8535cd3` (diff `629e58f..8535cd3`). Scope: ledger L33, plan §13.3, §14 2d; HOST-PROMPT rule 7. Every experiment ran in scratch trees under `/tmp/v2d/` (`git archive` of `629e58f` = **old**, `8535cd3` = **new**, new + candidate fix = **fix**). They were compiled with the flags and libraries of the implementer's no-Python build (`/tmp/step2d/bite/src/build`, QPDF 12.4.2, Apple clang/libc++). The libstdc++ checks ran in `quay.io/centos/centos:stream10` with GCC 14.4. Nothing in git was changed except this file.
+Validates `step2d-external-review-codex.md` (Codex, REQUEST CHANGES) against the code at `386a707` (diff `7f2e072..386a707`). Scope: ledger L33, plan §13.3, §14 2d; HOST-PROMPT rule 7. Every experiment ran in scratch trees under `/tmp/v2d/` (`git archive` of `7f2e072` = **old**, `386a707` = **new**, new + candidate fix = **fix**). They were compiled with the flags and libraries of the implementer's no-Python build (`/tmp/step2d/bite/src/build`, QPDF 12.4.2, Apple clang/libc++). The libstdc++ checks ran in `quay.io/centos/centos:stream10` with GCC 14.4. Nothing in git was changed except this file.
 
 | # | Finding | Classification | Recommendation |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@ Validates `step2d-external-review-codex.md` (Codex, REQUEST CHANGES) against the
 
 **Claim confirmed on a crafted PDF, old vs new.** The test PDF has one text page ("Hello world") and an **unused** tiling pattern in `/Resources`, with `/XStep` set to the value in the first column. Driver: `/tmp/v2d/work/driver.cpp`, which runs `docling_threaded_parser` on the file and prints, per page, `success` and whether "Hello" was extracted.
 
-| `/XStep` | old (`629e58f`) | new (`8535cd3`) | fix |
+| `/XStep` | old (`7f2e072`) | new (`386a707`) | fix |
 | --- | --- | --- | --- |
 | `10.0` | success, text | success, text | success, text |
 | `9`×310 `.0` (overflow) | success, text | **success=0** `locale_safe_stod: no valid conversion for "999…"` | success, text |

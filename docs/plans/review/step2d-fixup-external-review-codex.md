@@ -23,7 +23,7 @@ Other checks found no additional defects:
 - Range handling matches the required conversion behavior. Static initialization is thread-safe; retaining one immutable locale for the loaded module’s lifetime is bounded.
 - The Windows reorder removes the throwing string copy from the interval after changing thread mode.
 - Lint checks passed: nine positive cases, seven negative cases, and zero hits across 124 selected files.
-- The existing native `locale_numeric` binary passed under `de_DE.UTF-8`; its numeric header and test source snapshot match `f134e79`. Reported bite-test logs support the regression tests.
+- The existing native `locale_numeric` binary passed under `de_DE.UTF-8`; its numeric header and test source snapshot match `ea6a18c`. Reported bite-test logs support the regression tests.
 - macOS supplies the declaration through the included `xlocale.h`. glibc and musl expose `strtod_l` under GNU feature macros; without `_GNU_SOURCE`, its declaration is unavailable. Normal GNU C++ supplies that macro. MSVC documents the selected APIs and headers. ([glibc](https://raw.githubusercontent.com/bminor/glibc/master/stdlib/stdlib.h), [musl header](https://android.googlesource.com/platform/external/musl/%2B/e8035c3f686db07475eb947494e2d5765c33c958/include/stdlib.h), [GCC](https://raw.githubusercontent.com/gcc-mirror/gcc/master/gcc/config/gnu-user.h), [MSVC conversion](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/strtod-strtod-l-wcstod-wcstod-l), [MSVC locale creation](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/create-locale-wcreate-locale))
 - The diff stays within L35.
 

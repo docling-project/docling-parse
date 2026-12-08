@@ -14,11 +14,11 @@ review (`docs/plans/review/step5a-external-review-codex.md`) found two P2 issues
 
 ## Scope
 
-Only the fix-up commits `git log --oneline f95cc51..4de53b0` (`b61de64`, `6d0c8d5`, `5d0261e`, `4de53b0`):
+Only the fix-up commits `git log --oneline 73bb774..ba1898d` (`6b01b79`, `ad3a348`, `5cd0e2a`, `ba1898d`):
 
-1. Does `b61de64` restore the old per-cell textline count exactly (compare with
-   `git show a253e04~1:tests/test_regression_parse.py`)? Any regression elsewhere in that test?
-2. Does `6d0c8d5` make a build with `refused` or `not_at_revision` entries exit non-zero, and does
+1. Does `6b01b79` restore the old per-cell textline count exactly (compare with
+   `git show f746e56~1:tests/test_regression_parse.py`)? Any regression elsewhere in that test?
+2. Does `ad3a348` make a build with `refused` or `not_at_revision` entries exit non-zero, and does
    `ensure_docling_pdf_dataset()` reject such a manifest while still accepting the current
    `.references/docling-pdf-dataset/manifest.json`? Is the new unit test sound? Any new way a bad folder is
    accepted, or a good one refused?

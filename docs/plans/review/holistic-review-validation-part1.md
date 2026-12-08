@@ -1,8 +1,8 @@
 # Validation of the holistic review, part 1 (sections 1–4, 9 bullets 2–4, 10)
 
-- **Review:** `review/holistic-review-codex.md` (Codex, at `4d6dd09`). Part 2 (sections 5–8, 9 bullet 1) is a
+- **Review:** `review/holistic-review-codex.md` (Codex, at `52740e1`). Part 2 (sections 5–8, 9 bullet 1) is a
   separate validation.
-- **Commit checked:** `main` at `4d6dd09`, baseline `2c1d106` (v7.28.0).
+- **Commit checked:** `main` at `52740e1`, baseline `2c1d106` (v7.28.0).
 - **Binding rules:** the user directive of 2026-11-30 (no random page access on the parser; out-of-order
   yielding is the design; a request that selects pages fed through the threaded run is fine), L42, L60 plus
   "no unrelated deletions", L40.
@@ -29,12 +29,12 @@
 
 | ID | Claim | Class | Origin | Evidence | Recommendation | User decision |
 |---|---|---|---|---|---|---|
-| H2.1 | Restore `parse.exe`, `render.exe`, `visualize.py` workflows. | OVERENGINEERED (contradicts L10 Q8, a user decision) | introduced: `edcbcc0` (1a, CLI apps), `348ddbf` (1b.2, `visualize.py`) | `2c1d106:CMakeLists.txt:181-185` had the targets; Q8 (`LEDGER.md:241`) dropped them. `visualize.py` imported `DoclingPdfParser`, `PdfDocument` and docling-core (`2c1d106:docling_parse/visualize.py:7,13`), all removed by U3/U2. `scripts/inspect_rendering.py` already extracts boxes and renders a selected page (threaded parser, `-p`). | Reject the restore. `inspect_rendering.py` moves to the new API when its legacy import goes (5b). A "selected page" example goes through a run (part 2's usage examples, 4c). | no |
-| H2.2 | Keep the removal of `analyse`, `parse_fonts`, `page_images`, naive renderer. | NOISE (agreement) | introduced `edcbcc0` | Q8 | none | no |
-| H2.3a | Keep the U3 removal; "direct single-page reading deserves a documented successor through `PdfEditor`". | CONFLICTS-WITH-USER-DIRECTIVE (second half) | introduced `7faa050`, `984569e`, `75deec2` (1b) | directive of 2026-11-30 | Keep the removal. Reject an editor successor for reading. Successor: a run with selected pages. | no |
-| H2.3b | The v8 migration note says "API is unchanged" while listing removals. | LEGITIMATE-MINOR (understated) | introduced (README v8 note, 1b/2a/4a.1) | `README.md:56-75`: says unchanged, lists `has_tasks`/`get_task` gone, and **omits** `DoclingPdfParser`/`PdfDocument`, `visualize.py`, the Python 3.11 floor (`cbf9e50`; `2c1d106:pyproject.toml:31` was `>=3.10`), qpdf 10/RHEL 9 (`183fde5`) | Fix the wording and add the missing removals in the next doc commit; the full v8 notes are rewritten at 5c anyway. | no |
+| H2.1 | Restore `parse.exe`, `render.exe`, `visualize.py` workflows. | OVERENGINEERED (contradicts L10 Q8, a user decision) | introduced: `3420349` (1a, CLI apps), `c532ff6` (1b.2, `visualize.py`) | `2c1d106:CMakeLists.txt:181-185` had the targets; Q8 (`LEDGER.md:241`) dropped them. `visualize.py` imported `DoclingPdfParser`, `PdfDocument` and docling-core (`2c1d106:docling_parse/visualize.py:7,13`), all removed by U3/U2. `scripts/inspect_rendering.py` already extracts boxes and renders a selected page (threaded parser, `-p`). | Reject the restore. `inspect_rendering.py` moves to the new API when its legacy import goes (5b). A "selected page" example goes through a run (part 2's usage examples, 4c). | no |
+| H2.2 | Keep the removal of `analyse`, `parse_fonts`, `page_images`, naive renderer. | NOISE (agreement) | introduced `3420349` | Q8 | none | no |
+| H2.3a | Keep the U3 removal; "direct single-page reading deserves a documented successor through `PdfEditor`". | CONFLICTS-WITH-USER-DIRECTIVE (second half) | introduced `2a2edf1`, `a4c815f`, `2a8a379` (1b) | directive of 2026-11-30 | Keep the removal. Reject an editor successor for reading. Successor: a run with selected pages. | no |
+| H2.3b | The v8 migration note says "API is unchanged" while listing removals. | LEGITIMATE-MINOR (understated) | introduced (README v8 note, 1b/2a/4a.1) | `README.md:56-75`: says unchanged, lists `has_tasks`/`get_task` gone, and **omits** `DoclingPdfParser`/`PdfDocument`, `visualize.py`, the Python 3.11 floor (`ee41c80`; `2c1d106:pyproject.toml:31` was `>=3.10`), qpdf 10/RHEL 9 (`044b0a4`) | Fix the wording and add the missing removals in the next doc commit; the full v8 notes are rewritten at 5c anyway. | no |
 | H2.4 | Restore the page-selection generator as a maintainer tool. | LEGITIMATE-MINOR | upstream: `38bf252` (Staar, #347) deleted `tests/tools/select_regression_pages.py`; `git merge-base --is-ancestor 38bf252 2c1d106` = true | `tests/README.md:117-128`; already open as **Q14** (`LEDGER.md:230`, L16), "decide before 5a" | Not port scope. If 5a keeps today's groundtruth and selection (part 2, section 7), Q14 moves to the Post-v1 backlog. | yes (D3, Q14 already pending) |
-| H2.5 | Keep DocLang export downstream; list support changes for upgraders. | LEGITIMATE-MINOR | introduced `616512c`, `183fde5`, `cbf9e50`, `01c6ccb` | as cited | Same as H2.3b: list them in the migration note. | no |
+| H2.5 | Keep DocLang export downstream; list support changes for upgraders. | LEGITIMATE-MINOR | introduced `8e9fb3d`, `044b0a4`, `ee41c80`, `995d3d4` | as cited | Same as H2.3b: list them in the migration note. | no |
 
 ### Section 3: Core changes
 
@@ -51,7 +51,7 @@
 
 | ID | Claim | Class | Origin | Evidence | Recommendation | User decision |
 |---|---|---|---|---|---|---|
-| H4.1 | `font_cids::decode_all`, `base_fonts::verify_all`, `font_glyphs::print_unknown_glyphs` have no callers. | LEGITIMATE-MINOR | introduced: orphaned by `edcbcc0` (1a) deleting `app/parse_fonts.cpp`, their only caller (`2c1d106:app/parse_fonts.cpp:48,59,60`) | `git grep`: only the declaration and definition each (`font_cids.h:32,185`, `base_fonts.h:52,179`, `glyphs.h:27,78`) | Not replaced by the new API, so L60/"no unrelated deletions" says do not delete now. | yes (D4) |
+| H4.1 | `font_cids::decode_all`, `base_fonts::verify_all`, `font_glyphs::print_unknown_glyphs` have no callers. | LEGITIMATE-MINOR | introduced: orphaned by `3420349` (1a) deleting `app/parse_fonts.cpp`, their only caller (`2c1d106:app/parse_fonts.cpp:48,59,60`) | `git grep`: only the declaration and definition each (`font_cids.h:32,185`, `base_fonts.h:52,179`, `glyphs.h:27,78`) | Not replaced by the new API, so L60/"no unrelated deletions" says do not delete now. | yes (D4) |
 | H4.2 | `do_thread_safe` and the five deprecated contraction fields wait for 5b; remove the `run_scaling` flags with them. | LEGITIMATE-MINOR | pre-existing fields (`config.h:39-47`), flags `run_scaling.cpp:977-981` | L60 A5 | Record in 5b's list: the fields' `run_scaling` flags and setters go with them. | no |
 | H4.3 | At 5c, run surviving benchmark/debug scripts from their entry points before calling the legacy path gone. | LEGITIMATE-MINOR | — | e.g. `scripts/inspect_rendering.py:30` imports `DoclingThreadedPdfParser` | Record in 5b/5c: port or drop each script that imports the legacy parser (a per-script user decision then, per "no unrelated deletions"). | no (later) |
 

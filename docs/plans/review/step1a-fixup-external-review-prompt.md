@@ -3,7 +3,7 @@
 You are an independent, **read-only** reviewer: do not modify, create or delete any file, and do not build.
 Print your review to stdout. Repo: `<repo>`.
 
-Review only commit **`baf4deb`** (`git show baf4deb`). It is supposed to apply exactly the 6-item fix-up list in
+Review only commit **`6b333a4`** (`git show 6b333a4`). It is supposed to apply exactly the 6-item fix-up list in
 `docs/plans/review/step1a-external-review-validation.md`, as amended by ledger decision **L16** and question
 **Q14** in `docs/plans/LEDGER.md`: `tests/README.md` must say the page-selection tool is *missing* and that
 restoring it is open (Q14), not that the list is maintained by hand.

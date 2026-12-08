@@ -2,8 +2,8 @@
 
 Inputs: `LEDGER.md` (U1–U9, L40, L42, L60, L62, L63, L70, L87–L90), `review/step4d-scoping.md` (amended by L88–L90:
 no structure tables, no form, XMP as raw bytes), plan rev 3 §4, §6, §8, §10, §14 "4d", `docs/api/spec.md`. Base:
-`a5dca75` (branch `main`, tree clean). Commits: `6010632`, `a7cab30`, `164953a` and the commit of this file; range
-`a5dca75..HEAD`.
+`7750a71` (branch `main`, tree clean). Commits: `17ea89a`, `52d0554`, `403429c` and the commit of this file; range
+`7750a71..HEAD`.
 
 **Verdict.** 4d.1's scope is in: the `DocumentInfo` handle in the C ABI (create, retain, release, a table kind after
 the page kinds), the builder over `QPDF&`, the `dpdf_table` owner change, the typed outline walk with `get()` as a
@@ -18,9 +18,9 @@ in a second TSV file, §5 D1); no user decision is open from this step.
 
 | Commit | What |
 |---|---|
-| `6010632` | refactor: `pdf_outline` walks into typed `pdf_outline_item`s (`get_items()`); `get()` formats today's JSON from them |
-| `a7cab30` | feat: the C ABI handle, the builder, `DPDF_TABLE_OUTLINE`, the table owner member; C++ `DocumentInfo`, `OutlineTable`, `DestinationKind`, `Parser::document_info`; `docinfo.pdf`, `docinfo.tsv`; NaN expectations in both runners |
-| `164953a` | the destination record keeps `kind` and `arguments` when the page does not resolve (§4 D3), an eighth outline item for it; spec §1.2, §1.4, §1.8, §5, §5.1, §8.7, §10, §11 |
+| `17ea89a` | refactor: `pdf_outline` walks into typed `pdf_outline_item`s (`get_items()`); `get()` formats today's JSON from them |
+| `52d0554` | feat: the C ABI handle, the builder, `DPDF_TABLE_OUTLINE`, the table owner member; C++ `DocumentInfo`, `OutlineTable`, `DestinationKind`, `Parser::document_info`; `docinfo.pdf`, `docinfo.tsv`; NaN expectations in both runners |
+| `403429c` | the destination record keeps `kind` and `arguments` when the page does not resolve (§4 D3), an eighth outline item for it; spec §1.2, §1.4, §1.8, §5, §5.1, §8.7, §10, §11 |
 | (last) | this report |
 
 Files: `src/parse/qpdf/outline.h`, `src/capi/docling_pdf.cpp`, `include/docling_pdf.h`, `include/docling_pdf.hpp`,
@@ -98,9 +98,9 @@ laziness. A section whose reader throws stays empty with a WARNING, as legacy `g
 
 | Check | Result |
 |---|---|
-| Before the first change: `cmake --build` both dirs at `a5dca75`, then the hash script (`/tmp/step4d1/scripts/annot_hashes.py`: per corpus document, sha256 of `json.dumps(get_annotations()["table_of_contents"], sort_keys=True)` and of the whole `get_annotations()`, through the legacy `DoclingThreadedPdfParser` with the `build-py` `pdf_parsers`, in a scratch package copy) | 466 documents, 0 load failures; 55 with an outline |
-| The same hashes after the typed walk (`6010632`) and again after the record change (final `outline.h`) | **identical, 466/466** (both columns) |
-| `pytest tests/test_unit_structure_tree.py tests/test_unit_pdf_editor_navigation.py` and `tests/test_regression_parse.py -k "outline or table_of_contents"`, with the rebuilt `pdf_parsers` copied in-tree for the run (the original was put back after) | 16 passed; 7 passed (13 deselected); both after `6010632` and after the final `outline.h` |
+| Before the first change: `cmake --build` both dirs at `7750a71`, then the hash script (`/tmp/step4d1/scripts/annot_hashes.py`: per corpus document, sha256 of `json.dumps(get_annotations()["table_of_contents"], sort_keys=True)` and of the whole `get_annotations()`, through the legacy `DoclingThreadedPdfParser` with the `build-py` `pdf_parsers`, in a scratch package copy) | 466 documents, 0 load failures; 55 with an outline |
+| The same hashes after the typed walk (`17ea89a`) and again after the record change (final `outline.h`) | **identical, 466/466** (both columns) |
+| `pytest tests/test_unit_structure_tree.py tests/test_unit_pdf_editor_navigation.py` and `tests/test_regression_parse.py -k "outline or table_of_contents"`, with the rebuilt `pdf_parsers` copied in-tree for the run (the original was put back after) | 16 passed; 7 passed (13 deselected); both after `17ea89a` and after the final `outline.h` |
 | `c_consumer` and `sdk_conformance` on `slice.tsv` + `docinfo.tsv` | **339 rows, 0 failures** in C; **339 rows + closed, 0 failures** in C++ (281 + 58 rows) |
 | Bite on the new rows (a scratch copy of the conformance dir with five expectations changed: `x`, a NaN argument, the integer-index page, the XMP size, the page after unload) | 5 failures in C, 5 in C++, each on its row |
 | ctest `/tmp/step3b1/build-native` (every target rebuilt) | **12/12** (incl. `check_exports`: 102 `dpdf_*`, 0 other) |

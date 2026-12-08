@@ -10,7 +10,7 @@
 
 Keep the native architecture. Hold the ABI freeze until clean installation and CI work and the editor's public contract is settled. The migration removed docling-core and Pydantic from the runtime, and the measured parallel Python workload is close to native C++.
 
-Reviewed docling-parse `v7.28.0` (`2c1d106`) through Step 5b sign-off `f8ff92f` for parallel batch processing and user-supplied PDFs. Step 5a still requires publishing and pinning the converted corpus. Hosted CI has yet to run. [Ledger L156, L175, L183 and Q16](../LEDGER.md)
+Reviewed docling-parse `v7.28.0` (`2c1d106`) through Step 5b sign-off `80969cf` for parallel batch processing and user-supplied PDFs. Step 5a still requires publishing and pinning the converted corpus. Hosted CI has yet to run. [Ledger L156, L175, L183 and Q16](../LEDGER.md)
 
 ## What changed in the engine
 
@@ -37,7 +37,7 @@ Current Python is **2.26× faster** at text and geometry and **1.68× faster** w
 
 ## Code delta
 
-`git diff -M --numstat v7.28.0 f8ff92f` gives 1,107 files, +77,591 / −22,615, for **+54,976 net lines**. The line totals exclude 71 binary deltas. There are 499 exact renames, including the 498 resource files. The groups below partition the net total.
+`git diff -M --numstat v7.28.0 80969cf` gives 1,107 files, +77,591 / −22,615, for **+54,976 net lines**. The line totals exclude 71 binary deltas. There are 499 exact renames, including the 498 resource files. The groups below partition the net total.
 
 | Area | Net lines |
 | --- | ---: |

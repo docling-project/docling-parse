@@ -1,18 +1,18 @@
 # Step 4a fix-up report (L67)
 
 This report covers the three fixes decided in L67 (from `review/step4a-external-review-validation.md`), applied on
-`main` after `f067e5d`. Nothing else was changed.
+`main` after `3f0b354`. Nothing else was changed.
 
 ## Commits
 
 | Commit | Subject |
 |---|---|
-| `da48e02` | fix(4a): Rust log setters refuse calls from inside the log callback (L67 (1)) |
-| `84fe38e` | fix(4a): Python Parser and its runs share one call mutex (L67 (2)) |
-| `d9ea16e` | test(4a): page-error rows check that every healthy page still arrives (L67 (3)) |
-| `2015a0b` | test(4a): ruff format of the page-error row |
+| `0adba43` | fix(4a): Rust log setters refuse calls from inside the log callback (L67 (1)) |
+| `9e7343c` | fix(4a): Python Parser and its runs share one call mutex (L67 (2)) |
+| `61a1563` | test(4a): page-error rows check that every healthy page still arrives (L67 (3)) |
+| `6c9df53` | test(4a): ruff format of the page-error row |
 
-Diff stat (`f067e5d..2015a0b`, this report not included): 8 files changed, 157 insertions, 28 deletions.
+Diff stat (`3f0b354..6c9df53`, this report not included): 8 files changed, 157 insertions, 28 deletions.
 
 ```
  docs/api/spec.md                       | 10 +++++----
@@ -100,7 +100,7 @@ passed again after the change was restored and rebuilt.
 | `.venv/bin/python -m pytest -q tests/test_unit_native_conformance.py tests/test_unit_threaded_cancellation.py tests/test_unit_threaded_page_range.py tests/test_unit_resource_lookup.py` | 122 passed (the conformance file alone: 98 passed) |
 | `/tmp/step3b1/build-py`: `make -j8 && ctest` | 20/20 passed |
 | `/tmp/step3b1/build-native`: `make -j8 && ctest` | 12/12 passed |
-| `uv run pre-commit run --all-files` | the first run reformatted one line (committed as `2015a0b`); the second run passed everything |
+| `uv run pre-commit run --all-files` | the first run reformatted one line (committed as `6c9df53`); the second run passed everything |
 
 ## Not verified
 

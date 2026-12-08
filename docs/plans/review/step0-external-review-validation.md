@@ -2,7 +2,7 @@
 
 - Validates: `docs/plans/review/step0-external-review.md` ("the review"). The review was written against
   `docs/plans/review/step0-external-review-prompt.md`.
-- Repo HEAD: `bb96c1d` on `main`; implementation identical to baseline `2c1d106` (v7.28.0).
+- Repo HEAD: `8691f18` on `main`; implementation identical to baseline `2c1d106` (v7.28.0).
 - Consumers checked: docling-core `65f1b1ab`; Docling `4c0a96de` (shallow fetch into `$TMPDIR`, read only, nothing run).
 - Judged against: U1–U9 and L3–L8 in `docs/plans/LEDGER.md`, and minimal scope. Under U3, keeping legacy
   "just in case" counts as a cost. File:line references are to HEAD unless noted.

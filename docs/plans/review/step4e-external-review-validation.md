@@ -1,16 +1,16 @@
 # Step 4e external review: validation
 
-Review: `review/step4e-external-review-codex.md` (Codex, REQUEST CHANGES, four P2 findings) of `e2a6a28..6d7d420`
-(4e.1–4e.4). Validated at `9a02391` against the code, not the reports. Probes ran from `/tmp/step4e-val/` (`p1.py`
+Review: `review/step4e-external-review-codex.md` (Codex, REQUEST CHANGES, four P2 findings) of `dc5290a..aeb83ee`
+(4e.1–4e.4). Validated at `9f2aec0` against the code, not the reports. Probes ran from `/tmp/step4e-val/` (`p1.py`
 append password flag, `p3.py` views across refused edits, `p3b.py` a detached page across edits and close, `p4.py`
 metadata partial failure, `parity_restored.py` the restored parity test) against the installed package
 (`uv run --no-sync`), on the conformance fixtures only, no corpus. Nothing in the repo was changed except this file.
 
 | # | Finding | Classification | Origin | L42 | Action |
 |---|---|---|---|---|---|
-| 1 | `append()` loses `password_supplied` | **LEGITIMATE-MINOR** (reproduced; error flag only) | **4e.2a** (`77530b2`, C++ `append`); exposed in Python by 4e.3 | (a) introduced; 4e, not 4f | **fix now** (one call site) |
-| 2 | the 4c.3 render parity test stopped requesting eager renders | **LEGITIMATE-MINOR** (true, but 1 of 466 documents, not "whole-document cases") | **4e.3** (`8ea8120`) | (a) introduced | **fix now** (revert one line) |
-| 3a | the b5 proof has no edit after the decode | **LEGITIMATE-MINOR** (proof gap; behaviour correct by probe) | **4e.1** (`54ea9bf`), never extended in 4e.2a | (b) the step's accepted proof (b5) | **fix now** (test only) |
+| 1 | `append()` loses `password_supplied` | **LEGITIMATE-MINOR** (reproduced; error flag only) | **4e.2a** (`46a0b78`, C++ `append`); exposed in Python by 4e.3 | (a) introduced; 4e, not 4f | **fix now** (one call site) |
+| 2 | the 4c.3 render parity test stopped requesting eager renders | **LEGITIMATE-MINOR** (true, but 1 of 466 documents, not "whole-document cases") | **4e.3** (`9002dd3`) | (a) introduced | **fix now** (revert one line) |
+| 3a | the b5 proof has no edit after the decode | **LEGITIMATE-MINOR** (proof gap; behaviour correct by probe) | **4e.1** (`fc6dc8b`), never extended in 4e.2a | (b) the step's accepted proof (b5) | **fix now** (test only) |
 | 3b | `unchanged` checks bytes and page count, not the generation | **LEGITIMATE-MINOR** (proof gap; behaviour correct by probe) | **4e.1 / 4e.2a** runners; spec §11 dropped the generation silently | (b) scoping §3.6/§5 | **fix now** (test + one spec clause) |
 | 4 | `add_metadata` refusal can leave earlier keys written | **LEGITIMATE-MINOR** (reproduced, legacy too) | engine **pre-existing** (`f906bc4`); spec overclaim **4e.2b** | engine: backlog; spec: (a) | spec sentence now, **B46**; no row |
 
@@ -25,7 +25,7 @@ Every other call that loads a `Source` uses `Source::throw_load_error` (`:1166-1
 `page_count` (`:1179`), `Parser::load` (`:1383`), `PdfEditor::open` (`:1995`). Rust's `append`
 (`rust/docling-pdf/src/editor.rs:536-537`) maps through `source.load_error(e)` (`run.rs:64-71`) and is right. C has no
 flag (the caller asks `dpdf_source_has_password`). Python's `append` (`src/python/native.cpp:1361-1366`) calls the
-C++ method, so it inherits the defect. Introduced with the C++ `append` in 4e.2a (`77530b2`; `git log -L`).
+C++ method, so it inherits the defect. Introduced with the C++ `append` in 4e.2a (`46a0b78`; `git log -L`).
 
 **Reproduced** (`p1.py`, `encrypted.pdf` into `editor.pdf`):
 
@@ -56,7 +56,7 @@ TSV change (Rust is right; a TSV token for a source password would touch four ru
 **Code.** `test_native_render_and_images_match_legacy_on_the_corpus`
 (`tests/test_regression_native_parity.py:479-542`, a 4c.3 test) built
 `dp.PageRequest.all(doc, **options)` with `options = {renderable, keep_image_bytes, eager: RenderConfig(scale=1)}`.
-4e.3's `8ea8120` (the commit adding the editor parity test) changed that line to
+4e.3's `9002dd3` (the commit adding the editor parity test) changed that line to
 `dp.PageRequest.all(doc, True, keep_image_bytes=True)` (`:513`), dropping `eager`; nothing in the commit message or
 report says why. `_compare_render` (`:453-457`) still labels its first comparison "eager".
 
@@ -67,9 +67,9 @@ rows, 2 `render_after_eager` rows) in all four runners. So the reviewer's "whole
 caller thread" is literally true but is one page; "worker-render regressions can escape this test" is overstated.
 It is still an unneeded change to an existing test (L70) that makes its label false.
 
-**Fix.** Restore the line from `e2a6a28` (`dp.PageRequest.all(doc, **options)`). **Check:** mypy on the restored file
+**Fix.** Restore the line from `dc5290a` (`dp.PageRequest.all(doc, **options)`). **Check:** mypy on the restored file
 is clean (`mypy -c` on `parity_restored.py`: "no issues"; the only diff to today's file is that line), and
-`git diff e2a6a28 -- tests/test_regression_native_parity.py` then shows no hunk inside the 4c.3 test. No corpus rerun
+`git diff dc5290a -- tests/test_regression_native_parity.py` then shows no hunk inside the 4c.3 test. No corpus rerun
 (the line is byte-identical to the one 4c.3 proved, L40); no bite (a revert).
 
 ## Finding 3: the two proofs
@@ -125,7 +125,7 @@ the new check fails; restore, rebuild. (If `stage_edit`'s first-edit reset resto
 **Code.** `pdf_catalog_ops::set_info` (`src/edit/catalog_ops.h:113-142`, unchanged since `f906bc4`) creates `/Info`
 if absent, then validates each key while writing (the map's key order), so an empty key after a valid one throws
 after the valid one is written. Spec §11 (`docs/api/spec.md:1136-1146`, written in 4e.2a, extended to document edits
-in 4e.2b `f15fdd6`) lists "an argument the engine refuses" under *refused before any change*, bytes unchanged.
+in 4e.2b `29e521a`) lists "an argument the engine refuses" under *refused before any change*, bytes unchanged.
 
 **Reproduced** (`p4.py`, `docinfo.pdf`, `infos={".": "changed", "/": "bad"}`): native `InvalidEditError`, bytes
 changed, `/.` written, as the first edit and as a second one; legacy `PdfEditor` the same (`PdfEditError`, bytes

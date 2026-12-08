@@ -7,7 +7,7 @@ REMOVE-NOW batch, or use B's S1–S17 unchanged**. Correct the findings below in
 ledger before the next implementation step. The main direction—an independent native library, a C ABI,
 one public object model, nanobind, and early removal of the non-threaded facade—is sound.
 
-Reviewed on 2026-11-25 at repository HEAD `bb96c1d2acd8e8061217a2404933db9b619e3568`.
+Reviewed on 2026-11-25 at repository HEAD `8691f1864b7c275a9f32299dd4e86791e5655646`.
 `git diff 2c1d106 HEAD` contains only the ten plan/report files: the implementation is still the stated
 v7.28.0 baseline. All repository file:line references below refer to that reviewed HEAD. Docling was
 read through local Git objects at `48b9b8ce801370016048a1d29b9134ca9cb700a3` and

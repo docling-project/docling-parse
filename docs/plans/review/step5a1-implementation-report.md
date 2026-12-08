@@ -2,7 +2,7 @@
 
 Inputs: `LEDGER.md` L136–L145 (L139 the user's fidelity directive), L40, L42, L60, L70, L62 (f), L63 (2), L38;
 `review/step5a-scoping.md` (§1.3–§1.4, §2.1–§2.8, §3, §5), amended by L140, L141, L143, L144 (superseded by L147); the 4f fix-up and
-4f.7 reports (commands). Line numbers below are at `06900de` unless stated.
+4f.7 reports (commands). Line numbers below are at `8450af6` unless stated.
 
 ## 1. Verdict
 
@@ -16,15 +16,15 @@ behaviour. Nothing under `src/`, `include/`, `rust/`, `docling_pdf/`, `tests/c`,
 
 **Amendment (L147, after the user answered Q43 = §6 U1):** the embedded bitmap data is dropped from the format
 (option (d), superseding L144). The converter drops bitmap `mode`/`image`; everything compared is unchanged. Commit
-`test(5a.1): drop the embedded bitmap data from the record (L147)`, after `b463339`.
+`test(5a.1): drop the embedded bitmap data from the record (L147)`, after `0ef2c8f`.
 
-## 2. Commits (`a030847..HEAD`, all as the configured user, with sign-off)
+## 2. Commits (`3f54f78..HEAD`, all as the configured user, with sign-off)
 
 | Commit | Checkpoint | Tests run |
 |---|---|---|
-| `a030847` | `_round_floats` moved into `groundtruth_io.py`; `rendering_regression.py` imports it from there; `test_regression_parse.py` imports it from there too, so `tests.test_regression_parse._round_floats` still resolves | `test_unit_bitmap_artifacts.py` (uses it through `page_bitmap_groundtruth`) 4 passed; `pytest --collect-only tests` 2398 collected; ruff clean |
-| `28de97e` | `tests/groundtruth_page.py`, `tests/test_unit_groundtruth_page.py` | the new tests, 86 passed; ruff, ruff format, mypy clean |
-| `cc14174` | this report | — |
+| `3f54f78` | `_round_floats` moved into `groundtruth_io.py`; `rendering_regression.py` imports it from there; `test_regression_parse.py` imports it from there too, so `tests.test_regression_parse._round_floats` still resolves | `test_unit_bitmap_artifacts.py` (uses it through `page_bitmap_groundtruth`) 4 passed; `pytest --collect-only tests` 2398 collected; ruff clean |
+| `b4e4eb4` | `tests/groundtruth_page.py`, `tests/test_unit_groundtruth_page.py` | the new tests, 86 passed; ruff, ruff format, mypy clean |
+| `8477c18` | this report | — |
 | (amendment) | L147: `images.mode`/`images.image` dropped from the converter and the format; tests and this report adjusted | the new tests, 87 passed; pre-commit on the two changed files clean |
 
 End of step: the new tests plus the 27 files that import `groundtruth_io` / `rendering_regression`, and pre-commit (§9).
@@ -88,7 +88,7 @@ bitmaps' data.
   `write_page_record(path, record)` rounds and normalises.
 - **Reader** `load_page_record(path)` refuses any `format` other than 1.
 - **Comparator** `verify_page(true, pred, filename) -> [(part, message)]`, a port of `test_regression_parse.py:162-614`
-  (`:172-624` before `a030847`):
+  (`:172-624` before `3f54f78`):
   - eps = `max((x1 − x0)/100, |y1 − y0|/100)` of the **truth's** crop (`BoundingBox.width` is `r − l`, `height`
     is `abs(t − b)`), and every `< eps` is strict;
   - the same counts (rows, shape points, dashes);

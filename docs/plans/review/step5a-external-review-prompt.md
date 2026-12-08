@@ -25,14 +25,14 @@ docling-core data models to be instantiable and comparable."
   reference path; the repository-wide gate is 5b's).
 - Reports: `docs/plans/review/step5a-scoping.md`, `step5a1-implementation-report.md`,
   `step5a2-implementation-report.md`, `step5a3-implementation-report.md`.
-- Commits: `git log --oneline a2eb3a0..bd36b6c` (implementation commits are prefixed `test(5a.1)`, `test(5a.2)`,
+- Commits: `git log --oneline 0f5f372..3164d25` (implementation commits are prefixed `test(5a.1)`, `test(5a.2)`,
   `test(5a.3)`; `docs(...)` commits are the ledger and reports). Main code: `tests/groundtruth_page.py`,
   `tests/groundtruth_io.py`, `tests/data_utils.py`, `tests/test_regression_parse.py`,
   `tests/test_regression_threaded_parse.py`, `tests/test_regression_threaded_render.py`,
   `tests/test_unit_groundtruth_page.py`, `tests/test_unit_missing_reference.py`,
   `scripts/tools/build_docling_pdf_dataset.py`, `tests/README.md`. The deleted equivalence harness is
-  `git show 7361910:tests/test_regression_groundtruth_equivalence.py`; the deleted old comparator is in
-  `git show a253e04~1:tests/test_regression_parse.py`.
+  `git show 2297d4a:tests/test_regression_groundtruth_equivalence.py`; the deleted old comparator is in
+  `git show f746e56~1:tests/test_regression_parse.py`.
 - The converted dataset lives in the git-ignored `.references/docling-pdf-dataset/` (with `manifest.json`).
 
 ## What to check

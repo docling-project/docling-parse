@@ -7,8 +7,8 @@ Applies the three fixes of `review/step4b-external-review-validation.md` as reco
 
 | Commit | Subject | Files |
 |---|---|---|
-| `4c2f7f3` | fix(4b): refuse renderable with all three cell switches off (L77) | `src/capi/docling_pdf.cpp`, `include/docling_pdf.h`, `include/docling_pdf.hpp`, `docs/api/spec.md`, `tests/conformance/slice.tsv` (+13/−9) |
-| `ceafc59` | docs(4b): parse-only image samples and page size sentences (L77) | `docs/api/spec.md`, `include/docling_pdf.h`, `rust/docling-pdf/src/page.rs` (+4/−4) |
+| `15a807a` | fix(4b): refuse renderable with all three cell switches off (L77) | `src/capi/docling_pdf.cpp`, `include/docling_pdf.h`, `include/docling_pdf.hpp`, `docs/api/spec.md`, `tests/conformance/slice.tsv` (+13/−9) |
+| `7cff011` | docs(4b): parse-only image samples and page size sentences (L77) | `docs/api/spec.md`, `include/docling_pdf.h`, `rust/docling-pdf/src/page.rs` (+4/−4) |
 
 Both as the configured user with sign-off.
 
@@ -33,7 +33,7 @@ Both as the configured user with sign-off.
 | Check | Result |
 |---|---|
 | `cmake --build` `/tmp/step3b1/build-native` and `build-py` | exit 0 |
-| ctest `build-native` / `build-py` (at `ceafc59`) | **12/12** / **20/20** |
+| ctest `build-native` / `build-py` (at `7cff011`) | **12/12** / **20/20** |
 | `c_consumer` (plain and comma-decimal locale), `sdk_conformance` | **215 rows, 0 failures** each |
 | `uv sync --reinstall-package docling-pdf`; freshness (B29) | exit 0; `_native` 00:28:53 and the bundled `libdocling_pdf.dylib` 00:28:35, newer than every tracked file under `src/` and `include/` (newest: `docling_pdf.cpp` 00:22) |
 | `uv run --no-sync pytest tests/test_unit_native_conformance.py` | **235 passed** (234 + the new row) |
@@ -43,7 +43,7 @@ Both as the configured user with sign-off.
 
 **Bite.** With the added `and (keep_char_cells or create_word_cells or create_line_cells)` removed and `c_consumer`
 rebuilt: `FAIL line 234 (content.pdf select_error): status ok, expected invalid_argument`, "215 rows, 1 failures".
-Restored and rebuilt: 215 rows, 0 failures; the tree matches `4c2f7f3`.
+Restored and rebuilt: 215 rows, 0 failures; the tree matches `15a807a`.
 
 Notes. `cargo +1.100.1` was not on `PATH` (no rustup proxies), so the 1.100.1 toolchain's `bin` was put first on
 `PATH`; same toolchain. The Python package was built twice: the first build overlapped the bite edit, so it was

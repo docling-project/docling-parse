@@ -1,7 +1,7 @@
 # Step 3a external review validation
 
 Validates `step3a-external-review-codex.md` (Codex, **APPROVE WITH CHANGES**: three P2 findings and one remark on
-`checks.yml`) against the code at `5d5468d`. Read-only: no change to the tree. Reproductions used a scratch copy of
+`checks.yml`) against the code at `f43790f`. Read-only: no change to the tree. Reproductions used a scratch copy of
 `src/` (`/tmp/xval3a/`), compiled with the compile and link lines of the existing `/tmp/step3a3/build-native`
 (macOS Release, Python off). Each build took about 18 s and each run about 4 s.
 
@@ -127,7 +127,7 @@ about to be deleted. The 5c brief should carry: "re-freeze the Consumption row a
 consequence is that the native closure proof never runs on a clean runner. The system-library job, which does
 download the corpus, does not build the threaded tests.
 
-**Classification:** LEGITIMATE-MINOR. Introduced by 3a (`52afe05`). Not blocking: CI has never run (Q16), and the
+**Classification:** LEGITIMATE-MINOR. Introduced by 3a (`ec74de9`). Not blocking: CI has never run (Q16), and the
 proof ran locally in three builds, ASan/UBSan included.
 
 **Recommendation: later, with Q16** (record it among the CI exit parts that are pending Q16, as for 2e). Any fix is

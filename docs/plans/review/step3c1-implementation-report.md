@@ -2,7 +2,7 @@
 
 - Scope: ledger L56 (3c.1, A3 VM rules), L26/L27, L39, L40, L42, L52–L54; scoping report
   `step3c-scoping.md` §5.3, §7 "3c.1", §8 b12.
-- Base: `02f846c` on `main`, clean tree. Commits: `b33b7c3` fix (`check_exports` MSVC branch), `96b8ff6` fix
+- Base: `1522cae` on `main`, clean tree. Commits: `6768e8e` fix (`check_exports` MSVC branch), `06d8fa5` fix
   (`check_exports` lists the first 20 foreign exports), then this report. All are authored as the configured
   git user with sign-off. Nothing was pushed. No branch, no worktree. `LEDGER.md` is not edited.
 - Verdict: **done.** On MSVC 19.44 `/MD`, `libdocling_pdf` and the C API tests build and pass on win_arm64
@@ -15,9 +15,9 @@
 
 | Commit | File | Change |
 |---|---|---|
-| `b33b7c3` | `tests/c/check_exports.cmake` | New MSVC branch: `${LINKER} /dump /exports <dll>` (what `dumpbin /exports` runs). It keeps only the export table, between the `ordinal hint RVA name` header and `Summary`. The name is the fourth field of a `ordinal hint RVA name` row. Any other row counts as foreign: forwarded, `[NONAME]`, or a decorated C++ name with its undecorated text. CR is stripped. A DLL with no table counts as "no `dpdf_*` exported". The macOS and Linux branches keep their `nm` commands and allowlist. |
-| `b33b7c3` | `CMakeLists.txt` | The `check_exports` test also passes `-DMSVC=${MSVC}` and `"-DLINKER=${CMAKE_LINKER}"`. |
-| `96b8ff6` | `tests/c/check_exports.cmake` | The check counts every foreign export but keeps only the first 20 names for the message. Appending all 22,916 names under MSVC "export all" was quadratic, and the check **timed out** (60 s) under x64 emulation instead of failing (§4). |
+| `6768e8e` | `tests/c/check_exports.cmake` | New MSVC branch: `${LINKER} /dump /exports <dll>` (what `dumpbin /exports` runs). It keeps only the export table, between the `ordinal hint RVA name` header and `Summary`. The name is the fourth field of a `ordinal hint RVA name` row. Any other row counts as foreign: forwarded, `[NONAME]`, or a decorated C++ name with its undecorated text. CR is stripped. A DLL with no table counts as "no `dpdf_*` exported". The macOS and Linux branches keep their `nm` commands and allowlist. |
+| `6768e8e` | `CMakeLists.txt` | The `check_exports` test also passes `-DMSVC=${MSVC}` and `"-DLINKER=${CMAKE_LINKER}"`. |
+| `06d8fa5` | `tests/c/check_exports.cmake` | The check counts every foreign export but keeps only the first 20 names for the message. Appending all 22,916 names under MSVC "export all" was quadratic, and the check **timed out** (60 s) under x64 emulation instead of failing (§4). |
 
 Diff: 2 files, +38/−17.
 
@@ -66,8 +66,8 @@ investigate it.
 **Not installed:** CPython 3.12 (arm64 and x64). 3c.1 needs no Python, so it waits for 3c.4. There were no
 network pip installs.
 
-**Code transfer:** an incremental `git bundle` (`0004f7a..main`) over `scp`, then a fast-forward of the clone to
-`02f846c`. The `check_exports` change was copied over `scp` as a working-tree edit, so it could be built before
+**Code transfer:** an incremental `git bundle` (`2ac63f4..main`) over `scp`, then a fast-forward of the clone to
+`1522cae`. The `check_exports` change was copied over `scp` as a working-tree edit, so it could be built before
 it was committed. The clone is fast-forwarded to the final commit after this report (§9).
 
 ## 3. Build commands
@@ -160,16 +160,16 @@ The bites ran once per architecture on the existing tree, relinking `docling_pdf
 | Bite | win_arm64 | win_amd64 |
 |---|---|---|
 | none (as built) | `36 dpdf_* symbols exported, 0 other`, Passed | `36 dpdf_* symbols exported, 0 other`, Passed |
-| **1. No export restriction:** `-DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON` (CMake generates a `.def` exporting every symbol of the TU) | `36 dpdf_* symbols exported, 22896 other`, then `FATAL_ERROR` listing `?$TSS0@…utf8@@…`, `…ccitt@pdflib@@…`, …; **fails**. My log filter cut the ctest status line; this is the same `FATAL_ERROR` branch as bite 2. | at `b33b7c3`: ***Timeout 60.01 s*** (the quadratic list append under emulation). At `96b8ff6`: `36 dpdf_* symbols exported, 22916 other`, `exported symbols outside dpdf_* (first 20):` …, ***Failed* in 1.45 s** |
+| **1. No export restriction:** `-DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON` (CMake generates a `.def` exporting every symbol of the TU) | `36 dpdf_* symbols exported, 22896 other`, then `FATAL_ERROR` listing `?$TSS0@…utf8@@…`, `…ccitt@pdflib@@…`, …; **fails**. My log filter cut the ctest status line; this is the same `FATAL_ERROR` branch as bite 2. | at `6768e8e`: ***Timeout 60.01 s*** (the quadratic list append under emulation). At `06d8fa5`: `36 dpdf_* symbols exported, 22916 other`, `exported symbols outside dpdf_* (first 20):` …, ***Failed* in 1.45 s** |
 | **2. One extra export:** `-DCMAKE_SHARED_LINKER_FLAGS=/EXPORT:inflate` (zlib's `inflate` from a bundled static library, as a stray `dllexport` would leak it) | `36 dpdf_* symbols exported, 1 other`, `inflate`, ***Failed*** | `36 dpdf_* symbols exported, 1 other`, `inflate`, ***Failed*** |
 | restored, relinked | Passed | Passed; then `c_consumer`, `sdk_conformance`, `font_init_concurrency` pass again |
 
 **Which script version ran where:**
 
-- **arm64** ran `b33b7c3`'s script. `96b8ff6` changes only how foreign names are collected, and the passing
+- **arm64** ran `6768e8e`'s script. `06d8fa5` changes only how foreign names are collected, and the passing
   path runs none of the changed lines except the counter.
 - **x64** ran both versions.
-- **macOS** ran `96b8ff6`: both ctest builds pass, and the 3b bite (the script run on the `c_consumer`
+- **macOS** ran `06d8fa5`: both ctest builds pass, and the 3b bite (the script run on the `c_consumer`
   executable) fails with `0 _dpdf_* symbols exported, 2 other` (`__mh_execute_header`, `_main`).
 
 **Known limit, unchanged from 3b and the same on every platform:** the check is "`dpdf_*` and nothing else".
@@ -224,7 +224,7 @@ The DLL lands beside the test executables (`build-capi\Release\`), so ctest find
 
 | Where | What | Result |
 |---|---|---|
-| macOS arm64 | rebuild and ctest, Python on with the C API (`/tmp/step3b1/build-py`) | **19/19** (after `b33b7c3` and again after `96b8ff6`) |
+| macOS arm64 | rebuild and ctest, Python on with the C API (`/tmp/step3b1/build-py`) | **19/19** (after `6768e8e` and again after `06d8fa5`) |
 | macOS arm64 | rebuild and ctest, Python off with the C API on (`/tmp/step3b1/build-native`) | **11/11** (after both commits) |
 | VM | §4, both architectures | as listed |
 | macOS | `uv run pre-commit run --all-files`, once, at the end | all hooks passed |
@@ -238,7 +238,7 @@ No pytest was run, since nothing on the Python path changed.
 - **Native x86-64 execution:** win_amd64 ran only under emulation. x86-64 GCC (the L54 trigger) and CI remain
   Q16.
 - **The comma-decimal C run on Windows:** skipped, see C1.
-- **arm64 with `96b8ff6`'s script:** arm64 `check_exports` ran with `b33b7c3`'s script (§4).
+- **arm64 with `06d8fa5`'s script:** arm64 `check_exports` ran with `6768e8e`'s script (§4).
 - **Bite 1's ctest status line on arm64:** cut by my filter. Its `FATAL_ERROR` output is shown.
 - **Other toolchains:** clang-cl and `lld-link`, where `CMAKE_LINKER` may not accept `/dump`. These are not
   project toolchains. Also VS 2026 and the Ninja generator.

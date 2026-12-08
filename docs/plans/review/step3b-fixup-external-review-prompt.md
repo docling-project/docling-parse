@@ -8,9 +8,9 @@ builds in the tree; no commits; no network actions. Print your review to stdout 
 - `docs/plans/LEDGER.md` **L54** (the fix-up decisions, including option (b) for finding 1) and L42.
 - Your previous review: `docs/plans/review/step3b-external-review-codex.md`; its validation:
   `docs/plans/review/step3b-external-review-validation.md`.
-- The fix-up: `git show d86fedb` (`include/docling_pdf.hpp`, `tests/c/c_consumer.c`,
+- The fix-up: `git show 25347ee` (`include/docling_pdf.hpp`, `tests/c/c_consumer.c`,
   `tests/cpp/test_sdk_conformance.cpp`, `docs/api/spec.md` §1.8, plan §3 rule 2) and the report
-  `docs/plans/review/step3b-fixup-report.md` (`1189504`).
+  `docs/plans/review/step3b-fixup-report.md` (`b508773`).
 
 ## Check
 1. **Borrowed views:** can any SDK accessor still hand out a span, `string_view`, pointer, row view or iterator

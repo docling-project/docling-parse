@@ -1,6 +1,6 @@
 # Step 4a.3 implementation report: the Python surface of the request/run contract
 
-Base `c9829f4` (tree clean). Inputs: L64, L63, L62, L60 (they override the scoping report where they differ),
+Base `0500d2b` (tree clean). Inputs: L64, L63, L62, L60 (they override the scoping report where they differ),
 L56, L54, L42, L40; `review/step4a-scoping.md` §1.2 (Python rows), §2.2, §3.1, §3.5, §5 and §6 (4a.3 rows), §7
 (A3, A4, b4, b6, b9, b11); `review/step4a2-implementation-report.md` (D1, D2); plan §6, §9.3. Route: macOS arm64
 (Apple M3 Max), Apple clang, CPython 3.15.0 (`.venv`), nanobind 3.1.0. No Linux, Windows or container run
@@ -17,18 +17,18 @@ No C ABI or C++ SDK change.
 
 | Commit | Subject |
 |---|---|
-| `11d2289` | feat(python)!: _native request/run contract, typed errors, deferred log callback (4a.3) |
-| `b8ad5f5` | feat(python): re-export the native API lazily from docling_pdf (4a.3) |
-| `fdfa1fe` | docs(4a.3): spec Python column; README native API examples and v8 note |
-| `950e3f2` | test(4a.3): say what the cancel/close bite shows |
+| `1c26f99` | feat(python)!: _native request/run contract, typed errors, deferred log callback (4a.3) |
+| `fa72de4` | feat(python): re-export the native API lazily from docling_pdf (4a.3) |
+| `cbb0caa` | docs(4a.3): spec Python column; README native API examples and v8 note |
+| `0288521` | test(4a.3): say what the cancel/close bite shows |
 | (this report) | docs(4a.3): implementation report |
 
-All as the configured user with `-s` and the `Co-Authored-By` trailer. `11d2289` is marked `!` with a
+All as the configured user with `-s` and the `Co-Authored-By` trailer. `1c26f99` is marked `!` with a
 `BREAKING CHANGE:` paragraph: `_native.Parser` loses `renderable=`, `run()` takes a sequence of `PageRequest`,
 errors are raised as per-category subclasses of `Error` (still `Error`, so `except Error` keeps working).
 `_native` was never re-exported or released before this step (L56 b4), so no released API breaks.
 
-`git diff --stat c9829f4..950e3f2`:
+`git diff --stat 0500d2b..0288521`:
 
 ```text
  README.md                             |  70 ++++-
@@ -102,7 +102,7 @@ rebuild every time); `/tmp/step3b1/build-py` for ctest.
 
 | Check | Result | Baseline (after 4a.2) |
 |---|---|---|
-| checkpoint `11d2289`: `tests/test_unit_native_conformance.py` | 97 passed | 62 passed, 29 skipped (91) |
+| checkpoint `1c26f99`: `tests/test_unit_native_conformance.py` | 97 passed | 62 passed, 29 skipped (91) |
 | `tests/test_unit_native_conformance.py` after the final rebuild | **97 passed** (80 rows, 0 skipped; 17 tests) | 62 / 29 skipped |
 | `_native` stub drift (`checks.yml` step) after the final rebuild | **no drift** | no drift |
 | affected: `tests/test_unit_threaded_*.py`, `tests/test_unit_resource_lookup.py` | **24 passed** | — |

@@ -4,8 +4,8 @@ Inputs: `LEDGER.md` L112 (native `write_to_path`, one Windows VM session), L116 
 checkpoint), L114, L62 (3) (amended by L112), L26, L40, L42, L60, L70; `review/step4f-scoping.md` §3.4, §5;
 `review/step4f2-implementation-report.md`; `review/step2e2-implementation-report.md` (the VM);
 `docling_pdf/_pdf_output.py` and `tests/test_unit_pdf_output.py` (the behaviour ported).
-Base: `a0cb175` (branch `main`). Commits: `642dc91`, `e6f8b81`, `eccbd01`, `11b77c8` and the commit of this
-file. Range `a0cb175..HEAD`.
+Base: `9995d2c` (branch `main`). Commits: `2421bef`, `8ad31f7`, `3cac497`, `24e77c9` and the commit of this
+file. Range `9995d2c..HEAD`.
 
 **Verdict.** 4f.3 is in, in C and C++, as three checkpoint commits plus one fix verified in the Windows VM. Each
 builds and passes its own tests.
@@ -41,16 +41,16 @@ it (I2, Windows-only code); findings in §6.
 
 | Commit | What |
 |---|---|
-| `642dc91` (0) | `src/edit/outline_ops.h` `copied_page` (an integer is an index into the source's pages, then looked up in the copied-page map); `src/edit/object_json.h` `destination_page` loses its `integer_index` switch (its only `false` callers were the two import calls); 7 `editor4f.tsv` rows; `editor.tsv`'s two `docinfo.pdf` append counts (5 → 6, 6 → 7) with a comment; spec §11 `append` |
-| `e6f8b81` (a) | `src/capi/write_path.h` (new); `dpdf_editor_write_to_path` (`docling_pdf.h`, `docling_pdf.cpp`); C++ `PdfEditor::write_to_path`; the `write_path` verb in both runners; 8 `editor4f.tsv` rows; spec §10 (verb), §11 (*Writing to a path*, the editor table row), §12 |
-| `eccbd01` (b) | `tests/cpp/test_write_path.cpp` (new), its CMake target and ctest |
-| `11b77c8` (c) | `write_path.h`: the Windows temporary file's destructor closes its handle directly (I2) |
+| `2421bef` (0) | `src/edit/outline_ops.h` `copied_page` (an integer is an index into the source's pages, then looked up in the copied-page map); `src/edit/object_json.h` `destination_page` loses its `integer_index` switch (its only `false` callers were the two import calls); 7 `editor4f.tsv` rows; `editor.tsv`'s two `docinfo.pdf` append counts (5 → 6, 6 → 7) with a comment; spec §11 `append` |
+| `8ad31f7` (a) | `src/capi/write_path.h` (new); `dpdf_editor_write_to_path` (`docling_pdf.h`, `docling_pdf.cpp`); C++ `PdfEditor::write_to_path`; the `write_path` verb in both runners; 8 `editor4f.tsv` rows; spec §10 (verb), §11 (*Writing to a path*, the editor table row), §12 |
+| `3cac497` (b) | `tests/cpp/test_write_path.cpp` (new), its CMake target and ctest |
+| `24e77c9` (c) | `write_path.h`: the Windows temporary file's destructor closes its handle directly (I2) |
 | (last) | this report |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `src/capi/write_path.h` (new),
 `src/edit/object_json.h`, `src/edit/outline_ops.h`, `CMakeLists.txt`, `docs/api/spec.md`, `tests/c/c_consumer.c`,
 `tests/cpp/test_sdk_conformance.cpp`, `tests/cpp/test_write_path.cpp` (new), `tests/conformance/editor4f.tsv`,
-`tests/conformance/editor.tsv`. 13 files, +1104/−13 before `11b77c8` (+1/−1) and this report.
+`tests/conformance/editor.tsv`. 13 files, +1104/−13 before `24e77c9` (+1/−1) and this report.
 
 Not touched: `release_native_memory_every_n_pages`, `native_memory.h`, `do_thread_safe`, the renderer, the
 parser/renderer split, the Python editor modules and compat, `_pdf_output.py` (stays until 4f.6), `pyproject.toml`'s
@@ -149,7 +149,7 @@ The modules' rpath points at `build-py`, so the library looks for its assets bes
 
 ### Linux (Ubuntu noble arm64 container, Rancher Desktop)
 
-`git archive eccbd01` into the container (`docker run --platform linux/arm64 --memory 12g`, `/tmp/step4f3/linux/linux.sh`,
+`git archive 3cac497` into the container (`docker run --platform linux/arm64 --memory 12g`, `/tmp/step4f3/linux/linux.sh`,
 then `linux2.sh` on a committed image of it); apt: cmake g++ make git pkg-config zlib1g-dev acl; bundled libraries;
 the no-Python configure of `checks.yml`; targets `docling_pdf c_consumer sdk_conformance write_path`. The container
 and its image were removed afterwards.
@@ -170,8 +170,8 @@ the VM's sshd listens on `0.0.0.0:22`, its firewall rule admits `<host-ip>` (the
 no connection attempt since 2026-11-29. That is the Mac refusing the connection for this app (macOS Local Network
 privacy), so the session used the documented fallback of `local-build-infra`: `utmctl file push` (sources and
 scripts), `utmctl exec … powershell.exe -File <script>` (runs as `nt authority\system`), `utmctl file pull` (logs).
-No computer use. Sources: `git archive eccbd01` without `tests/data`, `docs` and `rust` (31 MB tar, sha256
-`badbff30a5da3ced…`), unpacked with `tar` into `C:\Users\<user>\s4f3`; run 2 added `11b77c8`'s `write_path.h`.
+No computer use. Sources: `git archive 3cac497` without `tests/data`, `docs` and `rust` (31 MB tar, sha256
+`badbff30a5da3ced…`), unpacked with `tar` into `C:\Users\<user>\s4f3`; run 2 added `24e77c9`'s `write_path.h`.
 
 Toolchain: VS 2022 Build Tools, MSVC 19.44.35230 (`Hostarm64/arm64/cl.exe`), generator `Visual Studio 17 2022 -A
 ARM64`, CMake from `C:\Program Files\CMake`, zlib-ng 2.3.3 arm64 from 2e.2's `C:\Users\<user>\windows-libs`. The
@@ -189,7 +189,7 @@ Disk on C:: 9.48 GB free at the start, 7.92 GB at the lowest, 9.47 GB after the 
 | 1 | build `c_consumer sdk_conformance pdf_syntax` | exit 0 (0.2 min) |
 | 1 | build the threaded tests, `run_lifecycle`, `font_init_concurrency` in one call | exit 1: `tests/cpp/test_page_finalization.cpp(310,21): error C2513` (W3); MSBuild then skipped the two SDK tests |
 | 1 | `Release\write_path.exe tests\conformance` | **0 failures** |
-| 2 | `11b77c8`'s header; each target built on its own: `docling_pdf`, `write_path`, `c_consumer`, `sdk_conformance`, `run_lifecycle`, `font_init_concurrency` | exit 0 each |
+| 2 | `24e77c9`'s header; each target built on its own: `docling_pdf`, `write_path`, `c_consumer`, `sdk_conformance`, `run_lifecycle`, `font_init_concurrency` | exit 0 each |
 | 2 | `ctest -C Release --no-tests=error --output-on-failure -E page_finalization` (no corpus in the VM; W3) | 13 tests: **10 passed** (`threaded_cancellation`, `worker_containment`, `locale_numeric`, `resource_lookup_env`, `resource_lookup_library`, `pdf_syntax`, `check_exports` (the new export included), **`write_path`**, `run_lifecycle`, `font_init_concurrency`); `c_consumer` and `sdk_conformance` **ended with 0xc0000409** (W1); `c_consumer_comma_locale` skipped (exit 77: UCRT's `setlocale(LC_ALL, "")` does not read `LC_ALL`) |
 | 2 | `Release\write_path.exe tests\conformance` | **0 failures** |
 | 2–3 | the C runner, a VM-only copy that names each row on stderr and skips rows listed in `DPDF_SKIP` (nothing committed; the original rebuilt afterwards), rerun until it ends, each crash adding its row | crashes at `editor.tsv:57`, `:59`, `:60`, `:121` (all `raw`); with those four skipped: **1018 rows, 17 failures**: `slice.tsv:294` (×3, the pixel row of B51, as on Linux) and 14 `editor4f.tsv` `digest` rows (W2). **All 8 `write_path` rows and (0)'s 7 rows passed** |
@@ -329,7 +329,7 @@ Upstream: none.
 
 ## 10. Windows fix-up (L120)
 
-After L119/L120 (the user: fix W1 now), three more commits on `main`: `de241c4` (W1), `73ea2cf` (W2), `944ba62` (W3).
+After L119/L120 (the user: fix W1 now), three more commits on `main`: `49d1d55` (W1), `39596cb` (W2), `4e007a2` (W3).
 
 ### Root causes and fixes
 
@@ -378,7 +378,7 @@ After L119/L120 (the user: fix W1 now), three more commits on `main`: `de241c4` 
 | Mac | `uv run pre-commit run --all-files` | exit 0 |
 | VM | `ssh windows-vm` | still `No route to host`; the `utmctl` fallback as `SYSTEM` again |
 | VM | disk first | 9.48 GB free (threshold 4 GB); 7.83 GB at the lowest; 9.46 GB after the cleanup |
-| VM | `git archive 944ba62` without `tests/data`, `docs`, `rust`, plus the six corpus files `page_finalization` reads (4 MB; 35 MB tar, sha256 `8408867e9c565ec5…`) | unpacked into `C:\Users\<user>\s4f3` |
+| VM | `git archive 4e007a2` without `tests/data`, `docs`, `rust`, plus the six corpus files `page_finalization` reads (4 MB; 35 MB tar, sha256 `8408867e9c565ec5…`) | unpacked into `C:\Users\<user>\s4f3` |
 | VM | configure as before (MSVC 19.44 ARM64, zlib-ng 2.3.3, `checks.yml`'s no-Python options); `cmake --build --config Release` (ALL) | exit 0 each (11.2 min); `dumpbin`: `docling_pdf.dll`, `c_consumer.exe`, `page_finalization.exe` ARM64 |
 | VM | `ctest -C Release --no-tests=error --output-on-failure` (nothing excluded) | 14 tests: **11 passed**, including `page_finalization` (with the six corpus files) and `write_path`. `c_consumer` and `sdk_conformance` fail only B51's row (below). `c_consumer_comma_locale` skipped (exit 77: UCRT's `setlocale(LC_ALL, "")` does not read `LC_ALL`, as in §3) |
 | VM | `c_consumer.exe tests\conformance docling_pdf\pdf_resources` | **1018 rows, 3 failures**, all `slice.tsv:294` (the B51 crop-render pixel, 0 instead of 14 ± 2, as on Linux); no crash, no row skipped; every `digest`, `raw` and `write_path` row passes |

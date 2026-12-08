@@ -1,6 +1,6 @@
 # Step 3c.4 implementation report: Windows wheels, Windows split probe, owner test, final checks of 3c
 
-Base `ff1b6b7` (tree clean). Inputs: L56 (A2, A3, b10–b15), L57 (item 3), L26/L27, L39, L40, L42; `review/step3c-scoping.md`
+Base `e9d18ef` (tree clean). Inputs: L56 (A2, A3, b10–b15), L57 (item 3), L26/L27, L39, L40, L42; `review/step3c-scoping.md`
 §4, §5.3, §7 "3c.4"; the 3c.1, 3c.2, 3c.3 and 2e.2 reports. Routes: the Windows 11 ARM64 UTM VM over `ssh windows-vm`
 (PowerShell, no computer use, no GUI, no reboot; firewall, sshd and accounts untouched) and macOS arm64.
 
@@ -16,9 +16,9 @@ subset in clean venvs with `DOCLING_PDF_RESOURCES` unset. **One fix was needed f
 
 | Commit | Content |
 |---|---|
-| `16e8c60` | fix: `test_views_keep_their_owner_alive` reads through `tobytes()` with every other owner dropped (L57 item 3) |
-| `b671118` | build: the split probe adds `Development.SABIModule` to `find_package(Python)` on Windows |
-| `c353318` | ci: `wheels.yml` Windows repair `delvewheel repair --ignore-existing --with-mangle -w {dest_dir} {wheel}` |
+| `017fde4` | fix: `test_views_keep_their_owner_alive` reads through `tobytes()` with every other owner dropped (L57 item 3) |
+| `86532d9` | build: the split probe adds `Development.SABIModule` to `find_package(Python)` on Windows |
+| `b713b66` | ci: `wheels.yml` Windows repair `delvewheel repair --ignore-existing --with-mangle -w {dest_dir} {wheel}` |
 | (this report) | `docs/plans/review/step3c4-implementation-report.md` |
 
 All as the configured user, with `-s` and the `Co-Authored-By` trailer. Nothing pushed; no branch, no worktree.
@@ -38,7 +38,7 @@ All as the configured user, with `-s` and the `Co-Authored-By` trailer. Nothing 
 | After the x64 build | 8.18 GB |
 | **Lowest**, before the final clean-up | **7.96 GB** |
 | After deleting every build tree, venv, wheel and test tree | **9.62 GB** |
-| End (clone fast-forwarded to `c353318`, clean) | **9.59 GB** |
+| End (clone fast-forwarded to `b713b66`, clean) | **9.59 GB** |
 
 The ≈1 GB below the start is CPython 3.12.16 arm64 and the uv cache's new downloads (numpy, nanobind-backend, the wheel
 dependencies); neither was cleaned.
@@ -47,9 +47,9 @@ dependencies); neither was cleaned.
 needed (the probe ran on arm64 only, §3). Network pip installs went only into venvs: `s3c4\dvw` (delvewheel 1.13.3,
 pefile) and the test venvs (§2.4).
 
-**Code:** an incremental `git bundle` (`7271db3..main`) over `scp`, fast-forward of the clone to `16e8c60`. The split
+**Code:** an incremental `git bundle` (`a0b1334..main`) over `scp`, fast-forward of the clone to `017fde4`. The split
 CMake change went over as a working-tree copy before its commit, as in 3c.1. At the end a second bundle
-(`16e8c60..c353318`) fast-forwarded the clone after the copy was reverted.
+(`017fde4..b713b66`) fast-forwarded the clone after the copy was reverted.
 
 **Build** (`s3c4\build.ps1 -Arch arm64|x64 [-Split]`, 2e.2's `build.ps1` with the 3c paths): the environment of
 `wheels.yml` "Set up build env [windows]" (`CIBW_ARCHS`, `ZLIB_ROOT`, `CMAKE_PREFIX_PATH`, `CMAKE_LIBRARY_PATH`,
@@ -100,7 +100,7 @@ Flags tried (delvewheel 1.13.3 source read in `_wheel_repair.py`):
 | **`--ignore-existing --with-mangle`** | **works.** `--ignore-existing` finds `docling_pdf.dll` in the wheel and leaves it there, unrenamed; delvewheel then adds the DLL's direct dependencies to its no-mangle set, which `--with-mangle` undoes, so `msvcp140.dll` is vendored and mangled, and the in-wheel DLL's import of it is rewritten |
 
 `--ignore-existing` alone would vendor `msvcp140.dll` **unmangled**, so a different `msvcp140.dll` already loaded in
-the process would be used. The fix is `c353318`:
+the process would be used. The fix is `b713b66`:
 `CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair --ignore-existing --with-mangle -w {dest_dir} {wheel}"`.
 On the VM the x64 repair also gets `--add-path <VS>\VC\Redist\MSVC\14.44.35112\x64\Microsoft.VC143.CRT` (no x64
 `msvcp140.dll` in an ARM64 `System32`; VM only, as in 2e.2).
@@ -158,7 +158,7 @@ the DLL in the package. The lifetime, copy, error, GIL and interpreter-exit test
 
 ## 3. Windows split probe (L56 A2: probe only, not shipped)
 
-**Change (`b671118`):** inside `if(DOCLING_PDF_NANOBIND_SPLIT)`, `if(WIN32)` repeats
+**Change (`86532d9`):** inside `if(DOCLING_PDF_NANOBIND_SPLIT)`, `if(WIN32)` repeats
 `find_package(Python 3.11 COMPONENTS Interpreter Development.Module Development.SABIModule REQUIRED)` (3c.3 §8). The
 configure reports `found components: Interpreter Development.Module Development.SABIModule`. The uv CPythons ship
 `libs\python3.lib` (3.12 and 3.13, both architectures), so the scoping's risk did not materialise.
@@ -189,7 +189,7 @@ build, and the x64 wheel has the stub (§2.3); the script now deletes `_native*.
 uninstrumented CPython code, and the row views it kept also retained the page. A missing column or shape owner would
 pass under ASan.
 
-**Fix (`16e8c60`):**
+**Fix (`017fde4`):**
 - every read of a column or shape view goes through `tobytes()` (whose `memcpy` ASan intercepts), cast back to `d`
   (with an assert that the view's format is `d`);
 - the row views are read first, then deleted and collected, so the column `x0` alone holds its page when it is read;
@@ -205,10 +205,10 @@ container proof covers it. No bite was run on this test either.
 - `local_build.py` (no repair step; only CI repairs).
 - B13 (`MANIFEST.in` and in-tree binaries) is untouched; this step's in-tree builds were in the VM clone, cleaned.
 
-## 6. Final macOS checks of 3c (once, at `c353318`)
+## 6. Final macOS checks of 3c (once, at `b713b66`)
 
 Script `/tmp/step3c4/mac-final.sh`, run once: `BUILD_THREADS=8 uv run python local_build.py` (the in-tree binaries
-predated `56864b5`), then the suite, both ctest trees (as 3c.3) and pre-commit.
+predated `be46039`), then the suite, both ctest trees (as 3c.3) and pre-commit.
 
 | Check | Result | Baseline (3c.3 / L57) |
 |---|---|---|
@@ -252,5 +252,5 @@ No sanitizer or other finding in our code. The 3c.1 C2 (`LNK4044`) and C3 (C4005
 - VM `C:\Users\<user>\s3c4\`: the scripts and the build, repair and test logs. Deleted: the build trees
   (`build`, `externals`, `docling_pdf.egg-info`, in-tree `.pyd`/`.dll`), all venvs (`venv-*`, `s3c4\dvw`), the test
   trees (`t-*`), the wheels (`dist-*`, `repaired-*`) and the bundles. Kept: the clone (clean tree, fast-forwarded to
-  `c353318`, the last code commit; the report itself goes over with the next session's bundle), `windows-libs`, the
+  `b713b66`, the last code commit; the report itself goes over with the next session's bundle), `windows-libs`, the
   uv CPythons (3.13 arm64/x64, now also 3.12 arm64) and the uv cache.

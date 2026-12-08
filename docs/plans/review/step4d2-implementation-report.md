@@ -2,9 +2,9 @@
 
 Inputs: `LEDGER.md` (U1–U9, L40, L42, L60, L62, L63, L70, L87–L92), `review/step4d-scoping.md` §3.3–§3.5, §4, §5,
 §6 row 4d.2, §7 (b) b5–b13, b16, b17 (amended by L88–L91), `review/step4d1-implementation-report.md`, plan rev 3 §4,
-§8, §10, `docs/api/spec.md`. Base: `808224f` (branch `main`, tree clean). Commits: `9bad2d7`, `1c65aa1`, `debd3d2`,
-`2501a79` and the commit of this file; the host's `e7a69cf` (L92, ledger only) lies between `808224f` and `9bad2d7`.
-Range `808224f..HEAD`.
+§8, §10, `docs/api/spec.md`. Base: `fd7446c` (branch `main`, tree clean). Commits: `7fc98b5`, `651a4a9`, `131080e`,
+`a4132d8` and the commit of this file; the host's `03f2a58` (L92, ledger only) lies between `fd7446c` and `7fc98b5`.
+Range `fd7446c..HEAD`.
 
 **Verdict.** 4d.2's scope is in: PDF version and extension level, the `/Info` dictionary, encryption (b9), page
 labels as `page_label(n)` only (b7), named and open destinations with the 4d.1 destination record (b5, b6), page
@@ -21,10 +21,10 @@ choices need the host's eye (§4 D1, D2).
 
 | Commit | What |
 |---|---|
-| `9bad2d7` | C ABI: six scalar getters, five table kinds, `DPDF_DTYPE_I64`, `DPDF_CRYPT_*`; the builder's new sections; `pdf_outline::read_destination` (extracted from `get_destination`) |
-| `1c65aa1` | C++ SDK (`Encryption`, `EncryptionMethod`, five table classes, `Column<std::int64_t>`); `docinfo.pdf` grows the editor sections; 68 `docinfo.tsv` rows; the C and C++ runners (verbs, table names, the password); the dangling-temporary fix in the scripts section (§6 F1) |
-| `debd3d2` | `run_lifecycle`: `document_info_during_run` (b16) |
-| `2501a79` | spec §1.4, §1.8, §5.1, §8 (I64), §8.8–§8.12, §10, §11 |
+| `7fc98b5` | C ABI: six scalar getters, five table kinds, `DPDF_DTYPE_I64`, `DPDF_CRYPT_*`; the builder's new sections; `pdf_outline::read_destination` (extracted from `get_destination`) |
+| `651a4a9` | C++ SDK (`Encryption`, `EncryptionMethod`, five table classes, `Column<std::int64_t>`); `docinfo.pdf` grows the editor sections; 68 `docinfo.tsv` rows; the C and C++ runners (verbs, table names, the password); the dangling-temporary fix in the scripts section (§6 F1) |
+| `131080e` | `run_lifecycle`: `document_info_during_run` (b16) |
+| `a4132d8` | spec §1.4, §1.8, §5.1, §8 (I64), §8.8–§8.12, §10, §11 |
 | (last) | this report; the fixture generator's comment placement (ruff) |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `src/parse/qpdf/outline.h`,
@@ -147,7 +147,7 @@ The containers and the VM were not used.
 
 | # | Finding | Class | Action |
 |---|---|---|---|
-| F1 | The scripts section ranged over `javascript(qpdf).items()`: the temporary JSON died before the loop, so the table had 0 rows (use of freed memory). Committed in the checkpoint `9bad2d7`, caught by the new rows, fixed in `1c65aa1` (the JSON is a named local) before any sanitizer run | introduced, fixed in this step | none |
+| F1 | The scripts section ranged over `javascript(qpdf).items()`: the temporary JSON died before the loop, so the table had 0 rows (use of freed memory). Committed in the checkpoint `7fc98b5`, caught by the new rows, fixed in `651a4a9` (the JSON is a named local) before any sanitizer run | introduced, fixed in this step | none |
 | F2 | qpdf reports the stream, string and file methods only for `/V` 4 and 5: `encrypted.pdf` (RC4-128, R 3, V 2) gives `none` for all three, in the legacy editor as here | upstream (qpdf semantics), pre-existing | spec §5.1 says so; no backlog item (the values are as stored by the reader) |
 | F3 | When the page-labels reader throws, the section is empty and `page_label(n)` is `INVALID_ARGUMENT` for every page, not only out-of-range ones | introduced, by the "failed section is empty" rule | none; qpdf's label helper warns rather than throws on damaged trees, and no corpus check has been run (4d.3 parity will show it) |
 | F4 | `dpdf_page_table` on a DocumentInfo kind still says "unknown table kind" (4d.1 F4) | cosmetic | none |

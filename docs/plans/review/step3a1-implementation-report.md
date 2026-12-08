@@ -1,24 +1,24 @@
 # Step 3a.1 (frozen spec, like-for-like drivers, bo767 baseline): implementation report
 
 - Scope: ledger L44 (A1, A2, B2–B4, B8), L40, L42, L29 finding 5; scoping report §1.1, §2, §5.3, §6 "3a.1", §7 (its null-consumer reference is rejected by L44 A2 and was not built); plan §14 "3a", §15.2.
-- Base: `de76011` on `main`. Commits `1a41f36..7c450f9` plus this report, all as Christoph Auer with sign-off. Nothing pushed; no branch or worktree; `LEDGER.md` and the plan not edited; no library change (`src/` untouched, Python API untouched).
-- Verdict: **done.** Both drivers now run the same workload; the spec was committed (`9cb5cf4`) before the baseline, which ran at that commit; the new Apple M3 Max bo767 page is published by the generator. Measured at 12 threads: **Python/C++ throughput 67.6 % (67.1–68.5 %)**; Python peak RSS 6.66 GiB, C++ 5.71 GiB. The 85 % throughput target looks reachable for the new binding; the 50 % RSS target does not, because the C++ driver alone already peaks at 86 % of today's replay (§5). Three decisions for the user (§6).
+- Base: `a0a3e44` on `main`. Commits `3ff20f9..e533d82` plus this report, all as Christoph Auer with sign-off. Nothing pushed; no branch or worktree; `LEDGER.md` and the plan not edited; no library change (`src/` untouched, Python API untouched).
+- Verdict: **done.** Both drivers now run the same workload; the spec was committed (`7835189`) before the baseline, which ran at that commit; the new Apple M3 Max bo767 page is published by the generator. Measured at 12 threads: **Python/C++ throughput 67.6 % (67.1–68.5 %)**; Python peak RSS 6.66 GiB, C++ 5.71 GiB. The 85 % throughput target looks reachable for the new binding; the 50 % RSS target does not, because the C++ driver alone already peaks at 86 % of today's replay (§5). Three decisions for the user (§6).
 
 ## 1. Commits
 
 | Commit | What |
 |---|---|
-| `1a41f36` | `app/run_scaling.cpp` drives `docling_threaded_renderer`/`docling_threaded_parser` per document; its private worker, preload and the two options that needed it are deleted. `run_performance_report.py`: new native timing-basis label. |
-| `2f05345` | The Python replay loads each PDF from a `BytesIO` read before its timer. |
-| `8edd9a2` | `tests/cpp/probe_retained_memory.cpp` and its target under `DOCLING_PDF_BUILD_MEMORY_PROBE` (no ctest). |
-| `9cb5cf4` | **Frozen spec** `docs/performance_benchmarks/python-binding-gate.md`; `docs/performance_benchmarks.md` and `scripts/benchmarking/README.md` describe the new contract; the launcher records `uv.lock`'s SHA-256 and the publisher keeps it. |
-| `7c450f9` | Generated page `docs/performance_benchmarks/bo767/apple-m3-max-64gib-macos-27-0-1-arm64-arm-64bit-mach-o/` and records under `docs/plans/review/bench/step3a/`. |
+| `3ff20f9` | `app/run_scaling.cpp` drives `docling_threaded_renderer`/`docling_threaded_parser` per document; its private worker, preload and the two options that needed it are deleted. `run_performance_report.py`: new native timing-basis label. |
+| `d0b6901` | The Python replay loads each PDF from a `BytesIO` read before its timer. |
+| `1a78297` | `tests/cpp/probe_retained_memory.cpp` and its target under `DOCLING_PDF_BUILD_MEMORY_PROBE` (no ctest). |
+| `7835189` | **Frozen spec** `docs/performance_benchmarks/python-binding-gate.md`; `docs/performance_benchmarks.md` and `scripts/benchmarking/README.md` describe the new contract; the launcher records `uv.lock`'s SHA-256 and the publisher keeps it. |
+| `e533d82` | Generated page `docs/performance_benchmarks/bo767/apple-m3-max-64gib-macos-27-0-1-arm64-arm-64bit-mach-o/` and records under `docs/plans/review/bench/step3a/`. |
 
-Code diff `de76011..9cb5cf4`: 10 files, +470/−527 (`run_scaling.cpp` +222/−514).
+Code diff `a0a3e44..7835189`: 10 files, +470/−527 (`run_scaling.cpp` +222/−514).
 
 ## 2. The frozen spec
 
-`docs/performance_benchmarks/python-binding-gate.md`, beside the published pages, linked from `docs/performance_benchmarks.md` (the page set's methodology file) and from the benchmarking README. It covers every plan §14 3a item: same pages (bo767 at `221c19e7…`, 767/54,730, ordered identity `2599f474…601a`), order, in-memory loading, document/run structure, threads, queue bound, memory release, decode config (identical printouts required), eager render, consumption on each side, RGB conversion inside the timer, timer scope, repetitions, memory method and RSS reference, the probe, the O1 runs, the recorded hashes/flags/revision/commit and the 8.0.0-dev label. Commit `9cb5cf4` precedes every measurement; the bundle records `source_revision 9cb5cf4…`, a clean tree.
+`docs/performance_benchmarks/python-binding-gate.md`, beside the published pages, linked from `docs/performance_benchmarks.md` (the page set's methodology file) and from the benchmarking README. It covers every plan §14 3a item: same pages (bo767 at `221c19e7…`, 767/54,730, ordered identity `2599f474…601a`), order, in-memory loading, document/run structure, threads, queue bound, memory release, decode config (identical printouts required), eager render, consumption on each side, RGB conversion inside the timer, timer scope, repetitions, memory method and RSS reference, the probe, the O1 runs, the recorded hashes/flags/revision/commit and the 8.0.0-dev label. Commit `7835189` precedes every measurement; the bundle records `source_revision 7835189…`, a clean tree.
 
 ## 3. What changed in each driver, and why that makes them like for like
 
@@ -74,10 +74,10 @@ Result files: `docs/plans/review/bench/step3a/baseline-summary.txt` (the table a
 ## 7. Deviations from the brief
 
 - The first launcher attempt stopped in its cache check, before any measurement: the `build/` cache had an empty `CMAKE_OSX_SYSROOT` (set by an earlier isolated build). The run used `BUILD_MODE=clean`, the launcher's documented remedy; the aborted bundle was deleted.
-- The probe binary comes from a separate Python-off build (`/tmp/step3a1/build-native`, own externals, same sources as `9cb5cf4`); its printed decode config is identical to Python's. That build also ran ctest.
+- The probe binary comes from a separate Python-off build (`/tmp/step3a1/build-native`, own externals, same sources as `7835189`); its printed decode config is identical to Python's. That build also ran ctest.
 - Files are read per document before each document's timer, not all before the run: the timer is the same and the RSS stays free of 5.9 GB of preloaded bytes.
 - The C++ side converts the canvas to RGB as well, so both end with an RGB copy (the spec states it); Python makes two more copies, which the gate counts as binding cost.
-- The page shows package version `8.0.0` (from `pyproject.toml`); the spec's label is "8.0.0-dev at 9cb5cf4".
+- The page shows package version `8.0.0` (from `pyproject.toml`); the spec's label is "8.0.0-dev at 7835189".
 - The PDFium replay arm still loads by path; it is not part of the gate and was not run.
 - Two `run_scaling` options removed (§3); the CSV's engine-unreported stage columns are 0.
 

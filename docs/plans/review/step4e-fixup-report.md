@@ -8,11 +8,11 @@ sign-off, not pushed. Scratch files in `/tmp/step4e-fix/`.
 
 | Commit | L107 | Files | Change |
 |---|---|---|---|
-| `2278c76` | (2) | `tests/test_regression_native_parity.py` | restores `dp.PageRequest.all(doc, **options)` (eager) in the 4c.3 render parity test; no hunk left against `e2a6a28` inside that test |
-| `d74a9f5` | (3a) | `tests/cpp/test_run_lifecycle.cpp` | `editor_page_after_release`: after the decode, `rotate_page(1, 90)`, `set_page_box(1, "crop", …)`, `draw_text(1, …)`, `remove_page(1)` (when there are 2+ pages), then the release |
-| `e3bc319` | (1) | `include/docling_pdf.hpp`, `tests/test_unit_native_editor.py` | `PdfEditor::append` reports its failure through `source.throw_load_error` (as `open`); new `test_append_password_error_says_whether_a_password_was_given` (none → False, `"wrong"` → True) |
-| `ec48330` | (3b) | `tests/c/c_consumer.c` | `edit` verb: for an `unchanged` row with pages, a view of page 1 is taken before the edit; `expect_unchanged` fails if `dpdf_page_view_page_no` on it is not `DPDF_OK` |
-| `b1347cd` | (3b), (4) | `docs/api/spec.md` §11 | refused edits keep the generation (views stay valid; the C runner checks it); `add_metadata` leaves the keys written before a refused key (B46) |
+| `d412958` | (2) | `tests/test_regression_native_parity.py` | restores `dp.PageRequest.all(doc, **options)` (eager) in the 4c.3 render parity test; no hunk left against `dc5290a` inside that test |
+| `8758811` | (3a) | `tests/cpp/test_run_lifecycle.cpp` | `editor_page_after_release`: after the decode, `rotate_page(1, 90)`, `set_page_box(1, "crop", …)`, `draw_text(1, …)`, `remove_page(1)` (when there are 2+ pages), then the release |
+| `d92eee1` | (1) | `include/docling_pdf.hpp`, `tests/test_unit_native_editor.py` | `PdfEditor::append` reports its failure through `source.throw_load_error` (as `open`); new `test_append_password_error_says_whether_a_password_was_given` (none → False, `"wrong"` → True) |
+| `22d2838` | (3b) | `tests/c/c_consumer.c` | `edit` verb: for an `unchanged` row with pages, a view of page 1 is taken before the edit; `expect_unchanged` fails if `dpdf_page_view_page_no` on it is not `DPDF_OK` |
+| `b2b816a` | (3b), (4) | `docs/api/spec.md` §11 | refused edits keep the generation (views stay valid; the C runner checks it); `add_metadata` leaves the keys written before a refused key (B46) |
 
 ## What ran
 

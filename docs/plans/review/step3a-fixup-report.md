@@ -7,7 +7,7 @@ not `src/`.
 
 | Commit | Change |
 |---|---|
-| `11357fa` | `tests/cpp/test_page_finalization.cpp` (+24/−3), two changes: **(1)** `take_reference()` dumps every table the decoder holds before `finalize()`: page dimension, char, word and line cells, shapes, images, widgets, hyperlinks, and the text, shape, bitmap and shading instruction counts. After `finalize()` it requires the same dump from the storage. Both routes share `finalize()`, so this one check covers both. **(2)** `engine_route()` keeps the eager `image_data` and `image_shape` and hashes them only after the engine is destroyed. |
+| `705d719` | `tests/cpp/test_page_finalization.cpp` (+24/−3), two changes: **(1)** `take_reference()` dumps every table the decoder holds before `finalize()`: page dimension, char, word and line cells, shapes, images, widgets, hyperlinks, and the text, shape, bitmap and shading instruction counts. After `finalize()` it requires the same dump from the storage. Both routes share `finalize()`, so this one check covers both. **(2)** `engine_route()` keeps the eager `image_data` and `image_shape` and hashes them only after the engine is destroyed. |
 
 ## Verification (L40)
 

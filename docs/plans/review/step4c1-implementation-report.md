@@ -1,6 +1,6 @@
 # Step 4c.1 implementation report: render config, native crop and eager render in C and C++
 
-Base `6c34b22` (tree clean). Inputs: L79, L80 (they override the scoping report where they differ), L62 (3)/(4),
+Base `cb59f50` (tree clean). Inputs: L79, L80 (they override the scoping report where they differ), L62 (3)/(4),
 L70, L60, L63, L54, L42, L40, L68–L78; `review/step4c-scoping.md` §3.1–§3.4, §3.7, §4, §5 (4c.1 row), §6 (4c.1 row),
 §7 (b) b2–b10; the 4b.2 and 4b.4 implementation reports; plan §3–§5, §8; the spec. Route: macOS arm64, Apple clang,
 CMake, CPython 3.15 (`.venv`), Homebrew rustup 1.100.1. No VM, no container. **MSVC: not verified. Linux: not
@@ -17,17 +17,17 @@ engine, the renderer and its caches are not touched. Nothing needs a user decisi
 
 | Commit | Subject |
 |---|---|
-| `1fc9245` | feat(4c.1): render config, native crop and eager render in the C ABI |
-| `341a547` | feat(4c.1): C++ RenderConfig and the 4c.1 conformance rows in C and C++ |
-| `42af427` | docs(4c.1): spec for the render config, native crop and eager render |
-| `b6dd975` | test(4c.1): run_lifecycle uses one page from four threads after four eager-render workers |
+| `6ec96bb` | feat(4c.1): render config, native crop and eager render in the C ABI |
+| `6f5a16c` | feat(4c.1): C++ RenderConfig and the 4c.1 conformance rows in C and C++ |
+| `cc9cb0d` | docs(4c.1): spec for the render config, native crop and eager render |
+| `5cb3d97` | test(4c.1): run_lifecycle uses one page from four threads after four eager-render workers |
 | (this report) | docs(4c.1): implementation report; spec: the decode target of an eager render without a scale |
 
-All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `1fc9245` was checked on its
+All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `6ec96bb` was checked on its
 own: build, then `c_consumer`, `sdk_conformance`, `check_exports` and `run_lifecycle` on the old 215 rows, 0
 failures.
 
-`git diff --numstat 6c34b22 b6dd975`: 15 files, +1221/−55 (`src/capi/docling_pdf.cpp` +276/−18,
+`git diff --numstat cb59f50 5cb3d97`: 15 files, +1221/−55 (`src/capi/docling_pdf.cpp` +276/−18,
 `include/docling_pdf.h` +67, `include/docling_pdf.hpp` +69, the three engine headers +51/−1, `spec.md` +70/−17,
 the C and C++ runners +466/−15, `run_lifecycle` +64/−2, `slice.tsv` +63, fixture writer +31/−1, the Python and
 Rust skips +64/−1, `images.pdf` 37 kB).
@@ -211,7 +211,7 @@ The bite trees and their instrumented builds are in `/tmp/step4c1-san/` (`bite-p
 ## 6. Cache certification (b10, scoping §3.7)
 
 Both caches are certified **in place**, with no code change (L62 (4)). The closure-audit text for the spec/plan is
-4c.2's (scoping §6); these are the reasons, re-checked against the code at `b6dd975` (the renderer is unchanged
+4c.2's (scoping §6); these are the reasons, re-checked against the code at `5cb3d97` (the renderer is unchanged
 since the scoping).
 
 - **CMYK memo** (`blend2d_renderer.h:1656-1715`, `cmyk_bytes_to_rgb`). Two plain `thread_local` arrays

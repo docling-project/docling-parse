@@ -8,7 +8,7 @@ builds in the tree; no commits; no network actions. Print your review to stdout 
 - `docs/plans/LEDGER.md` **L50** (decisions on your previous fix-up check) and L42 (port, not bug hunt).
 - Your previous check: `docs/plans/review/step3a-fixup-external-review-codex.md`; its validation:
   `docs/plans/review/step3a-fixup-external-review-validation.md`.
-- The change: `git show 3c4295b` (only `tests/cpp/test_page_finalization.cpp`); report
+- The change: `git show 821eea8` (only `tests/cpp/test_page_finalization.cpp`); report
   `docs/plans/review/step3a-fixup2-report.md`.
 
 ## Check

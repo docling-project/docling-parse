@@ -1,6 +1,6 @@
 # Step 4a.2 implementation report: C ABI and C++ SDK request/run contract
 
-Base `ed588ce` (tree clean). Inputs: L60, L62, L63 (they override the scoping report where they differ), L54,
+Base `605351c` (tree clean). Inputs: L60, L62, L63 (they override the scoping report where they differ), L54,
 L42, L40; `review/step4a-scoping.md` §1.2 (C and C++ rows), §1.3, §3.1, §3.2, §3.4, §3.6, §5 and §6 (4a.2 rows),
 §7; `review/step4a1-implementation-report.md`; plan §6, §9.1–9.2. Route: macOS arm64 (Apple M3 Max), Apple clang,
 CMake 3.31.1, CPython 3.15.0 (`.venv`). No Linux, Windows or container run (brief). **MSVC: not verified** (A7).
@@ -14,18 +14,18 @@ its 3c surface (minimal `_native` adaptation) and skips the new rows until 4a.3.
 
 | Commit | Subject |
 |---|---|
-| `ca0d2ac` | refactor(engine): results name their request; run_is_terminal (4a.2) |
-| `c75218d` | feat(capi,sdk)!: PageRequest/Run contract in C and C++ (4a.2) |
-| `ed90ca3` | test(4a.2): run_lifecycle: cancel and destroy from other threads through the SDK |
-| `ab15a40` | docs(4a.2): spec C and C++ columns of the request/run contract |
+| `fc772ca` | refactor(engine): results name their request; run_is_terminal (4a.2) |
+| `abba170` | feat(capi,sdk)!: PageRequest/Run contract in C and C++ (4a.2) |
+| `b5b8a26` | test(4a.2): run_lifecycle: cancel and destroy from other threads through the SDK |
+| `e2a448d` | docs(4a.2): spec C and C++ columns of the request/run contract |
 | (this report) | docs(4a.2): implementation report |
 
-All as the configured user with `-s` and the `Co-Authored-By` trailer. `c75218d` is marked `!` with a
+All as the configured user with `-s` and the `Co-Authored-By` trailer. `abba170` is marked `!` with a
 `BREAKING CHANGE:` paragraph (C and C++ signatures; ABI stays 0, L60 A1). It is one commit because the header,
 the library, the SDK, `_native` and the three runners do not build separately once `dpdf_parser_create` and
 `dpdf_run_create` change.
 
-`git diff --stat ed588ce..ab15a40`:
+`git diff --stat 605351c..e2a448d`:
 
 ```text
  .github/workflows/checks.yml             |   2 +-
@@ -135,9 +135,9 @@ C API on), both rebuilt in full for the end-of-step checks; a fresh replay tree 
 
 | Check | Result | Baseline |
 |---|---|---|
-| checkpoint `ca0d2ac`: `threaded_cancellation`, `worker_containment` (build-native) | 2/2 | — |
-| checkpoint `c75218d`: `c_consumer`, `c_consumer_comma_locale`, `check_exports`, `sdk_conformance`, `font_init_concurrency` (build-native) | 5/5; C 80 rows 0 failures; C++ 80 rows + closed 0 failures | 49 rows |
-| checkpoint `ed90ca3`: `run_lifecycle` | passed (20 iterations, 0.4 s) | new |
+| checkpoint `fc772ca`: `threaded_cancellation`, `worker_containment` (build-native) | 2/2 | — |
+| checkpoint `abba170`: `c_consumer`, `c_consumer_comma_locale`, `check_exports`, `sdk_conformance`, `font_init_concurrency` (build-native) | 5/5; C 80 rows 0 failures; C++ 80 rows + closed 0 failures | 49 rows |
+| checkpoint `b5b8a26`: `run_lifecycle` | passed (20 iterations, 0.4 s) | new |
 | ctest, Python on (`build-py`) | **20/20** | 19/19 (+ `run_lifecycle`) |
 | ctest, Python off + C API on (`build-native`) | **12/12** | 11/11 (+ `run_lifecycle`) |
 | `checks.yml` no-Python step replayed (fresh `cmake -S . -B /tmp/step4a2/replay/build-native` with the step's flags, Python packages disabled, its target list incl. `run_lifecycle`, `ctest --no-tests=error`) | **12/12** | 11/11 |

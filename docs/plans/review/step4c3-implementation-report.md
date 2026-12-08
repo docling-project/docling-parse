@@ -1,6 +1,6 @@
 # Step 4c.3 implementation report: the Python surface of 4c, and the corpus parity run
 
-Base `d5ffdb4` (tree clean). Inputs: L79–L82 (they override the scoping report where they differ), L62 (3), L70,
+Base `a5afaa2` (tree clean). Inputs: L79–L82 (they override the scoping report where they differ), L62 (3), L70,
 L60, L63, L42, L40, L56, L65/L67, L75; `review/step4c-scoping.md` §2, §3, §5 (4c.3 row, the parity run), §6 (4c.3
 row), b16, b17; the 4c.1, 4c.2 and 4b.3 implementation reports; `docs/api/spec.md`. Route: macOS arm64, Apple clang,
 CPython 3.15 (`.venv`), nanobind 3.1. No VM, no container, no sanitizer run (brief). **MSVC: not verified. Linux: not
@@ -13,17 +13,17 @@ All 280 TSV rows run in Python, none skipped. The stub is regenerated and has no
 compared **11,576,201,678 values on 1,021 pages of 466 documents with 0 mismatches** (72 s), and three deliberate
 bites were each caught. No C, C++ SDK, engine, renderer, legacy-path or Rust change. Nothing needs a user decision.
 
-## 1. Commits (`d5ffdb4..`, this report last)
+## 1. Commits (`a5afaa2..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `19b6834` | feat(4c.3): _native binds RenderConfig, render(config), eager render, keep_image_bytes and EncodedImage |
-| `3187500` | docs(4c.3): spec Python column for the render config, eager render and encoded images |
-| `7159217` | test(4c.3): corpus parity of the eager render, render(2), a crop and the encoded images against the legacy pipeline (opt-in) |
+| `42738e6` | feat(4c.3): _native binds RenderConfig, render(config), eager render, keep_image_bytes and EncodedImage |
+| `0a0d7d1` | docs(4c.3): spec Python column for the render config, eager render and encoded images |
+| `55817bd` | test(4c.3): corpus parity of the eager render, render(2), a crop and the encoded images against the legacy pipeline (opt-in) |
 | (this report) | docs(4c.3): implementation report |
 
-All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `19b6834` was checked at its own
-commit (the installed module built from it; the conformance file). `git diff --numstat d5ffdb4 7159217`: 6 files,
+All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `42738e6` was checked at its own
+commit (the installed module built from it; the conformance file). `git diff --numstat a5afaa2 55817bd`: 6 files,
 +753/−84: `src/python/native.cpp` +83/−4, the stub +201/−3, `docling_pdf/__init__.py` +8, `spec.md` +45/−29, the
 conformance runner +230/−46, the parity test +186/−2. Nothing changed under `app/`, `docling_pdf/pdf_parser.py`,
 `src/engine`, `src/render`, `src/parse`, `src/capi`, `include/` or `rust/`.

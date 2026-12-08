@@ -1,6 +1,6 @@
 # Step 3a scoping: baseline refresh and Page finalization (parser path)
 
-Read-only investigation at `61cba1d` (branch `main`, tree clean). Inputs: `LEDGER.md` (L29, L38–L42, Post-v1 backlog), plan §4, §5, §6, §8, §14 (3a and the migration rule), §15.2, §16 (O1, O5), `review/step0-A-baseline-fidelity.md` §5–§6 (C5–C8). Nothing was built, run or downloaded. The only commands that ran were `git grep`, `ls`, `du`, `sysctl` and two short pypdf scans of the in-repo corpus, run from `/tmp` and since deleted. All line references are to `61cba1d`.
+Read-only investigation at `b84ba91` (branch `main`, tree clean). Inputs: `LEDGER.md` (L29, L38–L42, Post-v1 backlog), plan §4, §5, §6, §8, §14 (3a and the migration rule), §15.2, §16 (O1, O5), `review/step0-A-baseline-fidelity.md` §5–§6 (C5–C8). Nothing was built, run or downloaded. The only commands that ran were `git grep`, `ls`, `du`, `sysctl` and two short pypdf scans of the in-repo corpus, run from `/tmp` and since deleted. All line references are to `b84ba91`.
 
 Short version: 3a fits in **three serial sub-steps** (baseline, finalization, closure proof), reviewed together. It needs **two user decisions**: the benchmark run with its dataset download, and the §15.2 gate definition. There is one methodology problem to fix before the baseline runs. The plan's "native throughput" reference uses a different timer and document structure from the replay, so the ≥85% gate cannot be met even if the boundary cost nothing (§2.4).
 

@@ -1,7 +1,7 @@
 **REQUEST CHANGES**
 
 1. **[P2] Rebased Python silently truncates PDF text at NUL.** [docling_pdf.hpp:2078](<repo>/include/docling_pdf.hpp:2078), also [outline titles:1971](<repo>/include/docling_pdf.hpp:1971).  
-   In-memory comparison against `8251b15`: a text-field value `"before\0after"` previously round-tripped intact; it now becomes `"before"`. Titles, tooltips, metadata and drawn text have the same problem. The SDK passes `.c_str()` without lengths or rejection. **Introduced by 4f.6a’s rebase; typed inputs added in 4f.2. Blocking: silent data corruption, L42.**  
+   In-memory comparison against `ded4b06`: a text-field value `"before\0after"` previously round-tripped intact; it now becomes `"before"`. Titles, tooltips, metadata and drawn text have the same problem. The SDK passes `.c_str()` without lengths or rejection. **Introduced by 4f.6a’s rebase; typed inputs added in 4f.2. Blocking: silent data corruption, L42.**  
    **Fix:** carry explicit lengths for PDF text across the C ABI, using the existing data/size pattern, and add public Python round-trip coverage.
 
 2. **[P2] Form-field entry points allocate before entering their exception guard.** [docling_pdf.cpp:3703](<repo>/src/capi/docling_pdf.cpp:3703), [helper:3626](<repo>/src/capi/docling_pdf.cpp:3626).  

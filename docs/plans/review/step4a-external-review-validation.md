@@ -1,7 +1,7 @@
 # Step 4a external review: validation
 
 Validates `review/step4a-external-review-codex.md` (Codex, REQUEST CHANGES, 3 findings) against the code at
-`5057a80`. Each claim was checked in the code. Findings 1 and 2 were also reproduced outside the repository, and the
+`c79e078`. Each claim was checked in the code. Findings 1 and 2 were also reproduced outside the repository, and the
 proposed Rust fix was tried on a scratch copy. No repository code or test was changed. Scratch files are in
 `/tmp/step4a-validation/` (`rust-reentry/`, `rust-fix/`, `seam/`, `rust-guard.diff`).
 

@@ -38,9 +38,9 @@ The user's rules:
   - `step5b2-implementation-report.md` (§4 and §10: differences D1–D7);
   - `step5b-partA-implementation-report.md` (§4: differences A-D1–A-D7);
   - `step5b-partB-implementation-report.md`.
-- Commits: run `git log --oneline 663fbf7..HEAD`. Implementation commits have the prefixes `feat(5b.1)`,
+- Commits: run `git log --oneline b36fd8a..HEAD`. Implementation commits have the prefixes `feat(5b.1)`,
   `test(5b.2)`, `test(5b.3)`, `test(5b.4)`, `feat(5b.5)`, and `refactor/build/ci/docs/perf/test(5b.6)`. `docs:`
-  commits are the ledger and the reports. The deleted legacy code is visible with `git show fcfcec1~1:<path>`.
+  commits are the ledger and the reports. The deleted legacy code is visible with `git show c27c51a~1:<path>`.
 
 ## What to check
 

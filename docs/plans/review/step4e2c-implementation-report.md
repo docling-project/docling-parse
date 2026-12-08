@@ -5,7 +5,7 @@ Inputs: `LEDGER.md` L103 (the host's decisions on the 4e.2b report's §6), L99 Q
 `insert_page`, `:439` `insert_blank_page`, `:495` `duplicate_page`), `docling_pdf/_pdf_document.py` (`_PageView`,
 `_overlay`, `_insert_page`, `_get_pages_showing_field`, `images`), `src/pybind/edit_bindings.h` (how the legacy
 binding resolves another document's page: `other.get_source(other_generation)`).
-Base: `32d187e` (branch `main`). Commits: `0134fea`, `53aa361` and the commit of this file. Range `32d187e..HEAD`.
+Base: `071d79f` (branch `main`). Commits: `6644a3d`, `6b340d4` and the commit of this file. Range `071d79f..HEAD`.
 
 **Verdict.** L103 items (1)–(3) are in. Item (4) is left to 4f (§4), and (5) was already accepted. The changes:
 - New: `get_pages_showing_field`, which returns a list of views.
@@ -24,8 +24,8 @@ open, and no API choice was left unsettled by Python (§5).
 
 | Commit | What |
 |---|---|
-| `0134fea` | C ABI and C++ SDK; the C and C++ runners (source-page views, returned views, the `get_pages_showing_field` read); 26 rows; the one changed overlay row and its comments |
-| `53aa361` | spec §1.3, §10 (source-page tokens, the new read), §11 (tables, how a view is resolved as a source, the B43 note), §12 |
+| `6644a3d` | C ABI and C++ SDK; the C and C++ runners (source-page views, returned views, the `get_pages_showing_field` read); 26 rows; the one changed overlay row and its comments |
+| `6b340d4` | spec §1.3, §10 (source-page tokens, the new read), §11 (tables, how a view is resolved as a source, the B43 note), §12 |
 | (last) | this report |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `tests/c/c_consumer.c`,

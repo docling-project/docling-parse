@@ -8,8 +8,8 @@ You are an independent reviewer. Repo root: `<repo>` (`main`). Work
   instead of a crop-only code change) and L84 (4c's state before it).
 - The review being answered: `docs/plans/review/step4c-external-review-codex.md`; its validation:
   `docs/plans/review/step4c-external-review-validation.md`.
-- The fix-up: `git log --oneline 8e6e206..2ea98ba`, `git diff 8e6e206..2ea98ba` (`0ef7abf` setters, `d82ac44` spec
-  §1.7, `a8ac8eb` the TSan case, `2ea98ba` report `docs/plans/review/step4c-fixup-report.md`).
+- The fix-up: `git log --oneline bfe5d80..20a0ea8`, `git diff bfe5d80..20a0ea8` (`29aadb4` setters, `ce69478` spec
+  §1.7, `6841afb` the TSan case, `20a0ea8` report `docs/plans/review/step4c-fixup-report.md`).
 
 ## Check
 1. Do the three setter sites in `src/capi/docling_pdf.cpp` now reject every value that is not finite (and positive

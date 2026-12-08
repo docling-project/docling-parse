@@ -13,9 +13,9 @@ Correct the later sequencing and contract gaps below before their respective imp
 These are edits to the plan and its execution notes, not requests to implement deferred features.
 
 Reviewed plan: `docs/plans/standalone-multilanguage-bindings.md`, 497 lines, SHA-256
-`762991e66cbb9da378f828d0b85cc120a46913e08c6f65b339e99768658786dc`, committed at `89e2ae4`.
-The review started at `89e2ae4ac2f0e8a9df9967d72f6e51ed41075344`. During review, only the ledger changed,
-through `889c09a` and `c958daa0f64eabab44a88600fa2eb9b690556780`: L11 keeps system-library builds and
+`762991e66cbb9da378f828d0b85cc120a46913e08c6f65b339e99768658786dc`, committed at `72c8eb9`.
+The review started at `72c8eb90fdd566cf0f9d72b837927b439dc06f23`. During review, only the ledger changed,
+through `1a9b7a9` and `42c887f1dbdfd058077f6e2ab53e32860c6ad1e5`: L11 keeps system-library builds and
 Q13 selects RHEL 10 only. Those newer user decisions take precedence over the unchanged draft.
 Implementation files still match fork baseline `2c1d106`.
 

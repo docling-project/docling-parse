@@ -4,7 +4,7 @@ Inputs: `LEDGER.md` L116 (1) (4f.5 = scoping's 4f.4: Rust), L117 (3) (the Rust r
 L99–L108 (L106: 4e.4's Rust editor, D1, D2), L40, L42, L60, L63, L70; `review/step4e4-implementation-report.md` (how the
 crates are built and checked), the 4f.1–4f.4 reports (the C surface, the Python shapes); `include/docling_pdf.h`,
 `include/docling_pdf.hpp` (the C++ names and shapes Rust mirrors), `tests/cpp/test_sdk_conformance.cpp` (the runner
-Rust follows). Base `f420f8e` (branch `main`, tree clean). Route: macOS arm64, Homebrew rustup toolchains 1.100.1 and
+Rust follows). Base `ebf2a8e` (branch `main`, tree clean). Route: macOS arm64, Homebrew rustup toolchains 1.100.1 and
 1.75.0; one short `ubuntu:noble` arm64 container for bindgen only (removed). **MSVC, Linux: not verified in 4f.5.**
 
 **Verdict: done.** The Rust crate binds every C addition of 4f.1–4f.3. The bindings are regenerated with the pinned
@@ -15,20 +15,20 @@ toolchains (268 of them new to Rust), and a ten-group wrapper bite fails 55 `edi
 No library code changed. One pre-existing test flake found and fixed in the Rust runner (F1, backlog B52 for the
 other runners); one defect of 4f.1's C layer reported, not fixed (F2). No user decision is needed.
 
-## 1. Commits (`f420f8e..`, this report last)
+## 1. Commits (`ebf2a8e..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `5d8d9a6` (a) | chore: regenerate the Rust bindings for the 4f.1–4f.3 C ABI with bindgen 0.66.1 (197 functions) |
-| `9c88833` (b) | feat: the crate binds 4f.1–4f.3; the runner reads `editor4f.tsv`; `unchanged` without `/ID`; a non-UTF-8 path test |
-| `5a55409` (c) | docs: spec Rust column for the 4f calls, §1.10 input shapes, §10, the header |
+| `67e3136` (a) | chore: regenerate the Rust bindings for the 4f.1–4f.3 C ABI with bindgen 0.66.1 (197 functions) |
+| `31aae39` (b) | feat: the crate binds 4f.1–4f.3; the runner reads `editor4f.tsv`; `unchanged` without `/ID`; a non-UTF-8 path test |
+| `3895188` (c) | docs: spec Rust column for the 4f calls, §1.10 input shapes, §10, the header |
 | (last) | docs: this report |
 
 All as the configured user (Christoph Auer) with `-s` and the `Co-Authored-By` trailer (`git log --format` checked).
 Checks per commit: (a) the 4e.4 crate over the new bindings, `cargo +1.100.1 test --locked` passed (750 rows); (b)
 both toolchains, fmt, clippy (§5); (c) text only, pre-commit on the file.
 
-`git diff --numstat f420f8e 5a55409`: 8 files, +1963/−54: `bindings.rs` +630 (generated); `editor.rs` +662/−15,
+`git diff --numstat ebf2a8e 3895188`: 8 files, +1963/−54: `bindings.rs` +630 (generated); `editor.rs` +662/−15,
 `run.rs` +68/−1, `page.rs` +17, `info.rs` +7, `lib.rs` +7/−2; `tests/conformance.rs` +540/−13; `docs/api/spec.md`
 +32/−23.
 
@@ -42,7 +42,7 @@ calls also use).
 
 `bindgen.sh` unchanged, run in one `ubuntu:noble` arm64 container (`docker run --memory 4g --memory-swap 4g`, apt
 `bindgen` 0.66.1, `rustfmt` 1.7.0, `libclang-dev`) over a scratch copy under `$HOME` holding both the current header
-and the header of `7f79bb9` (4e.4's generation). Container (`docker rm`) and scratch directory removed; `docker ps -a`
+and the header of `6fbc364` (4e.4's generation). Container (`docker rm`) and scratch directory removed; `docker ps -a`
 empty.
 
 - **Drift, both ways:** the old header's output `cmp`-equals the committed `bindings.rs`; the new one adds 630 lines and
@@ -50,7 +50,7 @@ empty.
   `dpdf_picture_t` (with bindgen's 3 layout tests) and the `DPDF_PASSWORD_*`, `DPDF_ENCRYPT_*`, `DPDF_PERMIT_*`,
   `DPDF_OUTLINE_*`, `DPDF_FIELD_*` constants.
 - **The set, three ways:** `pub fn dpdf_` names of `bindings.rs`; the `DPDF_API … dpdf_x(` names of the header; `nm -gU`
-  `_dpdf_*` of `/tmp/step3b1/build-native/libdocling_pdf.dylib` (rebuilt first: it predated `de241c4`, 4f.3's W1 fix).
+  `_dpdf_*` of `/tmp/step3b1/build-native/libdocling_pdf.dylib` (rebuilt first: it predated `49d1d55`, 4f.3's W1 fix).
   197 each, sorted lists identical.
 
 ## 3. The safe crate (`docling-pdf`): what was wrapped
@@ -109,7 +109,7 @@ Environment for every cargo command, run in `rust/`: `PATH="$HOME/.rustup/toolch
 
 | Command | Result | Baseline (4e.4) |
 |---|---|---|
-| `cmake --build /tmp/step3b1/build-native -j 8` (before anything: the library predated `de241c4`) | exit 0 | — |
+| `cmake --build /tmp/step3b1/build-native -j 8` (before anything: the library predated `49d1d55`) | exit 0 | — |
 | bindgen in `ubuntu:noble` (§2); old-header `cmp`; three-way name lists | identical; 197 = 197 = 197 | 177 |
 | `cargo test --locked` (1.100.1) | **27 passed, 0 failed**: conformance 2 ("**1018 rows, 0 failures; 5 inputs Rust's types refuse**", the path test), log_callback 1, threads 6, sys 5 (3 new bindgen layout tests), doctests 13 | 23; 750 rows |
 | `cargo test --locked` (1.75.0, MSRV) | **27 passed, 0 failed**; 1018 rows | 23 |
@@ -172,14 +172,14 @@ Upstream: none.
 
 ## Fix-up F1/F2 (L123)
 
-The host decided both findings are fixed now (L123, `0e3d692`), in C/C++/Python code for exactly these two. Commits
-`93dff48` (F1), `b8cdc33` (F2) and this section; as the configured user, `-s`, the `Co-Authored-By` trailer.
+The host decided both findings are fixed now (L123, `2fb1a5c`), in C/C++/Python code for exactly these two. Commits
+`87c8b24` (F1), `050c79b` (F2) and this section; as the configured user, `-s`, the `Co-Authored-By` trailer.
 
-- **F1** (`93dff48`): the `edit … unchanged` check of `tests/c/c_consumer.c` (`id_span`, `same_without_id`),
+- **F1** (`87c8b24`): the `edit … unchanged` check of `tests/c/c_consumer.c` (`id_span`, `same_without_id`),
   `tests/cpp/test_sdk_conformance.cpp` (a local `without_id`) and `tests/test_unit_native_conformance.py`
   (`_without_id`) compares the two writes without the trailer's `/ID` array (the last `/ID [` to its `]`), as the
   Rust runner's `without_id` (each runner its own, nothing shared); spec §10's `edit` row says so. B52 is not needed.
-- **F2** (`b8cdc33`): `dpdf_encoded_image_name`'s value is the XObject key fixed into valid UTF-8 with
+- **F2** (`050c79b`): `dpdf_encoded_image_name`'s value is the XObject key fixed into valid UTF-8 with
   `utils::string::fix_into_valid_utf8`, the function the C layer's `utf8()` calls for the other names (a bare `utf8(…)`
   at that point is ambiguous with utf8cpp's `utf8` namespace and does not compile). New fixture
   `tests/conformance/image_name.pdf` (658 bytes: one page, one 1x1 grey image under `/Im#FF`), written by a new
@@ -212,7 +212,7 @@ The 4f.7 agent found a test-order race in the Rust conformance tests. Tests run 
 folder, and `conformance_rows`'s `set_resources_dir` was then refused ("assets are loaded once per process") and
 panicked at `conformance.rs:2357`. This is the likely cause of the unexplained Rust failure in the F1 loop above.
 
-Fix (`807d658`, Rust tests only, no library change): one `setup()` guarded by a `std::sync::Once`, the same pattern as
+Fix (`4575876`, Rust tests only, no library change): one `setup()` guarded by a `std::sync::Once`, the same pattern as
 `threads.rs`, sets the log level (still first, L53) and then the assets folder. Both tests call it before touching
 the library. `log_callback.rs` runs in its own process and needs no assets; every test in `threads.rs` that touches
 the library already calls its own `setup()`.

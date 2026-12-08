@@ -10,7 +10,7 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   `docs/plans/LEDGER.md` **L132**: D1 the user chose to **refuse** a NUL in editor text in C++ and Python (no C ABI
   change; Rust already refuses); D2 the user chose to fix Windows dangling-link following now, with one Windows VM
   session; findings 2, 3, 5 fixed as host decisions. L42 (port, not bug hunt), L70.
-- The fix-up: `git log --oneline d09a6fd..e455f80`, `git diff d09a6fd..e455f80`, and the report
+- The fix-up: `git log --oneline 6020481..15dbad4`, `git diff 6020481..15dbad4`, and the report
   `docs/plans/review/step4f-fixup-report.md` (per fix: change, test, bite, commands and results on the Mac and on
   Windows ARM64/MSVC over SSH as an ordinary user).
 
@@ -21,7 +21,7 @@ builds in the tree; no commits; no network actions beyond reading documentation.
    earlier rules; the error types match the spec §1.5 text.
 2. **Finding 2:** no allocation or other throwing work left outside the exception guard in the five form-field C
    entry points, or elsewhere in the same pattern.
-3. **Finding 3:** the TOC validation order matches the pre-4f Python (`8251b15`) for the cases the validation named.
+3. **Finding 3:** the TOC validation order matches the pre-4f Python (`ded4b06`) for the cases the validation named.
 4. **Finding 5:** the schema and the converter now agree; the new test really compares them.
 5. **D2:** Windows `write_to_path` follows dangling symbolic links like POSIX (limit, relative targets, the folder
    resolution), refuses junctions and other reparse points, and introduces no TOCTOU or wrong-target write; the spec

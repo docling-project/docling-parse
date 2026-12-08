@@ -10,7 +10,7 @@ No blocking parser-path correctness defect found.
 
 The remaining review checks support approval:
 
-- Documents, ordering, in-memory loading, engine structure, threads, queue bound, release policy and document timer scopes align. The optimized macOS binary retains the RGB conversion loop. Sixteen recorded script/lock hashes match `9cb5cf4`, committed before measurement; published numbers trace to that revision. No remaining caller needs the removed CLI options.
+- Documents, ordering, in-memory loading, engine structure, threads, queue bound, release policy and document timer scopes align. The optimized macOS binary retains the RGB conversion loop. Sixteen recorded script/lock hashes match `7835189`, committed before measurement; published numbers trace to that revision. No remaining caller needs the removed CLI options.
 - Finalization transfers the required state; successful publication follows decoder destruction. Page errors, eager-render failures, cancellation and fatal unwinding release decoder state. The Python getters, moved queries, duplicate removal and empty-destructor removal look correct.
 - The existing closure executable passed independently. Saved sanitizer logs confirm the clean run and heap-use-after-free bite. Stack checks were disabled globally, so this is bounded heap-lifetime evidence, not full stack-safety certification. The 4b/4c/4e deferrals are appropriate.
 - Recorded regression and full-suite results support unchanged outputs, with the same two tooling failures. A sanitizer CI job need not block 3a under Q16. However, clean `checks.yml` runners currently skip this test: their preceding unit-only pytest selection does not download the corpus.

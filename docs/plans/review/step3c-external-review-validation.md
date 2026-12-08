@@ -1,6 +1,6 @@
 # Step 3c external review: validation
 
-Review: `step3c-external-review-codex.md` (REQUEST CHANGES, two findings), against `main` at `a97d4a0`.
+Review: `step3c-external-review-codex.md` (REQUEST CHANGES, two findings), against `main` at `567c978`.
 Both findings were checked against the code and reproduced on macOS arm64 (CPython 3.15). Scratch
 directories lived under `/tmp` and are deleted.
 
@@ -13,7 +13,7 @@ directories lived under `/tmp` and are deleted.
 
 **Code.** `MANIFEST.in` lists `app`, `cmake`, `src` and `tests`, never `include/`. `src/capi/docling_pdf.cpp:8`
 and `src/python/native.cpp` include `<docling_pdf.h>` / `<docling_pdf.hpp>` from `include/`
-(`CMakeLists.txt:316`, `target_include_directories(docling_pdf PUBLIC ... include)`). Since 3c.2 (`1d15f85`)
+(`CMakeLists.txt:316`, `target_include_directories(docling_pdf PUBLIC ... include)`). Since 3c.2 (`15d818e`)
 `DOCLING_PDF_BUILD_C_API` defaults to ON (`CMakeLists.txt:312`) and `_native` links it, so every
 setuptools build compiles those translation units. Before 3c the option was OFF and the omission was harmless:
 the omission is old, the failure is introduced by 3c.
@@ -40,7 +40,7 @@ B13 (in-tree binaries in a local sdist), which stays in the backlog.
 `dp::TextColumn` objects (8 + 1 + 1 + 1, as the review counts), each co-owning the table handle and so the
 page storage. `CellTable` inherits `close()` and `__exit__` from `handle_idioms<dp::Table>`
 (`native.cpp:240-248`), whose lambdas call the non-virtual `dp::Table::close()`: the cache is never reset.
-The cache is released only when the Python `CellTable` object itself is destroyed. Added in 3c.2 (`1d15f85`).
+The cache is released only when the Python `CellTable` object itself is destroyed. Added in 3c.2 (`15d818e`).
 
 **Reproduction** (native heap in use via `malloc_zone_statistics`, after `gc.collect()`; one page of
 60 000 words; the parser, source, run, result and page are all dropped, only the named objects survive):

@@ -1,9 +1,9 @@
 # Step 3b external review: validation
 
-Review: `step3b-external-review-codex.md` (Codex, REQUEST CHANGES, two blocking findings), at `b8dd8b9`.
+Review: `step3b-external-review-codex.md` (Codex, REQUEST CHANGES, two blocking findings), at `b1e7c16`.
 Validation only: the tree is unchanged apart from this file. The scratch programs lived in `/tmp/step3b-val/`,
 built against the existing C API build `/tmp/step3b1/build-native/libdocling_pdf.dylib` (uninstrumented, at
-`70269c2`, the last commit that touches `src/capi` or `include`), and were deleted afterwards.
+`50cd468`, the last commit that touches `src/capi` or `include`), and were deleted afterwards.
 
 | # | Finding | Classification | Origin | Fix now |
 |---|---|---|---|---|

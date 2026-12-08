@@ -10,7 +10,7 @@ any file, do not build into the tree, do not commit. Print your review to stdout
   "2c — worker containment".
 - `docs/plans/standalone-multilanguage-bindings.md` §14 "2c" (goal D-R7, scope, exit), §3 rule 3 (no exception
   escapes a worker thread), §6 (the public `FATAL` result is for step 4a, not this step), §8 item 4.
-- Commit range: `0e5e7aa..b3245f0` (`git diff 0e5e7aa..b3245f0`). Implementation report:
+- Commit range: `0f0ff29..1ba31d1` (`git diff 0f0ff29..1ba31d1`). Implementation report:
   `docs/plans/review/step2c-implementation-report.md`.
 
 ## Check

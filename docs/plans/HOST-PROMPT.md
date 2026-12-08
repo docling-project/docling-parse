@@ -186,7 +186,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
   - **Agents' reports can be interim:** the 5b.1 agent handed back early "as told" (nobody told it); send it the
     remaining list. Agents may swap built binaries into `docling_pdf/` (git-ignored; 5b.1 saved the originals in
     `/tmp/step5b1/orig-modules`) or leave scratch in the home folder: check and have them restore or remove it.
-  - **A commit went in after a failed hook** (5a.2 `d8cc702`): briefs say each commit passes its tests and pre-commit.
+  - **A commit went in after a failed hook** (5a.2 `0b45f77`): briefs say each commit passes its tests and pre-commit.
   - The full suite now takes ~33–38 min; B55's editor logging test can time out under its load.
 - **Open items to keep in mind:**
   - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated; 2e's CI exit parts are
@@ -219,7 +219,7 @@ decides Q44 and Q45; then the host pins its revision in `tests/constants.py`. 5a
 
 **5c inputs from 5b:** plan §14 "5c" scope; one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs
 in-tree binaries into the sdist (B13); native driver and replay benchmarks are not like-for-like until the memory
-option is public (L182, S3); `run_memory_on_lines.py --baseline` refuses pre-`0039f5b` baselines.
+option is public (L182, S3); `run_memory_on_lines.py --baseline` refuses pre-`81049d4` baselines.
 
 **Process (L176):** plan larger parts, chain agents yourself when one runs out of context, batch the user's questions
 (each still its own question, with facts and a recommendation), and ask open items while agents keep working. Check
@@ -236,7 +236,7 @@ MSVC-specific code or packaging changes, no RHEL replay (L62 (3)). Resume dead a
 notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
 
 Baseline after 5b (L181, L183): whole `uv run pytest tests` 2,377 passed / 2 failed / 13 skipped of 2,392 at
-`e01c6fb` (the 2 environment-dependent `test_unit_performance_report` launcher-cache failures); clean build without
+`76e4736` (the 2 environment-dependent `test_unit_performance_report` launcher-cache failures); clean build without
 pybind11, ctest 14/14, C and C++ conformance 0 failures, `cargo test` 27 on 1.100.1, bindgen output byte-identical;
 wheel needs only Pillow; pre-commit green. 198 public `dpdf_*` functions + 1 private. The full suite takes ~35–40 min.
 Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.

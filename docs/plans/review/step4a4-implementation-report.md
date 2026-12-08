@@ -1,6 +1,6 @@
 # Step 4a.4 implementation report: Rust crates and the final checks of step 4a
 
-Base `1497f29` (tree clean). Inputs: L65, L64, L63, L62 (b) and (3), L60 (A4, A6, A7), L54, L42, L40 (they override
+Base `025e78c` (tree clean). Inputs: L65, L64, L63, L62 (b) and (3), L60 (A4, A6, A7), L54, L42, L40 (they override
 the scoping report where they differ); `review/step4a-scoping.md` §3.1, §4, §5–§7 (b14); the 4a.2 and 4a.3 reports;
 `include/docling_pdf.h`, `docs/api/spec.md`, `tests/conformance/slice.tsv`, `tests/c/c_consumer.c`, `checks.yml`;
 plan §9.4. Routes: macOS arm64 (Apple M3 Max); an ephemeral `ubuntu:noble` arm64 container; one RHEL system-library
@@ -9,7 +9,7 @@ replay in `quay.io/centos/centos:stream10` arm64 (run twice, §5.3). **MSVC: not
 **Verdict: done.** `rust/` holds `docling-pdf-sys` (committed bindgen output) and the safe `docling-pdf` crate. All
 80 TSV rows pass in Rust on macOS (stable 1.100.1 and MSRV 1.75), on Ubuntu (rustc 1.75) and against the RHEL
 system build (rustc 1.99.1). The final checks of all of 4a pass on every route. Two items came out of them. The RHEL
-replay failed the `page_error` row (a 4a.2 fixture that qpdf 11 cannot recover), fixed test-side in `f0967e6`. And
+replay failed the `page_error` row (a 4a.2 fixture that qpdf 11 cannot recover), fixed test-side in `7e72aef`. And
 the system-loguru question (b14) is answered: the log state is shared. No C ABI, C++ SDK, engine or `_native` source
 change.
 
@@ -17,17 +17,17 @@ change.
 
 | Commit | Subject |
 |---|---|
-| `d4b074f` | feat(rust): docling-pdf-sys and the safe docling-pdf crate over the C ABI (4a.4) |
-| `1f6ba5b` | ci(4a.4): cargo test of the Rust crates on stable and 1.75 against build-native |
-| `cece25a` | docs(4a.4): spec Rust column and §1.10 Rust conventions |
-| `f0967e6` | test(4a.4): the page_error row on system qpdf 11 skips as the damaged-page tests do |
-| `86b3b8e` | docs(4a.4): spec §1.7: the system-loguru build shares the log state (verified, b14) |
+| `eef515a` | feat(rust): docling-pdf-sys and the safe docling-pdf crate over the C ABI (4a.4) |
+| `9a2a92f` | ci(4a.4): cargo test of the Rust crates on stable and 1.75 against build-native |
+| `5d220f0` | docs(4a.4): spec Rust column and §1.10 Rust conventions |
+| `7e72aef` | test(4a.4): the page_error row on system qpdf 11 skips as the damaged-page tests do |
+| `44edb91` | docs(4a.4): spec §1.7: the system-loguru build shares the log state (verified, b14) |
 | (this report) | docs(4a.4): implementation report |
 
 Every commit is by the configured user, with `-s` and the `Co-Authored-By` trailer. Each one built and passed its
 directly affected tests before it was committed.
 
-`git diff --stat 1497f29..86b3b8e`:
+`git diff --stat 025e78c..44edb91`:
 
 ```text
  .github/workflows/checks.yml           |  11 +
@@ -142,8 +142,8 @@ one-thread-at-a-time rule. It does not deadlock, and it is documented in spec §
 | D10 | `checks.yml` step: `cargo +1.75` | in the Ubuntu replay, plain `cargo` (apt rustc 1.75 is the MSRV; no rustup there) | A6: apt toolchain in the container. On macOS both `cargo +1.100.1` and `cargo +1.75.0` ran the step's commands. |
 | D11 | A6: `brew install rustup`, then stable and 1.75 | toolchains installed **by version** (`1.100.1`, `1.75.0`, `--profile minimal`); `rustfmt`/`clippy` components on 1.100.1 | Homebrew's rustup uses the same `~/.rustup`, so installing the `stable` channel would have upgraded the old 1.88 toolchain in place. `~/.rustup/toolchains/stable-aarch64-apple-darwin` is still 1.88.0 and `settings.toml` is unchanged. |
 | D12 | §4.4: `compile_fail` doctests | `compile_fail,E0716` / `E0277` | stable rustdoc does not check error codes (a wrong code still passed). Each snippet was compiled once in a scratch crate: E0716 ×3, E0277 ×4. |
-| D13 | brief: one RHEL replay | two runs of the replay | the first failed at the unit tests (§5.3), so the regressions did not run; the second ran at `86b3b8e` after the fix |
-| D14 | — | `f0967e6` changes `tests/test_unit_native_conformance.py` (not Rust) | a 4a.2 row blocked the RHEL job, an exit check (L42 b); see §6 |
+| D13 | brief: one RHEL replay | two runs of the replay | the first failed at the unit tests (§5.3), so the regressions did not run; the second ran at `44edb91` after the fix |
+| D14 | — | `7e72aef` changes `tests/test_unit_native_conformance.py` (not Rust) | a 4a.2 row blocked the RHEL job, an exit check (L42 b); see §6 |
 
 ## 5. Final checks of all of 4a (4a.1–4a.4)
 
@@ -167,20 +167,20 @@ Ubuntu noble apt **rustc 1.75.0**, cargo 1.75.0, **bindgen 0.66.1**, rustfmt 1.7
 
 **Test count.** 1404 = 1281 unit tests (exactly 4a.3's 1265 + 2 + 14) + 123 others. The 3c baseline was 1246 unit +
 121 others. The unit delta (+35) is 4a.1's −2, 4a.2's +31 rows and 4a.3's +6. The two extra non-unit tests were not
-traced to a 4a commit: the only non-unit test file 4a touched is `test_regression_threaded_parse.py` (`f92ea73`), and
+traced to a 4a commit: the only non-unit test file 4a touched is `test_regression_threaded_parse.py` (`e4eba43`), and
 that commit adds no test. The corpus-side `tests/data/tools/test_groundtruth_diff.py` (4 tests) is a candidate.
 `--no-sync` was used so `uv run` could not start a rebuild; nothing that triggers one has changed.
 
 **Freshness (B29).** The installed `_native.cpython-315-darwin.so`, `libdocling_pdf.dylib` and `pdf_parsers` were built
-at 13:10–13:11. The last commit to native sources (`src`, `app`, `include`, CMake, setup) is `11d2289` at 12:42, and
+at 13:10–13:11. The last commit to native sources (`src`, `app`, `include`, CMake, setup) is `1c26f99` at 12:42, and
 4a.4 changed none, so the Python results come from the current code. `test_unit_native_conformance.py` was edited
-(`f0967e6`) while the full suite ran. Its change only adds a skip gated on `DOCLING_PDF_TEST_SYSTEM_QPDF=11`, and the
+(`7e72aef`) while the full suite ran. Its change only adds a skip gated on `DOCLING_PDF_TEST_SYSTEM_QPDF=11`, and the
 file was rerun after the edit: 97 passed, and with the variable set `page_error` still passes, because bundled qpdf
 loads the file.
 
 ### 5.2 Ubuntu noble arm64 container (`docker run --memory 12g --memory-swap 12g`)
 
-Source: `git archive cece25a` (the same code as `86b3b8e` for everything this route checks; `f0967e6` and `86b3b8e`
+Source: `git archive 5d220f0` (the same code as `44edb91` for everything this route checks; `7e72aef` and `44edb91`
 touch only the skip and the spec). Script `session.sh`. The container was removed afterwards.
 
 | Check | Result |
@@ -198,7 +198,7 @@ touch only the skip and the spec). Script `session.sh`. The container was remove
 `tests/data`, at the pinned revision (`.hf_revision` matches), bind-mounted, so nothing was downloaded. Nothing else
 ran in the Docker VM. The extras (`extras.sh`) ran after the job. The container was removed after each run.
 
-| Step | Run 1 (`cece25a`) | Run 2 (`86b3b8e`) |
+| Step | Run 1 (`5d220f0`) | Run 2 (`44edb91`) |
 |---|---|---|
 | system libraries, wheel with `USE_SYSTEM_DEPS=ON`, link check (`ldd` of libqpdf, libjpeg, libopenjp2, liblcms2, libfreetype, libz, libloguru in `pdf_parsers` and `libdocling_pdf.so`; no `QPDF::`) | ok | ok |
 | `pytest tests/test_unit_*.py` | **1 failed**, 1254 passed, 26 skipped: `test_conformance_row[85-page_error]`, `DamagedError: … unable to find trailer dictionary while recovering damaged file` | **1254 passed, 27 skipped** (the row skips, §6) |
@@ -213,7 +213,7 @@ ran in the Docker VM. The extras (`extras.sh`) ran after the job. The container 
   macOS (bundled loguru) **0** do.
 - So in the system build the level and the callbacks are process-wide, shared by both modules. Scoping §3.2 expected
   this, and it falsifies 3c scoping §1.6 for this build.
-- Recorded in spec §1.7 (`86b3b8e`), with no engineering around it (as scoped).
+- Recorded in spec §1.7 (`44edb91`), with no engineering around it (as scoped).
 
 **The C ABI in that build.** All 97 tests of `test_unit_native_conformance.py` ran: 96 passed and `page_error` skipped
 under qpdf 11. The extras also built the Rust crates with RHEL's rustc 1.99.1 against the wheel's `libdocling_pdf.so`
@@ -224,7 +224,7 @@ Run 1's extras, without the variable, failed only that row, as in Python.
 
 | Finding | Class | Action |
 |---|---|---|
-| The `page_error` row fails on the RHEL build. qpdf 11.8 cannot recover `damaged_page.pdf` (the file ends inside page 2's content stream), so the load fails before any page. The fixture uses the construction of `tests/test_unit_damaged_pages.py`, which skips the same case under `DOCLING_PDF_TEST_SYSTEM_QPDF=11` (L38, L41). | **introduced by 4a.2** (fixture); blocks the RHEL job (CI exit, L42 b) | **fixed** in `f0967e6`, test-side and minimal: the Python and Rust runners skip exactly when the variable is `11` and the message is qpdf's. Bundled builds still run the row. The C and C++ runners are not in that job and are unchanged. The row therefore has no system-qpdf coverage (B30 candidate: a damaged-page fixture that qpdf 11 recovers). |
+| The `page_error` row fails on the RHEL build. qpdf 11.8 cannot recover `damaged_page.pdf` (the file ends inside page 2's content stream), so the load fails before any page. The fixture uses the construction of `tests/test_unit_damaged_pages.py`, which skips the same case under `DOCLING_PDF_TEST_SYSTEM_QPDF=11` (L38, L41). | **introduced by 4a.2** (fixture); blocks the RHEL job (CI exit, L42 b) | **fixed** in `7e72aef`, test-side and minimal: the Python and Rust runners skip exactly when the variable is `11` and the message is qpdf's. Bundled builds still run the row. The C and C++ runners are not in that job and are unchanged. The row therefore has no system-qpdf coverage (B30 candidate: a damaged-page fixture that qpdf 11 recovers). |
 | `_native`: `Parser` and `Run` have separate call mutexes, so Python can call `parser.load()` (GIL released) on one thread while another thread is inside `run.next()`. Spec §1.4 makes that a C caller error. In C, `detach_terminal_run` runs `engine.next()`/`end_run()` under the bookkeeping mutex while `dpdf_run_next` runs `engine.next()` outside it. | **introduced by 4a.3**, latent, **not reproduced** (found by reading while designing D2) | candidate: share one call mutex between a Python parser and its runs (as Rust does), or state the rule in spec §1.9 |
 | In the system-loguru build the log level and callbacks are shared by `pdf_parsers` and `libdocling_pdf`: the legacy parser's `loglevel` and records reach the new API's state. | pre-existing (3c), now verified | spec §1.7 records it; it goes away with the pybind11 module in 5b |
 | The 4a.2 report says the C ABI went from "36 → 48" `dpdf_*`; there are 47 (header and exports agree) | report error, 4a.2 | none |

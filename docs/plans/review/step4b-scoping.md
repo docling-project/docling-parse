@@ -1,6 +1,6 @@
 # Step 4b scoping: page content and queries (plan §4, §5, §10, §14 "4b", O1)
 
-Read-only investigation at `e95c5dd` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U2, U8, L40, L42, L44 B1/B5,
+Read-only investigation at `e691a9f` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U2, U8, L40, L42, L44 B1/B5,
 L45, L47 (3), L57, L60, L62 (1)–(4), L63, L66, L67, L68, backlog B1–B30), plan rev 3 §3 rules 1–5, §4, §5, §8, §9,
 §10, §11, §12.3, §14 "4a"–"4d", §15.1, §16 O1, `docs/api/spec.md`, `review/step4a-scoping.md`,
 `review/step3c-scoping.md`, `review/step3a3-implementation-report.md` §5, `review/step4a4-implementation-report.md`,
@@ -10,10 +10,10 @@ L45, L47 (3), L57, L60, L62 (1)–(4), L63, L66, L67, L68, backlog B1–B30), pl
 `src/parse/config.h`, `src/parse/utils/pdf_timings.h`, `src/edit/text_layout.h`, `src/engine/docling_editor.h`,
 `app/pybind_parse.cpp`, `docling_pdf/pdf_parser.py`, `tests/conformance/`, the four runners,
 `tests/test_regression_parse.py`). Docling: the read-only checkout `<dev>/docling_release`
-at `4335cd36` (v2.155.0, 2026-11-30). Line numbers are at `e95c5dd`.
+at `4335cd36` (v2.155.0, 2026-11-30). Line numbers are at `e691a9f`.
 
 **What was run.** Three small probes in `/tmp/step4b-probe/` (outside the repo), with the in-tree `_native` and
-`pdf_parsers` modules built at 15:10 from the 4a fix-up sources (`84fe38e`): (1) shape sizes and the cost of today's
+`pdf_parsers` modules built at 15:10 from the 4a fix-up sources (`9e7343c`): (1) shape sizes and the cost of today's
 shape and text views over all 4,686 pages of the 466-file regression corpus; (2) empty shape rows on the same
 corpus; (3) the legacy geometry angle of the rotated conformance page. Nothing was built, installed or committed. The
 only write in the repo is this file.

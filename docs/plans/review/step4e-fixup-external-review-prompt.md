@@ -10,8 +10,8 @@ builds in the tree; no commits; no network actions. Print your review to stdout 
 - `docs/plans/LEDGER.md` **L107** (the fix-up decisions: fix (1) `append()` password flag, (2) restore the 4c.3
   eager-render request, (3a) edits after the decode in the b5 proof, (3b) the generation check in the C runner only;
   (4) a spec sentence and backlog B46, no regression row), L40, L42.
-- The fix-up: `git log --oneline 0a880fb..60cb803`, `git diff 0a880fb..60cb803` (`2278c76` (2), `d74a9f5` (3a),
-  `e3bc319` (1), `ec48330` (3b), `b1347cd` spec, `60cb803` the report `docs/plans/review/step4e-fixup-report.md`).
+- The fix-up: `git log --oneline 4775b06..7b22e57`, `git diff 4775b06..7b22e57` (`d412958` (2), `8758811` (3a),
+  `d92eee1` (1), `22d2838` (3b), `b2b816a` spec, `7b22e57` the report `docs/plans/review/step4e-fixup-report.md`).
 
 ## Check
 1. Each fix does what L107 says and closes your finding, with no new defect (e.g. (1) on every error path of

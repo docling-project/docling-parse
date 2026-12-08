@@ -3,7 +3,7 @@
 Inputs: `LEDGER.md` (L40, L42, L60, L70, L99 Q22 Q24 Q26, L101, L102 D9), `review/step4e-scoping.md` §3.6,
 `review/step4e2a-implementation-report.md`, `docling_pdf/pdf_editor.py` (names, parameters, result shapes),
 `src/engine/docling_editor.h` (generation, `page_info`, `page_annotations`, `form`, `form_flags`).
-Base: `8df2f77` (branch `main`). Commits: `b2f273a`, `6aa5687`, `6a3e7e7`, `f15fdd6` and the commit of this file. Range `8df2f77..HEAD`.
+Base: `e38036e` (branch `main`). Commits: `b998924`, `2ed1eef`, `e488cd6`, `29e521a` and the commit of this file. Range `e38036e..HEAD`.
 
 **Verdict.** 4e.2b's scope is in. The C ABI (36 new functions, 138 → 174) and the C++ SDK gain the document edits
 with plain values, the form edits, `add_link` and `remove_annotations`, attachments, scripts, the editor reads
@@ -20,10 +20,10 @@ eight-value bite fails on exactly those eight rows in each runner. The 600 exist
 
 | Commit | What |
 |---|---|
-| `b2f273a` | C ABI and C++ SDK: the edits, reads, page views, `dpdf_bytes_release`; D9 in `append` and `duplicate_page` |
-| `6aa5687` | fix: `dpdf_editor_get_fields` read each field's name after moving the field (introduced in `b2f273a`, found by the rows) |
-| `6a3e7e7` | `editor.pdf` fixture (`make_fixtures.py`: a text field on pages 1 and 2, a checkbox, two links, one with a legacy integer destination); 124 `editor.tsv` rows; the runners' new ops, `read` and `view` verbs and `then=` |
-| `f15fdd6` | spec §1.3, §10, §11 (tables, page views, D9 wording, B43 list), §12; the two header comments on what makes a view stale |
+| `b998924` | C ABI and C++ SDK: the edits, reads, page views, `dpdf_bytes_release`; D9 in `append` and `duplicate_page` |
+| `2ed1eef` | fix: `dpdf_editor_get_fields` read each field's name after moving the field (introduced in `b998924`, found by the rows) |
+| `e488cd6` | `editor.pdf` fixture (`make_fixtures.py`: a text field on pages 1 and 2, a checkbox, two links, one with a legacy integer destination); 124 `editor.tsv` rows; the runners' new ops, `read` and `view` verbs and `then=` |
+| `29e521a` | spec §1.3, §10, §11 (tables, page views, D9 wording, B43 list), §12; the two header comments on what makes a view stale |
 | (last) | this report |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `tests/c/c_consumer.c`,
@@ -85,7 +85,7 @@ Python conformance (Python does not read `editor.tsv`; the ABI change is additiv
 
 ## 5. Findings
 
-- **Introduced:** one, fixed in the step (`6aa5687`): `get_fields` moved each field into the result before reading
+- **Introduced:** one, fixed in the step (`2ed1eef`): `get_fields` moved each field into the result before reading
   its name (C++17 evaluates the right side of `=` first), so the read failed with "cannot use at() with null".
 - **Pre-existing:** B43 widened through the new API: most refused document edits (`add_metadata`, page layout and
   mode, page labels, the outline, `set_need_appearances_writer`, `remove_form_field`, `add_link`) turn `is_modified`

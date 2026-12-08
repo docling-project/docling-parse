@@ -1,6 +1,6 @@
 # Step 3c.2 implementation report: `docling_pdf._native` over the C++ SDK (macOS)
 
-Base `37efb01` (tree clean). Inputs: L56 (overrides the scoping report where they differ), L55, L6/L7/L9, U2, U4,
+Base `53ddb30` (tree clean). Inputs: L56 (overrides the scoping report where they differ), L55, L6/L7/L9, U2, U4,
 L10, L40, L42, L46, L52–L54; `review/step3c-scoping.md` §1–§4, §7 "3c.2", §8 b2–b11; plan §3 rules 1–5, §4,
 §9.2, §9.3, §14 "3c". Route: macOS arm64 (Apple M3 Max), CPython 3.15.0 (`.venv`), Apple clang, CMake 3.31.1.
 No Linux, Windows or sanitizer run in this sub-step (brief).
@@ -12,9 +12,9 @@ the pybind11 module and `docling_pdf/__init__.py` are unchanged, and ctest equal
 
 | Commit | Content |
 |---|---|
-| `8dd6196` | SDK `Column::data()` (scalar columns, borrowed, `&&` deleted), its static asserts and a `data()`/`stride()` read in the C++ `column` row; spec §1.8 |
-| `1d15f85` | `src/python/native.cpp`; CMake, `local_build.py`, `pyproject.toml`, `uv.lock`, `.gitignore`; `tests/test_unit_native_conformance.py`; committed stub `docling_pdf/_native.pyi`; `checks.yml` |
-| `32d915f` | spec: Python column in every table, §1.3 Python errors, §1.9 Python conventions, §10 the Python file |
+| `a244e5d` | SDK `Column::data()` (scalar columns, borrowed, `&&` deleted), its static asserts and a `data()`/`stride()` read in the C++ `column` row; spec §1.8 |
+| `15d818e` | `src/python/native.cpp`; CMake, `local_build.py`, `pyproject.toml`, `uv.lock`, `.gitignore`; `tests/test_unit_native_conformance.py`; committed stub `docling_pdf/_native.pyi`; `checks.yml` |
+| `564d698` | spec: Python column in every table, §1.3 Python errors, §1.9 Python conventions, §10 the Python file |
 | (this report) | `docs/plans/review/step3c2-implementation-report.md` |
 
 All commits as the configured user with `-s` and the `Co-Authored-By` trailer.

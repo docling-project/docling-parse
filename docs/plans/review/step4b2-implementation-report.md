@@ -1,6 +1,6 @@
 # Step 4b.2 implementation report: page text, shape queries and decode options in C and C++
 
-Base `0332b6a` (tree clean). Inputs: L68–L73 (they override the scoping report where they differ), L60, L62, L63,
+Base `6a12eac` (tree clean). Inputs: L68–L73 (they override the scoping report where they differ), L60, L62, L63,
 L42, L40; `review/step4b-scoping.md` §3.6–§3.8, §5 (4b.2 row), §6 (4b.2 row), §7 (b) b2, b7, b8, b9, b14;
 `review/step4b1-implementation-report.md`; plan §3–§5; spec. Route: macOS arm64, Apple clang, CMake, CPython 3.15
 (`.venv`). No VM, no container. **MSVC: not verified. Linux: not verified in 4b.2.**
@@ -15,18 +15,18 @@ stay green. `max_num_lines` and `max_num_bitmaps` are **not** exposed: no decode
 
 | Commit | Subject |
 |---|---|
-| `b188990` | refactor(4b.2): the page text algorithm moves into text_layout.h; the editor calls it (b7) |
-| `7bb36b8` | feat(4b.2): page text, shape queries and per-request decode options in the C ABI and C++ SDK |
-| `004a7dd` | test(4b.2): content.pdf page 3 and the 4b.2 conformance rows in C and C++ |
-| `37b5cbc` | test(4b.2): run_lifecycle races the first reads of a page's text and a table's columns |
-| `6a00bf8` | docs(4b.2): spec for the page text, the shape queries and the decode options |
-| `05bc1af` | test(4b.2): parse-only image rows (b8); every thread reads both text modes |
+| `8a6576c` | refactor(4b.2): the page text algorithm moves into text_layout.h; the editor calls it (b7) |
+| `0d6415b` | feat(4b.2): page text, shape queries and per-request decode options in the C ABI and C++ SDK |
+| `c9df9eb` | test(4b.2): content.pdf page 3 and the 4b.2 conformance rows in C and C++ |
+| `0f2f8b4` | test(4b.2): run_lifecycle races the first reads of a page's text and a table's columns |
+| `ba4dc20` | docs(4b.2): spec for the page text, the shape queries and the decode options |
+| `090db6f` | test(4b.2): parse-only image rows (b8); every thread reads both text modes |
 | (this report) | docs(4b.2): implementation report |
 
-All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `7bb36b8` was checked on its
+All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `0d6415b` was checked on its
 own with the test changes stashed: build, then `c_consumer` and `sdk_conformance` on the old 170 rows, 0 failures.
 
-`git diff --stat 0332b6a..05bc1af`: 12 files, +817/−86 (`src/capi/docling_pdf.cpp` +211, `include/docling_pdf.hpp`
+`git diff --stat 6a12eac..090db6f`: 12 files, +817/−86 (`src/capi/docling_pdf.cpp` +211, `include/docling_pdf.hpp`
 +90, `include/docling_pdf.h` +53, `spec.md` +75, `text_layout.h` +48 / `docling_editor.h` −38, the C and C++ runners
 +264, `run_lifecycle` +46, `slice.tsv` +56, fixture writer +20, `content.pdf` 2.1 → 2.7 kB).
 
@@ -148,7 +148,7 @@ replaces.
 | `c_consumer` (build-native) | **214 rows, 0 failures** | 170 |
 | `sdk_conformance` (build-native) | **214 rows + closed, 0 failures** | 170 |
 | Bite: 13 of the new expected values changed in a scratch copy of the TSV (text, a box, a bound, a status, the clip flag, the char table, the en dash, the word count, the actual text, the glyph, the boundary, the clip extent, a refusal) | caught: **13 failures in C, 13 in C++** | — |
-| ctest `build-native` (every target rebuilt, at `05bc1af`) | **12/12** | 12/12 |
+| ctest `build-native` (every target rebuilt, at `090db6f`) | **12/12** | 12/12 |
 | ctest `build-py` (every target rebuilt) | **20/20** | 20/20 |
 | exports of `build-native/libdocling_pdf.dylib` | **66** `_dpdf_*`, nothing else | 51 |
 | `uv sync --reinstall-package docling-pdf` (6 min) | exit 0. Freshness (B29): `_native`, `pdf_parsers` 22:36:41 and the bundled `libdocling_pdf.dylib` 22:36:24, newer than `text_layout.h`/`docling_editor.h` (22:08) and `docling_pdf.cpp` (22:12); the library carries the new code (`strings`: "shapes were not kept") | — |

@@ -1,6 +1,6 @@
 # docling-pdf audit — master report and status board after step 5b
 
-**Scope:** docling-parse v7.28.0 (`2c1d106`) → docling-pdf `f8ff92f` (steps 1a–5b). **Date:** 2026-12-08.
+**Scope:** docling-parse v7.28.0 (`2c1d106`) → docling-pdf `80969cf` (steps 1a–5b). **Date:** 2026-12-08.
 **Updated:** 2026-12-08 (L185) with the owner's answers (L184) and the re-investigation ([audit-6][A6]).
 **Platform:** every run was on Apple Silicon (macOS arm64). No audit changed a tracked file.
 

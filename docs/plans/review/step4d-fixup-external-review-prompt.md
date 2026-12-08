@@ -10,9 +10,9 @@ builds in the tree; no commits; no network actions. Print your review to stdout 
 - `docs/plans/LEDGER.md` **L97**: the user chose to fail the whole `document_info` call when a section fails; qpdf
   errors keep their category via the existing load mapping, other errors give `UNKNOWN` naming the section,
   `bad_alloc` is rethrown. Also L40 (verification sized to the claim), L42 (port, not bug hunt).
-- The fix-up: `git log --oneline 002278e..0c4a717`, `git diff 002278e..0c4a717` (`6c913a5` the fix and spec,
-  `2cafe4d` the `docinfo_damaged.pdf` fixture and the `info call unsupported` row in the C, C++, Python and Rust
-  runners, `0c4a717` the report `docs/plans/review/step4d-fixup-report.md`).
+- The fix-up: `git log --oneline 675aa42..9dd37b2`, `git diff 675aa42..9dd37b2` (`f3f4da4` the fix and spec,
+  `415440b` the `docinfo_damaged.pdf` fixture and the `info call unsupported` row in the C, C++, Python and Rust
+  runners, `9dd37b2` the report `docs/plans/review/step4d-fixup-report.md`).
 
 ## Check
 1. `read_section` in `src/capi/docling_pdf.cpp`: every section's failure now fails the call, no snapshot or handle

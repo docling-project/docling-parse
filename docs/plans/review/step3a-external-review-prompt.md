@@ -10,8 +10,8 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   "3a", and the Post-v1 backlog (B1–B6).
 - `docs/plans/standalone-multilanguage-bindings.md` §4 `Page`, §5, **§8**, **§14 "3a"** with its migration rule,
   §15.2 (its thresholds are superseded by L45/L46).
-- The implementation: `git log --oneline 61cba1d..77bb6b1`, `git diff 61cba1d..77bb6b1 -- . ':!docs/plans'`.
-  3a.1 `1a41f36..e97a734`, 3a.2 `f9b0a9e..cf77a77`, 3a.3 `c44269f..ecc7598`.
+- The implementation: `git log --oneline b84ba91..85f902a`, `git diff b84ba91..85f902a -- . ':!docs/plans'`.
+  3a.1 `3ff20f9..f5bd48a`, 3a.2 `b252cb4..7c621d8`, 3a.3 `b52c1e0..4a692d2`.
 - Reports: `docs/plans/review/step3a-scoping.md`, `step3a1-implementation-report.md`,
   `step3a2-implementation-report.md`, `step3a3-implementation-report.md` (all under `docs/plans/review/`).
 

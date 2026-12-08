@@ -8,8 +8,8 @@ builds in the tree; no commits; no network actions. Print your review to stdout 
 - `docs/plans/LEDGER.md` **L49** (the fix-up decisions) and L42 (port, not bug hunt).
 - The review and its validation: `docs/plans/review/step3a-external-review-codex.md`,
   `docs/plans/review/step3a-external-review-validation.md`.
-- The fix-up: `git show 11357fa` (only `tests/cpp/test_page_finalization.cpp`) and the report
-  `docs/plans/review/step3a-fixup-report.md` (`ab40b0d`).
+- The fix-up: `git show 705d719` (only `tests/cpp/test_page_finalization.cpp`) and the report
+  `docs/plans/review/step3a-fixup-report.md` (`1c7f8d3`).
 
 ## Check
 1. Does the test now compare every table a finished page exposes (page dimension, char/word/line cells, shapes,

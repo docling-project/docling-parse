@@ -1,6 +1,6 @@
 # Step 4d scoping: DocumentInfo (plan §4 `DocumentInfo` row, §6, §9.1, §10, §12.3, §14 "4d")
 
-Read-only investigation at `76f5e55` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U2, U8, L40, L42, L60,
+Read-only investigation at `6fbc0b6` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U2, U8, L40, L42, L60,
 L62 (3)/(e), L63, L68–L86, backlog B1–B40), plan rev 3 §3, §4, §6, §7, §9.1, §10, §11, §12.3, §12.4, §14 "4c"–"4f",
 §15.1, §16, `docs/api/spec.md` (§1, §6–§8, §10, §11), `review/step4b-scoping.md`, `review/step4c-scoping.md`,
 `review/step4c4-implementation-report.md`, and the code: `include/docling_pdf.h`, `include/docling_pdf.hpp`,
@@ -11,7 +11,7 @@ L62 (3)/(e), L63, L68–L86, backlog B1–B40), plan rev 3 §3, §4, §6, §7, �
 `src/pybind/edit_bindings.h`, `docling_pdf/pdf_parser.py`, `docling_pdf/pdf_editor.py`, `docling_pdf/_pdf_document.py`,
 `tests/outline_fixtures.py`, `tests/test_regression_parse.py`. Docling: the read-only checkout
 `<dev>/docling_release`, read at `4335cd36` with `git show`/`git grep` (its HEAD has since
-moved to `e034779b`; the same grep there gives the same single call site). Line numbers are at `76f5e55`.
+moved to `e034779b`; the same grep there gives the same single call site). Line numbers are at `6fbc0b6`.
 
 **What was run.** Three probes in `/tmp/step4d-probe/` (outside the repo), with the in-tree `pdf_parsers` and
 `_native` modules (built 15:04 on 2026-12-01, after the last native source commit at 11:10):

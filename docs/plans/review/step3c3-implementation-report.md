@@ -1,6 +1,6 @@
 # Step 3c.3 implementation report: Linux and macOS wheels, ASan exit proof, split probes, RHEL replay, O8
 
-Base `f4726fc` (tree clean). Inputs: L56 (A2, b10, b13–b15), L46, L26, L37/L38, L40, L42, L48; `review/step3c-scoping.md`
+Base `40c0eae` (tree clean). Inputs: L56 (A2, b10, b13–b15), L46, L26, L37/L38, L40, L42, L48; `review/step3c-scoping.md`
 §2–§6, §7 "3c.3", §8; `review/step3c2-implementation-report.md` §5; the 2e.1 and 3a.3 reports; plan §13.2, §13.5,
 §14 "3c". Routes: macOS arm64 (Apple M3 Max, macOS 27.0), Rancher Desktop arm64 containers (8 CPUs, 16 GB VM).
 
@@ -15,16 +15,16 @@ passes on both routes on CPython 3.11 and 3.15. The RHEL system build links the 
 
 | Commit | Content |
 |---|---|
-| `56864b5` | `DOCLING_PDF_NANOBIND_SPLIT` (default OFF, probe only) in `CMakeLists.txt`; the limited-API branch of the GIL guard in `src/python/native.cpp` |
-| `309f22d` | fix: `DOCLING_PDF_BUILD_PYTHON` declared before the C ABI section; `test_view_after_release` reads through `tobytes()` after dropping the shape views |
-| `837f322` | `checks.yml`: the RHEL link check loops over `pdf_parsers` and `libdocling_pdf`; a stub drift step (3.15) |
-| `515a582` | ruff format of the test |
-| `299c2da` | `docs/plans/review/bench/3c-boundary/bench.py` (O8) |
+| `be46039` | `DOCLING_PDF_NANOBIND_SPLIT` (default OFF, probe only) in `CMakeLists.txt`; the limited-API branch of the GIL guard in `src/python/native.cpp` |
+| `da678ee` | fix: `DOCLING_PDF_BUILD_PYTHON` declared before the C ABI section; `test_view_after_release` reads through `tobytes()` after dropping the shape views |
+| `1fa72bd` | `checks.yml`: the RHEL link check loops over `pdf_parsers` and `libdocling_pdf`; a stub drift step (3.15) |
+| `c8e9035` | ruff format of the test |
+| `bf97aad` | `docs/plans/review/bench/3c-boundary/bench.py` (O8) |
 | (this report) | `docs/plans/review/step3c3-implementation-report.md` |
 
 All as the configured user with `-s` and the `Co-Authored-By` trailer. Nothing pushed.
 
-**The fix in `309f22d` (introduced by 3c.2, blocks the exit).** 3c.2 guarded the system install of `libdocling_pdf`
+**The fix in `da678ee` (introduced by 3c.2, blocks the exit).** 3c.2 guarded the system install of `libdocling_pdf`
 and the headers with `if(NOT DOCLING_PDF_BUILD_PYTHON)`. But that option was declared about 60 lines later, so on a
 **fresh** configure the variable was undefined and the install rule was taken. Every wheel build configures fresh:
 - the macOS `uv build --wheel` failed with `file INSTALL cannot copy file … to "/usr/local/lib/libdocling_pdf.dylib":
@@ -58,7 +58,7 @@ The linked branch is unchanged. Its module was rebuilt and passed the conformanc
     3.1.0, nanobind 3.1.0, wheel, cmake);
   - `BUILD_THREADS=4 pip wheel --no-build-isolation --no-deps .`;
   - `auditwheel repair -w wheelhouse` (cibuildwheel's default repair command).
-- **Source.** `git archive` of `56864b5` (the fix in `309f22d` changes no wheel file; see §1).
+- **Source.** `git archive` of `be46039` (the fix in `da678ee` changes no wheel file; see §1).
 - **Build time.** Linked wheel **609 s** with 4 jobs, while the ASan build shared the VM. The split rebuild in the
   same tree took **15 s** (`_native` only). 2e.2 reference: 8.4/8.8 min on the VM.
 - **Repair.** `auditwheel show`: consistent with `manylinux_2_26_aarch64`; external symbols only from libgcc_s,
@@ -89,7 +89,7 @@ The assets resolved beside the installed `libdocling_pdf.so`: the render rows pa
 
 ### 2.2 macOS arm64
 
-**Route.** `git archive` of a working-tree snapshot (`309f22d`'s CMake fix plus `56864b5`). Then:
+**Route.** `git archive` of a working-tree snapshot (`da678ee`'s CMake fix plus `be46039`). Then:
 - `MACOSX_DEPLOYMENT_TARGET=14.0 BUILD_THREADS=6 uv build --wheel --no-build-isolation --python .venv/bin/python`, with
   CMake 4.4.4 from `.venv`;
 - the `wheels.yml` retag: `wheel tags --remove --platform-tag macosx_14_0_arm64`;
@@ -128,7 +128,7 @@ dyld never uses that path. Backlog candidate (§9).
 
 **Route (L48).**
 - `ubuntu:noble` arm64 with GCC 13.3.0, CMake 3.28.3 and the system CPython 3.12.3; `docker run --memory 7g`; source
-  `56864b5`.
+  `be46039`.
 - Packages: `g++ make cmake git ca-certificates zlib1g-dev pkg-config file binutils python3-dev python3-venv`; a venv
   with nanobind 3.1.0, pybind11, pytest, numpy and huggingface_hub.
 - Configure: Release, Python ON, C API ON, `CMAKE_BUILD_WITH_INSTALL_RPATH=ON`.
@@ -153,7 +153,7 @@ cannot hide them.
 |---|---|
 | Proof, 3c.2's test | 58 passed, no ASan/UBSan log |
 | **Bite** on 3c.2's test: in `column_view`, `nb::capsule owner(&empty, [](void*) noexcept {})`, so the capsule neither copies nor retains the column | **passed, no report: the proof could not bite** |
-| Proof, test as fixed in `309f22d` | **58 passed, no ASan/UBSan log** (all 58, including the GIL and interpreter-exit subprocess tests) |
+| Proof, test as fixed in `da678ee` | **58 passed, no ASan/UBSan log** (all 58, including the GIL and interpreter-exit subprocess tests) |
 | **Bite** on the fixed test (`-k test_view_after_release`) | **caught**: `ERROR: AddressSanitizer: heap-use-after-free … READ of size 8` in `memcpy` (from `memoryview.tobytes`). The memory was freed by T0 in `page_storage::~page_storage` (the word-cell `std::vector<page_item<PAGE_CELL>>`) and allocated by worker T8 in `page_item_sanitator<PAGE_CELLS>::create_word_cells` (`cells.h:1586`). Exit status 1. |
 
 **Why the first bite passed.** A scratch probe on the bite build, not committed, showed two independent holes:
@@ -197,7 +197,7 @@ No sanitizer finding in our code. macOS ASan was not tried (optional).
 
 **Route.**
 - `quay.io/centos/centos:stream10` arm64 (the image was already present), `docker run --memory 10g`.
-- `ci-job.sh` was generated from `checks.yml` `rhel10-system-deps` at `837f322`'s content: each `run:` verbatim with
+- `ci-job.sh` was generated from `checks.yml` `rhel10-system-deps` at `1fa72bd`'s content: each `run:` verbatim with
   its `env:`, under `bash -e`, and `actions/checkout` replaced by `git archive` of the snapshot.
 - **Deviation (brief):** the last step, unit tests and parse regression, was replaced by the native conformance file.
 
@@ -283,7 +283,7 @@ defines the shapes surface. That is a design choice for 4b, not a defect.
 | macOS ctest after the split option (`/tmp/step3b1/build-py` reconfigured with `SPLIT=OFF`, all targets; `build-native` with the `checks.yml` target list) | **19/19, 11/11** |
 | The same after the option move | **19/19, 11/11** |
 | macOS in-tree check of the rebuilt linked `_native` (staged), 3.15 | 58 passed |
-| `uv run pre-commit run --all-files` (end) | **all passed** (one ruff reformat of the test, committed as `515a582`) |
+| `uv run pre-commit run --all-files` (end) | **all passed** (one ruff reformat of the test, committed as `c8e9035`) |
 
 No full pytest (3c.4, brief).
 

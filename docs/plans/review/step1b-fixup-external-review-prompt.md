@@ -3,7 +3,7 @@
 You are an independent, **read-only** reviewer: do not modify, create or delete any file, and do not build or run
 tests. Print your review to stdout. Repo: `<repo>`.
 
-Review only commit **`43e57c5`** (`git show 43e57c5`). It is supposed to apply exactly the two-item fix-up list of
+Review only commit **`aa184c9`** (`git show aa184c9`). It is supposed to apply exactly the two-item fix-up list of
 decision **L19** in `docs/plans/LEDGER.md` (details in `docs/plans/review/step1b-external-review-validation.md`):
 1. `_pages_of_two_loads` in `tests/test_regression_parse.py` asserts each document's page set equals
    `1..page_count(key)`, with the count read while the document is still loaded (before `unload_all()`);

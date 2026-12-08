@@ -1,6 +1,6 @@
 # Step 5b.2 implementation report: native-backed test helpers and the parse-side test ports (L171)
 
-Base `ebca1ab` (branch `main`). Inputs: `LEDGER.md` (L40, L42, L60, L139, L143, L168, L169, L170, L171),
+Base `f208d74` (branch `main`). Inputs: `LEDGER.md` (L40, L42, L60, L139, L143, L168, L169, L170, L171),
 `review/step5b-scoping.md` (§1 G3, G4), `review/step5b1-implementation-report.md` §9, §10. Route: macOS arm64,
 Apple clang, the in-tree `.venv` (Python 3.15). Build and scratch under `/tmp/step5b2/`. No full suite (5b.6), no
 new corpus probe; the corpus tests that already existed ran as they are (the locale test reads the whole regression
@@ -12,16 +12,16 @@ stay on the legacy path** because the native path gives a different value or has
 marked `# legacy path (5b.2)` in the code. Nothing was weakened, skipped or loosened, and no reference changed.
 Open: **D1–D7** (§7).
 
-## 1. Commits (`ebca1ab..`, this report last)
+## 1. Commits (`f208d74..`, this report last)
 
 | Commit | Subject | Files |
 |---|---|---|
-| `8164af7` | test(5b.2): native-backed parse helpers in tests/pdf_builder.py; text, encoding, font and contraction tests ported | 39, +569/−353 |
-| `45faa43` | test(5b.2): page geometry, shape query, image, widget, damaged-page and locale tests ported to the native parser | 8, +301/−425 |
-| `3d6eecc` | test(5b.2): load failure, page count, resource lookup and outline tests ported; the editor parity test moves native-only into its own file | 6, +395/−285 |
+| `70bf0ed` | test(5b.2): native-backed parse helpers in tests/pdf_builder.py; text, encoding, font and contraction tests ported | 39, +569/−353 |
+| `2f77928` | test(5b.2): page geometry, shape query, image, widget, damaged-page and locale tests ported to the native parser | 8, +301/−425 |
+| `8df059a` | test(5b.2): load failure, page count, resource lookup and outline tests ported; the editor parity test moves native-only into its own file | 6, +395/−285 |
 | (last) | docs(5b.2): implementation report | 1 |
 
-`git diff --shortstat ebca1ab 3d6eecc`: 48 files, +1243/−1041, all under `tests/` (47 changed, 1 new:
+`git diff --shortstat f208d74 8df059a`: 48 files, +1243/−1041, all under `tests/` (47 changed, 1 new:
 `tests/test_regression_editor_parity.py`). All commits are as the configured user, with `-s` and the
 `Co-Authored-By` trailer. Files were staged by explicit path (`git diff --cached --name-only` checked against the
 batch list each time). Nothing was pushed and no branch was made. Each commit passed its tests (§3) and
@@ -41,7 +41,7 @@ test.
 
 ### 2.1 Build (step 1)
 
-The in-tree binaries were rebuilt from `ebca1ab` with `local_build.py`'s CMake arguments (the venv Python,
+The in-tree binaries were rebuilt from `f208d74` with `local_build.py`'s CMake arguments (the venv Python,
 `nanobind_DIR`, `pybind11_DIR`). Configured in `/tmp/step5b2/build`, then built with
 `cmake --build /tmp/step5b2/build --target=install -j 12` (logs `/tmp/step5b2/configure.log` and `build.log`,
 exit 0).
@@ -161,7 +161,7 @@ Each one keeps the assertion on the same data. They are listed because the way t
 
 ## 3. Before and after (per batch)
 
-"Before" is HEAD's tests (`git archive ebca1ab` into `/tmp/step5b2/base`, the legacy path) on the rebuilt
+"Before" is HEAD's tests (`git archive f208d74` into `/tmp/step5b2/base`, the legacy path) on the rebuilt
 binaries. "After" is the commit's tree. Both ran with `pytest -p no:cacheprovider -q -n 8 -rA`, and the outcomes
 were compared file by file from the `-rA` lines (`/tmp/step5b2/scripts/cmp.py`; logs `baseline.log`,
 `parse_base.log`, `c1.log`, `c2.log`, `c3.log`).
@@ -171,11 +171,11 @@ were compared file by file from the `-rA` lines (`/tmp/step5b2/scripts/cmp.py`; 
 
 | Commit | Files run | Before | After | Per-file differences |
 |---|---|---|---|---|
-| `8164af7` | 41 (the batch, the 5 aliased files, `test_unit_unicode_paths`, `test_unit_pdf_editor_safety`, `test_regression_structure_classmap`) | 481 passed, 9 skipped | **490 passed** | `test_unit_clipped_cell_text.py` 10 passed + 9 skipped → 19 passed (M4) |
-| `45faa43` | 8 | 86 passed, 1 skipped | **86 passed, 1 skipped** | none |
-| `3d6eecc` | 6 | 52 passed, 4 skipped | **49 passed, 4 skipped** | `_load_failure_reason` 12 → 9 (M5); the opt-in parity test moved files (4 skipped in the old file → 3 + 1) |
-| `3d6eecc`, parity sample (`LIMIT=20`, opt-in) | 1 test | 1 passed (old file, 14.8 s) | **1 passed** (new file, 13.4 s) | none |
-| `3d6eecc`, collection (opt-in) | parity files | 4 tests | **4 tests** (3 + 1) | moved |
+| `70bf0ed` | 41 (the batch, the 5 aliased files, `test_unit_unicode_paths`, `test_unit_pdf_editor_safety`, `test_regression_structure_classmap`) | 481 passed, 9 skipped | **490 passed** | `test_unit_clipped_cell_text.py` 10 passed + 9 skipped → 19 passed (M4) |
+| `2f77928` | 8 | 86 passed, 1 skipped | **86 passed, 1 skipped** | none |
+| `8df059a` | 6 | 52 passed, 4 skipped | **49 passed, 4 skipped** | `_load_failure_reason` 12 → 9 (M5); the opt-in parity test moved files (4 skipped in the old file → 3 + 1) |
+| `8df059a`, parity sample (`LIMIT=20`, opt-in) | 1 test | 1 passed (old file, 14.8 s) | **1 passed** (new file, 13.4 s) | none |
+| `8df059a`, collection (opt-in) | parity files | 4 tests | **4 tests** (3 + 1) | moved |
 
 The first native run, before commit 1, failed 8 tests that I had broken myself; they were fixed before any commit
 (§8). After the fixes no test fails on any route.
@@ -294,13 +294,13 @@ reader may question.
   - `pdf_parsers` is still imported by `test_unit_page_count.py` and `test_unit_resource_lookup.py` (`LEGACY_PROBE`)
     for the §4 tests, and `DoclingThreadedPdfParser` by `test_unit_load_failure_reason.py`; these go as D4–D6
     decide.
-- **In-tree binaries:** they are now from `ebca1ab`, which includes 5b.1, and were left in place. They find their
+- **In-tree binaries:** they are now from `f208d74`, which includes 5b.1, and were left in place. They find their
   resources next to the module.
 
 ## 10. D1–D7 ports (L173)
 
 The user accepted the native value for all seven differences (L173), so the 20 tests (36 items) of §4 were ported
-with option (a) of §7 in `35f6e11` (9 files, +157/−312). Everything else they assert is
+with option (a) of §7 in `3a7d52a` (9 files, +157/−312). Everything else they assert is
 unchanged (L139).
 
 - **D1:** the two `orig` tests keep asserting `text` on the native line cell. Only the `orig == text` line is

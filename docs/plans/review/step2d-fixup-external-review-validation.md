@@ -1,6 +1,6 @@
 # Step 2d fix-up: validation of the Codex review
 
-Scope: ledger L36, on `review/step2d-fixup-external-review-codex.md` (REQUEST CHANGES, one P2), at `6224622` (code as at `f134e79`/`04c9e83`). Done on macOS arm64 (libc++) and in a CentOS Stream 10 arm64 container (GCC 14.4.1, glibc 2.39).
+Scope: ledger L36, on `review/step2d-fixup-external-review-codex.md` (REQUEST CHANGES, one P2), at `9031fe9` (code as at `ea6a18c`/`c738a89`). Done on macOS arm64 (libc++) and in a CentOS Stream 10 arm64 container (GCC 14.4.1, glibc 2.39).
 
 ## Classification
 
@@ -11,7 +11,7 @@ Scope: ledger L36, on `review/step2d-fixup-external-review-codex.md` (REQUEST CH
 
 ## Reproduction
 
-A throwaway program (`/tmp/step2df2/repro.cpp`: the helpers of `tests/cpp/test_locale.cpp` and a `main` that prints the parse) was built as the `locale_numeric` target of a no-Python build of `04c9e83`, once with `numeric.h` from `d604575` (before L35) and once with it from `f134e79`. The PDF is the fixture of `test_character_bbox_uses_actual_charproc_bounds` (identity `/FontMatrix`, `/FontBBox [-10 -10 10 10]`, width 1), with the CharProc
+A throwaway program (`/tmp/step2df2/repro.cpp`: the helpers of `tests/cpp/test_locale.cpp` and a `main` that prints the parse) was built as the `locale_numeric` target of a no-Python build of `c738a89`, once with `numeric.h` from `38bbcea` (before L35) and once with it from `ea6a18c`. The PDF is the fixture of `test_character_bbox_uses_actual_charproc_bounds` (identity `/FontMatrix`, `/FontBBox [-10 -10 10 10]`, width 1), with the CharProc
 
 ```text
 1 0 -10 -10 10 10 d1
@@ -21,7 +21,7 @@ re f
 
 Characters in `original/cells`, with the box:
 
-| `<comment>` | `d604575` helper | `f134e79` helper | proposed fix (a) |
+| `<comment>` | `38bbcea` helper | `ea6a18c` helper | proposed fix (a) |
 | --- | --- | --- | --- |
 | none | 1, `[50, 30, 110, 130]` | 1, same | 1, same |
 | `%note` | 1, same | **0** | 1, same |
@@ -30,7 +30,7 @@ Characters in `original/cells`, with the box:
 | `%X` | 1, same | **0** | 1, same |
 | `%N` | 1, same | **0** | 1, same |
 
-The box is 60 × 100, as the pytest expects. This matches Codex's 1 → 0 result. (The first `d604575` run wrote `%x` and `%X` to one file on the case-insensitive disk; `%x` and `%X` were rerun separately at `f134e79` and with the fix.)
+The box is 60 × 100, as the pytest expects. This matches Codex's 1 → 0 result. (The first `38bbcea` run wrote `%x` and `%X` to one file on the case-insensitive disk; `%x` and `%X` were rerun separately at `ea6a18c` and with the fix.)
 
 ## The two fixes
 
@@ -40,7 +40,7 @@ Why it keeps L35's rule. `strtod` in the C locale converts only three forms: a d
 
 Direct checks under `de_DE.UTF-8` (`/tmp/step2df2/direct.cpp`, the helper alone), the same results on macOS libc++ and on glibc 2.39:
 
-| Input | `f134e79` | fix (a) |
+| Input | `ea6a18c` | fix (a) |
 | --- | --- | --- |
 | `0x10`, `0X10`, `0X1p3`, `0x1p3`, `inf`, `INF`, `-INF`, `infinity`, `INFINITY`, `nan`, `NaN`, `NaN(123)`, `nan(0x7)`, `-nan`, `infx`, `""`, `abc`, `%note` | rejected | rejected |
 | `1%note`, `1%x`, `1%X`, `1%N` | **throws** | 1, consumed 1 |
@@ -49,9 +49,9 @@ Direct checks under `de_DE.UTF-8` (`/tmp/step2df2/direct.cpp`, the helper alone)
 | `0x` | **throws** | 0, consumed 1 (`strtod` reads only `0`) |
 | `72.5`, `1.5abc` (consumed 3), `1e3`, `-0.25` | ok | ok, unchanged |
 
-Total: 7 problems at `f134e79` and 0 with the fix, on both C libraries.
+Total: 7 problems at `ea6a18c` and 0 with the fix, on both C libraries.
 
-**(b) Codex: strip comments in the Type 3 analyzers.** This would touch two tokenizers in `page_font.h`: the `cm` scan before `BI` and the vector analyzer. It would also need to keep `%` inside strings and inline-image bytes. And it fixes comments only. `10/Name` above shows that any trailing text holding one of the four letters also throws at `f134e79`, but converted its prefix before L35. Examples are a name or delimiter that follows a number without whitespace, which PDF allows. (a) restores the pre-L35 prefix behaviour for all of these in one line of the shared helper.
+**(b) Codex: strip comments in the Type 3 analyzers.** This would touch two tokenizers in `page_font.h`: the `cm` scan before `BI` and the vector analyzer. It would also need to keep `%` inside strings and inline-image bytes. And it fixes comments only. `10/Name` above shows that any trailing text holding one of the four letters also throws at `ea6a18c`, but converted its prefix before L35. Examples are a name or delimiter that follows a number without whitespace, which PDF allows. (a) restores the pre-L35 prefix behaviour for all of these in one line of the shared helper.
 
 ## Other callers with trailing text
 

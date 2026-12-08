@@ -1,7 +1,7 @@
 # Step 4b external review: validation
 
-Review: `review/step4b-external-review-codex.md` (Codex, REQUEST CHANGES, 3 findings) of `13fb1c2..695eae0`.
-Validated at `458816a` against the code, not the reports. Probes ran from `/tmp/step4b-val/` against the
+Review: `review/step4b-external-review-codex.md` (Codex, REQUEST CHANGES, 3 findings) of `26e8284..b99804f`.
+Validated at `6ce54a9` against the code, not the reports. Probes ran from `/tmp/step4b-val/` against the
 in-tree Python extension (`docling_pdf/_native.cpython-315-darwin.so`, built in 4b.3/4b.4); nothing in the repo
 was changed except this file.
 
@@ -20,7 +20,7 @@ establish the allocation guarantee" is true but asks for nothing: memory is not 
 **Code.** `src/capi/docling_pdf.cpp:892` refuses `renderable` unless `keep_shapes and keep_bitmaps`; it does not
 look at the cell switches. `src/parse/pdf_states/text.h:622-628` (`add_cell`, upstream since #208) returns before
 building the cell, and the text render instruction is built in the same function, when none of `keep_char_cells`,
-`create_word_cells`, `create_line_cells` is on. 4b.2 commit `7bb36b8` made the three switches per-request options,
+`create_word_cells`, `create_line_cells` is on. 4b.2 commit `0d6415b` made the three switches per-request options,
 so the combination is reachable through the new API; neither file in the decoder changed in 4b.
 
 **Reproduced** (`slice.pdf` page 1, `render(1.0)`, pixels with red < 128, all 8 combinations):

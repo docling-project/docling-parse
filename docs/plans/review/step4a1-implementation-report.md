@@ -1,6 +1,6 @@
 # Step 4a.1 implementation report: engine run contract and legacy port
 
-Base `f013db7` (tree clean). Inputs: L60 (overrides the scoping report where they differ), L59, L42, L40, L30–L32;
+Base `eb8c4b3` (tree clean). Inputs: L60 (overrides the scoping report where they differ), L59, L42, L40, L30–L32;
 `review/step4a-scoping.md` §1.2, §2.1, §3.3, §3.4, §5 (4a.1 row), §6 (4a.1 row), §7 b5, b8, b10, b12; plan §6, §10,
 §14 (migration rule). Route: macOS arm64 (Apple M3 Max), Apple clang, CMake 3.31.1, CPython 3.15.0 (`.venv`). No
 Linux, Windows or container run (brief). MSVC: not verified (A7).
@@ -13,13 +13,13 @@ a seam and a bite, page-error messages are 1-based. Every check equals the basel
 
 | Commit | Content |
 |---|---|
-| `91f5cc4` | engine run contract (`src/engine/docling_threaded_base.h`, both pipelines); L31 fix; the C ABI on the new calls; pybind11 `next_result()`; `iterate_results`; `run_scaling`; C++ and Python tests; the frozen replay's drain (16 files, +495/−271) |
-| `56d022b` | `README.md` (line 165's sentence, a v7→v8 migration bullet), `docs/api/spec.md` §1.3 page-error sentence |
-| `f92ea73` | `tests/test_regression_threaded_parse.py`: the unload-during-iteration test keeps a page outstanding (D9) |
+| `52e0fe3` | engine run contract (`src/engine/docling_threaded_base.h`, both pipelines); L31 fix; the C ABI on the new calls; pybind11 `next_result()`; `iterate_results`; `run_scaling`; C++ and Python tests; the frozen replay's drain (16 files, +495/−271) |
+| `6445e70` | `README.md` (line 165's sentence, a v7→v8 migration bullet), `docs/api/spec.md` §1.3 page-error sentence |
+| `e4eba43` | `tests/test_regression_threaded_parse.py`: the unload-during-iteration test keeps a page outstanding (D9) |
 | (this report) | `docs/plans/review/step4a1-implementation-report.md` |
 
-All as the configured user with `-s` and the `Co-Authored-By` trailer. `91f5cc4` is marked `!` with a
-`BREAKING CHANGE:` paragraph (public `has_tasks()`/`get_task()` removed), as `0f93181` (2d) was; with
+All as the configured user with `-s` and the `Co-Authored-By` trailer. `52e0fe3` is marked `!` with a
+`BREAKING CHANGE:` paragraph (public `has_tasks()`/`get_task()` removed), as `6fc6317` (2d) was; with
 `version_source = "tag_only"` the next release stays 8.0.0. The tree was a single code commit because the engine,
 the pybind11 module and `pdf_parser.py` do not build or import separately once `has_tasks` goes.
 
@@ -121,12 +121,12 @@ The full-queue fatal row now spins on `all_scheduled_work_completed()` instead o
 |---|---|---|
 | ctest, Python on + C API (`/tmp/step3b1/build-py`, all targets rebuilt, incl. `run_scaling`, `probe_retained_memory`, `pdf_parsers`) | **19/19** | 19/19 |
 | ctest, Python off + C API on (`/tmp/step3b1/build-native`, the `checks.yml` target list) | **11/11** | 11/11 |
-| `uv run pytest tests/test_unit_*.py` at `56d022b` (`f92ea73` touches no unit test; in-tree modules rebuilt by `uv sync --reinstall-package docling-pdf`; `strings` confirms both in-tree binaries carry the final engine) | **1228 passed, 2 failed, 14 skipped** (1244) | 1246 collected: the deleted test was parametrised twice (parse, render) |
+| `uv run pytest tests/test_unit_*.py` at `6445e70` (`e4eba43` touches no unit test; in-tree modules rebuilt by `uv sync --reinstall-package docling-pdf`; `strings` confirms both in-tree binaries carry the final engine) | **1228 passed, 2 failed, 14 skipped** (1244) | 1246 collected: the deleted test was parametrised twice (parse, render) |
 | the 2 failures | `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]`, `[after-sync-…]`: the two known environment-dependent performance-report failures of every baseline (`1292/2/15`, `1350/2/15`) | same |
-| `tests/test_regression_threaded_parse.py` (incl. the parity gate `test_threaded_reference_documents_from_filenames`; corpus present) | **15 passed** (177 s) after `f92ea73`; the first run at `56d022b` gave 14 passed, 1 failed (D9) with the parity gate passing | 15 passed |
+| `tests/test_regression_threaded_parse.py` (incl. the parity gate `test_threaded_reference_documents_from_filenames`; corpus present) | **15 passed** (177 s) after `e4eba43`; the first run at `6445e70` gave 14 passed, 1 failed (D9) with the parity gate passing | 15 passed |
 | `tests/test_regression_threaded_render.py` | **22 passed** (254 s) | 22 passed (3a.2: 56/1 over three files, minus `test_regression_parse.py`'s 19/1) |
 | affected pytest during the work: `test_unit_threaded_cancellation.py`, `test_unit_worker_containment.py`, `test_unit_threaded_page_range.py`, `test_unit_render_worker_exit.py`, `test_unit_native_conformance.py` | 83 passed, 1 skipped | — |
-| `uv run pre-commit run --all-files` (after `f92ea73`) | **all passed** (ruff format, ruff, mypy, uv-lock, locale lint) | green |
+| `uv run pre-commit run --all-files` (after `e4eba43`) | **all passed** (ruff format, ruff, mypy, uv-lock, locale lint) | green |
 
 ### 5.1 TSan and bites (macOS, Apple clang, L40-sized)
 

@@ -2,7 +2,7 @@
 
 ## Progress note (for a successor)
 
-- **Status: complete.** Base `2a97ed4`; commits `4dd3249` (the switch) and the commit of this file. Tree clean.
+- **Status: complete.** Base `2171951`; commits `85a8568` (the switch) and the commit of this file. Tree clean.
 - Nothing is left for 4f.6a. What 4f.6b and 4f.7 inherit is in §8.
 
 Inputs: `LEDGER.md` L126 (scope), L99 (Q22), L104, L105, L110–L125, L42, L60, L70; `review/step4f-scoping.md` §1,
@@ -25,7 +25,7 @@ continue, but §6 lists the behaviour changes that are not ledger-backed, for th
 
 | Commit | What |
 |---|---|
-| `4dd3249` | The switch, one seam commit: `docling_pdf/_pdf_document.py`, `docling_pdf/pdf_editor.py`, `docling_pdf/compat/pypdf/{_compat,_reader,_writer}.py`, `tests/test_regression_native_parity.py` (b17), `tests/test_unit_pdf_editor.py` (2 new tests, 3 xfail markers), `tests/test_unit_pdf_editor_safety.py` and `tests/test_unit_pdf_output.py` (xfail markers) |
+| `85a8568` | The switch, one seam commit: `docling_pdf/_pdf_document.py`, `docling_pdf/pdf_editor.py`, `docling_pdf/compat/pypdf/{_compat,_reader,_writer}.py`, `tests/test_regression_native_parity.py` (b17), `tests/test_unit_pdf_editor.py` (2 new tests, 3 xfail markers), `tests/test_unit_pdf_editor_safety.py` and `tests/test_unit_pdf_output.py` (xfail markers) |
 | (last) | this report |
 
 **Why one commit.** The shared base classes serve the editor and the compat reader/writer, and documents cross
@@ -87,9 +87,9 @@ unused, for 4f.6b (L115, L125):** `_pdf_password.py`, `_pdf_syntax`/`_pdf_name`/
 ## 3. Test results per file
 
 `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync pytest …` on the build-py modules (rebuilt,
-up to date at `2a97ed4`).
+up to date at `2171951`).
 
-| File | Before (`2a97ed4`) | After |
+| File | Before (`2171951`) | After |
 |---|---|---|
 | `test_unit_pdf_editor.py` | 97 passed | 96 passed, 3 xfailed (+2 new tests) |
 | `test_unit_pdf_editor_navigation.py` | 10 | 10 |

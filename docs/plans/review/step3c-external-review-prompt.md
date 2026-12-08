@@ -12,8 +12,8 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   (exit: Python conformance passes; `a = page.cells(WORD).x0; page.close()` followed by reading `a` is valid under
   ASan; the boundary benchmark is recorded) and its migration rule (pybind11 module and public
   `docling_pdf/__init__.py` unchanged until 4a; no re-export in 3c, L56 b4).
-- The implementation: `git log --oneline 02f846c..8457545`, `git diff 02f846c..8457545 -- . ':!docs/plans'`
-  (3c.1 `b33b7c3..7271db3`, 3c.2 `8dd6196..a5efab3`, 3c.3 `56864b5..622a08f`, 3c.4 `16e8c60..bed3203`).
+- The implementation: `git log --oneline 1522cae..6a8d50e`, `git diff 1522cae..6a8d50e -- . ':!docs/plans'`
+  (3c.1 `6768e8e..a0b1334`, 3c.2 `a244e5d..9f88434`, 3c.3 `be46039..f2fb7eb`, 3c.4 `017fde4..615d4c9`).
 - Reports: `docs/plans/review/step3c-scoping.md`, `step3c1-…`, `step3c2-…`, `step3c3-…`,
   `step3c4-implementation-report.md`.
 

@@ -1,6 +1,6 @@
 # Step 4a scoping: parser slice (`PageRequest`/`Run` contract) and the Rust start
 
-Read-only investigation at `0621d48` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U7–U9, L26, L29–L32, L40,
+Read-only investigation at `90ef016` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U7–U9, L26, L29–L32, L40,
 L42, L46, L52–L59, the 3a–3c step-log rows, backlog B1–B21, Q16), plan §3 rules 1–5, §4, §6, §9.1–§9.4, §10, §12.3,
 §12.4, §13.2, §13.5, §14 "4a" and "4b"–"4d", §15.1, `review/step3c-scoping.md`, `review/step3b-scoping.md` §5.4 and §9,
 `review/step3b2-implementation-report.md` §4.4, `review/step3c2-implementation-report.md`, and the code
@@ -10,7 +10,7 @@ L42, L46, L52–L59, the 3a–3c step-log rows, backlog B1–B21, Q16), plan §3
 `cmake/extlib_loguru.cmake`, `.github/workflows/checks.yml`, `tests/conformance/`, `tests/c/`, `tests/cpp/`, every
 caller found by `git grep`). Also read: loguru's `loguru.cpp` in the existing `build/_deps/` (not in the tree) for its
 callback locking. Nothing was built, installed, downloaded or contacted (no VM, no container). Line numbers are at
-`0621d48`.
+`90ef016`.
 
 **Short version.**
 

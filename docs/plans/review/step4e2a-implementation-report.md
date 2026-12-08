@@ -3,8 +3,8 @@
 Inputs: `LEDGER.md` (U1–U9, L40, L42, L54, L60, L62, L63, L70, L99–L101), `review/step4e-scoping.md` §3 (§3.6), §4,
 §5, §6 row 4e.2, §7 (b) b6, b11, b12, b16, `review/step4e1-implementation-report.md`, `docling_pdf/pdf_editor.py` and
 `_pdf_document.py` (the names and parameters, L99 Q22), `src/engine/docling_editor.h`.
-Base: `d601b5c` (branch `main`). Commits: `77530b2`, `4759562`, `2ab60c0` and the commit of this file. Range
-`d601b5c..HEAD`.
+Base: `1a0a78f` (branch `main`). Commits: `46a0b78`, `b748ef9`, `eb9f088` and the commit of this file. Range
+`1a0a78f..HEAD`.
 
 **Verdict.** 4e.2a's scope is in. The C ABI and the C++ `PdfEditor` gain the page edits (remove with `clean` and
 `detach_references`, move, rotate and set rotation, set box, scale and scale to, transform, transfer rotation to
@@ -22,9 +22,9 @@ scoping question (§6).
 
 | Commit | What |
 |---|---|
-| `77530b2` | C ABI: 14 functions; C++ `PdfEditor` methods, `AppendOptions`, `OverlayOptions` |
-| `4759562` | `editor.tsv` (101 rows), the C and C++ runners' `edit` verb for every op, `do=` edits, the empty document `-`, `unchanged`; the C ABI names a page of the other document 1-based on the error path |
-| `2ab60c0` | spec §11 (page edits, atomicity), §1.3, §10, §12, the header line; output encryption and password named 4f (L101 D6) |
+| `46a0b78` | C ABI: 14 functions; C++ `PdfEditor` methods, `AppendOptions`, `OverlayOptions` |
+| `b748ef9` | `editor.tsv` (101 rows), the C and C++ runners' `edit` verb for every op, `do=` edits, the empty document `-`, `unchanged`; the C ABI names a page of the other document 1-based on the error path |
+| `eb9f088` | spec §11 (page edits, atomicity), §1.3, §10, §12, the header line; output encryption and password named 4f (L101 D6) |
 | (last) | this report |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `docs/api/spec.md`,

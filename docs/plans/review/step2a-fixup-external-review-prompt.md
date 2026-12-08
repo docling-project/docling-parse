@@ -3,13 +3,13 @@
 You are an independent, **read-only** reviewer. Do not modify, create or delete any file, and do not build,
 install or run tests. Print your review to stdout. Repo: `<repo>`.
 
-Review only commits **`4d77cd1`** and **`1f56087`** (`git show 4d77cd1 1f56087`). They are supposed to apply
+Review only commits **`a4895ba`** and **`83b56f6`** (`git show a4895ba 83b56f6`). They are supposed to apply
 exactly decision **L22** in `docs/plans/LEDGER.md`, with the version decision **L21**. The details are in
 `docs/plans/review/step2a-external-review-validation.md`.
 1. `tests/test_regression_parse.py`: `assert page_numbers is not None` narrows the type, so mypy no longer
    reports errors. Runtime behaviour is unchanged: is the assert always true on that branch?
 2. Version `8.0.0` in `pyproject.toml` and `CMakeLists.txt`. `uv.lock` changes only the root version line.
-3. Commit `1f56087` carries `!` and a `BREAKING CHANGE:` footer. Under `[tool.semantic_release]` in
+3. Commit `83b56f6` carries `!` and a `BREAKING CHANGE:` footer. Under `[tool.semantic_release]` in
    `pyproject.toml` (`version_source = "tag_only"`, angular parser), semantic-release would compute 8.0.0 from
    the latest `v7.*` tag.
 4. The README v7→v8 entry: check every statement against the code. That covers the package and import rename,

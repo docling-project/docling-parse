@@ -2,8 +2,8 @@
 
 Inputs: `LEDGER.md` (U1–U9, L12 D3, L40, L42, L54, L60, L62, L63, L70, L99, L100), `review/step4e-scoping.md` §3,
 §4, §5, §6 row 4e.1, §7 (b) b2–b5, b7–b12, b16, plan §7.1, §8, §9, §14 "4e", `docs/api/spec.md`, the 4d reports.
-Base: `e2a6a28` (branch `main`). Commits: `316492e`, `aa13931`, `60405ba`, `54ea9bf`, `e4c3fcb` and the commit of this
-file. Range `e2a6a28..HEAD`.
+Base: `dc5290a` (branch `main`). Commits: `e1363f3`, `f7cb6ed`, `be2700e`, `fc6dc8b`, `46a3d55` and the commit of this
+file. Range `dc5290a..HEAD`.
 
 **Verdict.** 4e.1's scope is in. `dpdf_editor_t` (refcounted; C++ `PdfEditor`, move-only) opens with `strict`,
 `read_only` and `preserve_page_labels`, or creates an empty document. `page(n)` returns the parser's `dpdf_page_t`,
@@ -31,11 +31,11 @@ No user decision is open. Six API choices need the host's eye (§4 D1–D6).
 
 | Commit | What |
 |---|---|
-| `316492e` | C ABI: `dpdf_editor_t` with 15 functions, `dpdf_text_release`, `dpdf_source_bytes`; `docling_editor` gains `decode_finalized_page` and `read_current_document` (the two additive methods b2 allows) |
-| `aa13931` | C++ SDK: `PdfEditor`, `EditorOptions`, `Source::bytes()`, `InvalidEditError`, `StaleHandleError`, `WriteError` |
-| `60405ba` | `tests/conformance/editor.tsv` (91 rows) and the C and C++ runners' editor route and verbs |
-| `54ea9bf` | `run_lifecycle`: `editor_page_after_release` (b5), `editor_pages_detached`, an optional case filter (argv[4]) |
-| `e4c3fcb` | spec §11 PdfEditor; §1.2, §1.3, §1.4, §1.8, §4, §10, §12 |
+| `e1363f3` | C ABI: `dpdf_editor_t` with 15 functions, `dpdf_text_release`, `dpdf_source_bytes`; `docling_editor` gains `decode_finalized_page` and `read_current_document` (the two additive methods b2 allows) |
+| `f7cb6ed` | C++ SDK: `PdfEditor`, `EditorOptions`, `Source::bytes()`, `InvalidEditError`, `StaleHandleError`, `WriteError` |
+| `be2700e` | `tests/conformance/editor.tsv` (91 rows) and the C and C++ runners' editor route and verbs |
+| `fc6dc8b` | `run_lifecycle`: `editor_page_after_release` (b5), `editor_pages_detached`, an optional case filter (argv[4]) |
+| `46a3d55` | spec §11 PdfEditor; §1.2, §1.3, §1.4, §1.8, §4, §10, §12 |
 | (last) | this report |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `src/engine/docling_editor.h`

@@ -1,6 +1,6 @@
 # Binding and PdfEditor audit through 5b
 
-Audited `f8ff92f` against fork point `2c1d106` (`v7.28.0`). I tested fifth-stage build artifacts on macOS arm64 with a standalone C11 program, a C++20 program, an out-of-tree Rust 1.100.1 client, and Python 3.15. The native clients linked the same `libdocling_pdf.dylib`. Python used the corresponding nanobind extension. Resources loaded without an override. The workload covers ordinary client composition, page references, serialization and public editor behavior on the repository's `pages.pdf` and `slice.pdf` fixtures.
+Audited `80969cf` against fork point `2c1d106` (`v7.28.0`). I tested fifth-stage build artifacts on macOS arm64 with a standalone C11 program, a C++20 program, an out-of-tree Rust 1.100.1 client, and Python 3.15. The native clients linked the same `libdocling_pdf.dylib`. Python used the corresponding nanobind extension. Resources loaded without an override. The workload covers ordinary client composition, page references, serialization and public editor behavior on the repository's `pages.pdf` and `slice.pdf` fixtures.
 
 ## Fix before the release
 

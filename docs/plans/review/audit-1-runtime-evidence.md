@@ -9,7 +9,7 @@
 
 Status: COMPLETE (2026-12-08, 07:10). Summary in §7.
 
-Auditor: independent sub-agent, 2026-12-08. Repo HEAD `f8ff92f`. Scripts: `docs/plans/review/bench/audit-runtime/`
+Auditor: independent sub-agent, 2026-12-08. Repo HEAD `80969cf`. Scripts: `docs/plans/review/bench/audit-runtime/`
 (written fresh for this audit; no docling import; not the project's benchmark scripts). Scratch: `/tmp/audit-runtime/`.
 
 ## 0. Prior work found
@@ -37,7 +37,7 @@ all 12 Python files in the wheel are byte-identical to `git show 2c1d106:docling
 Note: docling-core 2.110.0's `PdfTextCell` has no `clip_bbox` field, so the old model exposes no clip box
 (`_PDF_TEXT_CELL_HAS_CLIP_BBOX` is false).
 
-**(b) New: docling-pdf at HEAD `f8ff92f`**, built out of tree: `git archive f8ff92f | tar -x -C
+**(b) New: docling-pdf at HEAD `80969cf`**, built out of tree: `git archive 80969cf | tar -x -C
 /tmp/audit-runtime/src-new`, then, as `.github/workflows/wheels.yml`'s macOS arm64 job sets it,
 `env CMAKE_BUILD_TYPE=Release ARCHFLAGS="-arch arm64" MACOSX_DEPLOYMENT_TARGET=14.0 CMAKE_OSX_ARCHITECTURES=arm64
 BUILD_THREADS=8 uv build --wheel --python python3.15` (PEP 517 isolated build: `setup.py` → `local_build.py` →
@@ -58,7 +58,7 @@ identical to the repo's `include/`) and the very `libdocling_pdf.dylib` the Pyth
 old/new comparison can be repeated with one compiler (§3.4).
 
 **(e) Old native driver:** not used. The only old native build on disk
-(`scratch-performance-refresh-20261127-103104-3a1`) records `source_revision 9cb5cf4` (step 3a.1), not `2c1d106`,
+(`scratch-performance-refresh-20261127-103104-3a1`) records `source_revision 7835189` (step 3a.1), not `2c1d106`,
 and `run_scaling` does not exist at `2c1d106`.
 
 ## 2. Output parity (differential: old wheel against new, no reference files)

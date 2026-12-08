@@ -4,8 +4,8 @@ Inputs: `LEDGER.md` L116 (1) (4f.4 = scoping's 4f.3: bindings and stub, Python r
 L105 left to 4f, XMP parity once), L117 (2)–(4), L118 (2), L119–L121, L111 (dictionaries as JSON in the binding),
 L105, L40, L42, L60; `review/step4f-scoping.md` §6, b1, b6, b7, b19, F7; `review/step4f3-implementation-report.md` §7
 (D2), §9.
-Base: `7f55e7e` (branch `main`). Commits: `3723e6c`, `6f8961d`, `4be108e`, `e1b6e2a` and the commit of this file.
-Range `7f55e7e..HEAD`.
+Base: `c0c5e43` (branch `main`). Commits: `c88cea7`, `2bc0f8e`, `394d2c9`, `a02ee17` and the commit of this file.
+Range `c0c5e43..HEAD`.
 
 **Verdict.** 4f.4 is in, as four checkpoint commits. Each builds and passes its own tests.
 
@@ -33,10 +33,10 @@ for 4f.6.
 
 | Commit | What |
 |---|---|
-| `3723e6c` (a) | `src/python/native.cpp` (the bindings); `docling_pdf/_native.pyi` (regenerated); `docs/api/spec.md` §1.9, §4, §5.1, §9, §11 |
-| `6f8961d` (b) | `tests/test_unit_native_conformance.py` reads `editor4f.tsv`; spec §10 |
-| `4be108e` (b) | `tests/test_unit_native_editor.py`: L105's ports and the Python-level tests |
-| `e1b6e2a` (c) | `tests/test_regression_native_parity.py`: the XMP-text parity |
+| `c88cea7` (a) | `src/python/native.cpp` (the bindings); `docling_pdf/_native.pyi` (regenerated); `docs/api/spec.md` §1.9, §4, §5.1, §9, §11 |
+| `2bc0f8e` (b) | `tests/test_unit_native_conformance.py` reads `editor4f.tsv`; spec §10 |
+| `394d2c9` (b) | `tests/test_unit_native_editor.py`: L105's ports and the Python-level tests |
+| `a02ee17` (c) | `tests/test_regression_native_parity.py`: the XMP-text parity |
 | (last) | this report |
 
 6 files, +1126/−47 before this report. Not touched: the public Python editor (`pdf_editor.py`, `_pdf_document.py`,

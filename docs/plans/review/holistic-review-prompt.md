@@ -14,10 +14,10 @@ memory copies and serialization in the data objects** (user directives U1, U2, U
 
 ## Current state (2026-11-30)
 
-- `main` at `a68b8c3` or later, tree clean, nothing pushed; CI has **never run** (Q16), so every "CI" exit was
+- `main` at `44eb60c` or later, tree clean, nothing pushed; CI has **never run** (Q16), so every "CI" exit was
   approximated locally (macOS arm64, arm64 Linux containers, a Windows ARM64 VM over SSH; plan §13.5, L26).
 - Steps 0, 1a–1b, 2a–2e, 3a–3c are **approved**. Step **4a** (parser slice and Rust start) is in progress:
-  scoping done (`review/step4a-scoping.md`, decisions L60), sub-step **4a.1 done** (`91f5cc4..1c9d7fe`: typed engine
+  scoping done (`review/step4a-scoping.md`, decisions L60), sub-step **4a.1 done** (`52e0fe3..e1a36d3`: typed engine
   run contract `start_run`/`next`/`cancel_run`/`end_run` replacing `has_tasks`/`get_task`, every legacy caller
   ported; `review/step4a1-implementation-report.md`). 4a.2 (C ABI + C++ SDK), 4a.3 (Python), 4a.4 (Rust) are
   **on hold until this review** is in.

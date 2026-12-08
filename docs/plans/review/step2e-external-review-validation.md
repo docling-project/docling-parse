@@ -1,7 +1,7 @@
 # Step 2e external review: validation
 
 - Review: `review/step2e-external-review-codex.md` (Codex, REQUEST CHANGES: 1 blocking, 2 should-fix, notes).
-- Code: `main` at `9e7956d` (code at `737c198`); `git diff 2f4540a..737c198 -- . ':!docs/plans'`.
+- Code: `main` at `3ce66e0` (code at `efc02ab`); `git diff a5e47de..efc02ab -- . ':!docs/plans'`.
 - Validator: host subagent, 2026-11-27. Read-only on the tree; scratch work in `/tmp/v2e/` (probe sources
   `src/probe.cc`, `src/probe2.cc`, PDF generator `src/mkpdfs.py`, the current header in `orig/`, the proposed
   header in `fixed/`). Experiments: system qpdf **11.8.0** (`qpdf-devel-11.8.0-5.el10.aarch64`, gcc 14.4.1) in an

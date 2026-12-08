@@ -15,9 +15,9 @@ builds in the tree; no commits; no network actions beyond reading documentation.
 - `docs/plans/standalone-multilanguage-bindings.md` §4, **§5**, **§8** (closure audit item 2, now with its 4c text),
   §9, **§14 "4c"** (exit, with the L80 amendment).
 - `docs/plans/review/step4c-scoping.md` (where it differs from L79/L80, the ledger wins).
-- The implementation: `git log --oneline 6c34b22..387f711`, `git diff 6c34b22..387f711 -- . ':!docs/plans'`
-  (4c.1 `1fc9245..f7af3f5` render config, crop, eager render in C/C++; 4c.2 `3a282bd..5c85840` encoded images in
-  C/C++; 4c.3 `19b6834..814232f` Python and the corpus parity run; 4c.4 `218ffe7..387f711` Rust and final checks). Host
+- The implementation: `git log --oneline cb59f50..bb85fb1`, `git diff cb59f50..bb85fb1 -- . ':!docs/plans'`
+  (4c.1 `6ec96bb..43187c4` render config, crop, eager render in C/C++; 4c.2 `0cad3a3..465510e` encoded images in
+  C/C++; 4c.3 `42738e6..f847c37` Python and the corpus parity run; 4c.4 `d94905e..bb85fb1` Rust and final checks). Host
   ledger commits are interleaved and are not part of the implementation.
 - Reports: `docs/plans/review/step4c1-implementation-report.md`, `step4c2-…`, `step4c3-…`,
   `step4c4-implementation-report.md`.

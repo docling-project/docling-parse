@@ -1,17 +1,17 @@
 # Step 3a.3 (closure proof, closure audit, O5): implementation report
 
 - Scope: ledger L44 (B5, B6, B7), L47 (3a.2's open items), L40, L42; scoping report §3, §4, §5, §6 "3a.3"; 3a.2 report §8; plan §8 (all of it), §14 "3a" exit, §13.5 (container route).
-- Base: `1b534b3` on `main`. Commits `c44269f..06c8557` plus this report, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree; `LEDGER.md` and the plan not edited; no library code changed (`src/`, `app/`, the Python API and the C ABI untouched).
+- Base: `5b9ff3b` on `main`. Commits `b52c1e0..93f2258` plus this report, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree; `LEDGER.md` and the plan not edited; no library code changed (`src/`, `app/`, the Python API and the C ABI untouched).
 - Verdict: **done; the 3a exit is met.** The plan §8 item 5 proof for the parser path passes under ASan/UBSan in an arm64 Linux container. A finished page is decoded, finalized, and everything else is destroyed (decoder, resources, QPDF handles, one-page QPDF and buffer, document, source bytes, and on the engine route the renderer engine). Its first renders (scale 1 and 2, including the JPEG redecoder) and every query then equal a reference taken with everything alive. There are no sanitizer reports in our code. The bite check fails as it should (heap-use-after-free). "Results equal today's on the regression corpus" was shown in 3a.2, and the whole pytest run here equals the baseline. All §8 items 1–3 that the parser path reaches are certified. What remains is the render caches (item 2) for 4c, and the editor path and `text()` for 4b/4e (§5).
 
 ## 1. Commits
 
 | Commit | What |
 |---|---|
-| `c44269f` | `tests/test_unit_performance_report.py`: the launcher's fixture repository gets a `uv.lock`, and the test checks `uv_lock_sha256` (§7). |
-| `8a3f3f6` | `tests/cpp/test_page_finalization.cpp` and its ctest case `page_finalization` under `DOCLING_PDF_BUILD_THREADED_TESTS` (so it also builds in the no-Python build). |
-| `52afe05` | `.github/workflows/checks.yml`: the no-Python job builds `page_finalization` too. That job runs every registered ctest case, so an unbuilt target would fail it; without the dataset the case skips (77). |
-| `06c8557` | The test also requires the §8 item-1 buffer kinds (palette, soft mask, shading, tiling pattern); the fourth slice page is replaced (§2.1); logged warnings are compared with the reference instead of required to be zero (§2.2). |
+| `b52c1e0` | `tests/test_unit_performance_report.py`: the launcher's fixture repository gets a `uv.lock`, and the test checks `uv_lock_sha256` (§7). |
+| `f496d98` | `tests/cpp/test_page_finalization.cpp` and its ctest case `page_finalization` under `DOCLING_PDF_BUILD_THREADED_TESTS` (so it also builds in the no-Python build). |
+| `ec74de9` | `.github/workflows/checks.yml`: the no-Python job builds `page_finalization` too. That job runs every registered ctest case, so an unbuilt target would fail it; without the dataset the case skips (77). |
+| `93f2258` | The test also requires the §8 item-1 buffer kinds (palette, soft mask, shading, tiling pattern); the fourth slice page is replaced (§2.1); logged warnings are compared with the reference instead of required to be zero (§2.2). |
 | this report | `docs/plans/review/step3a3-implementation-report.md` |
 
 ## 2. The finalization proof (`page_finalization`)
@@ -45,7 +45,7 @@ The test requires:
 - no exception (QPDF throws on a handle of a destroyed `QPDF`, scoping §4 item 3);
 - the four pages together to cover text, shapes, a reduced JPEG, clipping, embedded and Type3 fonts, marked content, a widget, a tint colour space, an indexed palette, a soft mask, a shading and a tiling pattern.
 
-Before the change in `06c8557` it required zero warnings during the late reads. That holds on the slice pages, but rendering logs on its own (`build_clip_mask: skipping invalid clip path`, 244 times on `regression/3763025099401294496-2.pdf`, in the reference as much as after destruction), so zero is not the claim; equality with the reference is.
+Before the change in `93f2258` it required zero warnings during the late reads. That holds on the slice pages, but rendering logs on its own (`build_clip_mask: skipping invalid clip path`, 244 times on `regression/3763025099401294496-2.pdf`, in the reference as much as after destruction), so zero is not the claim; equality with the reference is.
 
 ### 2.3 Build wiring
 
@@ -120,15 +120,15 @@ Status per item: **certified (3a)** with evidence, or **deferred** with the reas
 
 ## 6. O5
 
-**Option (a), as decided in L44 B5: keep both representations and drop the dead copies.** 3a.2 did this (`f9b0a9e`). `page_shapes` keeps the flattened per-subpath table that `get_page_shapes()` returns, and the shape instructions keep the render geometry the renderer and the three shape queries read. The duplicate `char_cells`, the sanitized `shapes`/`images` and the per-shape segment track are no longer produced. On the 3a.1 bo767 sample (2,190 pages), retained memory fell from 9.47 MB to 7.09 MB per page, and **`page_shapes` is 41 KB of it, 0.6 %** (3a.2 report §7, L47 (3)). Option (b) (derive `shapes()` from the instructions) would save at most that 0.6 % and would need a new equality proof, so it has no memory case and is not pursued. The larger share, decoded bitmap samples kept for re-rendering (48 %), is a render-closure question for 4c (L47 (3)), not O5. No new measurement was made.
+**Option (a), as decided in L44 B5: keep both representations and drop the dead copies.** 3a.2 did this (`b252cb4`). `page_shapes` keeps the flattened per-subpath table that `get_page_shapes()` returns, and the shape instructions keep the render geometry the renderer and the three shape queries read. The duplicate `char_cells`, the sanitized `shapes`/`images` and the per-shape segment track are no longer produced. On the 3a.1 bo767 sample (2,190 pages), retained memory fell from 9.47 MB to 7.09 MB per page, and **`page_shapes` is 41 KB of it, 0.6 %** (3a.2 report §7, L47 (3)). Option (b) (derive `shapes()` from the instructions) would save at most that 0.6 % and would need a new equality proof, so it has no memory case and is not pursued. The larger share, decoded bitmap samples kept for re-rendering (48 %), is a render-closure question for 4c (L47 (3)), not O5. No new measurement was made.
 
 ## 7. Benchmark-tooling fix
 
-`test_launcher_downloads_selected_repository_and_checks_snapshot_counts` had 6 of its 12 cases failing since 3a.1's `9cb5cf4`: the launcher's metadata block hashes `uv.lock` (`scripts/benchmarking/refresh_performance_benchmarks.sh:392`), and the fake repository the test builds had none (`FileNotFoundError: 'uv.lock'`; the 6 `default_snapshot=True` cases exit earlier, at the count check). The fixture now writes a `uv.lock`, and the non-default cases check that `metadata["uv_lock_sha256"]` is its SHA-256. The launcher is unchanged. All 12 cases pass.
+`test_launcher_downloads_selected_repository_and_checks_snapshot_counts` had 6 of its 12 cases failing since 3a.1's `7835189`: the launcher's metadata block hashes `uv.lock` (`scripts/benchmarking/refresh_performance_benchmarks.sh:392`), and the fake repository the test builds had none (`FileNotFoundError: 'uv.lock'`; the 6 `default_snapshot=True` cases exit earlier, at the count check). The fixture now writes a `uv.lock`, and the non-default cases check that `metadata["uv_lock_sha256"]` is its SHA-256. The launcher is unchanged. All 12 cases pass.
 
 ## 8. Final checks (once, at the end, L40)
 
-macOS 27, Apple M3 Max, at `06c8557` (the report adds no code). Checkpoint commits got only a build and the directly affected test.
+macOS 27, Apple M3 Max, at `93f2258` (the report adds no code). Checkpoint commits got only a build and the directly affected test.
 
 | Check | Result | Baseline (L47, 3a.2) |
 |---|---|---|
@@ -139,7 +139,7 @@ macOS 27, Apple M3 Max, at `06c8557` (the report adds no code). Checkpoint commi
 | `uv run pre-commit run --all-files` | **green** | green |
 | ctest in the ASan/UBSan container build (§3) | 5 passed, 1 skipped (`locale_numeric`, no comma locale) | — |
 
-The 6 launcher cases that failed since `9cb5cf4` pass (§7). Everything else equals the baseline.
+The 6 launcher cases that failed since `7835189` pass (§7). Everything else equals the baseline.
 
 ## 9. Not verified
 

@@ -1,9 +1,9 @@
 # Step 4f external review: validation
 
-Validates `review/step4f-external-review-codex.md` (Codex, REQUEST CHANGES, 5 findings) against `main` at `0dd4944`.
+Validates `review/step4f-external-review-codex.md` (Codex, REQUEST CHANGES, 5 findings) against `main` at `88d3b6d`.
 Every claim was checked in the code; findings 1, 3 and 5 were reproduced through the public Python `PdfEditor`.
 
-**Method for "before 4f":** a temporary worktree of `8251b15` (now removed) with the current build's
+**Method for "before 4f":** a temporary worktree of `ded4b06` (now removed) with the current build's
 `pdf_parsers`/`_native` extensions copied in. The pybind11 editor engine that the old Python used changed in 4f only
 in the destination resolver (L114), which has nothing to do with these probes. Both trees ran the same scripts with
 `PYTHONPATH=<tree> python -P`, reading back with pypdf 6.21.1 (`original_bytes`). The probes are in
@@ -13,11 +13,11 @@ in the destination resolver (L114), which has nothing to do with these probes. B
 
 | # | Finding | Classification | Origin | Call |
 |---|---|---|---|---|
-| 1 | NUL truncation | **LEGITIMATE**, and wider than reported | the public Python since 4f.6a (`4dd3249`); the C++ SDK since 4e, with 4f.2 (`a1cfb49`) adding more cases | **fix now** (L42 (a); (c) data corruption). The approach is a **user decision (D1)** |
-| 2 | Allocation before the exception guard | **LEGITIMATE-MINOR** | 4f.2 `a1cfb49` | **fix now** (L42 (a)); about 15 lines |
-| 3 | F6 order in TOC conversion | **LEGITIMATE-MINOR** | 4f.6a `4dd3249`, half-fixed by 4f.7 `b33d007` | **fix now** (L42 (a)); 2 lines and a test |
-| 4 | Windows dangling links | **LEGITIMATE-MINOR** (the deviation is documented in the report as D4 but never accepted, and the spec contradicts it) | 4f.3 `e6f8b81` | **user decision (D2)**. Recommended: a spec caveat now and B53 for 5c's planned VM session |
-| 5 | Schema vs converter | **LEGITIMATE-MINOR** | 4f.2 `5b3d323` (schema only; the converter matches pre-4f Python) | **fix now** (L42 (a)); schema only, plus a test |
+| 1 | NUL truncation | **LEGITIMATE**, and wider than reported | the public Python since 4f.6a (`85a8568`); the C++ SDK since 4e, with 4f.2 (`383a9c2`) adding more cases | **fix now** (L42 (a); (c) data corruption). The approach is a **user decision (D1)** |
+| 2 | Allocation before the exception guard | **LEGITIMATE-MINOR** | 4f.2 `383a9c2` | **fix now** (L42 (a)); about 15 lines |
+| 3 | F6 order in TOC conversion | **LEGITIMATE-MINOR** | 4f.6a `85a8568`, half-fixed by 4f.7 `f17f783` | **fix now** (L42 (a)); 2 lines and a test |
+| 4 | Windows dangling links | **LEGITIMATE-MINOR** (the deviation is documented in the report as D4 but never accepted, and the spec contradicts it) | 4f.3 `8ad31f7` | **user decision (D2)**. Recommended: a spec caveat now and B53 for 5c's planned VM session |
+| 5 | Schema vs converter | **LEGITIMATE-MINOR** | 4f.2 `3a80956` (schema only; the converter matches pre-4f Python) | **fix now** (L42 (a)); schema only, plus a test |
 
 None of the findings is WRONG or NOISE. The review's severities hold, except that finding 1 is worse than described:
 it also hits lookups by name (see 1.2).
@@ -28,7 +28,7 @@ it also hits lookups by name (see 1.2).
 
 ### 1.1 Reproduction (public Python `PdfEditor`, value `"before\x00after"`)
 
-| Input | `8251b15` | HEAD |
+| Input | `ded4b06` | HEAD |
 |---|---|---|
 | `add_text_field` value, tooltip, name | kept | **`before`** |
 | `add_choice_field` option | kept | **`before`** |
@@ -60,10 +60,10 @@ truncate silently, and the C ABI cannot express a NUL at all.
 ```
 e.add_text_field(page_no=1, name="a", rect=(0,0,50,20), value="keep")
 e.update_form_field_values(fields={"a\x00zzz": "overwritten"})
-  8251b15: PdfEditError "the form has no field named 'a\x00zzz'"
+  ded4b06: PdfEditError "the form has no field named 'a\x00zzz'"
   HEAD:    returns 1; field "a" is now "overwritten"
 e.remove_form_field(name="a\x00zzz")
-  8251b15: PdfEditError
+  ded4b06: PdfEditError
   HEAD:    field "a" is removed
 ```
 
@@ -72,8 +72,8 @@ looks up the name cut at the NUL.
 
 ### 1.3 Classification and L42
 
-**Introduced.** In the public Python, by 4f.6a's rebase (`4dd3249`). In the C++ SDK, by 4e for the 4e editing
-functions and by 4f.2 (`a1cfb49`) for the typed outline and form inputs. **Fix now**, under L42 (a): 4f.6a changed
+**Introduced.** In the public Python, by 4f.6a's rebase (`85a8568`). In the C++ SDK, by 4e for the 4e editing
+functions and by 4f.2 (`383a9c2`) for the typed outline and form inputs. **Fix now**, under L42 (a): 4f.6a changed
 the behaviour of today's Python API (L99). It is also L42 (c) data corruption: stored text silently differs from what
 the caller passed, and an edit or deletion lands on another field. The inputs are unusual, but the change is silent
 and destructive. It is not exit-blocking.
@@ -134,7 +134,7 @@ work before a guard are these **five**. The others are null-checked getters, ret
 `page_edit`, `document_edit` or `copy_page`, which are templates or plain functions that call `guarded()` first and
 allocate nothing before it. No helper is defined inside the 11 `extern "C"` blocks (the W1 fix holds).
 
-**Origin and call.** Introduced in 4f.2 (`a1cfb49`). Only reachable when a few-byte allocation fails, so not
+**Origin and call.** Introduced in 4f.2 (`383a9c2`). Only reachable when a few-byte allocation fails, so not
 critical. **Fix now** under L42 (a), because it is small and in 4f's own code.
 
 **Fix.** `add_field` takes `const char* kind` and a template `F&& complete` instead of `std::function`. It builds
@@ -149,7 +149,7 @@ grep above.
 
 **What F6 requires.** `review/step4f-scoping.md:583` (§9 F6) says `_add_table_of_contents` returns `[]` for an
 invalid argument when there is no outline, because validation comes after the emptiness check. Its disposition is
-"port keeps the order (L70)". The old code (`8251b15:_pdf_document.py:1388-1415`) filters the entries by `max_depth`,
+"port keeps the order (L70)". The old code (`ded4b06:_pdf_document.py:1388-1415`) filters the entries by `max_depth`,
 returns `[]` if none survive, and only then checks `size` and `page_size`.
 
 **What the code does.** `docling_pdf/_pdf_document.py:1203-1212` converts `page_size` first. On `ValueError` only,
@@ -161,7 +161,7 @@ first). Two gaps remain:
 
 **Reproduction (`f6.py`).**
 
-| Case | `8251b15` | HEAD |
+| Case | `ded4b06` | HEAD |
 |---|---|---|
 | 1 bookmark, `max_depth=-1`, `page_size=(100,)` | `[]` | `ValueError` |
 | 1 bookmark, `max_depth=-1`, `page_size=5` | `[]` | `TypeError` |
@@ -173,11 +173,11 @@ first). Two gaps remain:
 
 The difference is user-visible, but only for invalid arguments.
 
-**Origin and call.** Introduced in 4f.6a (`4dd3249`). 4f.7 (`b33d007`) repaired the no-outline `ValueError` case
+**Origin and call.** Introduced in 4f.6a (`85a8568`). 4f.7 (`f17f783`) repaired the no-outline `ValueError` case
 only. **Fix now** under L42 (a).
 
 **Fix.** Entries survive exactly when the outline is non-empty and `max_depth` is `None` or ≥ 0: every top-level item
-has depth 0 (`8251b15` `_outline_entries`). So in `_add_table_of_contents`:
+has depth 0 (`ded4b06` `_outline_entries`). So in `_add_table_of_contents`:
 
 ```python
 except (ValueError, TypeError):
@@ -209,13 +209,13 @@ no platform caveat. The 4f.3 report lists **D4** ("Windows: a dangling link is n
   (`:107-110`). The `shortcut:` comment says so.
 - The Windows test excludes links (`tests/cpp/test_write_path.cpp:132`, `:403-405`).
 
-**The deleted Python on Windows.** `_pdf_output.write_path` called `os.path.realpath` (`8251b15:_pdf_output.py:232`).
+**The deleted Python on Windows.** `_pdf_output.write_path` called `os.path.realpath` (`ded4b06:_pdf_output.py:232`).
 On Windows (Python ≥ 3.8, ntpath's non-strict mode), that resolves a dangling link through its readlink fallback, so
 the file was created at the link's target, as on POSIX. HEAD instead refuses with `WRITE`; the target and the link
 stay untouched. That is safe (no data loss) but a deviation. Python's own tests skipped this case on Windows
 (creating a link needs a privilege).
 
-**Origin and call.** Introduced in 4f.3 (`e6f8b81`). Not critical, not exit-blocking. L42 (a) would allow fixing it
+**Origin and call.** Introduced in 4f.3 (`8ad31f7`). Not critical, not exit-blocking. L42 (a) would allow fixing it
 now, but the fix only matters on Windows. The POSIX loop uses `fs::symlink_status`/`fs::read_symlink`, which are
 portable, so the Windows branch could reuse it, with `weakly_canonical` for the folder (MSVC's handling of junctions
 and other reparse points makes this untrivial). It can't be verified without a Windows run, and L120 approved no
@@ -234,7 +234,7 @@ question:
 
 **Reproduction (`schema.py`, jsonschema 4.26.0 `Draft202012Validator`).**
 
-| Input | Schema | Converter (HEAD) | `8251b15` Python |
+| Input | Schema | Converter (HEAD) | `ded4b06` Python |
 |---|---|---|---|
 | `{"/Direction": "/"}` and `{"Direction": "/"}` | valid | `ValueError: … a PDF name must not be empty` | same refusal |
 | `{"/A": ["/"]}` (an array item is a name even under a text key) | valid | refused | refused |
@@ -246,7 +246,7 @@ The converter (`src/capi/pdf_syntax.h:100-103`, `:175`) behaves exactly as the o
 and the restriction exists only in the description's prose. No test reads the schema
 (`grep pdf-dictionary.v1 tests` finds nothing).
 
-**Origin and call.** Introduced in 4f.2 (`5b3d323`), schema only. **Fix now** under L42 (a). It is tiny, and the
+**Origin and call.** Introduced in 4f.2 (`3a80956`), schema only. **Fix now** under L42 (a). It is tiny, and the
 schema is a published artifact with a versioned `$id`.
 
 **Fix.**

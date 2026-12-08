@@ -3,7 +3,7 @@
 Part A (L176) covers the former 5b.3, 5b.4 and 5b.5. The work was done on
 `main` with no push. Python runs used
 `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`, with the in-tree
-binaries at ebca1ab. The tests still read the local
+binaries at f208d74. The tests still read the local
 `.references/docling-pdf-dataset/` (L175).
 
 **Verdict:** done. The former 5b.3, 5b.4 and 5b.5 are complete. A second
@@ -14,24 +14,24 @@ differences, A-D4 to A-D7 (§4). Nothing remains (§9).
 
 ## 1. Commits
 
-The range is `3119292..HEAD`: eight Part A commits, each passing its tests
-and the pre-commit hook. The host's ledger commit 57c11d6 sits between
-94f2663 and 890d23e.
+The range is `e0c81bc..HEAD`: eight Part A commits, each passing its tests
+and the pre-commit hook. The host's ledger commit d3e48ce sits between
+945a0da and b3c1dab.
 
 | Commit | Prefix | Content |
 |---|---|---|
-| 502973d | `test(5b.3)` | Render helpers on the native API; render tests, G3 and G5 ported |
-| d2e5246 | `test(5b.4)` | G1 and G2 deleted (L164); G6 ported; G7 marked legacy |
-| 32b45ea | `feat(5b.5)` | Analysis, quality, `inspect_rendering` and small uses ported |
-| 94f2663 | `docs(5b)` | This report, plus the analysis help texts |
-| 890d23e | `feat(5b.5)` | The replay on the native `Parser`, without docling-core; its G8 test |
-| c45d3b0 | `feat(5b.5)` | The published replay numbers marked historical |
-| 78a3bdf | `feat(5b.5)` | `run_performance_benchmarking.py` on the native `Parser` |
+| 1782135 | `test(5b.3)` | Render helpers on the native API; render tests, G3 and G5 ported |
+| 132795d | `test(5b.4)` | G1 and G2 deleted (L164); G6 ported; G7 marked legacy |
+| caa58af | `feat(5b.5)` | Analysis, quality, `inspect_rendering` and small uses ported |
+| 945a0da | `docs(5b)` | This report, plus the analysis help texts |
+| b3c1dab | `feat(5b.5)` | The replay on the native `Parser`, without docling-core; its G8 test |
+| e27fc8c | `feat(5b.5)` | The published replay numbers marked historical |
+| 473bb35 | `feat(5b.5)` | `run_performance_benchmarking.py` on the native `Parser` |
 | (this) | `feat(5b.5)` | This report's addendum (§1, §3, §4, §8, §9) |
 
 ## 2. Files per group
 
-### Former 5b.3 (502973d)
+### Former 5b.3 (1782135)
 
 **Helpers.**
 - `tests/pdf_builder.py`: new `RenderedPage` and `render_results()`.
@@ -67,7 +67,7 @@ and the pre-commit hook. The host's ledger commit 57c11d6 sits between
 go through `render_export`. 5b.1 proved the export byte-equal to the legacy
 dumps.
 
-### Former 5b.4 (d2e5246)
+### Former 5b.4 (132795d)
 
 **G1, whole files deleted (L164).**
 - `test_unit_threaded_cancellation.py`
@@ -121,7 +121,7 @@ dumps.
 **G7.** `test_unit_pdf_editor_safety.py::test_editor_construction_and_import_preserve_parser_logging`
 stays on the legacy path (A-D2, §4).
 
-### Former 5b.5 (32b45ea)
+### Former 5b.5 (caa58af)
 
 - `scripts/benchmarking/run_performance_analysis.py` (L163 b):
   - Timings come from `Page.timings()` through a small local `Timings` class.
@@ -144,7 +144,7 @@ stays on the legacy path (A-D2, §4).
 - `scripts/inspect_rendering.py`: native eager render plus the L158 export. The
   output PNG is byte-equal to the legacy output on a sample.
 - `scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py`
-  (890d23e, L163 a):
+  (b3c1dab, L163 a):
   - The threaded backend reads the native page: line and word cell tables,
     `images()`, `shape_lines()`, `connected_shape_bounds()`, `shapes()`,
     `intersects()` and the eager render. Character cells are computed and not
@@ -166,7 +166,7 @@ stays on the legacy path (A-D2, §4).
     fakes `dp.Parser` and keeps its assertions: one parser is constructed
     also when suppressed, the suppressed output is empty, and otherwise both
     settings tables are printed.
-- Published replay numbers (c45d3b0, L163 a):
+- Published replay numbers (e27fc8c, L163 a):
   - `tests/test_unit_performance_docs.py` and `update_performance_docs.py`
     check the result pages. Each `index.md` is a generated page, recorded by
     digest in its `publication.json`, and `--check` (run by a test) rejects a
@@ -178,7 +178,7 @@ stays on the legacy path (A-D2, §4).
     the frozen spec `python-binding-gate.md`.
   - `run_performance_report.py` generates the slot text. It is unchanged
     (§8).
-- `scripts/benchmarking/run_performance_benchmarking.py` (78a3bdf, L163):
+- `scripts/benchmarking/run_performance_benchmarking.py` (473bb35, L163):
   - The page count uses `dp.page_count`; unreadable PDFs are left out, as
     before.
   - The config tables show the page-request options and the native render
@@ -201,7 +201,7 @@ stays on the legacy path (A-D2, §4).
 
 ## 3. Before/after counts per batch
 
-`before.log` is the run of the untouched tree at 3119292. The comparison is
+`before.log` is the run of the untouched tree at e0c81bc. The comparison is
 per file, by outcome, with `/tmp/step5bA/scripts/cmp.py`.
 
 | Batch | Files | Before | After | Change explained |
@@ -293,7 +293,7 @@ Commands used:
 
 Final run: one run of every touched test file, plus the users of `pdf_builder`,
 `rendering_regression` and `groundtruth_page`, plus the G8 files.
-The run covered 96 files with `-n 6`, at 32b45ea plus the help-text change:
+The run covered 96 files with `-n 6`, at caa58af plus the help-text change:
 **2332 passed, 2 skipped, 2 failed**, in 9 min 21 s.
 - The 2 failures are the pre-existing launcher cache tests (§7).
 - One skip is in `test_unit_font_fallback.py:117`: it needs an Arabic fallback
@@ -304,8 +304,8 @@ The run covered 96 files with `-n 6`, at 32b45ea plus the help-text change:
 Pre-commit on the final tree: all hooks pass. That covers ruff, ruff-format,
 mypy and the repository hooks.
 
-Addendum (§9 list), at 78a3bdf:
-- G8 files, before (at 94f2663) and after:
+Addendum (§9 list), at 473bb35:
+- G8 files, before (at 945a0da) and after:
   `pytest -rA -p no:cacheprovider -n 4 <the 5 G8 files>`, compared with
   `cmp.py` (§3, batch 4). `tests/test_unit_performance_docs.py` is among them.
 - Samples: the replay on a 6-page selection (`--backend both --threads 1,4`);
@@ -326,7 +326,7 @@ Addendum (§9 list), at 78a3bdf:
 - **Introduced, fixed:** after the port, the analysis script's materialize help
   texts still said "into SegmentedPdfPage". They are updated in the report
   commit. The same texts in `run_performance_benchmarking.py` are updated in
-  78a3bdf.
+  473bb35.
 - **Pre-existing:** in `run_performance_benchmarking.py`,
   `backend_runs_from_page_rows`, `complete_existing_comparison_rows`,
   `run_comparison` and `write_markdown_report` have no caller. They are not
@@ -369,7 +369,7 @@ Addendum (§9 list), at 78a3bdf:
   `make_page_decoder_s` column). A new publication with the ported scripts
   needs this text updated first.
 - The four `publication.json` files carry hand-updated `index.md` digests
-  (c45d3b0). The publisher recomputes them on the next refresh.
+  (e27fc8c). The publisher recomputes them on the next refresh.
 - The ported scripts no longer import docling-core: the repository-wide gate
   can include `scripts/`.
 
@@ -377,17 +377,17 @@ Addendum (§9 list), at 78a3bdf:
 
 All items are done; nothing remains.
 
-1. **Done (890d23e).** `run_performance_benchmarking_with_docling_settings.py`
+1. **Done (b3c1dab).** `run_performance_benchmarking_with_docling_settings.py`
    runs on the native `Parser` without docling-core. Its header and help
    text state the engine-default memory release (B57).
-2. **Done (890d23e).** Its G8 test,
+2. **Done (b3c1dab).** Its G8 test,
    `tests/test_unit_performance_report.py::test_replay_config_suppression_preserves_parser_initialization`,
    fakes `dp.Parser`.
-3. **Done (c45d3b0).** The published replay numbers are marked historical,
+3. **Done (e27fc8c).** The published replay numbers are marked historical,
    after checking what `test_unit_performance_docs.py`,
    `update_performance_docs.py` and `run_performance_report.py` generate and
    check (§2).
-4. **Done (78a3bdf).** `run_performance_benchmarking.py`: the page count, the
+4. **Done (473bb35).** `run_performance_benchmarking.py`: the page count, the
    config tables (A-D4), the stage timings (A-D5) and the threaded run (A-D6)
    are on the native API.
 5. **Done.** The before/after run of the G8 files is in §3, batch 4. The

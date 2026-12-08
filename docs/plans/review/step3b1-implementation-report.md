@@ -3,7 +3,7 @@
 - Scope: ledger L52 (overrides the scoping report where they differ; no log callback, it moves to 4a), L51, L6, L7, L9,
   L24, L29, L35, L40, L42; `review/step3b-scoping.md` §1, §2, §4, §5, §6, §7, §8 "3b.1", §9 b1–b15; plan §3 rules 1–5,
   §4, §9.1, §14 "3b" and the migration rule (the pybind11 module is untouched apart from the engine's constructor type).
-- Base: `4e72d4f` on `main`. Commits below, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree;
+- Base: `dbc83d5` on `main`. Commits below, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree;
   `LEDGER.md` and the plan not edited.
 - Verdict: **done.** The C boundary exists and a C99 program uses it. `c_consumer` compiles as C99 with
   `-Wall -Wextra -Wpedantic -Werror` against `include/` only, links `libdocling_pdf`, and passes all 49 rows of
@@ -14,9 +14,9 @@
 
 | Commit | What |
 |---|---|
-| `d5ddd0e` | Engine (§3): `load_document_from_buffer`, the optional constructor log level, the font-table mutex and `is_initialised`, the "startup only" note on `resource_utils::set_resources_dir`. 5 files. |
-| `ec2a02f` | `include/docling_pdf.h`, `src/capi/docling_pdf.cpp` (one TU), `src/capi/docling_pdf.{exp,map}`, the CMake block, `tests/c/c_consumer.c`, `tests/c/check_exports.cmake`, `tests/conformance/` (`slice.pdf`, `not_a_pdf.bin`, `make_fixtures.py`, `slice.tsv`), two `.gitignore` exceptions. |
-| `02750f2` | `docs/api/spec.md` (C column) and the `checks.yml` step. |
+| `7d739f2` | Engine (§3): `load_document_from_buffer`, the optional constructor log level, the font-table mutex and `is_initialised`, the "startup only" note on `resource_utils::set_resources_dir`. 5 files. |
+| `2b2b938` | `include/docling_pdf.h`, `src/capi/docling_pdf.cpp` (one TU), `src/capi/docling_pdf.{exp,map}`, the CMake block, `tests/c/c_consumer.c`, `tests/c/check_exports.cmake`, `tests/conformance/` (`slice.pdf`, `not_a_pdf.bin`, `make_fixtures.py`, `slice.tsv`), two `.gitignore` exceptions. |
+| `95a1aca` | `docs/api/spec.md` (C column) and the `checks.yml` step. |
 | this commit | this report. |
 
 About 1,800 new lines: TU 691, C runner 610, header 197, spec 286, CMake 57, export check 49, engine +55/−8.
@@ -100,7 +100,7 @@ Regenerating the PDF reproduces it byte for byte.
 
 The expected values were taken from the C ABI, then compared once against today's Python path
 (`tests/pdf_builder.py::parse_page` and `parse_results` on the same bytes; the pybind11 `PdfPageDecoder` for
-`intersects_with` and `render_image`), at `ec2a02f`'s engine:
+`intersects_with` and `render_image`), at `2b2b938`'s engine:
 
 | Row group | C ABI (TSV) | Python path | |
 |---|---|---|---|

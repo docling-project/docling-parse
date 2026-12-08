@@ -10,7 +10,7 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   runner bug).
 - The decisions: `docs/plans/LEDGER.md` **L67** (what to fix and how; rejected alternatives), and L42 (port, not bug
   hunt), L63 rule 1 (no new TSV verb unless it checks API behaviour).
-- The fix-up: `git log --oneline f067e5d..b5dca8d`, `git diff f067e5d..b5dca8d -- . ':!docs/plans'`, and its report
+- The fix-up: `git log --oneline 3f0b354..10f34b8`, `git diff 3f0b354..10f34b8 -- . ':!docs/plans'`, and its report
   `docs/plans/review/step4a-fixup-report.md`.
 
 ## Check

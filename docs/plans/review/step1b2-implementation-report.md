@@ -1,7 +1,7 @@
 # Step 1b.2 (delete the non-threaded facade): implementation report
 
 - Scope: ledger L17 (the 1b.2 half of step 1b) and L18 (H1, H2), plan rev 3 §12.2 and §14 "1b", ledger R2 and R5, E B4 and §4.1.
-- Base: `839e015` on `main`. Result: `4f4009f..984569e` (4 commits), then this report as the last commit.
+- Base: `00c662d` on `main`. Result: `ef7027a..a4c815f` (4 commits), then this report as the last commit.
 - Verdict: **done.** The facade is gone: `DoclingPdfParser`, `PdfDocument`, the native `pdf_parser` class with its legacy statics, `src/pybind/docling_parser.h`, and the random-access cache in `pdf_decoder<DOCUMENT>`, including its `do_thread_safe=false` branch and the duplicated `get_meta_xml`/`get_table_of_contents`. Also gone: `visualize.py`, `docs/visualisations/`, their README section and the README's facade examples. Every facade test and arm from the 1b.1 report §7 is deleted (L18 H1), and `test_annotations_match_groundtruth` now skips (L18 H2). The two C++ probes that called the cache now use `make_thread_safe_page_decoder`. Each commit was checked with the full suite and ctest. Every surviving test gives the same result as at the baseline, and the pass count drops by exactly the deleted tests (§3).
 - §12.2 held. No symbol it calls dead still had a live caller. One count is off: only **two** C++ probes called the cache, not three (D1).
 
@@ -18,7 +18,7 @@
 ## 2. Commands
 
 1. **Clean build (baseline):** `rm -rf build externals docling_parse/*.so && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-parse` (5:38 wall). **Incremental rebuild** after the native commit: `BUILD_THREADS=14 uv run --no-sync python local_build.py` (4:57).
-2. **All native targets and ctest**, in `/tmp/step1b2/build-cpp`: `uv run --no-sync cmake -S . -B /tmp/step1b2/build-cpp -DCMAKE_BUILD_TYPE=Release -DDOCLING_PARSE_BUILD_THREADED_TESTS=ON -DDOCLING_PARSE_BUILD_STRUCTURE_TESTS=ON -DDOCLING_PARSE_BUILD_MEMORY_PROBE=ON -DDOCLING_PARSE_BUILD_BLEND2D_TESTS=ON -DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=.venv/bin/python3 -Dpybind11_DIR=$(.venv/bin/python -m pybind11 --cmakedir)`, then `cmake --build /tmp/step1b2/build-cpp --parallel 12` and `ctest --test-dir /tmp/step1b2/build-cpp --no-tests=error --output-on-failure`. The baseline tree was configured and built from `839e015` before any edit. For the native commit, the same tree was rebuilt incrementally: `pdf_parsers`, `run_scaling.exe`, `structure_concurrency`, `test_memory_on_lines`, `threaded_cancellation` and the three stream/clip regressions were all recompiled and relinked.
+2. **All native targets and ctest**, in `/tmp/step1b2/build-cpp`: `uv run --no-sync cmake -S . -B /tmp/step1b2/build-cpp -DCMAKE_BUILD_TYPE=Release -DDOCLING_PARSE_BUILD_THREADED_TESTS=ON -DDOCLING_PARSE_BUILD_STRUCTURE_TESTS=ON -DDOCLING_PARSE_BUILD_MEMORY_PROBE=ON -DDOCLING_PARSE_BUILD_BLEND2D_TESTS=ON -DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=.venv/bin/python3 -Dpybind11_DIR=$(.venv/bin/python -m pybind11 --cmakedir)`, then `cmake --build /tmp/step1b2/build-cpp --parallel 12` and `ctest --test-dir /tmp/step1b2/build-cpp --no-tests=error --output-on-failure`. The baseline tree was configured and built from `00c662d` before any edit. For the native commit, the same tree was rebuilt incrementally: `pdf_parsers`, `run_scaling.exe`, `structure_concurrency`, `test_memory_on_lines`, `threaded_cancellation` and the three stream/clip regressions were all recompiled and relinked.
 3. **Full Python suite:** `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs`. The sorted `SKIPPED`/`FAILED` lines of each run were diffed against the baseline's.
 4. **Test IDs:** `uv run --no-sync pytest tests/ -q --collect-only -p no:cacheprovider | grep :: | sort`, at the baseline and after commit 1, then diffed.
 5. **Dataset hashes:** `cd tests/data && find groundtruth regression -type f -print0 | sort -z | xargs -0 shasum -a 256` (8111 files), at the baseline and at the end.
@@ -29,11 +29,11 @@
 
 ## 3. Results: baseline vs final
 
-| Check | Baseline (`839e015`, clean build) | After |
+| Check | Baseline (`00c662d`, clean build) | After |
 |---|---|---|
 | ctest (9 tests: 3 stream/clip regressions, 5 × `blend2d_*`, `threaded_cancellation`) | 9/9 | 9/9 after each of commits 1-4 (rebuilt for commit 4) |
 | `pytest tests/` collected | 1324 | 1298 (from commit 1 on) |
-| `pytest tests/` | **1308 passed, 2 failed, 14 skipped** (565 s) | commit 1 `4f4009f`: **1281 / 2 / 15** (562 s); commit 2 `348ddbf`: 1281 / 2 / 15 (570 s); commit 3 `7faa050`: 1281 / 2 / 15 (565 s); commit 4 `984569e`, rebuilt: 1281 / 2 / 15 (564 s) |
+| `pytest tests/` | **1308 passed, 2 failed, 14 skipped** (565 s) | commit 1 `ef7027a`: **1281 / 2 / 15** (562 s); commit 2 `c532ff6`: 1281 / 2 / 15 (570 s); commit 3 `2a2edf1`: 1281 / 2 / 15 (565 s); commit 4 `a4c815f`, rebuilt: 1281 / 2 / 15 (564 s) |
 | `SKIPPED`/`FAILED` lines | 16 | the baseline's 16 plus one: the new H2 skip. Identical at commits 1-4 |
 | `structure_concurrency` (8-page tagged PDF) | rc 0, 3 of 3 runs | rc 0, 5 of 5 runs |
 | `test_memory_on_lines measure decode` / `skip-shapes` | rc 0 | rc 0. Shape counts, subpaths, points, segments, dash and clip entries and geometry bytes are equal to the baseline's in both modes. RSS after decode: +0.21 MB / +0.15 MB (D2) |
@@ -72,10 +72,10 @@ Two §7 entries were facade **halves** inside a test that also checks the thread
 
 | Hash | Subject | Files |
 |---|---|---|
-| `4f4009f` | test(1b.2): delete the facade tests and arms; skip the annotations truth check when absent | M `tests/test_regression_parse.py`, `tests/test_regression_threaded_parse.py`, `tests/test_unit_acroform_widgets.py`, `tests/test_unit_damaged_pages.py`, `tests/test_unit_load_failure.py`, `tests/test_unit_load_failure_reason.py`, `tests/test_unit_page_count.py`, `tests/test_unit_structure_classmap.py`, `tests/test_unit_structure_tree.py`, `tests/test_unit_unicode_paths.py` (10 files, +49/−397) |
-| `348ddbf` | refactor(1b.2): delete visualize.py, docs/visualisations and the README facade examples | D `docling_parse/visualize.py`, D `docs/visualisations/*` (30 PNGs), M `README.md` (32 files, +4/−395) |
-| `7faa050` | refactor(1b.2): delete DoclingPdfParser and PdfDocument | M `docling_parse/pdf_parser.py` (−457) |
-| `984569e` | refactor(1b.2): delete the native pdf_parser binding, docling_parser.h and the decoder cache; port the probes | M `app/pybind_parse.cpp`, M `src/parse/pdf_decoders/document.h`, D `src/pybind/docling_parser.h`, M `src/pybind/docling_editor.h` (comment), M `tests/cpp/test_memory_on_lines.cpp`, M `tests/cpp/test_structure_concurrency.cpp`, M `tests/cpp/run_memory_on_lines.py` (7 files, +16/−1107) |
+| `ef7027a` | test(1b.2): delete the facade tests and arms; skip the annotations truth check when absent | M `tests/test_regression_parse.py`, `tests/test_regression_threaded_parse.py`, `tests/test_unit_acroform_widgets.py`, `tests/test_unit_damaged_pages.py`, `tests/test_unit_load_failure.py`, `tests/test_unit_load_failure_reason.py`, `tests/test_unit_page_count.py`, `tests/test_unit_structure_classmap.py`, `tests/test_unit_structure_tree.py`, `tests/test_unit_unicode_paths.py` (10 files, +49/−397) |
+| `c532ff6` | refactor(1b.2): delete visualize.py, docs/visualisations and the README facade examples | D `docling_parse/visualize.py`, D `docs/visualisations/*` (30 PNGs), M `README.md` (32 files, +4/−395) |
+| `2a2edf1` | refactor(1b.2): delete DoclingPdfParser and PdfDocument | M `docling_parse/pdf_parser.py` (−457) |
+| `a4c815f` | refactor(1b.2): delete the native pdf_parser binding, docling_parser.h and the decoder cache; port the probes | M `app/pybind_parse.cpp`, M `src/parse/pdf_decoders/document.h`, D `src/pybind/docling_parser.h`, M `src/pybind/docling_editor.h` (comment), M `tests/cpp/test_memory_on_lines.cpp`, M `tests/cpp/test_structure_concurrency.cpp`, M `tests/cpp/run_memory_on_lines.py` (7 files, +16/−1107) |
 
 Order: callers before deletion, so every commit is a working tree.
 1. Tests.

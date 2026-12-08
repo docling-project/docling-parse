@@ -1,14 +1,14 @@
 # Step 4d external review: validation
 
 Review: `review/step4d-external-review-codex.md` (Codex, REQUEST CHANGES, one P1 finding and one verification remark)
-of `a5dca75..968b5f1` (4d.1–4d.4, without the structure tree, L96). Validated at `6d5ebe8` against the code, not the
+of `7750a71..8316f10` (4d.1–4d.4, without the structure tree, L96). Validated at `b6d832e` against the code, not the
 reports. Probes ran from `/tmp/step4d-val/` (`scripts/make.py`, `repro.py`, `enc.py`, `corpus.py`; crafted PDFs in
 `pdfs/`) against the installed package in `docling_pdf/` (built 2026-12-01 17:59, 4d.4). Nothing in the repo was
 changed except this file.
 
 | # | Finding | Classification | Origin | L42 | Action |
 |---|---|---|---|---|---|
-| 1 | a failing section gives a successful, incomplete snapshot | **LEGITIMATE** (reproduced; worse than reported: an encrypted file reads as not encrypted) | **4d.1** (`a7cab30`: `read_section`, spec §5.1); widened by **4d.2** (`9bad2d7`: the editor sections) | (a) introduced | **fix now**; the failure semantics are a **user decision (proposed Q21)** |
+| 1 | a failing section gives a successful, incomplete snapshot | **LEGITIMATE** (reproduced; worse than reported: an encrypted file reads as not encrypted) | **4d.1** (`52d0554`: `read_section`, spec §5.1); widened by **4d.2** (`7fc98b5`: the editor sections) | (a) introduced | **fix now**; the failure semantics are a **user decision (proposed Q21)** |
 | 1a | sub-claim: allocation failures are swallowed too | **LEGITIMATE-MINOR** | 4d.1 | (a) | part of any fix (rethrow `std::bad_alloc`) |
 | 1b | sub-claim: rows appended before an exception are kept | **OVER-CAUTIOUS** | — | — | none: only reachable through 1a |
 | R | three cross-owner rows only check their status in the typed wrappers | **NOISE** (by design, documented) | 4d.1 / 4d.3 / 4d.4 | — | none |

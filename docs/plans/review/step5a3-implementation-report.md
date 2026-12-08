@@ -17,16 +17,16 @@ count and modification time, §4). The full suite and pre-commit ran once (§6, 
 What remains is publication: the user publishes the dataset, then the host moves the pin (§10). Until then CI
 cannot run the reference tests (U1).
 
-## 2. Commits (`6e4a72e..` this report; all as the configured user, with sign-off)
+## 2. Commits (`3ee186c..` this report; all as the configured user, with sign-off)
 
 | Commit | What | Run before commit |
 |---|---|---|
-| `6e4a72e` | `groundtruth_io.must_write_reference` (the rule) and `tests/test_unit_missing_reference.py` | the new test: 1 passed; bite (§3.3): fails; pre-commit on the files |
-| `a253e04` | the switch: data root, writer test on the public `Parser`, the two legacy tests through the adapter, the rule at both writers, the deletions (§5) | the four reference tests: 4 passed, 567 s, peak 11.6 GB; `test_unit_groundtruth_page.py` + the rule test: 89 passed; `--collect-only tests`: 2487 collected; bite (§3.2): fails; pre-commit on the files |
-| `9439e90` | `tests/README.md` | pre-commit on the file |
+| `3ee186c` | `groundtruth_io.must_write_reference` (the rule) and `tests/test_unit_missing_reference.py` | the new test: 1 passed; bite (§3.3): fails; pre-commit on the files |
+| `f746e56` | the switch: data root, writer test on the public `Parser`, the two legacy tests through the adapter, the rule at both writers, the deletions (§5) | the four reference tests: 4 passed, 567 s, peak 11.6 GB; `test_unit_groundtruth_page.py` + the rule test: 89 passed; `--collect-only tests`: 2487 collected; bite (§3.2): fails; pre-commit on the files |
+| `ddfefa3` | `tests/README.md` | pre-commit on the file |
 | this report | `docs/plans/review/step5a3-implementation-report.md` | — |
 
-Diff `d50344c..9439e90`: 11 files, +263/−1433. Every hook passed before each commit.
+Diff `107cf91..ddfefa3`: 11 files, +263/−1433. Every hook passed before each commit.
 
 Files: `tests/conftest.py`, `tests/data_utils.py`, `tests/groundtruth_io.py`, `tests/groundtruth_page.py`
 (two stale comments only), `tests/rendering_regression.py` (one docstring line only),
@@ -195,7 +195,7 @@ Each was checked for other callers with `git grep` over the repository (excludin
 | `render_page_smoke`, `_rounds_to_zero_pixels` | same | the writer test | **L139/Q38**: the docling-core page drawing check |
 | the docling-core outline and XMP read (`get_annotations`, `PdfMetaData(xml=…).initialise()`) | same | the writer test | **L139/Q38**: replaced by one `Parser.document_info(doc)` smoke per document (`outline()`, `info()`, `xmp_text`), as scoping §2.3 says |
 | `load_segmented_page` and its lazy `docling_core` import | `groundtruth_io.py` | the three reference tests, the harness, `tests/README.md` | replaced by `groundtruth_page.load_page_record` |
-| `tests/test_regression_groundtruth_equivalence.py` (655 lines) | — | none (opt-in harness) | imports docling-core and the deleted comparator; deleted in the switch commit as planned (scoping b6); its evidence stays in the 5a.2 report and in history (`d8cc702`..`a6bbf05`) |
+| `tests/test_regression_groundtruth_equivalence.py` (655 lines) | — | none (opt-in harness) | imports docling-core and the deleted comparator; deleted in the switch commit as planned (scoping b6); its evidence stays in the 5a.2 report and in history (`0b45f77`..`f869b99`) |
 | the imports only those used (`copy`, `json`, `re`, `Counter`, `BitmapResource`, `PdfHyperlink`, `PdfMetaData`, `PdfShape`, `PdfTextCell`, `PdfWidget`, `TextCell`, `TextCellUnit`, `get_number_of_pages`, four `groundtruth_io` helpers; `SegmentedPdfPage` in `test_regression_threaded_render.py`) | the three files | — | unused after the above |
 
 Not deleted: `_round_floats` (used by `groundtruth_page.py` and `rendering_regression.py`), the old `.py.json.gz`
@@ -205,7 +205,7 @@ files and the old pin (§3.4), `region_image()`'s lazy import (§3.1), every leg
 ## 6. Full suite (once, L40)
 
 `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources /usr/bin/time -l uv run --no-sync pytest tests -q -rfEs`, in
-the background, alone on the machine, after `9439e90`:
+the background, alone on the machine, after `ddfefa3`:
 
 **2,467 passed, 2 failed, 18 skipped of 2,487 collected**, 2,296 s (38 min), peak resident 9.6 GB.
 
@@ -225,8 +225,8 @@ run.
 ## 7. Pre-commit
 
 `uv run --no-sync pre-commit run --all-files` after the last code commit: Ruff formatter, Ruff linter, MyPy, uv-lock
-and the locale check all passed (exit 0). Every commit passed its hooks before it was made (in `6e4a72e` and
-`a253e04` the formatter first rewrapped lines, and the files were re-checked before committing).
+and the locale check all passed (exit 0). Every commit passed its hooks before it was made (in `3ee186c` and
+`f746e56` the formatter first rewrapped lines, and the files were re-checked before committing).
 
 ## 8. Host decisions (the user may override)
 

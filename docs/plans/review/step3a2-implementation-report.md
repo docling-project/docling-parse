@@ -1,14 +1,14 @@
 # Step 3a.2 (page finalization on the parser path): implementation report
 
 - Scope: ledger L44 (B1, B5, B8), L45 (retained memory reported only), L40, L42; scoping report §1.1–§1.3, §4, §5.2 (option (a)), §6 "3a.2"; plan §8, §14 "3a" and the migration rule (the pybind11 `PageParseResult` contract stays until 5b).
-- Base: `8dee548` on `main`. Commits `f9b0a9e` (code) plus this report, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree; `LEDGER.md` and the plan not edited.
+- Base: `4e40bf4` on `main`. Commits `b252cb4` (code) plus this report, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree; `LEDGER.md` and the plan not edited.
 - Verdict: **done.** Both engine workers move each decoded page into a new internal `pdflib::page_storage` and destroy the decoder (resources, QPDF handles, the one-page QPDF and its buffer) before publishing. `run_scaling` follows automatically: it drives the same engines (3a.1). The Python API is unchanged; Docling's `_require_page_decoder().get_page_shapes()` works. The regression suites pass. Retained memory per page drops **from 9.47 MB to 7.09 MB (−25 %)**. The drop is not larger because what remains is page content the finished page needs, mostly decoded bitmap samples kept for re-rendering (§7).
 
 ## 1. Commits
 
 | Commit | What |
 |---|---|
-| `f9b0a9e` | `page_storage` type, `pdf_decoder<PAGE>::finalize()`, finalization in both workers, the duplicate copies dropped, the pybind11 rebinding, `run_scaling`, the probe and the C++ tests switched to `page_task_result::page`. 18 files, +726/−706 (most of it the query code moving from `page.h` to `page_storage.h`). |
+| `b252cb4` | `page_storage` type, `pdf_decoder<PAGE>::finalize()`, finalization in both workers, the duplicate copies dropped, the pybind11 rebinding, `run_scaling`, the probe and the C++ tests switched to `page_task_result::page`. 18 files, +726/−706 (most of it the query code moving from `page.h` to `page_storage.h`). |
 | this report | `docs/plans/review/step3a2-implementation-report.md` |
 
 One code commit instead of several checkpoints: the type, its producer, its two consumers (workers, binding) and the result field change together, and no intermediate state builds both the Python module and the tests.
@@ -78,7 +78,7 @@ Dropped bindings: `create_word_cells` and `create_line_cells` (no caller in `doc
 | `uv run pre-commit run --all-files` | **green** | green |
 | Python check | `PdfPageDecoder` has `get_page_shapes`, no `create_word_cells` | |
 
-**The full unit suite against the baseline.** All 8 failures are in `tests/test_unit_performance_report.py`, which runs only the benchmark shell tooling and does not touch the extension: the 2 known environment failures (`test_incremental_launcher_checks_cache_before_building[…]`), plus 6 `test_launcher_downloads_selected_repository_and_checks_snapshot_counts[…]` cases that fail with `FileNotFoundError: 'uv.lock'`. Those 6 come from 3a.1: `9cb5cf4` made the launcher hash `uv.lock` (`refresh_performance_benchmarks.sh:392`), and the test's fake repository has no `uv.lock`. Neither file changed here. The collected count (1186, against 1309 in the 2e baseline) does not depend on this change: no test file changed since 2e, and collection does not use the two removed bindings. So it is environment drift since 2e, most likely the switch of `.venv` to CPython 3.15 that 3a.1 recorded. Every test that exercises the extension passes.
+**The full unit suite against the baseline.** All 8 failures are in `tests/test_unit_performance_report.py`, which runs only the benchmark shell tooling and does not touch the extension: the 2 known environment failures (`test_incremental_launcher_checks_cache_before_building[…]`), plus 6 `test_launcher_downloads_selected_repository_and_checks_snapshot_counts[…]` cases that fail with `FileNotFoundError: 'uv.lock'`. Those 6 come from 3a.1: `7835189` made the launcher hash `uv.lock` (`refresh_performance_benchmarks.sh:392`), and the test's fake repository has no `uv.lock`. Neither file changed here. The collected count (1186, against 1309 in the 2e baseline) does not depend on this change: no test file changed since 2e, and collection does not use the two removed bindings. So it is environment drift since 2e, most likely the switch of `.venv` to CPython 3.15 that 3a.1 recorded. Every test that exercises the extension passes.
 
 Results equal by construction as well: no decode or query algorithm changed. Members move instead of being copied, the dropped copies had no reader, and `get_marked_content` walks the same cells.
 
@@ -86,7 +86,7 @@ Results equal by construction as well: no decode or query algorithm changed. Mem
 
 `probe_retained_memory <bo767> 25 12` (2,190 pages, every 25th page of bo767 at `221c19e7…`, 12 threads, render-with-text, gate configuration), Python-off Release build in `/tmp/step3a1/build-native`, same sample and binary build options both times.
 
-| | Before (HEAD `8dee548`) | After (`f9b0a9e`) |
+| | Before (HEAD `4e40bf4`) | After (`b252cb4`) |
 |---|---|---|
 | pages / errors | 2,190 / 0 | 2,190 / 0 |
 | heap in use, all results held | 20,745,174,880 B | 15,536,526,112 B |
@@ -147,4 +147,4 @@ So 68 % of what a page retains is render input (decoded samples plus stream byte
 | `sanitise_contents` still computes line cells when `create_line_cells` is off and nothing reads them. | pre-existing |
 | `populate_json_objects` fills `json_page`/`json_annots`, which nothing reads any more (the debug `get()` that printed `json_annots` moved to storage without it); the option is now a no-op apart from its timings. | pre-existing (no caller ever read it with the option set; now it has no reader at all) |
 | `page_item_sanitator<PAGE_DIMENSION>::sanitize(PAGE_SHAPES)` never filters (scoping §7). | pre-existing, upstream |
-| `test_launcher_downloads_selected_repository_and_checks_snapshot_counts` (6 cases) fails since `9cb5cf4`: the launcher now hashes `uv.lock`, the test's fake repository lacks one. One-line fixture fix; 3a is reviewed together, so the host may prefer fixing it in 3a.3. | pre-existing (introduced by 3a.1) |
+| `test_launcher_downloads_selected_repository_and_checks_snapshot_counts` (6 cases) fails since `7835189`: the launcher now hashes `uv.lock`, the test's fake repository lacks one. One-line fixture fix; 3a is reviewed together, so the host may prefer fixing it in 3a.3. | pre-existing (introduced by 3a.1) |

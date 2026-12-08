@@ -8,7 +8,7 @@ builds in the tree; no commits. Print your review to stdout only.
 - `docs/plans/LEDGER.md`: **L33** (this step's scope), L23–L32, the step log row "2d — locale".
 - `docs/plans/standalone-multilanguage-bindings.md` §13.3 and §14 "2d"; rev 2
   `docs/plans/standalone-multilanguage-bindings.rev2-2026-11-20.md` D-K9, D-N11.
-- Commit range `629e58f..8535cd3` (`git diff 629e58f..8535cd3`); report
+- Commit range `7f2e072..386a707` (`git diff 7f2e072..386a707`); report
   `docs/plans/review/step2d-implementation-report.md`.
 
 ## Check

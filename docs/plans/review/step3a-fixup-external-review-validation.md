@@ -1,7 +1,7 @@
 # Step 3a fix-up: validation of the Codex check
 
 Validates `step3a-fixup-external-review-codex.md` (APPROVE WITH CHANGES, two P2 findings) against `main` at
-`663abb7`. The test under review is `tests/cpp/test_page_finalization.cpp` after `11357fa` (L49). Its purpose is
+`16cda6a`. The test under review is `tests/cpp/test_page_finalization.cpp` after `705d719` (L49). Its purpose is
 plan §8 item 5 on the native build: `finalize()` transfers every table and field a finished page exposes, and
 nothing reads destroyed state afterwards. Values themselves are compared against the groundtruth by the Python
 regression suites. Classification follows L42 (introduced / pre-existing / upstream).
@@ -36,7 +36,7 @@ come from moving a container whose elements are never touched.
   `qpdf --json=2`, inherited keys followed), so their frame is the identity. No oracle on these pages can see a
   dropped frame.
 - Reproduced: a scratch copy of `src/` with the three `page_frame_*` lines removed from `finalize()`, the test as of
-  `663abb7` compiled against it: **all four pages pass, rc=0**.
+  `16cda6a` compiled against it: **all four pages pass, rc=0**.
 
 **Fix (test only).** `check_page_frame()` decodes two extra corpus pages, finalizes, and maps the crop box as the
 file holds it (hard-coded from `qpdf`) through `to_page_frame_point`. The result must be `[0, 0, width, height]` of

@@ -1,6 +1,6 @@
 # Step 4b.3 implementation report: the Python surface of 4b, and the corpus parity run
 
-Base `57320cb` (tree clean). Inputs: L68–L74 (they override the scoping report where they differ), L60, L62, L63,
+Base `71ec96f` (tree clean). Inputs: L68–L74 (they override the scoping report where they differ), L60, L62, L63,
 L65, L67, L56/L57, L42, L40; `review/step4b-scoping.md` §3, §5 (4b.3 row, "The corpus, once, through the common
 engine"), §6 (4b.3 row); `review/step4b1-implementation-report.md`, `review/step4b2-implementation-report.md`,
 `review/step4a3-implementation-report.md`; `docs/api/spec.md`. Route: macOS arm64, Apple clang, CPython 3.15
@@ -12,18 +12,18 @@ TSV rows run in Python, with none skipped. The new views keep their page alive. 
 drift. The corpus parity run compared **99,718,260 values on 1,021 pages of 466 documents with 0 mismatches** (83 s).
 No C, C++ SDK, engine, legacy-path or Rust change.
 
-## 1. Commits (`57320cb..`, this report last)
+## 1. Commits (`71ec96f..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `b5b3369` | feat(4b.3): _native binds the 4b content tables, geometry, text, shape queries and decode options |
-| `b68de23` | docs(4b.3): spec Python column for the content tables, geometry, text, queries and decode options |
-| `85f83c4` | test(4b.3): corpus parity of _native against the legacy decoder (opt-in) |
-| `06cc981` | test(4b.3): Page.text releases the GIL (a heartbeat runs during ten layout reads) |
+| `d8628e7` | feat(4b.3): _native binds the 4b content tables, geometry, text, shape queries and decode options |
+| `f6b4637` | docs(4b.3): spec Python column for the content tables, geometry, text, queries and decode options |
+| `0a5719b` | test(4b.3): corpus parity of _native against the legacy decoder (opt-in) |
+| `153e10e` | test(4b.3): Page.text releases the GIL (a heartbeat runs during ten layout reads) |
 | (this report) | docs(4b.3): implementation report |
 
 All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. Each was checked at its own
-commit: the build, then `tests/test_unit_native_conformance.py`. `git diff --numstat 57320cb..06cc981` touches 6
+commit: the build, then `tests/test_unit_native_conformance.py`. `git diff --numstat 71ec96f..153e10e` touches 6
 files, +1,572/−226:
 
 - `src/python/native.cpp` +297/−88;
@@ -202,7 +202,7 @@ replaces.
 
 | Check | Result | Baseline (4b.2) |
 |---|---|---|
-| `uv sync --reinstall-package docling-pdf` (5.5 min), freshness (B29) | exit 0; `_native` 22:54:25, newer than `native.cpp` 22:47:45 (the content of `b5b3369`) | — |
+| `uv sync --reinstall-package docling-pdf` (5.5 min), freshness (B29) | exit 0; `_native` 22:54:25, newer than `native.cpp` 22:47:45 (the content of `d8628e7`) | — |
 | `pytest tests/test_unit_native_conformance.py` | **234 passed, 0 skipped**: 214 rows and 20 tests | 98 passed, 134 skipped |
 | Stub: `python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi; git diff --exit-code` | **no drift** | no drift |
 | `test_native_work_releases_the_gil[text]`, 5 runs | 5/5 pass, 2.3 s each | — |
@@ -222,7 +222,7 @@ The conformance file and the stub check were rerun after it (§4.1).
 
 The final `uv sync --reinstall-package docling-pdf` exited 0. The installed module is fresh (B29): `_native` 23:17:20
 and the bundled `libdocling_pdf.dylib` 23:17:03 are both newer than `native.cpp` 23:11:10, whose mtime is that of the
-restoring `git checkout`; its content is unchanged since `b5b3369`. On that module:
+restoring `git checkout`; its content is unchanged since `d8628e7`. On that module:
 
 - `test_unit_native_conformance.py`: **234 passed**;
 - the stub, regenerated: **no drift**.

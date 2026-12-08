@@ -7,7 +7,7 @@
 > - R6 and F10 ("add the option only if RSS grows, else delete the field"): overruled. The option stays public (L184 (3)); the measurement sets its default ([6a §5](audit-6a-render-geometry-options.md#5-release_native_memory_every_n_pages)).
 > - R1 and R8: settled by L184 (2) and (1).
 
-Status: DONE (the leak bisection in §3.4.1 was added after the hand-back). Auditor: independent read-only sub-agent, 2026-12-08, HEAD `f8ff92f`.
+Status: DONE (the leak bisection in §3.4.1 was added after the hand-back). Auditor: independent read-only sub-agent, 2026-12-08, HEAD `80969cf`.
 Inputs: audits 1–4 in this folder (audit 1 still in progress), `docs/plans/LEDGER.md` (decisions L1–L183,
 backlog B1–B59, open questions), the plan, the code, `docling_release/AGENTS.md`. Probes in `/tmp/audit-final/`
 (scripts `mkpdf.py`, `guard.py`, `probe.py`), run against the in-tree module. No build, no test suite.

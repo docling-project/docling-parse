@@ -16,16 +16,16 @@ Python. It is the precondition for the C ABI (step 3b) and for Rust and other bi
 module keeps working on top of the core.
 
 2b ran as two serial sub-steps, reviewed together (ledger L23):
-- **2b.1** `c4169e4..6171301`: the native engine headers move from `src/pybind/` to `src/engine/`. Byte input
+- **2b.1** `29cc304..aadd794`: the native engine headers move from `src/pybind/` to `src/engine/`. Byte input
   becomes a span with exactly one copy instead of `pybind11::object`. The GIL release around worker joins moves
   from the core to the binding.
-- **2b.2** `43df196..4acf1a2`, report `1b5da85`: native asset lookup. The order is a C++ setter, then the
+- **2b.2** `0c6d11c..193ee6d`, report `1477a75`: native asset lookup. The order is a C++ setter, then the
   `DOCLING_PDF_RESOURCES` environment variable, then the folder beside the loaded native library (`dladdr` /
   `GetModuleHandleExW`), once per process. The compile-time `ROOT_PATH` source-tree fallback is deleted (L24).
   pybind11 and Python sit behind `DOCLING_PDF_BUILD_PYTHON` (default ON). `threaded_cancellation` no longer links
   `pybind11::embed`.
 
-Between those commits the host made docs-only commits: `a394594`, `08af5c3`, `9f85e3d`, `3966b5f`, `defafbd`.
+Between those commits the host made docs-only commits: `c836fbc`, `a94b394`, `238e4c0`, `31a151c`, `6769962`.
 They add plan §13.5, ledger L26/L27 and HOST-PROMPT notes. Review them only as described under "Also check".
 
 ## Resources
@@ -36,8 +36,8 @@ They add plan §13.5, ledger L26/L27 and HOST-PROMPT notes. Review them only as 
 - `docs/plans/standalone-multilanguage-bindings.rev2-2026-11-20.md` D-N10 (line ~77) and D-N14 (line ~81, ~520).
 - `docs/plans/review/step2b1-implementation-report.md` and `docs/plans/review/step2b2-implementation-report.md`
   (the baselines, the commands, the no-Python proof method and its output, the clean-venv wheel check).
-- Full code diff: `git diff 19d68d9 1b5da85 -- . ':!docs/plans'` (`19d68d9` is 2b.1's parent); the series:
-  `git log --oneline 19d68d9..1b5da85`.
+- Full code diff: `git diff a3fb8c4 1477a75 -- . ':!docs/plans'` (`a3fb8c4` is 2b.1's parent); the series:
+  `git log --oneline a3fb8c4..1477a75`.
 
 ## What to check
 

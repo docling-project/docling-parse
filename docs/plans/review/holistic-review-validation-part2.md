@@ -1,6 +1,6 @@
 # Holistic review validation, part 2 (sections 5–8, 9.1, priorities 3–5)
 
-_Validator: a subagent, read-only. Commit `4d6dd09` (tree clean except the untracked review file). Validates
+_Validator: a subagent, read-only. Commit `52740e1` (tree clean except the untracked review file). Validates
 `review/holistic-review-codex.md` §5, §6, §7, §8, §9 bullet 1 and priorities 3–5. Part 1 (another agent) covers
 §1–§4, §9 bullets 2–4 and §10._
 

@@ -1,6 +1,6 @@
 # Step 4c.2 implementation report: encoded images in the C ABI and the C++ SDK
 
-Base `7e03ee7` (tree clean). Inputs: L79 A2, L80 (b12, b13, the plan text notes), L81, L62 (3)/(4), L70, L60, L63,
+Base `f6b8c63` (tree clean). Inputs: L79 A2, L80 (b12, b13, the plan text notes), L81, L62 (3)/(4), L70, L60, L63,
 L54, L42, L40, L74 (b8), B34, B35; `review/step4c-scoping.md` §3.6–§3.8, §5 and §6 (4c.2 rows), §7 (b) b12/b13, §8;
 `review/step4c1-implementation-report.md` (§6's certification reasons); `review/step4b2-implementation-report.md`
 (the sanitizer route); plan §4, §5, §8, §9; the spec. Route: macOS arm64, Apple clang, CMake, CPython 3.15
@@ -18,18 +18,18 @@ decision.
 
 | Commit | Subject |
 |---|---|
-| `3a282bd` | feat(4c.2): keep_image_bytes and the encoded image handle in the C ABI |
-| `cbc17e7` | feat(4c.2): C++ EncodedImage and the encoded image rows in C and C++ |
-| `333b380` | docs(4c.2): spec for the encoded images; closure-audit item 2 and the L80 plan notes |
-| `3509adc` | test(4c.2): view_after_release reads the images after the table and columns are gone too |
-| `aa26378` | chore(4c.2): ruff format of the fixture writer; the RAW shortcut comment names its limit |
+| `0cad3a3` | feat(4c.2): keep_image_bytes and the encoded image handle in the C ABI |
+| `32ef276` | feat(4c.2): C++ EncodedImage and the encoded image rows in C and C++ |
+| `041c093` | docs(4c.2): spec for the encoded images; closure-audit item 2 and the L80 plan notes |
+| `ceef3aa` | test(4c.2): view_after_release reads the images after the table and columns are gone too |
+| `b0b4e98` | chore(4c.2): ruff format of the fixture writer; the RAW shortcut comment names its limit |
 | (this report) | docs(4c.2): implementation report |
 
-All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `3a282bd` was checked on its
-own (build, `c_consumer` and `sdk_conformance` on the old 265 rows, 0 failures); `cbc17e7` with both runners on
+All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `0cad3a3` was checked on its
+own (build, `c_consumer` and `sdk_conformance` on the old 265 rows, 0 failures); `32ef276` with both runners on
 280 rows, the Python conformance file and `cargo test`.
 
-`git diff --numstat 7e03ee7 3509adc`: 12 files, +589/−35 (`src/capi/docling_pdf.cpp` +145/−1,
+`git diff --numstat f6b8c63 ceef3aa`: 12 files, +589/−35 (`src/capi/docling_pdf.cpp` +145/−1,
 `include/docling_pdf.h` +37, `include/docling_pdf.hpp` +81, the C and C++ runners +190/−9, `slice.tsv` +22,
 fixture writer +36/−3, the Python and Rust skips +7/−2, `spec.md` +51/−12, the plan +20/−8, `images.pdf`
 37 → 39 kB).
@@ -114,7 +114,7 @@ with `format()`, `color_model()`, `width()`, `height()`, `bits_per_component()`,
 |---|---|---|---|
 | D1 | scoping §3.6: the count is the `IMAGES` table's `row_count` | an extra `dpdf_page_encoded_image_count` (it is that row count) | without it, a page with no placements decoded without `keep_image_bytes` would give an empty list instead of `MISSING_CONTENT` in C++, Python and Rust (b12: "else `MISSING_CONTENT`"), and every binding would open a table to count. One C function |
 | D2 | brief's field list (format, colour model, size, box, bytes) | also `bits_per_component` | scoping §1.2, §3.6 and §5's `encoded` verb list it; `RAW` bytes cannot be read without it (1-bit gray and 8-bit gray share `GRAY`) |
-| D3 | — | `view_after_release` reads the images after the table and its columns are released too | the table co-owns the page storage, so an encoded image that borrowed from the stored stream would read valid memory while it lives: the sanitizer bite (§4.3) passed undetected until this order was added (`3509adc`) |
+| D3 | — | `view_after_release` reads the images after the table and its columns are released too | the table co-owns the page storage, so an encoded image that borrowed from the stored stream would read valid memory while it lives: the sanitizer bite (§4.3) passed undetected until this order was added (`ceef3aa`) |
 | D4 | — | the format follows `get_image_as_bytes()`'s branch, not only the filter list | the two agree on every ordinary image; they differ where the bytes are not what the filter says (a Flate + CCITT chain, which legacy calls `jpeg` and hands on as CCITT codec bytes, is `CCITT`; a JBIG2 image QPDF did defilter would be `RAW`). One case has no honest enum: the stored stream of an image QPDF failed to defilter and that has no codec filter is labelled `RAW` (a `shortcut:` comment marks it; legacy calls it `jpeg` or `raw`) |
 | D5 | scoping §5: a small Flate image and a RunLength image | also a CCITT image mask and an `/Indexed` image | the honest enums are the one change against legacy: CCITT (legacy `raw`) and `OTHER` (legacy `RGB`) each need a row; both are 4-byte streams; the G4 one is valid |
 | D6 | — | the colour model of a `JPEG` is the PDF colour space, not the JPEG's components | the bytes are legacy's; a corrected JPEG may change its own components (said in spec §9) |
@@ -136,7 +136,7 @@ Deleted: nothing. No deletion proposals.
 | `cargo +1.100.1 test --locked` in `rust/` (`DOCLING_PDF_LIB_DIR=/tmp/step3b1/build-native`) | **18 passed, 0 failed**; conformance "280 rows, 65 skipped, 0 failures" | 18 passed; 265 rows, 50 skipped |
 | `cargo +1.75.0 test --locked` (MSRV) | **18 passed, 0 failed**; 280 rows, 65 skipped | — |
 | `cargo fmt --check`, `cargo clippy --locked --all-targets` (1.100.1) | clean | clean |
-| `uv run --no-sync pre-commit run --all-files` | **all passed** (ruff format, ruff lint, mypy, uv-lock, locale-safe numbers) after one ruff-format fix (a blank line in `make_fixtures.py`, `aa26378`; `images_pdf()` still writes the committed file byte for byte) | green |
+| `uv run --no-sync pre-commit run --all-files` | **all passed** (ruff format, ruff lint, mypy, uv-lock, locale-safe numbers) after one ruff-format fix (a blank line in `make_fixtures.py`, `b0b4e98`; `images_pdf()` still writes the committed file byte for byte) | green |
 
 ### 4.2 The bytes against the legacy path (once, not committed)
 
@@ -159,7 +159,7 @@ compiled into an instrumented `libdocling_pdf.dylib`, the runners linked against
 | `sdk_conformance` (the same through `EncodedImage::bytes()`, its `as_span()` read after release) | **280 rows + closed, 0 failures, no report** |
 | **bite (borrow)**: the handle returns a pointer into the page's stored samples (`decoded_stream_data`) instead of its own copy, for `RAW` images | **caught in both**: rc 134, `heap-use-after-free`, read in the bytes checksum (`c_consumer.c:997`; `test_sdk_conformance.cpp:966`), freed by the last `dpdf_table_release` (`~dpdf_table`, the storage's last owner) |
 
-Before `3509adc` the same bite passed: the retained table kept the storage alive (D3). The bite tree and its build
+Before `ceef3aa` the same bite passed: the retained table kept the storage alive (D3). The bite tree and its build
 are in `/tmp/step4c2/san/bite-borrow*` with the logs.
 
 ## 5. Not verified

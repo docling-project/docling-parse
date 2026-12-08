@@ -17,11 +17,11 @@ builds in the tree; no commits; no network actions beyond reading documentation.
 - `docs/plans/standalone-multilanguage-bindings.md` §7.1, §7.2, §8 (closure audit, editor-path items), §9,
   **§14 "4e"** (read with L99's amendments: the partial legacy rebase and its exit fall away).
 - `docs/plans/review/step4e-scoping.md` (where it differs from L99–L106, the ledger wins).
-- The implementation: `git log --oneline e2a6a28..6d7d420`, `git diff e2a6a28..6d7d420 -- . ':!docs/plans'`
-  (4e.1 `316492e..73796dc` editor core in C/C++; 4e.2a `77530b2..575957d` page edits, append, overlay; 4e.2b
-  `b2f273a..fc9d44f` document/form/annotation/attachment/script edits, editor reads, page views; 4e.2c
-  `0134fea..320c47a` views as arguments and results; 4e.3 `6df73d7..d8ebcf9` Python and the corpus parity run; 4e.4
-  `7f79bb9..6d7d420` Rust and final checks). Host ledger commits are interleaved and are not part of the
+- The implementation: `git log --oneline dc5290a..aeb83ee`, `git diff dc5290a..aeb83ee -- . ':!docs/plans'`
+  (4e.1 `e1363f3..457b7f0` editor core in C/C++; 4e.2a `46a0b78..6001b7f` page edits, append, overlay; 4e.2b
+  `b998924..2899aed` document/form/annotation/attachment/script edits, editor reads, page views; 4e.2c
+  `6644a3d..a78fc57` views as arguments and results; 4e.3 `d93e7c3..d927306` Python and the corpus parity run; 4e.4
+  `6fbc364..aeb83ee` Rust and final checks). Host ledger commits are interleaved and are not part of the
   implementation.
 - Reports: `docs/plans/review/step4e1-implementation-report.md`, `step4e2a-…`, `step4e2b-…`, `step4e2c-…`,
   `step4e3-…`, `step4e4-implementation-report.md`.

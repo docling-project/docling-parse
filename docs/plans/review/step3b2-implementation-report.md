@@ -3,7 +3,7 @@
 - Scope: ledger L52 and L53 (they override the scoping report), L51, L29, L40, L42, L48; `review/step3b-scoping.md`
   §1, §2, §3, §4.2, §5.1, §6, §8 "3b.2"; `review/step3b1-implementation-report.md` §8; plan §3 rules 1–5, §4, §9.2,
   §14 "3b", §15.1.
-- Base: `5dbf97a` on `main`. Commits below, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree;
+- Base: `ae2df0d` on `main`. Commits below, as Christoph Auer with sign-off. Nothing pushed; no branch or worktree;
   `LEDGER.md`, the plan, `src/`, the Python package and the pybind11 module not touched.
 - Verdict: **done; the 3b exit is met.** The C test compiles as C and passes (3b.1). Conformance passes through C
   and C++ on macOS and on Linux (arm64 container). Explicit release followed by view use passes under ASan/UBSan
@@ -16,8 +16,8 @@
 
 | Commit | What |
 |---|---|
-| `70269c2` | `include/docling_pdf.hpp`; `tests/cpp/test_sdk_conformance.cpp`; `tests/cpp/test_font_init_concurrency.cpp`; CMake: the `.hpp` install line, the `docling_pdf_sdk` INTERFACE target, the ctest cases `sdk_conformance` and `font_init_concurrency`; `checks.yml`: both targets in the no-Python step's `--target` list. |
-| `17279aa` | `docs/api/spec.md`: the C++ column (every entry of §2–§9), §1.8 "C++ SDK", the C++ error mapping in §1.3, the C++ `view_after_release` and `closed` in §10. |
+| `50cd468` | `include/docling_pdf.hpp`; `tests/cpp/test_sdk_conformance.cpp`; `tests/cpp/test_font_init_concurrency.cpp`; CMake: the `.hpp` install line, the `docling_pdf_sdk` INTERFACE target, the ctest cases `sdk_conformance` and `font_init_concurrency`; `checks.yml`: both targets in the no-Python step's `--target` list. |
+| `7f60dd6` | `docs/api/spec.md`: the C++ column (every entry of §2–§9), §1.8 "C++ SDK", the C++ error mapping in §1.3, the C++ `view_after_release` and `closed` in §10. |
 | this commit | this report. |
 
 About 1,180 new lines: SDK 648, C++ conformance 471, TSan test 55; CMake +20, spec +94/−63.
@@ -76,7 +76,7 @@ Sanity bite (once): four expected values changed in a scratch copy of the TSV ga
 
 Rancher Desktop, `ubuntu:noble` `linux/arm64` with `g++ make cmake git ca-certificates zlib1g-dev pkg-config file
 binutils` (image `docling-pdf-asan:3b2`; GCC 13.3.0, CMake 3.28.3), `docker run -d --platform linux/arm64
---memory 12g --memory-swap 12g`. Source by `git archive 5dbf97a`, the three new files and `CMakeLists.txt`
+--memory 12g --memory-swap 12g`. Source by `git archive ae2df0d`, the three new files and `CMakeLists.txt`
 by `docker cp` (checksums compared). The bundled dependencies were cloned and built inside (one FreeType/utf8
 submodule clone failed on the network the first time; the rerun went through). Wall time: ASan build 15 min,
 plain build 10 min. Afterwards the logs were copied out (`/tmp/step3b2/docker/`), and the container and the

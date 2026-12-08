@@ -17,15 +17,15 @@ they write nothing into the repository tree (use `-p no:cacheprovider`). Your st
 
 ## Scope
 
-Review only the fix-up commits: `git log --oneline dcbbb51..e1fe125`. These are `07115c2` (the validation),
-`0737a31`, `f3cc9ed`, `fab8b4f` and `e1fe125`. See `git diff dcbbb51..e1fe125`.
+Review only the fix-up commits: `git log --oneline 70a3287..cad839e`. These are `d130a5b` (the validation),
+`f59c5cf`, `c002716`, `8a7e4c4` and `cad839e`. See `git diff 70a3287..cad839e`.
 
 ## What to check
 
-1. Does `0737a31` restore the legacy behaviour of `scripts/benchmarking/run_performance_analysis.py`?
+1. Does `f59c5cf` restore the legacy behaviour of `scripts/benchmarking/run_performance_analysis.py`?
    - Option and run errors must fail loudly (non-zero exit with the native error).
    - Only the load and page selection may be caught, as in the legacy script: see
-     `git show fcfcec1~1:scripts/benchmarking/run_performance_analysis.py` or earlier history.
+     `git show c27c51a~1:scripts/benchmarking/run_performance_analysis.py` or earlier history.
    - Does the new test in `tests/test_unit_performance_runtime.py` prove it?
 2. Does the validation's OVER-CAUTIOUS verdict on `run_performance_benchmarking.py` hold?
 3. Is the `-DPYTHON_EXECUTABLE` removal complete and consistent? Check `local_build.py`,

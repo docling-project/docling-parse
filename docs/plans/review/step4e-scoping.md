@@ -1,6 +1,6 @@
 # Step 4e scoping: PdfEditor core (plan §7.1, §8, §9.1, §10, §14 "4e", §15.1)
 
-Read-only investigation at `0105a39` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U8, U9, L12 D3, L40, L42,
+Read-only investigation at `53db52a` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U8, U9, L12 D3, L40, L42,
 L54, L60, L62 (3)/(e), L63, L70, L87–L98, backlog B1–B42), plan rev 3 §3, §4, §7, §8, §9, §10, §12.3, §12.4, §14
 "4d"–"5b", §15.1, Appendix T36, `docs/api/spec.md` (§1, §5, §5.1, §8, §10, §11), `review/step4d-scoping.md` (model and
 its §1.3), the 4d implementation reports, and the code: `src/engine/docling_editor.h`, `src/edit/*.h`,
@@ -9,7 +9,7 @@ its §1.3), the 4d implementation reports, and the code: `src/engine/docling_edi
 `src/parse/pdf_decoders/{document,page,page_storage}.h`, `src/engine/docling_threaded_parser.h`,
 `tests/test_unit_pdf_editor*.py`, `tests/test_unit_pdf_compat.py`. Docling: the read-only checkout
 `<dev>/docling_release` at `df8e97d0` (branch `feat/form-field-classifier`; L88 read
-`e034779b`); docling-core at `cad9c48c`. Line numbers are at `0105a39`.
+`e034779b`); docling-core at `cad9c48c`. Line numbers are at `53db52a`.
 
 **What was run.** Probes in `/tmp/step4e-probe/` (outside the repo), with the in-tree modules (built 10:18 on
 2026-12-02, after the last native source commit) and the `/tmp/step3b1/build-native` build flags:

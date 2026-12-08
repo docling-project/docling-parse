@@ -1,6 +1,6 @@
 # Step 4c scoping: render, RenderContext, images (plan §4, §5, §8, §14 "4c", O10, L47 (3))
 
-Read-only investigation at `0a6dfa6` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U2, U8, L40, L42, L47 (3),
+Read-only investigation at `c1a6986` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1, U2, U8, L40, L42, L47 (3),
 L48, L56, L57, L60, L62 (3)/(4)/(b), L63, L68–L78, backlog B2, B23, B34), plan rev 3 §3, §4, §5, §8, §9, §12.3, §14
 "4b"–"4d", §15.1, §16 O10, rev 2 D-N6/D-N7/D-N8, `docs/api/spec.md`, `review/step4b-scoping.md`,
 `review/step3a2-implementation-report.md` §7, `review/step3a3-implementation-report.md` §5,
@@ -12,10 +12,10 @@ L48, L56, L57, L60, L62 (3)/(4)/(b), L63, L68–L78, backlog B2, B23, B34), plan
 `app/pybind_parse.cpp`, `docling_pdf/pdf_parser.py`, `tests/conformance/slice.tsv`,
 `tests/test_regression_threaded_render.py`, `tests/test_unit_rerender_reduced_bitmaps.py`). Docling: the read-only
 checkout `<dev>/docling_release` at `4335cd36` (the one 4b used). Line numbers are at
-`0a6dfa6`.
+`c1a6986`.
 
 **What was run.** Four probes in `/tmp/step4c-probe/` (outside the repo) with the in-tree `_native` and
-`pdf_parsers` modules (built 00:28 from the 4b fix-up sources; the only later commit, `755bddd`, changes comments):
+`pdf_parsers` modules (built 00:28 from the 4b fix-up sources; the only later commit, `0c83abc`, changes comments):
 (1) `probe_render.py`: same-page concurrent renders through `_native`, per-call render cost, native versus legacy
 pixels on the three slice documents of the 3a proof; (2) `probe_contract.py`: the reduced-resolution contract on the
 legacy pipeline; (3) `probe_cost.py`, `probe_cost2.py`: re-render cost with fresh caches against the eager worker

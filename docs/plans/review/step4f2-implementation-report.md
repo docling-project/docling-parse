@@ -6,8 +6,8 @@ Inputs: `LEDGER.md` L111 (JSON dictionaries, typed specs), L114 (one destination
 `_add_outline_item`, `_outline_target`, `_update_outline_item`, `_add_field` and the five adds,
 `_update_form_field`, `_add_table_of_contents`, `_outline_entries`, `_add_image`), `docling_pdf/_pdf_images.py`
 (`PAGE_SIZES`, `page_size_of`, `layout`, `_dpi_of`), `docling_pdf/pdf_editor.py` (the public wrappers).
-Base: `507ffee` (branch `main`). Commits: `f4804f5`, `5b3d323`, `a1cfb49`, `c4197d0` and the commit of this file.
-Range `507ffee..HEAD`.
+Base: `e234214` (branch `main`). Commits: `c2d0708`, `3a80956`, `383a9c2`, `d06bf35` and the commit of this file.
+Range `e234214..HEAD`.
 
 **Verdict.** All of 4f.2 is in, in C and C++, as four checkpoint commits. Each builds and passes its own tests.
 
@@ -34,10 +34,10 @@ is a test-design limit, covered by the unit test (§6). No user decision is need
 
 | Commit | What |
 |---|---|
-| `f4804f5` (0) | `Source::from_file`/`from_bytes` with a `std::string` password throw `InvalidArgumentError` on an embedded NUL; C++ `nul_password_case`; spec §4 |
-| `5b3d323` (a) | `src/capi/pdf_syntax.h` (the port); `dpdf_editor_set_viewer_preferences`, `dpdf_editor_add_annotation`; C++ `set_viewer_preferences`, `add_annotation`; `docs/api/schemas/pdf-dictionary.v1.schema.json` (`.gitignore` admits `docs/api/schemas/*.json`); `tests/cpp/test_pdf_syntax.cpp` (ctest `pdf_syntax`); runners: JSON tokens, `add_annotation`/`set_viewer_preferences` ops, `annotate` verb; 23 rows; spec §11 |
-| `a1cfb49` (b) | `object_json.h` `destination_page(…, integer_index = true)` (L114), `outline_ops.h` import passes `false`; `dpdf_outline_item_t`, `DPDF_OUTLINE_*`, `dpdf_editor_add_outline_item`, `dpdf_editor_update_outline_item`; `dpdf_editor_add_text_field`, `_add_checkbox`, `_add_choice_field`, `_add_radio_group`, `_add_signature_field`; `dpdf_field_changes_t`, `DPDF_FIELD_*`, `dpdf_editor_update_form_field`; C++ `OutlineItem`, `OutlineChanges`, `FieldChanges` and the methods; fixture `destinations.pdf` (`make_fixtures.py`); runner ops, `typed_spec_case`, `c_number`, the 511-byte expected field; 77 rows; spec §8.7, §8.9, §11, §12 |
-| `c4197d0` (c) | `dpdf_editor_add_table_of_contents`, `dpdf_picture_t`, `dpdf_editor_add_images`; C++ `PageSize`, `Picture`, `add_table_of_contents`, `add_images`; runner ops, `digest` verb; 42 rows; spec §11 |
+| `c2d0708` (0) | `Source::from_file`/`from_bytes` with a `std::string` password throw `InvalidArgumentError` on an embedded NUL; C++ `nul_password_case`; spec §4 |
+| `3a80956` (a) | `src/capi/pdf_syntax.h` (the port); `dpdf_editor_set_viewer_preferences`, `dpdf_editor_add_annotation`; C++ `set_viewer_preferences`, `add_annotation`; `docs/api/schemas/pdf-dictionary.v1.schema.json` (`.gitignore` admits `docs/api/schemas/*.json`); `tests/cpp/test_pdf_syntax.cpp` (ctest `pdf_syntax`); runners: JSON tokens, `add_annotation`/`set_viewer_preferences` ops, `annotate` verb; 23 rows; spec §11 |
+| `383a9c2` (b) | `object_json.h` `destination_page(…, integer_index = true)` (L114), `outline_ops.h` import passes `false`; `dpdf_outline_item_t`, `DPDF_OUTLINE_*`, `dpdf_editor_add_outline_item`, `dpdf_editor_update_outline_item`; `dpdf_editor_add_text_field`, `_add_checkbox`, `_add_choice_field`, `_add_radio_group`, `_add_signature_field`; `dpdf_field_changes_t`, `DPDF_FIELD_*`, `dpdf_editor_update_form_field`; C++ `OutlineItem`, `OutlineChanges`, `FieldChanges` and the methods; fixture `destinations.pdf` (`make_fixtures.py`); runner ops, `typed_spec_case`, `c_number`, the 511-byte expected field; 77 rows; spec §8.7, §8.9, §11, §12 |
+| `d06bf35` (c) | `dpdf_editor_add_table_of_contents`, `dpdf_picture_t`, `dpdf_editor_add_images`; C++ `PageSize`, `Picture`, `add_table_of_contents`, `add_images`; runner ops, `digest` verb; 42 rows; spec §11 |
 | (last) | this report, and the §12 line for a view's `images` (L117 (4): 4f.6) |
 
 Files: `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/capi/docling_pdf.cpp`, `src/capi/pdf_syntax.h` (new),

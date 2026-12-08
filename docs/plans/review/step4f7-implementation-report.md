@@ -15,30 +15,30 @@ object; a test enforces that. The pypdf page classes moved into `compat/pypdf/_p
 final checks pass apart from the two known `test_unit_performance_report` failures. The 4f exit criteria are met
 (§6). No ledger conflict found. No C, C++ or Rust code, binding, facade or `CHANGELOG.md` touched.
 
-## 2. Commits (`b33d007..HEAD`, all as the configured user with sign-off)
+## 2. Commits (`f17f783..HEAD`, all as the configured user with sign-off)
 
 | Commit | Checkpoint |
 |---|---|
-| `b33d007` | (0) O1 (L129): `_page_size` converts a (width, height) page size with `float()` and unpacks it before the native call, in `add_image` and `add_table_of_contents`; test `test_page_size_takes_numeric_strings_and_refuses_a_wrong_length` |
-| `ab8d53f` | (a) compat by composition; the shared layer keeps only what `PdfEditor` uses; L114 compat test |
-| `48e5090` | (b) the public-API gate test |
-| `c991e64` | (c) docs: `docs/editing.md`, README, `docs/api/spec.md` |
+| `f17f783` | (0) O1 (L129): `_page_size` converts a (width, height) page size with `float()` and unpacks it before the native call, in `add_image` and `add_table_of_contents`; test `test_page_size_takes_numeric_strings_and_refuses_a_wrong_length` |
+| `e85d52b` | (a) compat by composition; the shared layer keeps only what `PdfEditor` uses; L114 compat test |
+| `106f6cd` | (b) the public-API gate test |
+| `2f948ee` | (c) docs: `docs/editing.md`, README, `docs/api/spec.md` |
 | (this) | the report |
 
-11 files before this report, +926/−570 (`git diff --stat 16efc17..c991e64`). Nothing under `src/`, `include/`,
+11 files before this report, +926/−570 (`git diff --stat 5a867a9..2f948ee`). Nothing under `src/`, `include/`,
 `rust/`, `tests/c`, `tests/cpp`, `CHANGELOG.md`.
 
 ## 3. What changed
 
 ### (0) O1 (L129)
 
-Matched to `2a97ed4` (before 4f.6a), whose `page_size_of` did `width, height = (float(v) for v in page_size)`:
+Matched to `2171951` (before 4f.6a), whose `page_size_of` did `width, height = (float(v) for v in page_size)`:
 
 - a sequence of the wrong length raises `ValueError` again (the unpacking's own message, "not enough values to
   unpack …" / "too many values to unpack …");
 - numeric strings work (`("100", "200")` gives a 100 × 200 page);
 - `add_table_of_contents` on a document without an outline returns `[]` before the size is looked at, as at
-  `2a97ed4` (and as the native call does for a bad value), so the conversion error is raised only when there is an
+  `2171951` (and as the native call does for a bad value), so the conversion error is raised only when there is an
   outline. The value checks (finite, positive, names) stay native.
 
 Bite: the test fails without the conversion (`TypeError`).
@@ -95,7 +95,7 @@ classes, `PdfPages`, `PdfEditor` and `PdfEditorPage` before and after (`/tmp/ste
 in type annotations (`_PageView` → `Any`, `PdfSource | _PdfDocument` → `Any`).
 
 **Behaviour check.** 110 compat and interop cases (errors with type, message and category, results;
-`/tmp/step4f7/diffcheck.py`) run on `b33d007` and on the new code: identical except one message (§5, change 1).
+`/tmp/step4f7/diffcheck.py`) run on `f17f783` and on the new code: identical except one message (§5, change 1).
 
 ### (b) The gate
 
@@ -130,7 +130,7 @@ The signature-parity test against pypdf 6.21.1 (`test_compatibility_method_signa
 
 | Checkpoint | Run | Result |
 |---|---|---|
-| baseline (`16efc17`) | compat, editor ×4, output, form files | 246 passed, 1 skipped |
+| baseline (`5a867a9`) | compat, editor ×4, output, form files | 246 passed, 1 skipped |
 | (0) | `test_unit_pdf_editor{,_safety,_navigation}.py` | 143 passed; new test fails without the fix |
 | (a) | the seven files + `test_unit_native_editor.py` + `test_regression_locale_safety.py` | 284 passed, 1 skipped |
 | (b) | `test_unit_pdf_compat.py` | 35 passed; four bites fail |
@@ -180,7 +180,7 @@ Other changes, for you (not decided by me):
 
 | Check | Result |
 |---|---|
-| `cmake --build /tmp/step3b1/build-native`, `…/build-py` (both relinked: their binaries predated `b8cdc33`'s commit time; no source change since) | exit 0 |
+| `cmake --build /tmp/step3b1/build-native`, `…/build-py` (both relinked: their binaries predated `050c79b`'s commit time; no source change since) | exit 0 |
 | ctest `build-native` | **14/14** |
 | ctest `build-py` | **22/22** |
 | C `c_consumer tests/conformance docling_pdf/pdf_resources` | **1019 rows, 0 failures** |

@@ -1,6 +1,6 @@
 # Step 3c scoping: nanobind slice (`docling_pdf._native` over the 3b C++ SDK)
 
-Read-only investigation at `2111ecd` (branch `main`, tree clean). Inputs: `LEDGER.md` (L6, L7, L9 via L10 Q7, L10 Q11/Q12,
+Read-only investigation at `a5a1b31` (branch `main`, tree clean). Inputs: `LEDGER.md` (L6, L7, L9 via L10 Q7, L10 Q11/Q12,
 L26, L27, L39, L40, L42, L46, L52–L55, the 2e/3a/3b step-log rows, the Post-v1 backlog), plan §3 rules 1–5, §4, §9.2,
 §9.3, §13.1, §13.2, §13.5, §14 "3c" (and "4a"), §15.1, §16 O3/O8/O9, `review/step0-D-nanobind-marshalling.md` with
 `review/bench/D-nanobind/`, `review/step3b-scoping.md`, `review/step3b2-implementation-report.md`,
@@ -10,7 +10,7 @@ L26, L27, L39, L40, L42, L46, L52–L55, the 2e/3a/3b step-log rows, the Post-v1
 `scripts/check_no_blend2d_assertions.py`, `src/resources.h`). Also read: the nanobind 3.1.0 and nanobind-backend 1.0.0
 sources Step 0 left in the uv cache (`~/.cache/uv/archive-v0/…/nanobind/`), for the CMake split-mode logic and the
 ndarray export paths. Nothing was built, installed, downloaded or contacted (no VM, no container). Line numbers are at
-`2111ecd`.
+`a5a1b31`.
 
 **Short version.**
 

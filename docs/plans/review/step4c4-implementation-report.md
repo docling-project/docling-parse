@@ -1,6 +1,6 @@
 # Step 4c.4 implementation report: the Rust surface of 4c, and the final checks of step 4c
 
-Base `6d8c6dd` (tree clean). Inputs: L79–L83 (they override the scoping report where they differ), L62 (b) and (3),
+Base `4030cf7` (tree clean). Inputs: L79–L83 (they override the scoping report where they differ), L62 (b) and (3),
 L66, L67, L70, L60 (A6), L63, L42, L40, L76; `review/step4c-scoping.md` §5, §6 (4c.4 row), b9; the 4c.1, 4c.2,
 4c.3 and 4b.4 implementation reports; `docs/api/spec.md`, `include/docling_pdf.h`, `include/docling_pdf.hpp`,
 `rust/`. Route: macOS arm64, Homebrew rustup with toolchains 1.100.1 and 1.75.0; one short `ubuntu:noble` arm64
@@ -19,18 +19,18 @@ checks of all of 4c pass; every change in the test count is traced. Nothing outs
 
 | Commit | Subject |
 |---|---|
-| `218ffe7` | chore(4c.4): regenerate the Rust bindings for the 4c C ABI with the pinned bindgen 0.66.1 |
-| `817401b` | feat(4c.4): the Rust crate binds RenderConfig, render_with, eager render, keep_image_bytes and EncodedImage; Page is Clone + Sync |
-| `49225c7` | test(4c.4): the Rust runner runs every conformance row |
-| `75608d2` | docs(4c.4): spec Rust column for the render config, eager render and encoded images; Page is Clone + Sync |
+| `d94905e` | chore(4c.4): regenerate the Rust bindings for the 4c C ABI with the pinned bindgen 0.66.1 |
+| `6f56a44` | feat(4c.4): the Rust crate binds RenderConfig, render_with, eager render, keep_image_bytes and EncodedImage; Page is Clone + Sync |
+| `1eadcc5` | test(4c.4): the Rust runner runs every conformance row |
+| `e1f2bf9` | docs(4c.4): spec Rust column for the render config, eager render and encoded images; Page is Clone + Sync |
 | (this report) | docs(4c.4): implementation report |
 
 All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. Each code commit was checked
-at its own state with `cargo +1.100.1 test --locked` (`218ffe7`: the old crate over the new bindings, 18 passed,
-280 rows with the 65 4c skips; `817401b`: 18 passed, the old runner; `49225c7`: 18 passed, 280 rows, 0 skipped);
-`75608d2` is text only.
+at its own state with `cargo +1.100.1 test --locked` (`d94905e`: the old crate over the new bindings, 18 passed,
+280 rows with the 65 4c skips; `6f56a44`: 18 passed, the old runner; `1eadcc5`: 18 passed, 280 rows, 0 skipped);
+`e1f2bf9` is text only.
 
-`git diff --numstat 6d8c6dd 75608d2`: 8 files, +987/−113:
+`git diff --numstat 4030cf7 e1f2bf9`: 8 files, +987/−113:
 
 - `rust/docling-pdf-sys/src/bindings.rs` +227 (generated);
 - `rust/docling-pdf/src/page.rs` +323/−5, `run.rs` +21/−2, `lib.rs` +9/−19, `handle.rs` +1;
@@ -51,7 +51,7 @@ Desktop does not share `/tmp`). The container (`docker rm`) and the scratch dire
 (`docker ps -a` is empty).
 
 **Drift check, both ways:**
-- the 4b.4 header (`1fc9245^`) regenerates the committed `bindings.rs` **byte for byte**, so the generator and its
+- the 4b.4 header (`6ec96bb^`) regenerates the committed `bindings.rs` **byte for byte**, so the generator and its
   options are the pinned ones;
 - the current header adds 227 lines and removes none: 95 `pub fn dpdf_*`, equal to the header's 95 `DPDF_API`
   entries (22 of 4c.1, 7 of 4c.2), plus the format and colour-model constants and the two new handle types.
@@ -137,7 +137,7 @@ several threads at once on one page. Each of them is one C call on a `const dpdf
 - **Queries** (`intersects`, `shape_lines`, `connected_shape_bounds`) read the page and build new box tables
   (4c.1's TSan case includes `intersects`; the two box queries build their results from the read-only shape table).
 - **Encoded images** (`dpdf_page_encoded_image_count`, `dpdf_page_encoded_image`) were **not** certified by 4c.1 or
-  4c.2 (4c.2 §5; the reason Python keeps the GIL there, 4c.3 D3). The path, read at `6d8c6dd`: the C layer reads
+  4c.2 (4c.2 §5; the reason Python keeps the GIL there, 4c.3 D3). The path, read at `4030cf7`: the C layer reads
   `pg.storage->get_page_images()[index]` and calls `page_item<PAGE_IMAGE>::get_image_as_bytes() const`,
   `get_image_format() const` and the two mapping functions, all of which read the item's fields; the stream buffers
   are QPDF `Buffer`s held by `shared_ptr` and only read (`getBuffer`, `getSize`; the copy of the `shared_ptr` is an
@@ -210,10 +210,10 @@ Logs and builds in `/tmp/step4c4-san/` (`tsan-run200.log`, `bite-run.log`, `enco
 | `uv run --no-sync pre-commit run --all-files` | **all passed** (ruff format, ruff lint, mypy, uv-lock, locale-safe numbers) | green |
 
 **Test count.** 1610 collected = 1542 + 68, all of them in the three test inputs changed since 4b.4
-(`git diff --stat 695eae0 HEAD -- tests/*.py tests/conformance/slice.tsv`):
+(`git diff --stat b99804f HEAD -- tests/*.py tests/conformance/slice.tsv`):
 
 - `tests/conformance/slice.tsv`, 214 → 280 rows, each a `test_conformance_row` case in Python:
-  - +1 the 4b fix-up's refusal row (`4c2f7f3`, L77: renderable with all three cell switches off);
+  - +1 the 4b fix-up's refusal row (`15a807a`, L77: renderable with all three cell switches off);
   - +50 4c.1 rows and +15 4c.2 rows, which run in Python since 4c.3;
 - `tests/test_unit_native_conformance.py`: +1 `test_image_views_keep_their_owner_alive` (4c.3);
 - `tests/test_regression_native_parity.py`: +1 `test_native_render_and_images_match_legacy_on_the_corpus` (4c.3),

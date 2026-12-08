@@ -1,15 +1,15 @@
 # Step 4c fix-up: implementation report
 
-**Verdict: done.** The three items of L85 are applied, and nothing else changed (L70). Base `8e6e206` (L85).
+**Verdict: done.** The three items of L85 are applied, and nothing else changed (L70). Base `bfe5d80` (L85).
 macOS only. No containers, no VM.
 
 ## 1. Commits
 
 | Commit | Subject |
 |---|---|
-| `0ef7abf` | fix(4c): the render setters check the stored float (L85 (1)) |
-| `d82ac44` | docs(4c): spec 1.7 states the default rounding-mode assumption (L85 (2), B38) |
-| `a8ac8eb` | test(4c): run_lifecycle builds one page's encoded images from four threads (L85 (3)) |
+| `29aadb4` | fix(4c): the render setters check the stored float (L85 (1)) |
+| `ce69478` | docs(4c): spec 1.7 states the default rounding-mode assumption (L85 (2), B38) |
+| `6841afb` | test(4c): run_lifecycle builds one page's encoded images from four threads (L85 (3)) |
 | this file | docs(4c): fix-up report |
 
 All are authored and signed off by the configured git user.

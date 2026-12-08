@@ -3,7 +3,7 @@
 Inputs: `LEDGER.md` U1–U9, L40, L42, L54, L60, L62 (3), L63, L70, L99–L105; `review/step4e-scoping.md` §5, §6 row
 4e.4, §7 (b) b2, b14; the 4e.1, 4e.2a, 4e.2b, 4e.2c, 4e.3 and 4d.4 reports; `include/docling_pdf.h`,
 `include/docling_pdf.hpp` (the C++ `PdfEditor`, whose names Rust mirrors, U1), `tests/cpp/test_sdk_conformance.cpp`
-(the runner Rust follows), `docs/api/spec.md`, `rust/`. Base `0410929` (branch `main`, tree clean). Route: macOS
+(the runner Rust follows), `docs/api/spec.md`, `rust/`. Base `510e7d2` (branch `main`, tree clean). Route: macOS
 arm64, Homebrew rustup with toolchains 1.100.1 and 1.75.0; one short `ubuntu:noble` arm64 container for bindgen only.
 No VM, no RHEL replay (b14), no sanitizer run, no load loop, no corpus run (the parity ran once in 4e.3).
 **MSVC: not verified. Linux: not verified in 4e.4.**
@@ -16,24 +16,24 @@ compared, identical). The Rust runner reads `editor.tsv` after `docinfo.tsv`: al
 toolchains, and a seven-row bite fails on exactly those seven rows. The final checks of all of 4e pass (§5.3). No
 user decision is open; two host choices are listed in §3 (D1, D2).
 
-## 1. Commits (`0410929..`, this report last)
+## 1. Commits (`510e7d2..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `7f79bb9` | chore(4e.4): regenerate the Rust bindings for the 4e editor C ABI with the pinned bindgen 0.66.1 |
-| `3050cae` | feat(4e.4): the Rust crate binds `PdfEditor` and `PdfEditorPage`, the option structs, `Source::bytes`; the runner reads `editor.tsv`; the editor threads test |
-| `e8d802d` | docs(4e.4): spec Rust column for §11, `Source::bytes`, §1.10, §10, §12 |
-| `e924e5d` | chore(4e.4): a SAFETY comment of its own on the two release calls in `editor.rs` that shared one |
+| `6fbc364` | chore(4e.4): regenerate the Rust bindings for the 4e editor C ABI with the pinned bindgen 0.66.1 |
+| `18bfad3` | feat(4e.4): the Rust crate binds `PdfEditor` and `PdfEditorPage`, the option structs, `Source::bytes`; the runner reads `editor.tsv`; the editor threads test |
+| `0e92bb6` | docs(4e.4): spec Rust column for §11, `Source::bytes`, §1.10, §10, §12 |
+| `ffd7cd1` | chore(4e.4): a SAFETY comment of its own on the two release calls in `editor.rs` that shared one |
 | (last) | docs(4e.4): implementation report |
 
 All committed as the configured user with `-s` and the `Co-Authored-By` trailer (`git log --format=%(trailers)`
-checked). `3050cae` was amended once before anything else, to add the new `editor.rs` that the path-limited commit
-had left untracked. Checks per commit: `7f79bb9`, the old crate over the new bindings, `cargo +1.100.1 test --locked`
-20 passed (407 rows); `3050cae`, 23 passed (750 rows) on 1.100.1 and 1.75.0, `fmt --check` and
-`clippy --all-targets` clean; `e8d802d` is text only (pre-commit on the file); `e924e5d` is comments only
+checked). `18bfad3` was amended once before anything else, to add the new `editor.rs` that the path-limited commit
+had left untracked. Checks per commit: `6fbc364`, the old crate over the new bindings, `cargo +1.100.1 test --locked`
+20 passed (407 rows); `18bfad3`, 23 passed (750 rows) on 1.100.1 and 1.75.0, `fmt --check` and
+`clippy --all-targets` clean; `0e92bb6` is text only (pre-commit on the file); `ffd7cd1` is comments only
 (build, fmt, clippy, tests in §5.1).
 
-`git diff --numstat 0410929 e924e5d`: 9 files, +2,104/−101:
+`git diff --numstat 510e7d2 ffd7cd1`: 9 files, +2,104/−101:
 
 - `rust/docling-pdf-sys/src/bindings.rs` +549 (generated);
 - `rust/docling-pdf/src/editor.rs` +849 (new), `lib.rs` +15/−1, `run.rs` +22/−2, `error.rs` +4/−3, `handle.rs` +2;
@@ -53,9 +53,9 @@ or generator change), the C, C++ and Python runners, `native_memory.h`, `release
 apt `bindgen` 0.66.1, `rustfmt` 1.7.0 and libclang, as 4b.4–4d.4, in a scratch directory under `/Users`. The
 container (`docker rm`) and the scratch directory were removed afterwards (`docker ps -a` empty).
 
-**Drift check, both ways:** the header of `29253f2` (the last generation, 4d.4) regenerates the committed
+**Drift check, both ways:** the header of `654a198` (the last generation, 4d.4) regenerates the committed
 `bindings.rs` byte for byte (`cmp`); the current header adds 549 lines and removes none: 69 new `pub fn dpdf_*`
-(108 → 177) and the opaque `dpdf_editor_t` and `dpdf_page_view_t` (the error codes 10–12 were already in `29253f2`).
+(108 → 177) and the opaque `dpdf_editor_t` and `dpdf_page_view_t` (the error codes 10–12 were already in `654a198`).
 
 **The count, checked three ways:** `grep -c 'pub fn dpdf_'` on `bindings.rs` = 177; the `DPDF_API` declarations of
 `include/docling_pdf.h` = 181 occurrences minus the 4 `#define` lines = 177 (L104's host count); `nm -gU` of
@@ -174,15 +174,15 @@ intro's Rust paragraph in place of "not yet built"; §12 (Rust removed from the 
 
 | Check | Result | Baseline (4d.4) |
 |---|---|---|
-| Freshness of the in-tree `_native` (B29) | `docling_pdf/_native…so` 13:18, `libdocling_pdf.dylib` 13:17 (4e.3's `uv sync --reinstall-package`); `find src app include CMakeLists.txt -newer _native…so` finds nothing, and `git diff 8ea8120 HEAD -- src app include CMakeLists.txt docling_pdf` is empty, so no resync | — |
+| Freshness of the in-tree `_native` (B29) | `docling_pdf/_native…so` 13:18, `libdocling_pdf.dylib` 13:17 (4e.3's `uv sync --reinstall-package`); `find src app include CMakeLists.txt -newer _native…so` finds nothing, and `git diff 9002dd3 HEAD -- src app include CMakeLists.txt docling_pdf` is empty, so no resync | — |
 | `cmake --build /tmp/step3b1/build-native`, ctest | build exit 0, **12/12** | 12/12 |
 | `cmake --build /tmp/step3b1/build-py`, ctest | build exit 0, **20/20** | 20/20 |
 | `uv run --no-sync pytest tests` (whole suite) | **2074 passed, 2 failed, 19 skipped** of 2095 (25 min 6 s, peak RSS 11.7 GB; log `/tmp/step4e4/pytest.log`) | 1719 passed, 2 failed, 18 skipped of 1739 |
 | the failures | the same two: `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]`, `[after-sync-…]` (environment-dependent) | the same two |
 | `uv run --no-sync pre-commit run --all-files` | **all passed** (ruff format, ruff lint, mypy, uv-lock, locale-safe numbers) | green |
 
-**Test count.** 2095 collected = 1739 (4d) + 356, all in the Python test inputs 4e added (`git diff --stat 968b5f1 HEAD --
-'tests/*.py' tests/conformance/`; `968b5f1` is the 4d.4 report):
+**Test count.** 2095 collected = 1739 (4d) + 356, all in the Python test inputs 4e added (`git diff --stat 8316f10 HEAD --
+'tests/*.py' tests/conformance/`; `8316f10` is the 4d.4 report):
 
 - +343 `editor.tsv` rows, which run in Python since 4e.3 (`test_conformance_row`: 407 → 750);
 - +12 `tests/test_unit_native_editor.py` (4e.3: the ported F1, F3, F4, raw-object and `is_modified` tests, the

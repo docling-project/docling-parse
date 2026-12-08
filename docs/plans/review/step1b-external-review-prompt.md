@@ -12,10 +12,10 @@ stdout.
 ## Resources
 - `docs/plans/LEDGER.md`: the source of truth. Relevant: L4, R2 and R5 (Open questions section), **L17** (1b
   split into 1b.1 "move callers" and 1b.2 "delete"), **L18** (H1–H3), the step 1b row.
-- `docs/plans/standalone-multilanguage-bindings.md`: **§12.2** (1b scope; line numbers are from `445de0d`),
+- `docs/plans/standalone-multilanguage-bindings.md`: **§12.2** (1b scope; line numbers are from `ef21581`),
   §12.3 (what stays until later steps), §14 intro (migration rule) and §14 "1b" (exit).
-- The change, in two ranges: **1b.1 = `git diff 85a48f2..af0bdac`** and **1b.2 = `git diff 839e015..5bddc90`**.
-  `839e015` is a ledger-only commit by the host.
+- The change, in two ranges: **1b.1 = `git diff 24de063..ec0dc89`** and **1b.2 = `git diff 00c662d..7eeb102`**.
+  `00c662d` is a ledger-only commit by the host.
 - Reports: `docs/plans/review/step1b1-implementation-report.md` and
   `docs/plans/review/step1b2-implementation-report.md` (commands, baseline vs final counts, writer equivalence
   proof, deleted-test accounting, deviations).

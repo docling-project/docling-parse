@@ -1,6 +1,6 @@
 # Step 4b.4 implementation report: the Rust surface of 4b, and the final checks of step 4b
 
-Base `8b9403a` (tree clean). Inputs: L68–L75 (they override the scoping report where they differ), L60 (A6), L62
+Base `f4ae41d` (tree clean). Inputs: L68–L75 (they override the scoping report where they differ), L60 (A6), L62
 (b) and (3), L63, L66, L67, L42, L40; `review/step4b-scoping.md` §5 and §6 (4b.4 rows); the 4b.1, 4b.2, 4b.3 and
 4a.4 implementation reports; `docs/api/spec.md`, `include/docling_pdf.h`, `include/docling_pdf.hpp`, `rust/`.
 Route: macOS arm64, Homebrew rustup with toolchains 1.100.1 and 1.75.0; one short `ubuntu:noble` arm64 container
@@ -17,18 +17,18 @@ changed.
 
 | Commit | Subject |
 |---|---|
-| `6da02c7` | chore(4b.4): regenerate the Rust bindings for the 4b C ABI with the pinned bindgen 0.66.1 |
-| `f40530f` | feat(4b.4): the Rust crate binds the 4b content tables, geometry, text, shape queries and decode options |
-| `1d56314` | test(4b.4): the Rust runner runs every conformance row |
-| `1146108` | docs(4b.4): spec Rust column for the content tables, geometry, text, queries and decode options |
+| `643c40a` | chore(4b.4): regenerate the Rust bindings for the 4b C ABI with the pinned bindgen 0.66.1 |
+| `bc2ee34` | feat(4b.4): the Rust crate binds the 4b content tables, geometry, text, shape queries and decode options |
+| `411e0cf` | test(4b.4): the Rust runner runs every conformance row |
+| `218fcee` | docs(4b.4): spec Rust column for the content tables, geometry, text, queries and decode options |
 | (this report) | docs(4b.4): implementation report |
 
 All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. Each was checked at its own
-state with `cargo +1.100.1 test --locked`: `6da02c7` with the crate changes stashed, `f40530f` with the runner changes
-stashed (the old runner, which still skips the 134 `content.pdf`/`geometry` rows), `1d56314` and `1146108` on the
+state with `cargo +1.100.1 test --locked`: `643c40a` with the crate changes stashed, `bc2ee34` with the runner changes
+stashed (the old runner, which still skips the 134 `content.pdf`/`geometry` rows), `411e0cf` and `218fcee` on the
 final code.
 
-`git diff --numstat 8b9403a 1146108`: 7 files, +784/−181:
+`git diff --numstat f4ae41d 218fcee`: 7 files, +784/−181:
 
 - `rust/docling-pdf-sys/src/bindings.rs` +145 (generated);
 - `rust/docling-pdf/src/page.rs` +259/−52, `run.rs` +102/−8, `lib.rs` +7/−3;
@@ -48,7 +48,7 @@ left alone.
 4a.4 §6). The container and its scratch directory were removed afterwards.
 
 **Drift check, both ways:**
-- the 4a.4 header (`86b3b8e`) regenerates the committed `bindings.rs` **byte for byte**, so the generator and its
+- the 4a.4 header (`44edb91`) regenerates the committed `bindings.rs` **byte for byte**, so the generator and its
   options are the pinned ones;
 - the current header adds 145 lines and removes none: 66 `pub fn dpdf_*`, equal to the header's 66 `DPDF_API`
   entries, plus the 4b.1/4b.2 constants.
@@ -138,8 +138,8 @@ deletion proposals.
 | `cargo fmt --check` (1.100.1) | clean | clean |
 | `cargo clippy --locked --all-targets` (1.100.1) | clean, 0 warnings | clean |
 | **Bite:** 17 expected values of the new rows changed in the TSV (widget text, a crop box, a fill channel, the timing key, an empty artifact type, the dash array, user unit, a shape bound, the plain page text, a shape-lines box set, connected bounds, a `missing_content` status, `char_normalization`, `page_boundary`, `min_visible_clip_extent`, and both enum rows) | **17 failures**, one per changed row; TSV restored (`git status` clean) | — |
-| `6da02c7` alone (bindings, old crate) | 16 passed | — |
-| `f40530f` alone (crate, old runner) | 18 passed (214 rows, 134 skipped) | — |
+| `643c40a` alone (bindings, old crate) | 16 passed | — |
+| `bc2ee34` alone (crate, old runner) | 18 passed (214 rows, 134 skipped) | — |
 
 ### 4.2 Final checks of all of 4b (once, macOS)
 
@@ -153,7 +153,7 @@ deletion proposals.
 | `uv run --no-sync pre-commit run --all-files` | **all passed** (ruff format, ruff lint, mypy, uv-lock, locale-safe numbers) | green |
 
 **Test count.** 1542 collected = 1404 + 138, all of them in the two test files 4a fix-up and 4b changed
-(`git diff --stat 86b3b8e HEAD -- tests`):
+(`git diff --stat 44edb91 HEAD -- tests`):
 
 - `tests/test_unit_native_conformance.py`, 97 → 234 (+137):
   - +134 TSV rows (4b.1's 90 and 4b.2's 44), which run in Python since 4b.3;

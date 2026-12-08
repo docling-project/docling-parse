@@ -1,10 +1,10 @@
 **Verdict: APPROVE**
 
-Reviewed all five commits in `dcbbb51..e1fe125` on `main`. No P1/P2/P3 findings introduced by the fix-up. No changes requested.
+Reviewed all five commits in `70a3287..cad839e` on `main`. No P1/P2/P3 findings introduced by the fix-up. No changes requested.
 
 1. **Legacy error handling is restored.** In `scripts/benchmarking/run_performance_analysis.py:422`, only loading and page-selection validation are caught. Request creation (`:438`) and run iteration (`:447`) propagate errors. Invalid render options exited **1** with the native `InvalidArgumentError`; defaults exited **0** with render timings. An injected iterator error propagated unchanged. Missing files and invalid pages retained empty timing rows.
 
-   The new test at `tests/test_unit_performance_runtime.py:309` proves the reported regression: called directly without filesystem writes, it passed against the fix-up and failed against the `dcbbb51` function with “DID NOT RAISE”. It also checks successful rendering and both fallback cases. CLI exit status was verified separately.
+   The new test at `tests/test_unit_performance_runtime.py:309` proves the reported regression: called directly without filesystem writes, it passed against the fix-up and failed against the `70a3287` function with “DID NOT RAISE”. It also checks successful rendering and both fallback cases. CLI exit status was verified separately.
 
 2. **The benchmark’s OVER-CAUTIOUS verdict holds.** `scripts/benchmarking/run_performance_benchmarking.py:1037` runs outside the document-load exception handler. The measured `cmp_docling` path exited **1** with the native render-option error. Additional validation would duplicate the native check.
 

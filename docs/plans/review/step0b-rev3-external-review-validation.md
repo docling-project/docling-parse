@@ -1,8 +1,8 @@
 # Step 0b: validation of the external review of plan rev 3
 
 - **Validated:** `docs/plans/review/step0b-rev3-external-review.md` (Codex; verdict **APPROVE WITH CHANGES**).
-- **Plan under review:** `docs/plans/standalone-multilanguage-bindings.md`, rev 3 (committed in `89e2ae4`). Its SHA-256 `762991e6…786dc` matches the hash the review recorded.
-- **Repo state:** `main` at `c958daa`. Since `89e2ae4` only `LEDGER.md` changed, adding L11 and Q13. `git diff 2c1d106 HEAD -- src app docling_parse tests CMakeLists.txt` is empty, so the implementation is still the fork baseline.
+- **Plan under review:** `docs/plans/standalone-multilanguage-bindings.md`, rev 3 (committed in `72c8eb9`). Its SHA-256 `762991e6…786dc` matches the hash the review recorded.
+- **Repo state:** `main` at `42c887f`. Since `72c8eb9` only `LEDGER.md` changed, adding L11 and Q13. `git diff 2c1d106 HEAD -- src app docling_parse tests CMakeLists.txt` is empty, so the implementation is still the fork baseline.
 - **Inputs:** `LEDGER.md`, with directives U1–U9 (U8 amended by L10), decisions L1–L11 (L2 superseded by L6), Q13 answered "RHEL 10 only", accepted changes R1–R7 and M1, and the rejected over-engineered items. Also the review prompt, rev 2, the step0-A…F reports and the Step 0 validation.
 - **External sources:** Docling `4c0a96de` (shallow clone into `$TMPDIR`, read only, never run). The package listings of CentOS Stream 10 (`mirror.stream.centos.org/10-stream/{AppStream,CRB}`) and EPEL 10 (`dl.fedoraproject.org/pub/epel/10/Everything`), read on 2026-11-25.
 - **Method:** every claim was re-checked at HEAD; neither the reviewer nor the plan was taken on trust. No build, no test run, no deletion rehearsal.
@@ -68,7 +68,7 @@ It also missed a stale Docling claim in rev 3 (V3).
 | A7 | U9 and L6 order is right; the C test stays in 3b. | NOISE | — | — | no |
 | A8 | R4 is applied without lease machinery. | NOISE | — | — | no |
 | A9 | Deferred and rejected items are not reintroduced. | NOISE | §16; T34 | — | no |
-| A10 | The ledger handoff (R9) is unfinished: stale master-plan line, L8 still "Q5 open", F missing from the index, no `review/bench/`. | LEGITIMATE-MINOR | `LEDGER.md:8-10` (says "rev 2"), `:42` ("Open (Q5)"), `:54` (rev 3 "Not committed", but it was committed in `89e2ae4`), `:80-97` (A–E only). `docs/plans/review/bench/` does not exist. The C and D sources still exist under `/tmp/<session>/scratchpad/{c_bench,bench,nb}` but will disappear. | E19. Copy the sources **now**. | no (but time-sensitive) |
+| A10 | The ledger handoff (R9) is unfinished: stale master-plan line, L8 still "Q5 open", F missing from the index, no `review/bench/`. | LEGITIMATE-MINOR | `LEDGER.md:8-10` (says "rev 2"), `:42` ("Open (Q5)"), `:54` (rev 3 "Not committed", but it was committed in `72c8eb9`), `:80-97` (A–E only). `docs/plans/review/bench/` does not exist. The C and D sources still exist under `/tmp/<session>/scratchpad/{c_bench,bench,nb}` but will disappear. | E19. Copy the sources **now**. | no (but time-sensitive) |
 | A12 | Appendix A is incomplete: T18 omits the four drafter deletions, T15/T20 milestones are wrong, T29 mixes proposed and established numbers, and R9 is missing. | LEGITIMATE-MINOR | Plan `:481,478,483,492` | E2, E5, E19 | no |
 | B1 | §10 lines are correct; native editor is 0-based (`docling_editor.h:57`) and `render_page` 1-based (`:1142-1147`). | NOISE | verified | — | no |
 | B2 | Docling's private shape call is at backend `:312` in `4c0a96de`. | NOISE | verified in the clone | — | no |
@@ -169,7 +169,7 @@ It also missed a stale Docling claim in rev 3 (V3).
 - **E17 (V7).** §13.2 and 5c: symbol hiding and bundled-library checks apply to the bundled build; 5c also builds the system-library variant.
 - **E18 (B4).** §6/T31: "today one native copy (`docling_threaded_base.h:395-397`), plus a stream-dependent Python read; target: exactly one copy."
 - **E19 (A10, A12).** This is ledger and handoff work, not a plan edit:
-  - Fix `LEDGER.md:8-10` (master plan = rev 3, committed in `89e2ae4`), L8's "Q5 open", the 0b step-log row, the synthesis item-4 attribution and the missing F index entry.
+  - Fix `LEDGER.md:8-10` (master plan = rev 3, committed in `72c8eb9`), L8's "Q5 open", the 0b step-log row, the synthesis item-4 attribution and the missing F index entry.
   - Copy the C and D benchmark sources from the scratchpad into `docs/plans/review/bench/` now.
   - Appendix A: add an R9 entry, and in T29 separate the proposed thresholds from the established baseline.
 

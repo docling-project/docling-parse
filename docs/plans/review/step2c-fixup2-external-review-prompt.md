@@ -7,7 +7,7 @@ You are an independent reviewer. Repo root: `<repo>` (`main`). Work
 - `docs/plans/LEDGER.md` decision **L32** (this fix-up's scope), L31, L30.
 - The finding it answers: `docs/plans/review/step2c-fixup-external-review-codex.md`, validated in
   `docs/plans/review/step2c-fixup-external-review-validation.md`.
-- Review only: `git diff 261b857..026ef26` (`src/engine/docling_threaded_base.h` `fail_run`,
+- Review only: `git diff 3510cd0..24f43e5` (`src/engine/docling_threaded_base.h` `fail_run`,
   `tests/cpp/test_worker_containment.cpp`) and the report `docs/plans/review/step2c-fixup2-report.md`.
 
 ## Check

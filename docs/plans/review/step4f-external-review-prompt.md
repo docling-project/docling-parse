@@ -18,13 +18,13 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   security revision; compat parity tests green; no private API used by the compat module), §16 O6/O7 — read with the
   ledger's amendments.
 - `docs/plans/review/step4f-scoping.md` (where it differs from L110–L130, the ledger wins).
-- The implementation: `git log --oneline 8251b15..HEAD`, `git diff 8251b15..HEAD -- . ':!docs/plans'`. Sub-steps:
-  4f.1 `e8abdcf..d0d3d58` (passwords, encryption, XMP text, image name; C/C++); 4f.2 `507ffee..ef5dd14` (JSON
-  dictionary converter, typed outline/form specs, destination rule, TOC and image layout); 4f.3 `a0cb175..a6f184a` +
-  Windows fix-up `b562966..7a82d2c` (native `write_to_path`; W1 `extern "C"`/`/EHsc` crash, W2 zlib digests, W3);
-  4f.4 `7f55e7e..93c7a59` (Python `_native`); 4f.5 `f420f8e..526d7a7` + fix-ups `0e3d692..3fa8625` (F1 `/ID`
-  flake, F2 image-name UTF-8) and the Rust test-order fix after `aab09cd`; 4f.6a `2a97ed4..479d2f8` (public Python
-  `PdfEditor` onto `_native`); 4f.6b `7055f3f..8abe401` (deletions, pywin32, test rewrites); 4f.7 `16efc17..afc9e70`
+- The implementation: `git log --oneline ded4b06..HEAD`, `git diff ded4b06..HEAD -- . ':!docs/plans'`. Sub-steps:
+  4f.1 `223b178..2f58a07` (passwords, encryption, XMP text, image name; C/C++); 4f.2 `e234214..5b96955` (JSON
+  dictionary converter, typed outline/form specs, destination rule, TOC and image layout); 4f.3 `9995d2c..f880544` +
+  Windows fix-up `185c13f..9ef7a27` (native `write_to_path`; W1 `extern "C"`/`/EHsc` crash, W2 zlib digests, W3);
+  4f.4 `c0c5e43..8d5098c` (Python `_native`); 4f.5 `ebf2a8e..e4c697f` + fix-ups `2fb1a5c..338a2a7` (F1 `/ID`
+  flake, F2 image-name UTF-8) and the Rust test-order fix after `cf23b58`; 4f.6a `2171951..342d9a9` (public Python
+  `PdfEditor` onto `_native`); 4f.6b `4aa0972..e5839d7` (deletions, pywin32, test rewrites); 4f.7 `5a867a9..8768fbb`
   (compat by composition, gate, docs, final checks). Host ledger commits are interleaved and are not part of the
   implementation.
 - Reports: `docs/plans/review/step4f1-implementation-report.md` … `step4f5-…`, `step4f6a-…`, `step4f6b-…`,
@@ -33,7 +33,7 @@ builds in the tree; no commits; no network actions beyond reading documentation.
 ## Check
 1. **Passwords and encryption** (`scripts/generate_stringprep_tables.py`, the generated header, the utf8proc
    `cmake/extlib_*` and its system switch, `src/capi/`): SASLprep per RFC 4013 (mapping, NFKC, prohibited and
-   bidirectional checks, unassigned code points) against the deleted `_pdf_password.py` (see it at `8251b15`);
+   bidirectional checks, unassigned code points) against the deleted `_pdf_password.py` (see it at `ded4b06`);
    Latin-1/UTF-8 candidates for older revisions (B48 keeps them); NUL refused for text; bytes never prepared; candidates
    only on the editor's open and `append`'s source; `encrypt` algorithms and /P bits; the output password on
    `source()` and the engine's `write_source()` under one lock; round trips R2–R6 in `tests/conformance/editor4f.tsv`.
@@ -50,7 +50,7 @@ builds in the tree; no commits; no network actions beyond reading documentation.
    non-regular and multiply linked targets, temporary sibling and its cleanup on every failure, mode/owner/ACL copy
    (Linux xattr, macOS `acl_*_fd_np`, Windows DACL/owner), fsync and directory fsync, atomic replace, UTF-8 → wide on
    Windows, TOCTOU windows, the test-only failure hook not reachable from the library; parity with the deleted
-   `_pdf_output.write_path` (see it at `8251b15`).
+   `_pdf_output.write_path` (see it at `ded4b06`).
 6. **The W1 fix** (`src/capi/docling_pdf.cpp`): is every function that can throw now outside `extern "C"` blocks, or
    are there more like it (other files of the C layer)? Do the compile flags still assume nothrow C functions?
 7. **Python rebase** (`docling_pdf/_pdf_document.py`, `pdf_editor.py`, `_pdf_images.py`, `_pdf_output.py`,

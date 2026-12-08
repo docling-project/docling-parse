@@ -1,31 +1,31 @@
 # Step 5b Part B (5b.6): deletions and the final gate — implementation report
 
-Work on `main` from `6216602` (Part A done, L180). Mac (Apple clang, the in-tree `.venv`, Python 3.15), scratch under
+Work on `main` from `b7174d5` (Part A done, L180). Mac (Apple clang, the in-tree `.venv`, Python 3.15), scratch under
 `/tmp/step5bB/`. No branches, no worktrees, nothing pushed. No Windows VM and no RHEL replay (L62 (3)):
 **MSVC/RHEL not verified**. CI cannot run (Q16): the workflow edits are unrun.
 
 ## 1. Commits
 
-Range `6216602..<report>`: 9 commits, each as the configured user with sign-off and the Co-Authored-By trailer,
+Range `b7174d5..<report>`: 9 commits, each as the configured user with sign-off and the Co-Authored-By trailer,
 staged by explicit path (`git rm` for each deleted file).
 
 | Commit | Subject | Files |
 |---|---|---|
-| `fcfcec1` | refactor(5b.6): delete the pybind11 module and the legacy Python parser | 19, +16/−4474 |
-| `0039f5b` | refactor(5b.6): drop do_thread_safe and the deprecated decode_config fields | 5, +1/−59 |
-| `a6c3b42` | build(5b.6): drop docling-core, runtime pydantic and pybind11 from pyproject | 2, +5/−580 |
-| `78259dc` | ci(5b.6): drop the pybind11 module from the workflows | 2, +6/−9 |
-| `e289c30` | perf(5b.6): drop docling-core from the package lists; warm-up render (A-D7) | 5, +37/−9 |
-| `5316e7a` | docs(5b.6): describe the native path where docs named the legacy parser | 6, +139/−178 |
-| `e01c6fb` | test(5b.6): outline fixture docstring names the native Source | 1, +1/−2 |
-| `fada198` | build(5b.6): keep jsonschema in the dev group for the schema tests | 2, +189/−0 |
+| `c27c51a` | refactor(5b.6): delete the pybind11 module and the legacy Python parser | 19, +16/−4474 |
+| `81049d4` | refactor(5b.6): drop do_thread_safe and the deprecated decode_config fields | 5, +1/−59 |
+| `8c5798a` | build(5b.6): drop docling-core, runtime pydantic and pybind11 from pyproject | 2, +5/−580 |
+| `ea80b64` | ci(5b.6): drop the pybind11 module from the workflows | 2, +6/−9 |
+| `17f1097` | perf(5b.6): drop docling-core from the package lists; warm-up render (A-D7) | 5, +37/−9 |
+| `20b8c64` | docs(5b.6): describe the native path where docs named the legacy parser | 6, +139/−178 |
+| `76e4736` | test(5b.6): outline fixture docstring names the native Source | 1, +1/−2 |
+| `cb5b2b6` | build(5b.6): keep jsonschema in the dev group for the schema tests | 2, +189/−0 |
 | (this) | docs(5b.6): Part B report | 1 |
 
-`git diff --shortstat 6216602 e01c6fb`: 40 files, +205/−5311.
+`git diff --shortstat b7174d5 76e4736`: 40 files, +205/−5311.
 
 Checkpoint checks (L40): each code commit got a build (`/tmp/step5bB/build-py`, installed in-tree) and its directly
 affected tests, and `UV_NO_SYNC=1 uv run --no-sync pre-commit run --all-files` passed before it was made.
-One slip: for `e289c30` the formatter hook reformatted `tests/test_unit_performance_runtime.py` and my command chain
+One slip: for `17f1097` the formatter hook reformatted `tests/test_unit_performance_runtime.py` and my command chain
 committed anyway. I undid that commit (`git reset --soft HEAD~1`, local, nothing pushed), re-ran the hooks (all passed
 on the reformatted file), re-ran the file (17 passed) and committed again. The commit in the range is the second one.
 
@@ -60,7 +60,7 @@ Kept on purpose: `release_native_memory_every_n_pages`, `maybe_release_native_me
 - `dev` group: `pydantic>=2.0.0`, with a comment naming `tests/groundtruth_page.py`'s link-uri comparison (L141, H1).
   docling-core is in no group.
 - `[build-system] requires` and the `build` group: pybind11 removed; nanobind 3.1.0 stays.
-- `dev` group, added after the full suite (`fada198`): `jsonschema>=4.0.0`. It came in through docling-core, and
+- `dev` group, added after the full suite (`cb5b2b6`): `jsonschema>=4.0.0`. It came in through docling-core, and
   without it the nine `test_unit_pdf_editor.py::test_dictionary_schema_accepts_what_the_converter_accepts` cases
   skip (`pytest.importorskip`). They passed in the baseline. `uv lock` re-added jsonschema 4.26.0, attrs,
   jsonschema-specifications, referencing and rpds-py at the versions they had before. Net lock change of Part B:
@@ -110,7 +110,7 @@ ran clean. The replay is unchanged.
 ## 6. Gate
 
 `git grep -n <term> -- docling_pdf/ tests/ scripts/ src/ app/ CMakeLists.txt setup.py pyproject.toml .github/`
-at `e01c6fb`:
+at `76e4736`:
 
 | Term | Hit | Explanation |
 |---|---|---|
@@ -122,7 +122,7 @@ at `e01c6fb`:
 | `pdf_parser` | `docling_pdf/_pdf_document.py:14` | docstring: "nothing imports `docling_pdf.pdf_parser`" (absence) |
 | | `tests/test_unit_pdf_compat.py:436` | substring of `pdf_parsers` above |
 | | 72 hits of `dpdf_parser_*` | C ABI names (`src/capi/docling_pdf.cpp`, `tests/c/c_consumer.c`, `tests/cpp/test_font_init_concurrency.cpp`, a CMake comment); substring only |
-| `DoclingThreadedPdfParser` | none | (`tests/outline_fixtures.py:9` fixed in `e01c6fb`) |
+| `DoclingThreadedPdfParser` | none | (`tests/outline_fixtures.py:9` fixed in `76e4736`) |
 | `pydantic` | `tests/groundtruth_page.py:43`, `:106` | the comparator's `AnyUrl` (L141), allowed |
 | | `tests/test_unit_groundtruth_page.py:292` | comment in the comparator's test ("pydantic adds the /") |
 | | `pyproject.toml:72-73` | the dev-group entry and its comment |
@@ -136,7 +136,7 @@ docling-core's security page (not a dependency); `docs/` keeps history notes (`d
 
 ## 7. Results
 
-All runs are on the final source tree. The only change after the suite is `fada198`, which touches `pyproject.toml`
+All runs are on the final source tree. The only change after the suite is `cb5b2b6`, which touches `pyproject.toml`
 and `uv.lock` (dev group). Its 9 tests were run after it.
 
 **Clean build without pybind11** (`/tmp/step5bB/clean`, own externals, venv `/tmp/step5bB/venv-build` with
@@ -152,7 +152,7 @@ nanobind 3.1.0 and cmake, no pybind11 installed):
 
 **In-tree binaries:** `uv sync --frozen` uninstalled the 22 packages and rebuilt `docling_pdf/_native*.so` and
 `libdocling_pdf.dylib` from the final tree. The import check passes without `DOCLING_PDF_RESOURCES`. `PdfEditor`
-has no `annotations`, and `structure_tree` and `_native._page_render_export` are present. After `fada198` the five
+has no `annotations`, and `structure_tree` and `_native._page_render_export` are present. After `cb5b2b6` the five
 jsonschema packages were installed at their locked versions, so the environment matches the lock again.
 
 **Wheel** (`uv build -o /tmp/step5bB/dist`: sdist, then a wheel built from it in isolation; its log never names
@@ -161,10 +161,10 @@ pybind11):
 - In a fresh venv (`/tmp/step5bB/venv-wheel`), only docling-pdf and Pillow 13.0.0 are installed; `docling_core`,
   `pydantic` and `pybind11` cannot be imported.
 - Parsing 6 pages (2859 words), a render and a `PdfEditor` open all work, and no heavy module gets loaded.
-- `fada198` changes only the dev group, so the wheel's requirements stay the same.
+- `cb5b2b6` changes only the dev group, so the wheel's requirements stay the same.
 
 **Full suite, run once** (`DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync pytest tests
--p no:cacheprovider -rfEs`, at `e01c6fb`): **2,377 passed / 2 failed / 13 skipped of 2,392** in 8 min 14 s, peak
+-p no:cacheprovider -rfEs`, at `76e4736`): **2,377 passed / 2 failed / 13 skipped of 2,392** in 8 min 14 s, peak
 resident 7.8 GB (`/usr/bin/time -l`).
 - The 2 failures are the known launcher-cache cases,
   `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]` and
@@ -172,15 +172,15 @@ resident 7.8 GB (`/usr/bin/time -l`).
 - B55 (`test_editor_construction_and_import_preserve_parser_logging`) passed in this run.
 - The 13 skips:
   - 9 are `test_dictionary_schema_accepts_what_the_converter_accepts`, because jsonschema was gone. That is fixed in
-    `fada198`, and the 9 pass now.
+    `cb5b2b6`, and the 9 pass now.
   - 1 is `test_regression_editor_parity.py:190` (an opt-in corpus run).
   - 1 is `test_unit_font_fallback.py:117` (no fixture).
   - 1 is `test_unit_pdf_output.py:109` (needs `setfacl`).
   - 1 is `test_unit_shared_resource_images.py:74` (needs `/proc`).
-- With `fada198` applied, the expected result is 2,386 passed / 2 failed / 4 skipped.
+- With `cb5b2b6` applied, the expected result is 2,386 passed / 2 failed / 4 skipped.
 
-**Against the baseline** (2,467 / 3 / 18 of 2,488 at `5d0261e`):
-- Collected: −96 (2,488 → 2,392). Collection runs at `5d0261e`, `6216602` and now (`/tmp/step5bB/collect-*.txt`)
+**Against the baseline** (2,467 / 3 / 18 of 2,488 at `5cd0e2a`):
+- Collected: −96 (2,488 → 2,392). Collection runs at `5cd0e2a`, `b7174d5` and now (`/tmp/step5bB/collect-*.txt`)
   give 2,488 → 2,395 → 2,392.
   - Part B removed 3: the two tests of the equality file (opt-in) and the alias test.
   - Earlier 5b steps removed 93:
@@ -203,9 +203,9 @@ pair was added and removed again, net 0). So: skips −9 clip, −5 deleted (inf
 deleted, +9 clip, −9 jsonschema, +2 conformance, +1 B55.
 
 **Pre-commit, run once on all files** (`UV_NO_SYNC=1 uv run --no-sync pre-commit run --all-files`, on the tree with
-`fada198`): ruff-format, ruff, mypy, uv-lock and the locale number check all pass.
+`cb5b2b6`): ruff-format, ruff, mypy, uv-lock and the locale number check all pass.
 
-**Checkpoint checks** are in §1, and the gate is in §6, unchanged by `fada198`.
+**Checkpoint checks** are in §1, and the gate is in §6, unchanged by `cb5b2b6`.
 
 ## 8. Out-of-scope proposals (L168; not done)
 
@@ -227,7 +227,7 @@ deleted, +9 clip, −9 jsonschema, +2 conformance, +1 B55.
 - **Introduced (accepted, documented):** the native driver (`run_scaling`, 128-page release) and the ported replay (no
   release, B57) no longer run the same workload; new native and replay rows are not like-for-like. Written into
   `docs/performance_benchmarks.md` and the benchmarking README; relevant to the L46 investigation at 5c.
-- **Introduced (accepted):** `tests/cpp/run_memory_on_lines.py --baseline` refuses a baseline written before `0039f5b`
+- **Introduced (accepted):** `tests/cpp/run_memory_on_lines.py --baseline` refuses a baseline written before `81049d4`
   (the `probe` metadata lost `do_thread_safe`).
 - **Pre-existing:** `MANIFEST.in`'s `recursive-include docling_pdf *.so *.pyd *.dll` packs whatever in-tree binaries
   exist into the sdist; the wheel build rebuilds them, but the sdist is not clean. For 5c's clean-sdist item.
@@ -246,5 +246,5 @@ deleted, +9 clip, −9 jsonschema, +2 conformance, +1 B55.
 
 ## 11. Remaining list
 
-None for Part B. Open for the user or host: P1 and P2 (§8), whether `fada198` (jsonschema as a dev dependency)
+None for Part B. Open for the user or host: P1 and P2 (§8), whether `cb5b2b6` (jsonschema as a dev dependency)
 stays, and the unverified platforms (§10).

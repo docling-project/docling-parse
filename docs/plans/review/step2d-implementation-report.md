@@ -4,20 +4,20 @@ Scope: ledger L33 (plan §13.3, §14 2d; rev 2 D-K9, D-N11, C12). Verdict: **don
 
 ## Commits
 
-`9a89059..0f93181` on `main` (on top of the host's `629e58f`), then this report. Each one is `git commit -s` as the configured user with the `Co-Authored-By` trailer.
+`67969df..6fc6317` on `main` (on top of the host's `7f2e072`), then this report. Each one is `git commit -s` as the configured user with the `Co-Authored-By` trailer.
 
 | Commit | Content |
 | --- | --- |
-| `9a89059` fix(locale): route numeric parsing through utils/numeric.h and lint raw calls | step (1): every own site through `utils/numeric.h`, new `locale_safe_rectangle`/`locale_safe_matrix`, pre-commit `pygrep` lint |
-| `ca75699` fix(locale): run workers and editor calls with a per-thread C numeric locale | step (2): `c_numeric_locale_scope` (POSIX `uselocale`, Windows `_configthreadlocale` + `setlocale`) at worker entry and in the editor |
-| `1bb390f` test(locale): comma-locale gate tests for the C++ core and the Python editor | step (3): `tests/cpp/test_locale.cpp` (ctest `locale_numeric`, also in the no-Python `checks.yml` step), Python editor test, `locale-gen de_DE.UTF-8` in `checks.yml` |
-| `0f93181` fix(locale)!: stop changing LC_NUMERIC when docling_pdf is imported | step (4): `setlocale` and `_ensure_safe_numeric_locale` deleted from `docling_pdf/__init__.py`, import test adapted, README v7→v8 note |
+| `67969df` fix(locale): route numeric parsing through utils/numeric.h and lint raw calls | step (1): every own site through `utils/numeric.h`, new `locale_safe_rectangle`/`locale_safe_matrix`, pre-commit `pygrep` lint |
+| `82a71ae` fix(locale): run workers and editor calls with a per-thread C numeric locale | step (2): `c_numeric_locale_scope` (POSIX `uselocale`, Windows `_configthreadlocale` + `setlocale`) at worker entry and in the editor |
+| `4f05aea` test(locale): comma-locale gate tests for the C++ core and the Python editor | step (3): `tests/cpp/test_locale.cpp` (ctest `locale_numeric`, also in the no-Python `checks.yml` step), Python editor test, `locale-gen de_DE.UTF-8` in `checks.yml` |
+| `6fc6317` fix(locale)!: stop changing LC_NUMERIC when docling_pdf is imported | step (4): `setlocale` and `_ensure_safe_numeric_locale` deleted from `docling_pdf/__init__.py`, import test adapted, README v7→v8 note |
 
-20 files, +521/−104 (code, tests, CI; this report excluded). `ca75699` and `1bb390f` were amended before the next commit (a lint hit on two comments; a test that skipped instead of failing, see Bite checks); neither was pushed.
+20 files, +521/−104 (code, tests, CI; this report excluded). `82a71ae` and `4f05aea` were amended before the next commit (a lint hit on two comments; a test that skipped instead of failing, see Bite checks); neither was pushed.
 
 ## 1. Inventory and fate of every site
 
-The lint (`.pre-commit-config.yaml`, hook `locale-safe-numbers`, `pygrep` over `src/` and `app/`, excluding `src/third_party/` and `numeric.h`) flags `.getNumericValue(`, `.getValueAsNumber(`, `.getArrayAsRectangle(`, `.getArrayAsMatrix(`, `.getRect(` and `stod`/`stof`/`stold`/`atof`/`strtod`/`strtof`/`strtold`/`sscanf(`. At `84f5152` it listed exactly these 31 lines; at `9a89059` it passes.
+The lint (`.pre-commit-config.yaml`, hook `locale-safe-numbers`, `pygrep` over `src/` and `app/`, excluding `src/third_party/` and `numeric.h`) flags `.getNumericValue(`, `.getValueAsNumber(`, `.getArrayAsRectangle(`, `.getArrayAsMatrix(`, `.getRect(` and `stod`/`stof`/`stold`/`atof`/`strtod`/`strtof`/`strtold`/`sscanf(`. At `09bcaa3` it listed exactly these 31 lines; at `67969df` it passes.
 
 | Site | What | Fate |
 | --- | --- | --- |
@@ -50,9 +50,9 @@ Measured with `tests/cpp/test_locale.cpp` (process `LC_NUMERIC` = `de_DE.UTF-8`,
 
 | State | Synthetic PDF | Corpus |
 | --- | --- | --- |
-| `84f5152` (Python `setlocale` irrelevant: no Python) | parse differs (Type3 glyph boxes collapse, `/FontMatrix` 0.001 read as 0); edit throws `cannot place the appearance of field 'name'` | not run with the final harness |
-| routing only (`9a89059`) | edit still throws (QPDF `getPageContentForAppearance` reads the appearance `/Matrix` `0.75` as 0); with the two-page PDF the parse also differs | **43 / 486 files differ**, e.g. `2206.01062.pdf`: hyperlink `x0` 52.802 → 52.0 |
-| routing + guard (`ca75699`) | identical | **0 / 486** |
+| `09bcaa3` (Python `setlocale` irrelevant: no Python) | parse differs (Type3 glyph boxes collapse, `/FontMatrix` 0.001 read as 0); edit throws `cannot place the appearance of field 'name'` | not run with the final harness |
+| routing only (`67969df`) | edit still throws (QPDF `getPageContentForAppearance` reads the appearance `/Matrix` `0.75` as 0); with the two-page PDF the parse also differs | **43 / 486 files differ**, e.g. `2206.01062.pdf`: hyperlink `x0` 52.802 → 52.0 |
+| routing + guard (`82a71ae`) | identical | **0 / 486** |
 
 Cause of the corpus differences: for a multi-page document every worker copies its page into a one-page PDF and calls `fixCopiedAnnotations` (`document.h:420-424`), whose `transformAnnotations` rewrites each `/Rect` through `getArrayAsRectangle()`; under a comma locale every annotation rectangle is truncated on the worker thread. One-page documents skip that copy, which is why the first single-page fixture did not show it; the fixture now has two pages and a link.
 
@@ -70,33 +70,33 @@ Installed locales here: `de_DE.UTF-8` and `fr_FR.UTF-8` (macOS). CI: `checks.yml
 
 | Check | Baseline | Result |
 | --- | --- | --- |
-| Clean build `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf` (tree = `0f93181`) | ok | ok |
-| Fresh CMake build `/tmp/step2d/build-final` (2c flags: threaded, structure, memory-probe and Blend2D tests on), `ctest --no-tests=error --output-on-failure` | 12/12 | **13/13** (re-run after the `1bb390f` amend: 13/13) |
+| Clean build `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf` (tree = `6fc6317`) | ok | ok |
+| Fresh CMake build `/tmp/step2d/build-final` (2c flags: threaded, structure, memory-probe and Blend2D tests on), `ctest --no-tests=error --output-on-failure` | 12/12 | **13/13** (re-run after the `4f05aea` amend: 13/13) |
 | `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs` | 1290 / 2 / 15 | **1290 passed, 2 failed, 15 skipped** (570 s); the failure and skip lines are identical to the 2c run (the 2 `test_unit_performance_report` launcher cases) |
 | `uv run --no-sync pre-commit run --all-files` | green | **green** (including the new lint) |
-| No-Python build (`git archive 0f93181`, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DCMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, the `checks.yml` targets plus `locale_numeric`) | 4/4 | **5/5**, 0 libpython links |
+| No-Python build (`git archive 6fc6317`, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DCMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, the `checks.yml` targets plus `locale_numeric`) | 4/4 | **5/5**, 0 libpython links |
 | 48-way parallel loop, `locale_numeric` from the no-Python build, 30 s alarm | – | **1000/1000 rc=0** (47 s) |
 | Corpus, 486 files under `de_DE` | – | 0 differ (43 without the guard) |
 
-Intermediate commits: `9a89059` and `ca75699` each built with all CMake targets and passed ctest 12/12 and pre-commit; `9a89059` also passed the locale, editor and function subset of pytest (203 tests, `-k "locale or editor or function or postscript or type4 or shading"`) against a module built from that tree. `1bb390f`: ctest 13/13, the locale module 14/14, pre-commit green. The full checks above ran on the final tree.
+Intermediate commits: `67969df` and `82a71ae` each built with all CMake targets and passed ctest 12/12 and pre-commit; `67969df` also passed the locale, editor and function subset of pytest (203 tests, `-k "locale or editor or function or postscript or type4 or shading"`) against a module built from that tree. `4f05aea`: ctest 13/13, the locale module 14/14, pre-commit green. The full checks above ran on the final tree.
 
 ## 5. Bite checks
 
-C++ (no-Python build of `1bb390f` with the final test, one variant at a time; `/tmp/step2d/bite.sh`):
+C++ (no-Python build of `4f05aea` with the final test, one variant at a time; `/tmp/step2d/bite.sh`):
 
 | Variant | Result |
 | --- | --- |
 | full fix | pass |
-| no fix (`src` of `84f5152`) | **fail**: link `/Rect` 72.5 → 72.0 in the parse |
+| no fix (`src` of `09bcaa3`) | **fail**: link `/Rect` 72.5 → 72.0 in the parse |
 | routing only (guard reverted) | **fail**: same |
 | guard only (routing reverted) | pass |
 | no worker guard | **fail**: link `/Rect` truncated |
 | no editor guard | **fail**: `cannot place the appearance of field 'name'` |
 | guard does not restore the thread locale | **fail**: `the thread locale was not restored` |
 
-The first run of this matrix showed the restore variant exiting 77 (skip): the leaked thread locale hid the comma locale from `localeconv()`. The test now checks the thread locale before looking for a comma locale (amended into `1bb390f`).
+The first run of this matrix showed the restore variant exiting 77 (skip): the leaked thread locale hid the comma locale from `localeconv()`. The test now checks the thread locale before looking for a comma locale (amended into `4f05aea`).
 
-Python: the editor test fails against the module built from `84f5152` (`PdfUnsupportedError: cannot place the appearance of field 'name'`; that build still has the import-time `setlocale`, which the test overrides after import) and against a module of the final tree with the editor guard removed (same error). The import test fails with the old `__init__.py` restored (`assert 'C' == 'fr_FR.UTF-8'`).
+Python: the editor test fails against the module built from `09bcaa3` (`PdfUnsupportedError: cannot place the appearance of field 'name'`; that build still has the import-time `setlocale`, which the test overrides after import) and against a module of the final tree with the editor guard removed (same error). The import test fails with the old `__init__.py` restored (`assert 'C' == 'fr_FR.UTF-8'`).
 
 **Routing alone is not bitten.** With the guard in place, every routed site runs on a guarded thread (workers or editor), so the "guard only" variant passes, and no public entry reaches a routed site outside a guard. Step (1) is kept as L33 requires, for defence in depth and the lint, but no test proves it today.
 

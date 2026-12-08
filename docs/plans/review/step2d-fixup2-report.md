@@ -1,6 +1,6 @@
 # Step 2d second fix-up report
 
-Scope: ledger L36, on top of `6224622`. Verdict: **done on macOS arm64**. The helper's direct checks also ran on glibc 2.39. Windows, a full Linux build and CI are not verified.
+Scope: ledger L36, on top of `9031fe9`. Verdict: **done on macOS arm64**. The helper's direct checks also ran on glibc 2.39. Windows, a full Linux build and CI are not verified.
 
 ## Commits
 
@@ -8,11 +8,11 @@ Each commit is `git commit -s` as the configured user, with the `Co-Authored-By`
 
 | Commit | Content |
 | --- | --- |
-| `d7fc98d` docs(2d): validate the Codex fix-up review | `step2d-fixup-external-review-validation.md`: P2 legitimate and reproduced; fix (a) chosen |
-| `d091b41` fix(locale): reject hex, inf and nan only in the converted prefix | the fix and its regression |
+| `d7ef51a` docs(2d): validate the Codex fix-up review | `step2d-fixup-external-review-validation.md`: P2 legitimate and reproduced; fix (a) chosen |
+| `e8b3ae2` fix(locale): reject hex, inf and nan only in the converted prefix | the fix and its regression |
 | this report | |
 
-Diff `6224622..d091b41`: 3 files, +98/−5. The code part is 2 files, +32/−5 (`src/parse/utils/numeric.h` 10, `tests/cpp/test_locale.cpp` 27).
+Diff `9031fe9..e8b3ae2`: 3 files, +98/−5. The code part is 2 files, +32/−5 (`src/parse/utils/numeric.h` 10, `tests/cpp/test_locale.cpp` 27).
 
 ## Changes
 
@@ -26,23 +26,23 @@ Details are in `step2d-fixup-external-review-validation.md`. Comment CharProc, c
 
 | Helper | none | `%note` | `%abc` | `%x` | `%X` | `%N` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `d604575` | 1 | 1 | 1 | 1 | 1 | 1 |
-| `f134e79` | 1 | **0** | 1 | **0** | **0** | **0** |
+| `38bbcea` | 1 | 1 | 1 | 1 | 1 | 1 |
+| `ea6a18c` | 1 | **0** | 1 | **0** | **0** | **0** |
 | fix | 1 | 1 | 1 | 1 | 1 | 1 |
 
-The `d604575` `%x` and `%X` runs shared one output file on the case-insensitive disk, so they were not checked separately.
+The `38bbcea` `%x` and `%X` runs shared one output file on the case-insensitive disk, so they were not checked separately.
 
-Direct helper checks gave 7 problems at `f134e79` and 0 with the fix, on macOS libc++ and on GCC 14.4.1 / glibc 2.39 (CentOS Stream 10 arm64 container). `10/Name` and `0x` also threw at `f134e79`, so trailing text other than comments was affected too.
+Direct helper checks gave 7 problems at `ea6a18c` and 0 with the fix, on macOS libc++ and on GCC 14.4.1 / glibc 2.39 (CentOS Stream 10 arm64 container). `10/Name` and `0x` also threw at `ea6a18c`, so trailing text other than comments was affected too.
 
 ## Bite check
 
-Scratch no-Python build (`/tmp/step2df/native/src`, `git archive 04c9e83`), target `locale_numeric`:
+Scratch no-Python build (`/tmp/step2df/native/src`, `git archive c738a89`), target `locale_numeric`:
 
 | Variant | Result |
 | --- | --- |
-| old test, `f134e79` helper | pass |
-| new test, `f134e79` helper | **fail** rc=1: `the Type 3 glyph after a comment: []` |
-| new test without `check_type3_comment()` (direct checks only), `f134e79` helper | **fail** rc=1: `locale_safe_stod threw: … "1%note"` |
+| old test, `ea6a18c` helper | pass |
+| new test, `ea6a18c` helper | **fail** rc=1: `the Type 3 glyph after a comment: []` |
+| new test without `check_type3_comment()` (direct checks only), `ea6a18c` helper | **fail** rc=1: `locale_safe_stod threw: … "1%note"` |
 | direct checks only, fix | pass |
 | new test, fix | pass |
 
@@ -54,15 +54,15 @@ Scripts: `/tmp/step2df2/{all,check,native}.sh`, adapted from fix-up 1's. Log: `/
 
 | Check | Expected | Result |
 | --- | --- | --- |
-| `pre-commit run --files numeric.h test_locale.cpp` before `d091b41` | green | green |
+| `pre-commit run --files numeric.h test_locale.cpp` before `e8b3ae2` | green | green |
 | Clean `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf` | ok | ok |
 | Fresh CMake build `/tmp/step2df2/build-final` (threaded, structure, memory-probe and Blend2D tests on), `ctest --no-tests=error --output-on-failure` | 13/13 | **13/13** |
 | `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs` | 1290 / 2 / 15 | **1290 passed, 2 failed, 15 skipped** (563 s). The FAILED/SKIPPED lines are identical to fix-up 1's (`diff` empty): the 2 `test_unit_performance_report::test_incremental_launcher_checks_cache_before_building` cases |
 | `uv run --no-sync pre-commit run --all-files` | green | **green** |
-| `native.sh d091b41`: `git archive`, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF` and Python/pybind11 discovery disabled | 5/5 | **5/5**, 0 libpython links |
+| `native.sh e8b3ae2`: `git archive`, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF` and Python/pybind11 discovery disabled | 5/5 | **5/5**, 0 libpython links |
 | Corpus: native `locale_numeric` over `tests/data/{regression,cases,forms}/*.pdf`, C vs `de_DE.UTF-8` | 0 differ | **486 files, 0 differ** (199 s) |
 
-The full checks ran on `d091b41`. `d7fc98d` is documentation only.
+The full checks ran on `e8b3ae2`. `d7ef51a` is documentation only.
 
 ## Not verified
 

@@ -1,7 +1,7 @@
 # Step 5a external review: validation
 
 Validates `review/step5a-external-review-codex.md` (REQUEST CHANGES, 2 P2) against the code at
-`1cf6da3` and the ledger (L136–L152, L40, L42). Read-only; scratch under `/tmp/step5a-validation/`.
+`bd42f48` and the ledger (L136–L152, L40, L42). Read-only; scratch under `/tmp/step5a-validation/`.
 No corpus or full-suite rerun (L40).
 
 **Result:** both findings hold, both are introduced, both are small. Neither affects the current
@@ -10,11 +10,11 @@ issue in the 5a.3 sample. No user decision.
 
 ## Finding 1: the textline count now counts separators, not cells
 
-**Classification: LEGITIMATE-MINOR, introduced (5a.3, `a253e04`).**
+**Classification: LEGITIMATE-MINOR, introduced (5a.3, `f746e56`).**
 
 Evidence, line for line:
 
-| | old (`a253e04~1:tests/test_regression_parse.py:722-737`) | new (`tests/test_regression_parse.py:136-142`) |
+| | old (`f746e56~1:tests/test_regression_parse.py:722-737`) | new (`tests/test_regression_parse.py:136-142`) |
 |---|---|---|
 | stored count | `len(content.split(SPECIAL_SEPERATOR) if content else [])` | the same |
 | predicted count | `len(_lines)`, where `_lines = pred_page.export_to_textlines(...)` is a **list with one entry per cell** (docling-core `export_to_textlines` loops over `iterate_cells(unit)`, with no filtering) | `len(pred_content.split(sep) if pred_content else [])`, where `pred_content` is the **joined string** |
@@ -47,7 +47,7 @@ reads exactly as the old one. The fix-up's one full-suite run (L40) covers it.
 
 ## Finding 2: a failed build exits 0 and its manifest is accepted
 
-**Classification: LEGITIMATE-MINOR, introduced (script 5a.2 `c9f8c9a`; acceptance 5a.3 `a253e04`).**
+**Classification: LEGITIMATE-MINOR, introduced (script 5a.2 `751f9ff`; acceptance 5a.3 `f746e56`).**
 
 Verified by reading (no rerun needed):
 
@@ -62,7 +62,7 @@ Impact: a refused page is still caught downstream, since its record is missing a
 with "missing reference" (`must_write_reference`), and the threaded tests report "missing groundtruth
 file". A `not_at_revision` file is not caught anywhere: it lands in the folder and the tests compare
 against it, which defeats the H4 source check (5a.2 report §5). The current folder is clean (its manifest:
-1,021 converted, 0 refused, 0 not at the revision, built from a clean `c9f8c9a`). Not exit-blocking. It
+1,021 converted, 0 refused, 0 not at the revision, built from a clean `751f9ff`). Not exit-blocking. It
 is introduced and the fix is a few lines, so it is fixed now (L42 (a)).
 
 **Fix:**
@@ -95,11 +95,11 @@ is introduced and the fix is a few lines, so it is fixed now (L42 (a)).
 
 ## The review's "passed" claims
 
-A sample of the 5a.3 diff `6e4a72e..e7db91f` (all files except the deleted harness), checked against
+A sample of the 5a.3 diff `3ee186c..0d20d13` (all files except the deleted harness), checked against
 the old code:
 
 - The legacy threaded parse and render tests: the old `verify_SegmentedPdfPage(true, pred, filename=fname)`
-  had `cell_unit=None`, so it checked all three units (`a253e04~1:...:593-601`). `verify_page` checks
+  had `cell_unit=None`, so it checked all three units (`f746e56~1:...:593-601`). `verify_page` checks
   all three too, so neither is stricter or weaker. The removed `boundary_type=CROP_BOX` is
   `ThreadedPdfParserConfig`'s default.
 - The writer test: `must_write_reference` replaces `update_groundtruth or not exists`, as L62 (f)
@@ -117,7 +117,7 @@ location changes.
 ## Host items (L152)
 
 **(a) `tests/README.md:172-174` calls Q14 open.** True, and **pre-existing**: the sentence dates from
-the 1a fix-up (`baf4deb`), and L62 (6) closed Q14 (not restored, B25). 5a.3 rewrote the README around it
+the 1a fix-up (`6b333a4`), and L62 (6) closed Q14 (not restored, B25). 5a.3 rewrote the README around it
 but did not introduce it. It is a stale doc sentence, not a bug, so fix it now in the fix-up's README
 commit:
 

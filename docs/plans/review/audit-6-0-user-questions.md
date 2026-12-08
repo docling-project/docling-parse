@@ -1,7 +1,7 @@
 # Audit 6 — answers to the user's audit-review questions (2026-12-08)
 
 The user read the [master report](audit-0-master-report.md) and asked the questions below. Two agents
-investigated the code at `f8ff92f` and the 7.28.0 base `2c1d106`. They ran probes with both versions side by side:
+investigated the code at `80969cf` and the 7.28.0 base `2c1d106`. They ran probes with both versions side by side:
 - [6a: render, geometry, options](audit-6a-render-geometry-options.md), with scripts in `bench/audit-6a/`
 - [6b: content model](audit-6b-content-model.md), with scripts in `bench/audit-6b/`
 

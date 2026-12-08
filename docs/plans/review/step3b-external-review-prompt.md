@@ -11,8 +11,8 @@ builds in the tree; no commits; no network actions beyond reading documentation.
 - `docs/plans/standalone-multilanguage-bindings.md` **§3 normative rules 1–5**, §4, §9.1, §9.2, §13.2 (exported
   symbols), **§14 "3b"** (exit: the C test compiles as C and passes; explicit-release-then-view-use passes under
   ASan; conformance passes through C and C++) and its migration rule, §15.1.
-- The implementation: `git log --oneline 4e72d4f..855eb22`, `git diff 4e72d4f..855eb22 -- . ':!docs/plans'`
-  (3b.1 `d5ddd0e..c8d8f78`, 3b.2 `70269c2..e7eb9e5`).
+- The implementation: `git log --oneline dbc83d5..480e404`, `git diff dbc83d5..480e404 -- . ':!docs/plans'`
+  (3b.1 `7d739f2..d8bb30d`, 3b.2 `50cd468..75ab926`).
 - Reports: `docs/plans/review/step3b-scoping.md`, `step3b1-implementation-report.md`,
   `step3b2-implementation-report.md`.
 

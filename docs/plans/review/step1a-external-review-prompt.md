@@ -16,9 +16,9 @@ host saves it to `docs/plans/review/step1a-external-review.md`.
   row.
 - `docs/plans/standalone-multilanguage-bindings.md` (rev 3, approved): **§12.1** is the exact delete, edit and
   keep list. **§14 "1a"** gives the exit checks, including the exact `git grep` gate. The line numbers in §12.1
-  refer to commit `445de0d`. The code is unchanged from there up to `238dc17`.
-- The change under review: **`git diff 238dc17..321e0b5`**, five commits:
-  `616512c`, `edcbcc0`, `183fde5`, `04ce2be`, `321e0b5`. `8c686ff` only adds the report. Later
+  refer to commit `ef21581`. The code is unchanged from there up to `bfa9633`.
+- The change under review: **`git diff bfa9633..b0f2a91`**, five commits:
+  `8e9fb3d`, `3420349`, `044b0a4`, `033f9c7`, `b0f2a91`. `ce07ee0` only adds the report. Later
   commits are the host's ledger updates.
 - The implementer's report: `docs/plans/review/step1a-implementation-report.md`. It holds the build and test
   commands and the baseline vs. final results.
@@ -33,7 +33,7 @@ host saves it to `docs/plans/review/step1a-external-review.md`.
    - `parse` became the INTERFACE target `docling_pdf_core`, and its users link it.
    - The cxxopts include moved into `app/run_scaling.cpp`.
    - Every `to_shared_ptr(expr)` is unwrapped to `expr`, with the same semantics on qpdf ≥ 11 (check
-     `qpdf_compat.h` at `445de0d`).
+     `qpdf_compat.h` at `ef21581`).
    - The `NAIVE` enumerator is gone and `BLEND2D` is kept.
    - The legacy overloads have no remaining callers.
    - Only the three `get_document_timings` *bindings* are gone. The C++ method stays.

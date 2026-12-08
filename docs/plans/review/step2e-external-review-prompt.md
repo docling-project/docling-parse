@@ -8,8 +8,8 @@ builds in the tree; no commits; no network actions beyond reading documentation.
 - `docs/plans/LEDGER.md`: **L37** (the split), **L38** (the qpdf 11 known difference), **L39** (delvewheel, Q17),
   L34 (CI parts pending Q16), L10 Q12, L11, L12, Q13, L26/L27, and the step log row "2e — packaging".
 - `docs/plans/standalone-multilanguage-bindings.md` §13.1, §13.2, §13.4, §13.5, §14 "2e".
-- The implementation: 2e.1 `b1ea679..a22bf3c` plus `64dd37c..c91b9d8`, 2e.2 `75a7bfa..d2d4ef2` plus `4535371..737c198`
-  (`git log --oneline 2f4540a..737c198`, `git diff 2f4540a..737c198 -- . ':!docs/plans'`).
+- The implementation: 2e.1 `cb2db4c..575809a` plus `2290955..6326be9`, 2e.2 `caf89a5..9b50f87` plus `3e88b63..efc02ab`
+  (`git log --oneline a5e47de..efc02ab`, `git diff a5e47de..efc02ab -- . ':!docs/plans'`).
 - Reports: `docs/plans/review/step2e1-implementation-report.md`, `docs/plans/review/step2e2-implementation-report.md`.
 
 ## Check

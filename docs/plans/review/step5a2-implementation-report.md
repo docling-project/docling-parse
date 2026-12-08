@@ -23,18 +23,18 @@ Nothing under `src/`, `include/`, `rust/`, `docling_pdf/`, `tests/c`, `tests/cpp
 existing tests, the page selection, the render truth and the dataset pin are unchanged. No test was switched over and
 nothing was deleted.
 
-## 2. Commits (`1de762d..` this report; all as the configured user, with sign-off)
+## 2. Commits (`5275526..` this report; all as the configured user, with sign-off)
 
 | Commit | What | Run |
 |---|---|---|
-| `1de762d` | `export_textlines` and the record file name (`RECORD_SUFFIX`, `TEXTLINE_SEPARATOR`) in `tests/groundtruth_page.py`; a synthetic exact-string test, and the fixture test now compares the textlines with docling-core's on the legacy page | `test_unit_groundtruth_page.py` 88 passed. Bite: `{font_key:>9}` makes 3 tests fail |
-| `c9f8c9a` | `scripts/tools/build_docling_pdf_dataset.py`: the conversion and copy into the local dataset folder, plus the manifest | the build, once (§5) |
-| `d8cc702` | `tests/test_regression_groundtruth_equivalence.py`: the opt-in harness, items 1–4 | trial run on 8 documents |
-| `f297e12` | the same: `partial` instead of default-argument lambdas. `d8cc702` was committed with a mypy error, because the commit ran despite the failed hook | pre-commit on the file |
-| `a6bbf05` | the same: item 5, the perturbations and the qpdf 11 case | the sample, once (§4). Bite (below) |
+| `5275526` | `export_textlines` and the record file name (`RECORD_SUFFIX`, `TEXTLINE_SEPARATOR`) in `tests/groundtruth_page.py`; a synthetic exact-string test, and the fixture test now compares the textlines with docling-core's on the legacy page | `test_unit_groundtruth_page.py` 88 passed. Bite: `{font_key:>9}` makes 3 tests fail |
+| `751f9ff` | `scripts/tools/build_docling_pdf_dataset.py`: the conversion and copy into the local dataset folder, plus the manifest | the build, once (§5) |
+| `0b45f77` | `tests/test_regression_groundtruth_equivalence.py`: the opt-in harness, items 1–4 | trial run on 8 documents |
+| `590f9fa` | the same: `partial` instead of default-argument lambdas. `0b45f77` was committed with a mypy error, because the commit ran despite the failed hook | pre-commit on the file |
+| `f869b99` | the same: item 5, the perturbations and the qpdf 11 case | the sample, once (§4). Bite (below) |
 | this report | `docs/plans/review/step5a2-implementation-report.md` | — |
 
-Diff `1cada9b..a6bbf05`: 4 files, +903/−2.
+Diff `d96c2fd..f869b99`: 4 files, +903/−2.
 
 ## 3. The equivalence run (items 1–4)
 
@@ -168,7 +168,7 @@ Each copy is checked twice:
 `manifest.json` holds:
 
 - the source dataset and revision;
-- the builder's commit (`c9f8c9a`, clean);
+- the builder's commit (`751f9ff`, clean);
 - per file: the path, SHA-256, size, the source path and the source SHA-256;
 - the refusals (none);
 - the `""` mappings;
@@ -223,7 +223,7 @@ No other decision is open. Q41/L142 (name and location at publish) still stands.
 |---|---|---|
 | F1 | Under `keep_glyphs=True`, native and legacy give identical records on all 1,021 pages (writer equals converter, to the JSON text, after rounding). Scoping risk 1 is closed for the corpus | evidence |
 | F2 | The stored textline exports equal a fresh export from the native page byte for byte on all 3,063 files, although today's test compares only their line counts | evidence |
-| F3 | `d8cc702` went in with a mypy error, because `git add … ; git commit` ran after the hook failed. It was fixed in `f297e12` | introduced, fixed |
+| F3 | `0b45f77` went in with a mypy error, because `git add … ; git commit` ran after the hook failed. It was fixed in `590f9fa` | introduced, fixed |
 | F4 | The harness's runtime was measured with the perturbation test running next to it for its first ~4 minutes | measurement note |
 
 Nothing pre-existing and nothing upstream. No backlog entry.

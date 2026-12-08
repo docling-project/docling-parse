@@ -1,9 +1,9 @@
 # Step 1b.1 (move every caller off the non-threaded facade): implementation report
 
 - Scope: ledger L17 (1b.1 half of step 1b), plan rev 3 §12.2 and §14 "1b", ledger R2 and R5, E §1.3 and §4.1.
-- Base: `85a48f2` on `main`. Result: `39b2b28..75deec2` (6 commits), then this report as the last commit.
+- Base: `24de063` on `main`. Result: `bad0104..2a8a379` (6 commits), then this report as the last commit.
 - Verdict: **done, with one item for the host (H1).** Every caller outside the facade's own tests, `visualize.py` and the top-level README now uses the threaded parser or the new module functions. Nothing of the facade was deleted. The ported writer gives byte-identical output to the facade writer, and its content equals the committed truth exactly. Each commit was checked with the full suite, and every result matches the baseline. H1: E §4.1's list of the facade's own tests is incomplete. I left 13 more tests or test arms on the facade because each one tests the facade itself or compares it with the threaded parser. They are listed in §7 for 1b.2.
-- The host session restarted once, after commit `43e2469`. The suite run for commit 4 was killed at 92%. I checked the uncommitted files byte for byte against my snapshot, re-ran the suite from the start, and only then committed (`3403383`).
+- The host session restarted once, after commit `22d2abc`. The suite run for commit 4 was killed at 92%. I checked the uncommitted files byte for byte against my snapshot, re-ran the suite from the start, and only then committed (`94e81e3`).
 
 ## 1. Environment
 
@@ -23,7 +23,7 @@ As in the 1a report (§2), with fresh trees:
    `rm -rf build externals docling_parse/*.so && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-parse` (5:46 wall).
    Incremental rebuild after the native change: `BUILD_THREADS=14 uv run --no-sync python local_build.py` (5:03).
 2. **All native targets and ctest**, in `/tmp/step1b1/build-cpp`:
-   `uv run --no-sync cmake -S . -B /tmp/step1b1/build-cpp -DCMAKE_BUILD_TYPE=Release -DDOCLING_PARSE_BUILD_THREADED_TESTS=ON -DDOCLING_PARSE_BUILD_STRUCTURE_TESTS=ON -DDOCLING_PARSE_BUILD_MEMORY_PROBE=ON -DDOCLING_PARSE_BUILD_BLEND2D_TESTS=ON -DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=.venv/bin/python3 -Dpybind11_DIR=$(python -m pybind11 --cmakedir)`, then `cmake --build /tmp/step1b1/build-cpp --parallel 12` and `ctest --test-dir /tmp/step1b1/build-cpp --no-tests=error --output-on-failure`. The baseline was built from `85a48f2` with the native edits stashed.
+   `uv run --no-sync cmake -S . -B /tmp/step1b1/build-cpp -DCMAKE_BUILD_TYPE=Release -DDOCLING_PARSE_BUILD_THREADED_TESTS=ON -DDOCLING_PARSE_BUILD_STRUCTURE_TESTS=ON -DDOCLING_PARSE_BUILD_MEMORY_PROBE=ON -DDOCLING_PARSE_BUILD_BLEND2D_TESTS=ON -DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=.venv/bin/python3 -Dpybind11_DIR=$(python -m pybind11 --cmakedir)`, then `cmake --build /tmp/step1b1/build-cpp --parallel 12` and `ctest --test-dir /tmp/step1b1/build-cpp --no-tests=error --output-on-failure`. The baseline was built from `24de063` with the native edits stashed.
 3. **Full Python suite:** `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs`. The sorted `SKIPPED`/`FAILED` lines of every run were diffed against the baseline's.
 4. **Dataset hashes:** `cd tests/data && find groundtruth regression -type f -print0 | sort -z | xargs -0 shasum -a 256` (8111 files), at baseline and at the end.
 5. **CI doc check:** `uv run --no-sync python scripts/tools/update_performance_docs.py --check`.
@@ -33,16 +33,16 @@ The only native change is in commit 1. It was rebuilt (step 1, incremental) and 
 
 ## 3. Results: baseline vs final
 
-| Suite | Baseline (`85a48f2`, clean build) | After the change |
+| Suite | Baseline (`24de063`, clean build) | After the change |
 |---|---|---|
 | Python build | OK, 5:46 wall | OK (incremental, commit 1) |
 | ctest (9 tests: 3 stream/clip regressions, 5 × `blend2d_*`, `threaded_cancellation`) | 9/9 passed | 9/9 passed (commit 1, the only native change) |
-| `pytest tests/`, commit 1 `39b2b28` | 1308 passed, 2 failed, 14 skipped (574 s) | 1308 / 2 / 14 (562 s) |
-| commit 2 `f5c8e6a` | | 1308 / 2 / 14 (569 s) |
-| commit 3 `43e2469` | | 1308 / 2 / 14 (571 s) |
-| commit 4 `3403383` | | 1308 / 2 / 14 (571 s) |
-| commit 5 `e8edf72` | | 1308 / 2 / 14 (573 s) |
-| commit 6 `75deec2` (final) | | 1308 / 2 / 14 (567 s) |
+| `pytest tests/`, commit 1 `bad0104` | 1308 passed, 2 failed, 14 skipped (574 s) | 1308 / 2 / 14 (562 s) |
+| commit 2 `6a1b8c4` | | 1308 / 2 / 14 (569 s) |
+| commit 3 `22d2abc` | | 1308 / 2 / 14 (571 s) |
+| commit 4 `94e81e3` | | 1308 / 2 / 14 (571 s) |
+| commit 5 `f2bde7f` | | 1308 / 2 / 14 (573 s) |
+| commit 6 `2a8a379` (final) | | 1308 / 2 / 14 (567 s) |
 | threaded parity gate `test_threaded_reference_documents_from_filenames` | passed | passed at every commit (truth unchanged) |
 | writer `test_reference_documents_from_filenames`, compare mode | passed (facade) | passed (threaded, from commit 3 on) |
 | dataset hash manifest (8111 files) | sha256 `5c0e2098458e5dc0b699444d3f47a5dda89436a7e555425f87ecefd606e3b41d` | identical (`diff` of the two manifests is empty) |
@@ -54,12 +54,12 @@ The 2 failures and 14 skips are the same as in 1a. The failures are `tests/test_
 
 | Hash | Subject | Files |
 |---|---|---|
-| `39b2b28` | feat(1b.1): module-level page count and log level | M `app/pybind_parse.cpp`, M `src/pybind/docling_threaded_base.h`, M `tests/test_unit_page_count.py`, M `tests/test_unit_load_failure_reason.py` |
-| `f5c8e6a` | test(1b.1): threaded parse helpers; port pdf_builder.parse_page | M `tests/pdf_builder.py` |
-| `43e2469` | test(1b.1): run the groundtruth writer on the threaded parser | M `tests/test_regression_parse.py` (writer function and its imports only) |
-| `3403383` | test(1b.1): port the regression tests off the facade | M `tests/test_regression_parse.py`, `tests/test_regression_cell_contraction.py`, `tests/test_regression_locale_safety.py`, `tests/test_regression_structure_classmap.py`, `tests/outline_fixtures.py` (docstring) |
-| `e8edf72` | test(1b.1): port the unit tests off the facade | M 27 `tests/test_unit_*.py` (list in §7) |
-| `75deec2` | refactor(1b.1): benchmark scripts off the facade; drop the sequential arm | M `scripts/benchmarking/{run_performance_benchmarking,run_performance_analysis,run_quality_benchmarking,run_performance_benchmarking_with_docling_settings,run_editing_benchmark,run_text_extraction_quality}.py`, M `scripts/benchmarking/refresh_performance_benchmarks.sh`, M `scripts/benchmarking/README.md` |
+| `bad0104` | feat(1b.1): module-level page count and log level | M `app/pybind_parse.cpp`, M `src/pybind/docling_threaded_base.h`, M `tests/test_unit_page_count.py`, M `tests/test_unit_load_failure_reason.py` |
+| `6a1b8c4` | test(1b.1): threaded parse helpers; port pdf_builder.parse_page | M `tests/pdf_builder.py` |
+| `22d2abc` | test(1b.1): run the groundtruth writer on the threaded parser | M `tests/test_regression_parse.py` (writer function and its imports only) |
+| `94e81e3` | test(1b.1): port the regression tests off the facade | M `tests/test_regression_parse.py`, `tests/test_regression_cell_contraction.py`, `tests/test_regression_locale_safety.py`, `tests/test_regression_structure_classmap.py`, `tests/outline_fixtures.py` (docstring) |
+| `f2bde7f` | test(1b.1): port the unit tests off the facade | M 27 `tests/test_unit_*.py` (list in §7) |
+| `2a8a379` | refactor(1b.1): benchmark scripts off the facade; drop the sequential arm | M `scripts/benchmarking/{run_performance_benchmarking,run_performance_analysis,run_quality_benchmarking,run_performance_benchmarking_with_docling_settings,run_editing_benchmark,run_text_extraction_quality}.py`, M `scripts/benchmarking/refresh_performance_benchmarks.sh`, M `scripts/benchmarking/README.md` |
 
 Every commit uses the configured identity and was made with `git commit -s -m … --trailer "Co-Authored-By: …"`, so `Signed-off-by` comes before `Co-Authored-By` (L15). Nothing was pushed, and no branch or worktree was created.
 
@@ -99,8 +99,8 @@ Every commit uses the configured identity and was made with `git commit -s -m �
 
 | Run | Output | Writer's result table |
 |---|---|---|
-| A: facade writer at `85a48f2` (baseline build) | `/tmp/step1b1/proof/gt-facade`, 4084 files | 1021 pages PASS, 0 FAIL (9:35) |
-| B: ported threaded writer (the function committed in `43e2469`; byte-identical in the final tree) | `/tmp/step1b1/proof/gt-threaded`, 4084 files | 1021 pages PASS, 0 FAIL (9:07) |
+| A: facade writer at `24de063` (baseline build) | `/tmp/step1b1/proof/gt-facade`, 4084 files | 1021 pages PASS, 0 FAIL (9:35) |
+| B: ported threaded writer (the function committed in `22d2abc`; byte-identical in the final tree) | `/tmp/step1b1/proof/gt-threaded`, 4084 files | 1021 pages PASS, 0 FAIL (9:07) |
 
 - **B vs A: IDENTICAL.** Both have the same 4084 names and no byte differences: the port changes nothing the writer produces.
 - **B vs committed truth** (`tests/data/groundtruth/parser`, 4084 files):
@@ -173,7 +173,7 @@ None of these was weakened: each still runs, unchanged, against the facade until
   - `scripts/` and `docs/` have no hit.
 - **Groundtruth writer** runs on the threaded parser (commit 3). The **threaded regression** passes against unchanged truth, and the **dataset hashes** are unchanged (§3, §6).
 - **`has_tasks`/`get_task` (R5)** are untouched. `iterate_results` uses them, and both `tests/test_unit_threaded_cancellation.py` and the C++ `threaded_cancellation` pass.
-- **Nothing 1b.2 deletes was touched:** `git diff 85a48f2 -- docling_parse/pdf_parser.py docling_parse/visualize.py src/pybind/docling_parser.h src/parse/pdf_decoders/document.h docs/visualisations README.md` is empty. In the binding, only the page-count statics changed, so that they share the new functions.
+- **Nothing 1b.2 deletes was touched:** `git diff 24de063 -- docling_parse/pdf_parser.py docling_parse/visualize.py src/pybind/docling_parser.h src/parse/pdf_decoders/document.h docs/visualisations README.md` is empty. In the binding, only the page-count statics changed, so that they share the new functions.
 
 ## 10. For the host or user
 

@@ -1,6 +1,6 @@
 # Step 2d fix-up report
 
-Scope: ledger L35 (from `step2d-external-review-validation.md`), on top of `d604575`. Verdict: **done on macOS arm64**. Windows, Linux and CI are not verified. This report replaces the §6 update of `step2d-implementation-report.md`, which is left unchanged. Where that report's §6 says the Type-4 parser rejects `0x10`/`inf`/`nan`, it now holds on every platform. Out-of-range reals now give the `atof` values again instead of throwing.
+Scope: ledger L35 (from `step2d-external-review-validation.md`), on top of `38bbcea`. Verdict: **done on macOS arm64**. Windows, Linux and CI are not verified. This report replaces the §6 update of `step2d-implementation-report.md`, which is left unchanged. Where that report's §6 says the Type-4 parser rejects `0x10`/`inf`/`nan`, it now holds on every platform. Out-of-range reals now give the `atof` values again instead of throwing.
 
 ## Commits
 
@@ -8,12 +8,12 @@ Every commit is `git commit -s` as the configured user with the `Co-Authored-By`
 
 | Commit | Content |
 | --- | --- |
-| `37888bb` fix(locale): convert reals with strtod_l in the C locale, keep out-of-range values | L35 (1) and (2) |
-| `64dc085` fix(locale): make the Windows numeric locale guard exception-safe | L35 (4) |
-| `04c9e83` build(lint): allow whitespace around the method name in the locale lint | L35 (3) |
+| `235d4ad` fix(locale): convert reals with strtod_l in the C locale, keep out-of-range values | L35 (1) and (2) |
+| `8120a09` fix(locale): make the Windows numeric locale guard exception-safe | L35 (4) |
+| `c738a89` build(lint): allow whitespace around the method name in the locale lint | L35 (3) |
 | this report | L35 (5) |
 
-Code diff `d604575..04c9e83`: 3 files, +91/−23 (`.pre-commit-config.yaml` 2, `src/parse/utils/numeric.h` 51, `tests/cpp/test_locale.cpp` 61).
+Code diff `38bbcea..c738a89`: 3 files, +91/−23 (`.pre-commit-config.yaml` 2, `src/parse/utils/numeric.h` 51, `tests/cpp/test_locale.cpp` 61).
 
 ## Changes
 
@@ -30,7 +30,7 @@ Code diff `d604575..04c9e83`: 3 files, +91/−23 (`.pre-commit-config.yaml` 2, `
 
 ## Bite check
 
-Script `/tmp/step2df/bite.sh`: a no-Python build (`-DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON`, Release) of `git archive d604575`, target `locale_numeric`, `DOCLING_PDF_RESOURCES` set.
+Script `/tmp/step2df/bite.sh`: a no-Python build (`-DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON`, Release) of `git archive 38bbcea`, target `locale_numeric`, `DOCLING_PDF_RESOURCES` set.
 
 | Variant | Result |
 | --- | --- |
@@ -53,10 +53,10 @@ Result: 4 failing variants out of 4 with the old helper, and 3 of 3 passing with
 | Fresh CMake build `/tmp/step2df/build-final` (2c flags: threaded, structure, memory-probe, Blend2D tests on), `ctest --no-tests=error --output-on-failure` | 13/13 | **13/13** |
 | `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs` | 1290 / 2 / 15 | **1290 passed, 2 failed, 15 skipped** (564 s). The FAILED/SKIPPED lines are identical to 2d's (`diff` empty): the 2 `test_unit_performance_report::test_incremental_launcher_checks_cache_before_building` cases |
 | `uv run --no-sync pre-commit run --all-files` (final tree) | green | **green** |
-| `/tmp/step2df/native.sh 04c9e83`: `git archive`, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF` + `CMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}`, the `checks.yml` targets + `locale_numeric` | 5/5 | **5/5**, 0 libpython links |
+| `/tmp/step2df/native.sh c738a89`: `git archive`, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF` + `CMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}`, the `checks.yml` targets + `locale_numeric` | 5/5 | **5/5**, 0 libpython links |
 | Corpus: `locale_numeric` from the no-Python build over `tests/data/{regression,cases,forms}/*.pdf`, C vs `de_DE.UTF-8` | 0 differ | **486 files, 0 differ** (`ok under de_DE.UTF-8`, 200 s) |
 
-The full checks ran on the final tree only. The two intermediate code commits compile to the same macOS objects: `64dc085` changes only the `_WIN32` branch, and `04c9e83` changes only the lint. Each of them passed pre-commit.
+The full checks ran on the final tree only. The two intermediate code commits compile to the same macOS objects: `8120a09` changes only the `_WIN32` branch, and `c738a89` changes only the lint. Each of them passed pre-commit.
 
 ## Deviations
 

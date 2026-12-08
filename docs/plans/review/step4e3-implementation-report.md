@@ -3,8 +3,8 @@
 Inputs: `LEDGER.md` U1–U9, L40, L42, L54, L60, L62, L63, L70, L99–L104; `review/step4e-scoping.md` §3–§6 (row 4e.3),
 §7 b2, b3, b13, §10 risk 6; the 4e.1, 4e.2a, 4e.2b, 4e.2c and 4d.3 reports; `include/docling_pdf.hpp`;
 `docling_pdf/pdf_editor.py` (the legacy signatures, L99 Q22); `tests/cpp/test_sdk_conformance.cpp` (the C++ runner).
-Base: `fd029b1` (branch `main`). Commits: `6df73d7`, `203c36d`, `8ea8120` and the commit of this file. Range
-`fd029b1..HEAD`.
+Base: `2444d6f` (branch `main`). Commits: `d93e7c3`, `3c05c74`, `9002dd3` and the commit of this file. Range
+`2444d6f..HEAD`.
 
 **Verdict.** The 4e.3 scope is in:
 - `_native.PdfEditor` and `PdfEditorPage` bind the whole C++ SDK editor of 4e.1–4e.2c: the open options, `page(n)`,
@@ -27,9 +27,9 @@ No C ABI change and no engine change were made. No user decision is open; one ho
 
 | Commit | What |
 |---|---|
-| `6df73d7` | binding (`PdfEditor`, `PdfEditorPage`, the three edit error types, `Source.bytes`); stub; the Python runner reads `editor.tsv` |
-| `203c36d` | `tests/test_unit_native_editor.py` (ported tests, lifetime, copy rules, racing `close()`); the binding's header comment |
-| `8ea8120` | the opt-in corpus parity function; `docling_pdf` re-exports the three edit error types; spec §1.3, §1.9, §4, §10, §11, §12 |
+| `d93e7c3` | binding (`PdfEditor`, `PdfEditorPage`, the three edit error types, `Source.bytes`); stub; the Python runner reads `editor.tsv` |
+| `3c05c74` | `tests/test_unit_native_editor.py` (ported tests, lifetime, copy rules, racing `close()`); the binding's header comment |
+| `9002dd3` | the opt-in corpus parity function; `docling_pdf` re-exports the three edit error types; spec §1.3, §1.9, §4, §10, §11, §12 |
 | (last) | this report |
 
 Files: `src/python/native.cpp`, `docling_pdf/_native.pyi`, `docling_pdf/__init__.py`,
@@ -87,7 +87,7 @@ Not touched: the legacy `docling_pdf.PdfEditor`, its tests, the compat module, t
 | `uv run pre-commit run --files <changed files>` (the 7 files and this report) | all hooks passed |
 
 Not run, as the brief says: the full pytest suite, the sanitizers, and `ctest` in `build-native`, which was not
-rebuilt (no C or C++ source differs from `fd029b1`).
+rebuilt (no C or C++ source differs from `2444d6f`).
 
 ## 4. Ported tests (`tests/test_unit_native_editor.py`) and what waits for 4f
 

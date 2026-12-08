@@ -1,6 +1,6 @@
 #!/bin/bash
 # Timed replay of the recorded Docling requests; 3 fresh processes per (call set, impl), order rotated.
-# Restartable: rows already in replay.tsv are skipped. Uses HEAD f8ff92f's module as built by the through-5b
+# Restartable: rows already in replay.tsv are skipped. Uses HEAD 80969cf's module as built by the through-5b
 # audit (/tmp/docling-pdf-through-5b-perf/package, dylib sha256 adb8c298...) and the 7.28.0 wheel in
 # docling_release's venv. Run nothing else meanwhile.
 set -euo pipefail

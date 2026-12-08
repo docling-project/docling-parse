@@ -1,10 +1,10 @@
 # Step 2c fix-up: validation of the Codex fix-up review
 
-- Review: `review/step2c-fixup-external-review-codex.md` (Codex, REQUEST CHANGES, one P2 finding). Code: `main` at `184939d` (fix-up `709e271`, `08c059d`).
+- Review: `review/step2c-fixup-external-review-codex.md` (Codex, REQUEST CHANGES, one P2 finding). Code: `main` at `5298d73` (fix-up `a6e7f9d`, `f887d4a`).
 - Scope reference: ledger L31 (the fix-up: `fail_run` allocation-free via `results_queue.clear()`), L30 (2c), L29 (deterministic hooks), HOST-PROMPT rule 7 (minimal scope; never cut correctness or safety).
-- Method: code read; scratch work in `/tmp/v2c-fx/` only (`git archive 184939d src tests/cpp`, variants `base`, `fixa`, `fixb`), compiled with `/tmp/v2c/build.sh` (the implementer's `/tmp/step2c/build-cpp` flags, Apple clang 21, libc++), `DOCLING_PDF_RESOURCES` set as ctest does. Loops: `seq N | xargs -P 48`, one process per run, 30 s alarm (`/tmp/v2c/loop.sh`). No repo source edited.
+- Method: code read; scratch work in `/tmp/v2c-fx/` only (`git archive 5298d73 src tests/cpp`, variants `base`, `fixa`, `fixb`), compiled with `/tmp/v2c/build.sh` (the implementer's `/tmp/step2c/build-cpp` flags, Apple clang 21, libc++), `DOCLING_PDF_RESOURCES` set as ctest does. Loops: `seq N | xargs -P 48`, one process per run, 30 s alarm (`/tmp/v2c/loop.sh`). No repo source edited.
 
-**Summary:** LEGITIMATE-MINOR today (no reachable deadlock), LEGITIMATE from 3b on. Fix now with option (b), Codex's suggestion: +7/−1 in `fail_run`. Option (a) is wrong as stated (a fresh run after the reset returns the failed run's stale result, reproduced). Add a 5-line probe to the existing test (bites 300/300 against `184939d`). No user decision needed.
+**Summary:** LEGITIMATE-MINOR today (no reachable deadlock), LEGITIMATE from 3b on. Fix now with option (b), Codex's suggestion: +7/−1 in `fail_run`. Option (a) is wrong as stated (a fresh run after the reset returns the failed run's stale result, reproduced). Add a 5-line probe to the existing test (bites 300/300 against `5298d73`). No user decision needed.
 
 ## Classification: LEGITIMATE-MINOR now, LEGITIMATE from 3b
 
@@ -80,7 +80,7 @@ Five lines in `failing_engine::worker_loop` (`tests/cpp/test_worker_containment.
 
 | Binary | Source | Runs | Result |
 |---|---|---|---|
-| `base_probe` | `184939d` + probe | 300 | **300 fail, rc 1** ("a result was destroyed under queue_mutex") |
+| `base_probe` | `5298d73` + probe | 300 | **300 fail, rc 1** ("a result was destroyed under queue_mutex") |
 | `fixb_probe` | (b) + probe (the proposed repo state) | 1000 | 1000 pass |
 | `fixb_orig` | (b), unchanged test | 1000 | 1000 pass |
 | `fixb_stale` | (b) + probe + scratch restart check | 500 | 500 pass |

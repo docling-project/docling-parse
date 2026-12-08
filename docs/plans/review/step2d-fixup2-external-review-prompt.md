@@ -7,7 +7,7 @@ You are an independent reviewer. Repo root: `<repo>` (`main`). Work
 - `docs/plans/LEDGER.md` **L36** (this fix-up), L35, L33.
 - The finding it answers: `docs/plans/review/step2d-fixup-external-review-codex.md`; its validation
   `docs/plans/review/step2d-fixup-external-review-validation.md`.
-- Review only `git diff 6224622..bbba30d` (`src/parse/utils/numeric.h`, `tests/cpp/test_locale.cpp`) and the
+- Review only `git diff 9031fe9..1504ded` (`src/parse/utils/numeric.h`, `tests/cpp/test_locale.cpp`) and the
   report `docs/plans/review/step2d-fixup2-report.md`.
 
 ## Check

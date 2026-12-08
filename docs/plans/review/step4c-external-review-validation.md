@@ -1,7 +1,7 @@
 # Step 4c external review: validation
 
 Review: `review/step4c-external-review-codex.md` (Codex, APPROVE WITH CHANGES, 3 findings and one remark) of
-`6c34b22..387f711`. Validated at `156adde` against the code, not the reports. Probes ran from
+`cb59f50..bb85fb1`. Validated at `16c6270` against the code, not the reports. Probes ran from
 `/tmp/step4c-validate/` (`probe.c`, `modes.c`, `lifecycle.cpp` and their logs) against the current
 `/tmp/step3b1/build-native/libdocling_pdf.dylib` and, for the TSan checks, 4c.4's instrumented builds in
 `/tmp/step4c4-san/{tsan,bite}/`; nothing in the repo was changed except this file.
@@ -20,7 +20,7 @@ Nothing in the review is wrong or noise.
 **Code.** `dpdf_render_config_set_scale` (`src/capi/docling_pdf.cpp:1070-1078`) and
 `dpdf_render_config_set_min_stroke_width` (`:1141-1149`) check the double (`isfinite`, `> 0` / `>= 0`) and then
 store `static_cast<float>(…)` in `pdflib::render_config`. The same pattern is in `dpdf_page_render`
-(`:1479-1484`), which predates 4c (`ec2a02f`, 3b.1) and which the review did not mention. The conversion is
+(`:1479-1484`), which predates 4c (`2b2b938`, 3b.1) and which the review did not mention. The conversion is
 defined (implementation-defined, not undefined: every double lies between two adjacent floats once `inf` counts),
 so this is wrong output, not a crash. `font_similarity_cutoff` is range-checked in `[0, 1]` and cannot narrow
 badly. The legacy binding narrows too: `pdf_parsers.RenderConfig().scale = 1e300` reads back `inf`, `1e-50` reads

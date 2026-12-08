@@ -15,9 +15,9 @@ builds in the tree; no commits; no network actions beyond reading documentation.
   conformance on the regression corpus, amended by L62 (3): the corpus once through the common engine, the shared TSV
   in every language).
 - `docs/plans/review/step4b-scoping.md` (where it differs from L68–L71, the ledger wins).
-- The implementation: `git log --oneline 13fb1c2..695eae0`, `git diff 13fb1c2..695eae0 -- . ':!docs/plans'`
-  (4b.1 `11d3b46..7b59207` C/C++ content tables and geometry; 4b.2 `b188990..57dc025` text, shape queries, decode
-  options; 4b.3 `b5b3369..a689891` Python and the corpus parity test; 4b.4 `6da02c7..695eae0` Rust and final checks). Host
+- The implementation: `git log --oneline 26e8284..b99804f`, `git diff 26e8284..b99804f -- . ':!docs/plans'`
+  (4b.1 `641c10f..20fa1f8` C/C++ content tables and geometry; 4b.2 `8a6576c..7b88b6e` text, shape queries, decode
+  options; 4b.3 `d8628e7..f9c9d97` Python and the corpus parity test; 4b.4 `643c40a..b99804f` Rust and final checks). Host
   ledger commits are interleaved and are not part of the implementation.
 - Reports: `docs/plans/review/step4b1-implementation-report.md`, `step4b2-…`, `step4b3-…`,
   `step4b4-implementation-report.md`.

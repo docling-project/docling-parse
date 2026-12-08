@@ -1,18 +1,18 @@
 # Step 2c (worker containment): implementation report
 
 - Scope: ledger L30 (binding), with L23–L29 for the engine layout, the Python-free build and the L29 test seam; plan §14 "2c", §3 rule 3 (D-R7). The public `Run`/`FATAL` type (plan §6, step 4a) is out of scope and not touched.
-- Base: `0e5e7aa` on `main`. Code commits: `19392c7`, `f674f14`; this report is the last commit. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` and `HOST-PROMPT.md` not edited.
+- Base: `0f0ff29` on `main`. Code commits: `0a344b3`, `6f35cd7`; this report is the last commit. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` and `HOST-PROMPT.md` not edited.
 - Verdict: **done.** An exception that escapes a worker anywhere outside a page (per-worker cache construction, the page loop's own code, `publish_result`) now puts the run in a terminal fatal state instead of reaching `std::terminate`. The consumer and blocked producers wake, every worker joins, and Python iteration raises one `RuntimeError` naming the cause. The new C++ test passes in the normal and the no-Python build, 1000/1000 under 48-way load in both, and fails 1000/1000 per case with the catch-all removed.
 
 ## 1. Commits and files
 
 | Hash | Subject | Files |
 |---|---|---|
-| `19392c7` | feat(2c): contain worker failures outside a page in a terminal fatal state | `src/engine/docling_threaded_base.h` (+60/−5), `tests/cpp/test_worker_containment.cpp` (new, 205 lines), `CMakeLists.txt` (+6: target and ctest case `worker_containment`), `.github/workflows/checks.yml` (the no-Python step also builds `worker_containment`) |
-| `f674f14` | test(2c): Python iteration raises RuntimeError on a fatal worker failure | `tests/test_unit_worker_containment.py` (new, 1 test), docstrings only in `app/pybind_parse.cpp` (both `get_task`) and `docling_pdf/pdf_parser.py` (`has_tasks`, `iterate_results`, `get_task`) |
+| `0a344b3` | feat(2c): contain worker failures outside a page in a terminal fatal state | `src/engine/docling_threaded_base.h` (+60/−5), `tests/cpp/test_worker_containment.cpp` (new, 205 lines), `CMakeLists.txt` (+6: target and ctest case `worker_containment`), `.github/workflows/checks.yml` (the no-Python step also builds `worker_containment`) |
+| `6f35cd7` | test(2c): Python iteration raises RuntimeError on a fatal worker failure | `tests/test_unit_worker_containment.py` (new, 1 test), docstrings only in `app/pybind_parse.cpp` (both `get_task`) and `docling_pdf/pdf_parser.py` (`has_tasks`, `iterate_results`, `get_task`) |
 | (this) | docs(2c): implementation report | this file |
 
-Total code diff `0e5e7aa..f674f14`: 7 files, +345/−10. `docling_threaded_parser.h` and `docling_threaded_renderer.h` are unchanged (see §2). Every commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` with the configured identity.
+Total code diff `0f0ff29..6f35cd7`: 7 files, +345/−10. `docling_threaded_parser.h` and `docling_threaded_renderer.h` are unchanged (see §2). Every commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` with the configured identity.
 
 ## 2. Design
 
@@ -49,9 +49,9 @@ Both are deterministic, with no sleeps and no environment variables. A throw *in
 
 Host: macOS 27.0 arm64, Apple clang 21.0.0, CPython 3.15.0 from `uv.lock`, bundled dependencies. Scripts and logs in `/tmp/step2c/`.
 
-**Full check** (`/tmp/step2c/check.sh final`, the 2b method, from scratch at `f674f14`): `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf`; fresh `/tmp/step2c/build-cpp` configured with `-DCMAKE_BUILD_TYPE=Release -DDOCLING_PDF_BUILD_{THREADED,STRUCTURE}_TESTS=ON -DDOCLING_PDF_BUILD_{MEMORY_PROBE,BLEND2D_TESTS}=ON -DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=.venv/bin/python3 -Dpybind11_DIR=…`, built, `ctest --no-tests=error --output-on-failure`; `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs`; `uv run --no-sync pre-commit run --all-files`.
+**Full check** (`/tmp/step2c/check.sh final`, the 2b method, from scratch at `6f35cd7`): `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf`; fresh `/tmp/step2c/build-cpp` configured with `-DCMAKE_BUILD_TYPE=Release -DDOCLING_PDF_BUILD_{THREADED,STRUCTURE}_TESTS=ON -DDOCLING_PDF_BUILD_{MEMORY_PROBE,BLEND2D_TESTS}=ON -DPYBIND11_FINDPYTHON=ON -DPython_EXECUTABLE=.venv/bin/python3 -Dpybind11_DIR=…`, built, `ctest --no-tests=error --output-on-failure`; `uv run --no-sync pytest tests/ -q -n 8 --dist loadfile -p no:cacheprovider -rfEs`; `uv run --no-sync pre-commit run --all-files`.
 
-| Check | Baseline (`0e5e7aa`, L30) | Final `f674f14` |
+| Check | Baseline (`0f0ff29`, L30) | Final `6f35cd7` |
 |---|---|---|
 | clean build | ok | ok |
 | ctest, normal build | 11/11 | **12/12** (+`worker_containment`, 0.42 s) |
@@ -63,14 +63,14 @@ Host: macOS 27.0 arm64, Apple clang 21.0.0, CPython 3.15.0 from `uv.lock`, bundl
 - The 2 failures are the known environment-dependent `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[after-sync-cached Python version]` and `[compatible-CMake cache paths are compatible]`.
 - `git status` was clean after the run.
 
-**No-Python build** (`/tmp/step2c/native.sh f674f14`): a `git archive` of `f674f14`, `PATH` without any `python*`/`pip*`/`pydoc*` tool (`command -v python3 python` finds nothing), `DOCLING_PDF_RESOURCES` unset, then exactly the `checks.yml` step: `cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DCMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, `cmake --build build-native --target threaded_cancellation worker_containment resource_lookup --parallel 4`, `ctest --test-dir build-native --no-tests=error --output-on-failure`. Configure, build ok; **4/4 passed**; 0 libpython links (`otool -L`) in `worker_containment` and `threaded_cancellation`.
+**No-Python build** (`/tmp/step2c/native.sh 6f35cd7`): a `git archive` of `6f35cd7`, `PATH` without any `python*`/`pip*`/`pydoc*` tool (`command -v python3 python` finds nothing), `DOCLING_PDF_RESOURCES` unset, then exactly the `checks.yml` step: `cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DCMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, `cmake --build build-native --target threaded_cancellation worker_containment resource_lookup --parallel 4`, `ctest --test-dir build-native --no-tests=error --output-on-failure`. Configure, build ok; **4/4 passed**; 0 libpython links (`otool -L`) in `worker_containment` and `threaded_cancellation`.
 
 **Load loop** (`/tmp/step2c/loop.sh <binary> 1000`: `seq 1000 | xargs -P 48`, each run a separate process, any nonzero exit counted):
 
 | Binary | Runs | Failures |
 |---|---|---|
-| `worker_containment`, normal build (dev build of `19392c7`) | 1000 | 0 |
-| `threaded_cancellation`, normal build (dev build of `19392c7`) | 1000 | 0 |
+| `worker_containment`, normal build (dev build of `0a344b3`) | 1000 | 0 |
+| `threaded_cancellation`, normal build (dev build of `0a344b3`) | 1000 | 0 |
 | `worker_containment`, final normal build | 1000 | 0 |
 | `threaded_cancellation`, final normal build | 1000 | 0 |
 | `worker_containment`, no-Python build | 1000 | 0 |

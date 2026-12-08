@@ -13,9 +13,9 @@ builds in the tree; no commits; no network actions beyond reading documentation.
 - `docs/plans/standalone-multilanguage-bindings.md` §3, **§6 (parser)**, §9.1–9.4, §12.3, **§14 "4a"** (exit:
   cancel/destroy with empty and full queues under TSan; conformance in C, C++, Python, Rust) and its migration rule.
 - `docs/plans/review/step4a-scoping.md` (where it differs from L60/L62, the ledger wins).
-- The implementation: `git log --oneline f013db7..3e3d2e3`, `git diff f013db7..3e3d2e3 -- . ':!docs/plans'`
-  (4a.1 `91f5cc4..1c9d7fe` engine run contract + legacy port; 4a.2 `ca0d2ac..3453e72` C ABI + C++ SDK;
-  4a.3 `11d2289..08ade3b` Python `_native`; 4a.4 `d4b074f..3e3d2e3` Rust + final checks).
+- The implementation: `git log --oneline eb8c4b3..b2b2371`, `git diff eb8c4b3..b2b2371 -- . ':!docs/plans'`
+  (4a.1 `52e0fe3..e1a36d3` engine run contract + legacy port; 4a.2 `fc772ca..3cec139` C ABI + C++ SDK;
+  4a.3 `1c26f99..27a40ce` Python `_native`; 4a.4 `eef515a..b2b2371` Rust + final checks).
 - Reports: `docs/plans/review/step4a1-implementation-report.md`, `step4a2-…`, `step4a3-…`,
   `step4a4-implementation-report.md`.
 

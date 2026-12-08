@@ -8,7 +8,7 @@ You are an independent reviewer of the **step 2b review fix-up** in the git repo
 
 ## Scope
 
-Only the fix-up commits `196d692..a410eb9`: `git diff 196d692 a410eb9`. They apply the five fix-now items of
+Only the fix-up commits `f736e61..256f00f`: `git diff f736e61 256f00f`. They apply the five fix-now items of
 ledger decision **L29** (`docs/plans/LEDGER.md`), which came from your earlier review
 (`docs/plans/review/step2b-external-review-codex.md`) and its validation
 (`docs/plans/review/step2b-external-review-validation.md`). The implementer's evidence is in

@@ -1,7 +1,7 @@
 # Step 2b external review: validation
 
 - Review checked: `review/step2b-external-review-codex.md`, Codex, APPROVE WITH CHANGES, 6 findings and a CI recommendation. It is the only review; the opencode run was aborted (L28).
-- Code: `git diff 19d68d9 1b5da85 -- . ':!docs/plans'`. HEAD `49b183f`. The code is identical to `4acf1a2` (`git diff 4acf1a2 HEAD -- . ':!docs'` is empty).
+- Code: `git diff a3fb8c4 1477a75 -- . ':!docs/plans'`. HEAD `6fd1d45`. The code is identical to `193ee6d` (`git diff 193ee6d HEAD -- . ':!docs'` is empty).
 - Method: every claim checked against the code. Where reading could not settle a claim, I built and ran it in `/tmp/step2b-validation/`, using the 2b.2 report's no-Python build (`/tmp/step2b2/nopy-mac/build`, configured `DOCLING_PDF_BUILD_PYTHON=OFF`, no Python include path) for flags and libraries. No repository file was changed except this one, and nothing was committed.
 
 ## Verdict
@@ -22,7 +22,7 @@ The review holds up. Two findings are real defects (1, 3); 3 is older than 2b, a
 
 `cancel_wakes_reader_and_unload_unlocks_while_joining` (`tests/cpp/test_threaded_cancellation.cpp:93-135`):
 
-- The helper starts at `:119`; the main thread then calls `unload_document` at `:131`. Before 2b, the helper began with `pybind11::gil_scoped_acquire` (`19d68d9:tests/cpp/test_threaded_cancellation.cpp:121`), and the main thread held the GIL. The core's `join_workers` released the GIL (`19d68d9:src/pybind/docling_threaded_base.h:272`) only after `unloading = true` and `lock.unlock()` (`:715`). That made "main is inside the join" a precondition for every helper step. 2b removed both, so nothing orders the two threads now.
+- The helper starts at `:119`; the main thread then calls `unload_document` at `:131`. Before 2b, the helper began with `pybind11::gil_scoped_acquire` (`a3fb8c4:tests/cpp/test_threaded_cancellation.cpp:121`), and the main thread held the GIL. The core's `join_workers` released the GIL (`a3fb8c4:src/pybind/docling_threaded_base.h:272`) only after `unloading = true` and `lock.unlock()` (`:715`). That made "main is inside the join" a precondition for every helper step. 2b removed both, so nothing orders the two threads now.
 - **If the helper wins:** `scheduled_number_of_pages` and `has_tasks` pass without proving anything. Then the helper's `unload_all_documents` (`:124`) finds `unloading == false` and `tasks_remaining == 0` (cancel subtracted the claimed page, `docling_threaded_base.h:554-557`). It sets `unloading`, unlocks, and joins the worker (`:674-688`). That worker waits for `finish`, which only the helper releases, after the call returns (`:129`). The main thread's `unload_document` then throws `Cannot unload documents while another unload is in progress` (`:663-666`), and the exception escapes `main` to `std::terminate`. If it did not, the worker's `require` would time out after 5 s and call `std::exit(EXIT_FAILURE)`.
 - **It never passes vacuously.** If the helper's `unload_all_documents` throws, it acquired the queue lock while the other unload was joining. That proves the property under test, even if the two checks before it ran early. The only outcomes are a pass or an abort, and the abort is what was observed.
 - **Fix, checked in scratch** (`/tmp/step2b-validation/hook/`, `hooked*.cpp`). Production code, about 4 lines in `src/engine/docling_threaded_base.h`:

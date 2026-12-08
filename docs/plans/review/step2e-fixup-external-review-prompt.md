@@ -9,7 +9,7 @@ You are an independent reviewer. Repo root: `<repo>` (`main`). Work
   report it as such in one line).
 - The validated review: `docs/plans/review/step2e-external-review-codex.md`,
   `docs/plans/review/step2e-external-review-validation.md`.
-- Review only `git diff 22b4481..b779ba8 -- src tests` (`src/parse/qpdf/outline_helper.h`,
+- Review only `git diff 1dded5d..2eb7624 -- src tests` (`src/parse/qpdf/outline_helper.h`,
   `tests/outline_fixtures.py`, `tests/test_unit_pdf_editor_navigation.py`, `tests/test_unit_damaged_pages.py`)
   and the report `docs/plans/review/step2e-fixup-report.md`.
 

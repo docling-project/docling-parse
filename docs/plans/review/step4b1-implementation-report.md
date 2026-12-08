@@ -1,6 +1,6 @@
 # Step 4b.1 implementation report: page content tables and geometry in C and C++
 
-Base `b979d2e` (tree clean). The host's `13fb1c2` (LEDGER only) landed on `main` before the first 4b.1 commit; it is
+Base `ed0efbf` (tree clean). The host's `26e8284` (LEDGER only) landed on `main` before the first 4b.1 commit; it is
 not part of 4b.1. Inputs: L68–L72 (they override the scoping report where they differ), L60, L62, L63, L57, L42,
 L40; `review/step4b-scoping.md` §3.1–§3.5, §4, §5, §6 (4b.1 row), §7 (b) b3, b4, b5, b6, b10, b11; plan §3, §4 (with
 L70's shape-points amendment); spec §7, §8, §10. Route: macOS arm64, Apple clang, CMake, CPython 3.15 (`.venv`).
@@ -16,16 +16,16 @@ fixture (`content.pdf`) and 90 new rows pass in C and C++ (170 rows in all). Pyt
 
 | Commit | Subject |
 |---|---|
-| `11d3b46` | feat(4b.1): page content tables and geometry in the C ABI and C++ SDK |
-| `3841158` | test(4b.1): content.pdf and the 4b.1 conformance rows in C and C++ |
-| `b4065d2` | docs(4b.1): spec C and C++ columns for the content tables and geometry |
-| `3099267` | chore(4b.1): the Rust runner counts the rows it skips; a comment |
+| `641c10f` | feat(4b.1): page content tables and geometry in the C ABI and C++ SDK |
+| `3d03160` | test(4b.1): content.pdf and the 4b.1 conformance rows in C and C++ |
+| `6d723e4` | docs(4b.1): spec C and C++ columns for the content tables and geometry |
+| `5d7b262` | chore(4b.1): the Rust runner counts the rows it skips; a comment |
 | (this report) | docs(4b.1): implementation report |
 
-All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `11d3b46` was checked on its
+All are committed as the configured user, with `-s` and the `Co-Authored-By` trailer. `641c10f` was checked on its
 own with the test changes stashed: build, then `c_consumer` and `sdk_conformance` on the old 80 rows, 0 failures.
 
-`git diff --stat 13fb1c2..3099267`: 14 files, +812/−136 (`src/capi/docling_pdf.cpp` +258/−77,
+`git diff --stat 26e8284..5d7b262`: 14 files, +812/−136 (`src/capi/docling_pdf.cpp` +258/−77,
 `include/docling_pdf.hpp` +132/−13, `spec.md` +84/−18, `slice.tsv` +99, the four runners +135/−11, core headers
 +35/−14, fixture writer +50/−2, `content.pdf` 2.1 kB).
 

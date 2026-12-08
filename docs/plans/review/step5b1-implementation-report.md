@@ -1,6 +1,6 @@
 # Step 5b.1 implementation report: the structure tree in DocumentInfo (L159) and the private render export (L158)
 
-Base `663fbf7` (branch `main`, tree clean). Inputs: `LEDGER.md` (L6, L7, U1, L40, L42, L60, L62 (3), L70, L89, L91,
+Base `b36fd8a` (branch `main`, tree clean). Inputs: `LEDGER.md` (L6, L7, U1, L40, L42, L60, L62 (3), L70, L89, L91,
 L96, L97, L139, L158, L159, L166, L167), `review/step5b-scoping.md` §1.1, §3 (a), (b), §4, §5, §6, §9, the 4d.1–4d.4
 reports, `review/step4f-fixup-report.md`, `review/step4f7-implementation-report.md`. Route: macOS arm64, Apple clang;
 fresh builds in `/tmp/step5b1/build` (C ABI and C++ tests, no Python) and `/tmp/step5b1/build-py` (Python, memory
@@ -13,18 +13,18 @@ export exists as one C entry bound as one underscore function in `_native`; both
 output on the whole corpus (0 differences); the pybind11 module now shares the export implementation. No user
 decision is open.
 
-## 1. Commits (`663fbf7..`, this report last)
+## 1. Commits (`b36fd8a..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `4d1b2f9` | feat(5b.1): the structure tree in DocumentInfo as one JSON text in the legacy get_structure shape, in C, C++, Python and Rust (L159) |
-| `cff1bfc` | feat(5b.1): the private render export: dpdf_private_page_render_export and _native._page_render_export (L158) |
-| `4302382` | feat(5b.1): the one-time corpus proof that the structure tree and the private render export are byte-equal to the pybind11 output |
-| `9ffb1b1` | feat(5b.1): the pybind11 render exports use the shared implementation (L158) |
+| `593adda` | feat(5b.1): the structure tree in DocumentInfo as one JSON text in the legacy get_structure shape, in C, C++, Python and Rust (L159) |
+| `aa47fdb` | feat(5b.1): the private render export: dpdf_private_page_render_export and _native._page_render_export (L158) |
+| `d83bbb6` | feat(5b.1): the one-time corpus proof that the structure tree and the private render export are byte-equal to the pybind11 output |
+| `78f0841` | feat(5b.1): the pybind11 render exports use the shared implementation (L158) |
 | (last) | docs(5b.1): implementation report |
 
 All as the configured user, `-s`, with the `Co-Authored-By` trailer; nothing pushed, no branch. Each commit built and
-passed its tests and pre-commit before it was made (§5). `git diff --shortstat 663fbf7 9ffb1b1`: 18 files,
+passed its tests and pre-commit before it was made (§5). `git diff --shortstat b36fd8a 78f0841`: 18 files,
 +844/−351:
 
 - C ABI: `include/docling_pdf.h` +4, `src/capi/docling_pdf.cpp` +55, `src/capi/docling_pdf_private.h` +31 (new);
@@ -93,7 +93,7 @@ none is required (the only consumers are the tree's Python tests and `scripts/in
 
 **One implementation:** the two visitors moved, line for line, from pybind11 dicts to `nlohmann::ordered_json` in
 `src/parse/page_items/render_instructions_export.h` (`export_render_instructions`, `export_bitmap_artifacts`). The
-pybind11 module uses it since `9ffb1b1`: it converts the JSON to the same Python objects (`pyjson::from_json`, now a
+pybind11 module uses it since `78f0841`: it converts the JSON to the same Python objects (`pyjson::from_json`, now a
 template over `nlohmann::basic_json`) and puts the bytes where the rows hold null. The switch came after the proof
 run (§3) on purpose: proving the shared code against itself would prove nothing, so run 1 compared it with the old
 visitors, and run 2 shows the switch changed nothing.
@@ -117,12 +117,12 @@ Structure: every corpus file, `document_info().structure_tree` against `_parser.
 
 | Run | Family | Compared | Bytes | Differences |
 |---|---|---:|---:|---:|
-| 1: against the old pybind11 visitors (`cff1bfc` + harness); **249 s, 2.08 GB peak resident** | structure tree | 69 documents (397 without a tree on both sides; 466 total) | 36,399,039 | **0** |
+| 1: against the old pybind11 visitors (`aa47fdb` + harness); **249 s, 2.08 GB peak resident** | structure tree | 69 documents (397 without a tree on both sides; 466 total) | 36,399,039 | **0** |
 | | render instructions | 1021 pages | 1,959,079,373 | **0** |
 | | bitmap metadata | 1021 pages | 9,699,106 | **0** |
 | | bitmap raw bytes | 21,105 bitmaps | 2,043,841,205 | **0** |
 | | bitmap encoded bytes | 21,105 bitmaps | 879,185,435 | **0** |
-| 2: render part only, against the switched module (`9ffb1b1`); 271 s, 2.14 GB peak | the four render families | as above | as above | **0** |
+| 2: render part only, against the switched module (`78f0841`); 271 s, 2.14 GB peak | the four render families | as above | as above | **0** |
 
 1021 pages = the render reference count. No page failed on either side; no document failed to load.
 
@@ -139,7 +139,7 @@ not verified on MSVC.
 
 | Check | Result |
 |---|---|
-| bindgen 0.66.1 in `ubuntu:noble` (`bindgen.sh` unchanged) | `663fbf7`'s header regenerates the committed `bindings.rs` byte for byte (`cmp`); the new header adds exactly `dpdf_document_info_structure_tree` (+7 lines); 198 `pub fn` = 198 `DPDF_API`. Container `--rm`, scratch removed |
+| bindgen 0.66.1 in `ubuntu:noble` (`bindgen.sh` unchanged) | `b36fd8a`'s header regenerates the committed `bindings.rs` byte for byte (`cmp`); the new header adds exactly `dpdf_document_info_structure_tree` (+7 lines); 198 `pub fn` = 198 `DPDF_API`. Container `--rm`, scratch removed |
 | C `c_consumer` (build-py) | **1021 rows, 0 failures** (1019 + 2 new rows) and the private-entry check; that check caught a wrong expected size (bite, reverted) |
 | C++ `sdk_conformance` | **1021 rows + closed, 0 failures** |
 | Python `tests/test_unit_native_conformance.py` | **1043 passed** (1041 + 2) |
@@ -203,7 +203,7 @@ The tree's gitignored `docling_pdf/_native*.so`, `pdf_parsers*.so` and `libdocli
 (pre-5b.1). They were saved to `/tmp/step5b1/orig-modules/`, replaced by `build-py`'s copies for the runs above, and
 **restored afterwards**, as 4f.7 did: `build-py`'s library finds its resources only through `DOCLING_PDF_RESOURCES`
 (its built-in path is the build directory), so leaving it would break runs without the variable. 5b.2 onward needs
-binaries built from `9ffb1b1` or later (the old ones lack `structure_tree` and `_page_render_export`): rebuild them in
+binaries built from `78f0841` or later (the old ones lack `structure_tree` and `_page_render_export`): rebuild them in
 place (the normal local build), or copy `build-py`'s and set `DOCLING_PDF_RESOURCES`.
 
 ## 10. What 5b.2 onwards needs

@@ -2,7 +2,7 @@
 
 ## Progress note (for a successor)
 
-- **Status: complete.** Base `7055f3f`; commits `34f7410..3068b18` plus the commit of this file. Tree clean.
+- **Status: complete.** Base `4aa0972`; commits `06a0f4e..7776134` plus the commit of this file. Tree clean.
 - Nothing is left for 4f.6b. One question for the host/user is open (§6, O1). 4f.7's notes are in §8.
 
 Inputs: `LEDGER.md` L115, L118 (2), L125, L126, L127, L128, L40, L42, L60, L70; `review/step4f6a-implementation-report.md`
@@ -25,14 +25,14 @@ untouched.
 
 | Commit | What |
 |---|---|
-| `34f7410` | Q32: delete `docling_pdf/_pdf_password.py`; the stringprep script's docstring says it was deleted |
-| `ca21d0d` | Q33: delete `_pdf_syntax`, `_pdf_name`, `_PDF_TEXT_KEYS` |
-| `7cea239` | Q34: delete `_decode_xmp`, `_declared_xml_encoding`, `_XML_ENCODING`, the opt-in corpus test that compared native `xmp_text` with `_decode_xmp`, and the unused `codecs`/`re` imports |
-| `1d1c81a` | Q35: delete `_win_ansi`, `_outline_entries`, `_pdf_images.layout`, `PageLayout`, `page_size_of`, `PAGE_SIZES`; the pre-decode page-size check calls the native `add_images(pictures=[], page_size=…)` |
-| `874adef` | L125 (1): delete `_pdf_output.write_path` and its helpers (`write_all` stays), the `_pdf_output.os` fault-injection tests and the `win32security` DACL test |
-| `3db4950` | L125 (2): remove pywin32 from `pyproject.toml` and `uv.lock` |
-| `169aa3f` | b18: rewrite the tests that pinned pybind11 internals |
-| `3068b18` | L118 (2): the parity test's B42 counter goes |
+| `06a0f4e` | Q32: delete `docling_pdf/_pdf_password.py`; the stringprep script's docstring says it was deleted |
+| `9971c82` | Q33: delete `_pdf_syntax`, `_pdf_name`, `_PDF_TEXT_KEYS` |
+| `00c7fb7` | Q34: delete `_decode_xmp`, `_declared_xml_encoding`, `_XML_ENCODING`, the opt-in corpus test that compared native `xmp_text` with `_decode_xmp`, and the unused `codecs`/`re` imports |
+| `a4f2321` | Q35: delete `_win_ansi`, `_outline_entries`, `_pdf_images.layout`, `PageLayout`, `page_size_of`, `PAGE_SIZES`; the pre-decode page-size check calls the native `add_images(pictures=[], page_size=…)` |
+| `ee268d4` | L125 (1): delete `_pdf_output.write_path` and its helpers (`write_all` stays), the `_pdf_output.os` fault-injection tests and the `win32security` DACL test |
+| `b1ed340` | L125 (2): remove pywin32 from `pyproject.toml` and `uv.lock` |
+| `5ecaf28` | b18: rewrite the tests that pinned pybind11 internals |
+| `7776134` | L118 (2): the parity test's B42 counter goes |
 | (last) | this report |
 
 12 files, +32/−790 before this report. Nothing under `src/`, `include/`, `rust/`, `docling_pdf/compat/`.
@@ -116,7 +116,7 @@ run` could not start a rebuild; the lock change only touches a Windows-only pack
 
 | | Count |
 |---|---|
-| collected | **2373** (at `7055f3f` it would be 2377: 4f.6b deleted 4 tests, see below; so 4f.1–4f.6a added 282 to 4e's 2095) |
+| collected | **2373** (at `4aa0972` it would be 2377: 4f.6b deleted 4 tests, see below; so 4f.1–4f.6a added 282 to 4e's 2095) |
 | passed | **2353** |
 | failed | **2** — `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]` and `[after-sync-…]`, the two known environment-dependent failures (same as 4e.4's baseline) |
 | skipped | **18** — 4 opt-in parity runs, 9 `clip_bbox` (docling-core#964), 1 annotations groundtruth, 1 Arabic fallback fixture, 1 Linux `setfacl`, 1 MinGW TLS, 1 `/proc` VmRSS; all skips already seen before 4f.6b |

@@ -5,8 +5,8 @@ password comes with 4f), L63 (rows only where they check API behaviour), L40, L4
 `review/step4f-scoping.md` b3, b6, b7, b8, F4, F7, B47, B48; `docling_pdf/_pdf_password.py` (all of it);
 `docling_pdf/_pdf_document.py` (`_decode_xmp`, `_declared_xml_encoding`, `_XML_ENCODING`, `_set_xmp_metadata`,
 `_encrypt`, `_PERMISSION_BITS`, `images`); `tests/test_unit_pdf_output.py:344` (the XMP round trip).
-Base: `e8abdcf` (branch `main`, clean). Commits: `d005e43`, `81b7768`, `d0f7abf` and the commit of this file.
-Range `e8abdcf..HEAD`.
+Base: `223b178` (branch `main`, clean). Commits: `fba4d5b`, `a5ee519`, `861b3c3` and the commit of this file.
+Range `223b178..HEAD`.
 
 **Verdict.** All three parts of 4f.1 are in, in C and C++. Each part was one commit that builds and passes its own
 tests:
@@ -32,9 +32,9 @@ No bug was introduced in library code. Three faults were found and fixed in-step
 
 | Commit | What |
 |---|---|
-| `d005e43` (a) | utf8proc vendored (`cmake/extlib_utf8proc.cmake`, `DOCLING_PDF_SYSTEM_UTF8PROC`, default bundled); `scripts/generate_stringprep_tables.py` → `src/capi/stringprep_tables.h`; `src/capi/pdf_password.h` (the port of `_pdf_password.py`); `dpdf_source_from_file_with_password`, `dpdf_source_from_bytes_with_password`, C++ `Password`; candidates on `dpdf_editor_open` and on `append`'s source; `editor4f.tsv` (8 rows); spec §4, §11; `checks.yml` (RHEL 10 job: `utf8proc-devel`, link check) |
-| `81b7768` (b) | `dpdf_editor_encrypt`, `dpdf_editor_remove_encryption`, `DPDF_ENCRYPT_*`, `DPDF_PERMIT_*`; C++ `EncryptionAlgorithm`, `encrypt`, `remove_encryption`; `to_bytes`/`source` carry the output user password (new engine method `docling_editor::write_source`); runners: `encrypt`/`remove_encryption` ops, `reopen` verb; 63 rows; spec §5.1, §10, §11, §12 |
-| `d0f7abf` (c) | `src/capi/xmp_text.h` (the port of `_decode_xmp` and of `_set_xmp_metadata`'s `str` form); `dpdf_document_info_xmp_text`, `dpdf_editor_set_xmp_metadata_text`, `dpdf_encoded_image_name`; C++ `DocumentInfo::xmp_text`, `PdfEditor::set_xmp_metadata_text`, `EncodedImage::name`; runners: `info xmp_text`, `encoded_name`, `set_xmp_metadata x+HEX`, `set_xmp_metadata_text`; 40 rows; spec §1.2, §5.1, §9, §10, §11, §12 |
+| `fba4d5b` (a) | utf8proc vendored (`cmake/extlib_utf8proc.cmake`, `DOCLING_PDF_SYSTEM_UTF8PROC`, default bundled); `scripts/generate_stringprep_tables.py` → `src/capi/stringprep_tables.h`; `src/capi/pdf_password.h` (the port of `_pdf_password.py`); `dpdf_source_from_file_with_password`, `dpdf_source_from_bytes_with_password`, C++ `Password`; candidates on `dpdf_editor_open` and on `append`'s source; `editor4f.tsv` (8 rows); spec §4, §11; `checks.yml` (RHEL 10 job: `utf8proc-devel`, link check) |
+| `a5ee519` (b) | `dpdf_editor_encrypt`, `dpdf_editor_remove_encryption`, `DPDF_ENCRYPT_*`, `DPDF_PERMIT_*`; C++ `EncryptionAlgorithm`, `encrypt`, `remove_encryption`; `to_bytes`/`source` carry the output user password (new engine method `docling_editor::write_source`); runners: `encrypt`/`remove_encryption` ops, `reopen` verb; 63 rows; spec §5.1, §10, §11, §12 |
+| `861b3c3` (c) | `src/capi/xmp_text.h` (the port of `_decode_xmp` and of `_set_xmp_metadata`'s `str` form); `dpdf_document_info_xmp_text`, `dpdf_editor_set_xmp_metadata_text`, `dpdf_encoded_image_name`; C++ `DocumentInfo::xmp_text`, `PdfEditor::set_xmp_metadata_text`, `EncodedImage::name`; runners: `info xmp_text`, `encoded_name`, `set_xmp_metadata x+HEX`, `set_xmp_metadata_text`; 40 rows; spec §1.2, §5.1, §9, §10, §11, §12 |
 | (last) | this report |
 
 Files: `CMakeLists.txt`, `cmake/extlib_utf8proc.cmake` (new), `scripts/generate_stringprep_tables.py` (new),

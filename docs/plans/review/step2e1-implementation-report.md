@@ -1,7 +1,7 @@
 # Step 2e.1 (RHEL 10 system-library build): implementation report
 
 - Scope: ledger L37 (2e.1 only), L11, L12 D1/D2, Q13, L26, L34; plan §13.4, §13.5, §14 "2e".
-- Base: `2f4540a` on `main`. Commits `b1ea679..55a8a0d` plus this report: `b1ea679` build (switches), `603e879` fix (qpdf 11.8: destinations, form appearances, trailer skip), `91feb08` ci (job), `dadf273` fix (outline cycles on qpdf 11), `29923a0`, `a003c2a`, `55a8a0d` ci (lock deps and fonts, one regression file per process, dynamic-symbol check). Code is final at `dadf273`; the last three change only `checks.yml`. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` and `HOST-PROMPT.md` not edited.
+- Base: `a5e47de` on `main`. Commits `cb2db4c..0577b3d` plus this report: `cb2db4c` build (switches), `b01ed60` fix (qpdf 11.8: destinations, form appearances, trailer skip), `4587f48` ci (job), `cd4b0a0` fix (outline cycles on qpdf 11), `2809174`, `613bca1`, `0577b3d` ci (lock deps and fonts, one regression file per process, dynamic-symbol check). Code is final at `cd4b0a0`; the last three change only `checks.yml`. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` and `HOST-PROMPT.md` not edited.
 - Verdict: **done except one open decision (§6 D1).** The per-library switches are in, the default build is unchanged, and the wheel builds against every RHEL 10 system library including qpdf 11.8.0. In the arm64 CentOS Stream 10 container the unit tests pass and the parse regression passes on every document but two (`annots_01.pdf`, `annots_02.pdf`), where qpdf 11.8 finds a link annotation that qpdf 12 drops. How to treat those two is a user decision. Along the way, builds against qpdf 11 had a memory-exhaustion bug on cyclic outlines; it is fixed (§2).
 
 ## 1. Switches and defaults
@@ -61,7 +61,7 @@ Not changed (open, §6 D1): `annots_01.pdf` and `annots_02.pdf` reference their 
 | `pytest tests/test_regression_threaded_parse.py` | 14 passed, **1 failed**: `annots_01.pdf` and `annots_02.pdf` page 1, `len(true_hyperlinks)==len(pred_hyperlinks) => 0 == 1` (§6 D1); every other page PASS. Peak RSS 14.5 GB, 184 s |
 | `pytest tests/test_regression_parse.py` | 18 passed, 1 skipped (as on macOS: no annotations groundtruth in the pinned dataset), **1 failed**: the same two documents, char/word/line. Peak RSS 2.0 GB, 767 s |
 
-Before the outline fix (`dadf273`), `test_outline_survives_malformed_entries` grew to 15.4 GB and was killed (rc 137, `oom_kill` in the container's cgroup); the first full-file run with `-n 8` lost two xdist workers the same way. Before the form and destination fixes, the unit run had 40 failures: 16 that need `cryptography` for AES and 7 font-dependent cases (environment, gone once `uv.lock`'s dependencies and the fonts were installed), the 12 trailer cases, and the 5 qpdf cases of §2.
+Before the outline fix (`cd4b0a0`), `test_outline_survives_malformed_entries` grew to 15.4 GB and was killed (rc 137, `oom_kill` in the container's cgroup); the first full-file run with `-n 8` lost two xdist workers the same way. Before the form and destination fixes, the unit run had 40 failures: 16 that need `cryptography` for AES and 7 font-dependent cases (environment, gone once `uv.lock`'s dependencies and the fonts were installed), the 12 trailer cases, and the 5 qpdf cases of §2.
 
 `ldd` on the installed `pdf_parsers.cpython-312-aarch64-linux-gnu.so` (system and toolchain lines only):
 
@@ -86,11 +86,11 @@ Nothing is bundled: the wheel holds one shared object (the extension module). Dy
 - `CMakeCache.txt`: `USE_SYSTEM_DEPS` and all nine `DOCLING_PDF_SYSTEM_*` are `OFF`. `externals/lib` holds the bundled `libqpdf.a` (12.4.2), `libjpeg.a`, `libopenjp2.a`, `liblcms2.a`, `libfreetype.a` (plus the `.so` files qpdf's and libjpeg-turbo's own builds install, which are not linked).
 - `ldd` on the module: only `libz.so.1`, `libresolv`, `libstdc++`, `libm`, `libc`, `libgcc_s`, `ld-linux-aarch64`.
 - Unit tests **1171 passed, 14 skipped** (the 12 damaged-file cases run and pass with qpdf 12). `test_regression_threaded_parse.py` **15 passed** (14.6 GB). `test_regression_parse.py` **19 passed, 1 skipped** (1.9 GB). So `annots_01/02` pass on Linux with the bundled qpdf: the difference is qpdf's, not the platform's.
-- The CI job's bundling check is discriminating: `nm -D --defined-only -C` finds 92 `QPDF::` symbols in this module and 0 in the system one. (The first version of the check used the static symbol table, which the wheel build strips: 0 in both. Fixed in `55a8a0d`.)
+- The CI job's bundling check is discriminating: `nm -D --defined-only -C` finds 92 `QPDF::` symbols in this module and 0 in the system one. (The first version of the check used the static symbol table, which the wheel build strips: 0 in both. Fixed in `0577b3d`.)
 
 ### 3.3 The CI job, replayed
 
-`/tmp/step2e1/ci-in/ci-job.sh` is generated from `checks.yml` at `55a8a0d`: every `run:` step of `rhel10-system-deps`, verbatim and with its `env:`, each under `bash -e`; `actions/checkout` is replaced by `git archive HEAD`, and the corpus is mounted read-only at `tests/data` (the job would download it). It ran in a fresh `quay.io/centos/centos:stream10` arm64 container (`d2e1-ci`, inputs copied in with `docker cp`).
+`/tmp/step2e1/ci-in/ci-job.sh` is generated from `checks.yml` at `0577b3d`: every `run:` step of `rhel10-system-deps`, verbatim and with its `env:`, each under `bash -e`; `actions/checkout` is replaced by `git archive HEAD`, and the corpus is mounted read-only at `tests/data` (the job would download it). It ran in a fresh `quay.io/centos/centos:stream10` arm64 container (`d2e1-ci`, inputs copied in with `docker cp`).
 
 | Step | Result |
 |---|---|
@@ -114,7 +114,7 @@ So the job is correct as far as it goes and fails exactly on §6 D1.
 
 Same host and commands as the 2d reports: macOS 27.0 arm64, Apple clang, CPython 3.15 from `uv.lock`, bundled dependencies. `/tmp/step2e1/check2.sh` (the 2d `check.sh`): `rm -rf build externals docling_pdf/*.so *.egg-info && BUILD_THREADS=14 uv sync --frozen --all-extras --reinstall-package docling-pdf`; a fresh CMake build with the threaded, structure, memory-probe and Blend2D tests and `ctest --no-tests=error`; `pytest tests/ -n 8 --dist loadfile`; `pre-commit run --all-files`. `native2.sh`: `git archive` of the tree, no Python on `PATH`, `-DDOCLING_PDF_BUILD_PYTHON=OFF` with Python/pybind11 discovery disabled.
 
-| Check | Baseline | Final code (`dadf273`) |
+| Check | Baseline | Final code (`cd4b0a0`) |
 |---|---|---|
 | clean build | ok | ok |
 | ctest (normal) | 13/13 | **13/13** |
@@ -122,7 +122,7 @@ Same host and commands as the 2d reports: macOS 27.0 arm64, Apple clang, CPython
 | pre-commit | green | **green** |
 | `build-native` (Python off) | 5/5 | **5/5**, 0 libpython links |
 
-The same checks on the tree before the outline fix (`91feb08` content) gave 13/13, 1290 / 2 / 15 (identical lines), green, 5/5. Peak RSS on macOS (bundled, `/usr/bin/time -l`): `test_regression_threaded_parse.py` 14.3 GB (15 passed), `test_regression_parse.py` 3.2 GB (19 passed, 1 skipped).
+The same checks on the tree before the outline fix (`4587f48` content) gave 13/13, 1290 / 2 / 15 (identical lines), green, 5/5. Peak RSS on macOS (bundled, `/usr/bin/time -l`): `test_regression_threaded_parse.py` 14.3 GB (15 passed), `test_regression_parse.py` 3.2 GB (19 passed, 1 skipped).
 
 ## 6. Decisions for the user
 
@@ -142,7 +142,7 @@ The same checks on the tree before the outline fix (`91feb08` content) gave 13/1
 
 ## 9. Fix-up: known qpdf 11 difference (L38, option d)
 
-Commits `64dd37c` (the exception and the CI variable) and `a9537d6` (the exact URIs: the first commit expected `https://riverpublishers.com` for both documents, and the strict check failed it in the container, see below). Test-only; no API or parser change.
+Commits `2290955` (the exception and the CI variable) and `d901638` (the exact URIs: the first commit expected `https://riverpublishers.com` for both documents, and the strict check failed it in the container, see below). Test-only; no API or parser change.
 
 - `tests/test_regression_parse.py`: `verify_SegmentedPdfPage`, used by both parse regressions, calls `_expected_qpdf11_hyperlinks`. Only when `DOCLING_PDF_TEST_SYSTEM_QPDF=11` **and** the page belongs to `annots_01.pdf` or `annots_02.pdf` (`QPDF11_EXTRA_HYPERLINK`), it asserts that the parser found exactly one hyperlink more than the groundtruth, with the expected URI (`https://riverpublishers.com/`, `http://laurainthekitchen.com/`; the model normalizes a bare host with a trailing `/`), and then compares the rest against the groundtruth as usual. Any other outcome fails, like `xfail(strict=True)` scoped to those two documents. Every other document and every other field stay gated. The comment gives the reason (qpdf 11.8 keeps object 200001, which qpdf 12 drops as an "impossibly large object id").
 - `checks.yml`, job `rhel10-system-deps`, test step: `DOCLING_PDF_TEST_SYSTEM_QPDF: "11"`.
@@ -151,8 +151,8 @@ Verification:
 
 | Run | Result |
 |---|---|
-| Fresh arm64 `quay.io/centos/centos:stream10` container `d2e1-fix`, the CI job replayed at `64dd37c` (as §3.3) | install, build (all switches `ON`), link check ok; unit **1159 passed, 26 skipped**; threaded regression failed on the two documents with `expected the known qpdf 11 difference (one extra hyperlink https://riverpublishers.com), got ['https://riverpublishers.com/']` (and `http://laurainthekitchen.com/` for `annots_02`): the strict check caught my wrong expectation |
-| Same container, `a9537d6` test file, `DOCLING_PDF_TEST_SYSTEM_QPDF=11` | `test_regression_threaded_parse.py` **15 passed**; `test_regression_parse.py` **19 passed, 1 skipped** |
+| Fresh arm64 `quay.io/centos/centos:stream10` container `d2e1-fix`, the CI job replayed at `2290955` (as §3.3) | install, build (all switches `ON`), link check ok; unit **1159 passed, 26 skipped**; threaded regression failed on the two documents with `expected the known qpdf 11 difference (one extra hyperlink https://riverpublishers.com), got ['https://riverpublishers.com/']` (and `http://laurainthekitchen.com/` for `annots_02`): the strict check caught my wrong expectation |
+| Same container, `d901638` test file, `DOCLING_PDF_TEST_SYSTEM_QPDF=11` | `test_regression_threaded_parse.py` **15 passed**; `test_regression_parse.py` **19 passed, 1 skipped** |
 | Same container, variable unset | threaded regression **fails**, only `annots_01/02`: `0 == 1` |
 | macOS bundled (qpdf 12), variable unset | threaded **15 passed**, parse **19 passed, 1 skipped**: unchanged, the two documents pass normally |
 | macOS bundled, `DOCLING_PDF_TEST_SYSTEM_QPDF=11` (difference absent) | threaded **fails**, only `annots_01/02`: `expected the known qpdf 11 difference (...), got []` |

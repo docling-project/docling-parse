@@ -5,8 +5,8 @@ LEGITIMATE, introduced by 3c). macOS arm64.
 
 | Commit | Content |
 |---|---|
-| `2374296` | validation |
-| `f8e27b0` | `MANIFEST.in`: `recursive-include include *.h *.hpp`; `src/python/native.cpp`: `cell_table::close()` (base `close()` + `columns.reset()`), bound as `CellTable.close` and `__exit__`; regenerated `docling_pdf/_native.pyi` (two new entries); `tests/test_unit_native_conformance.py`: `test_closed_cell_table_releases_its_page[close,exit]` |
+| `f95a90a` | validation |
+| `abc29aa` | `MANIFEST.in`: `recursive-include include *.h *.hpp`; `src/python/native.cpp`: `cell_table::close()` (base `close()` + `columns.reset()`), bound as `CellTable.close` and `__exit__`; regenerated `docling_pdf/_native.pyi` (two new entries); `tests/test_unit_native_conformance.py`: `test_closed_cell_table_releases_its_page[close,exit]` |
 
 ## Finding 1 (sdist headers)
 

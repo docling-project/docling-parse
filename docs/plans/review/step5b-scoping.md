@@ -1,6 +1,6 @@
 # Step 5b scoping: remove the old Python path (plan §12.3 "5b", §12.4, §14 "5b", O10; L60, L62 (g), (3), L63 (2), L139, L141)
 
-Read-only investigation at `e028815` (branch `main`, tree clean). Inputs: `LEDGER.md` (L1–L157, backlog B1–B55, open
+Read-only investigation at `ef20e5c` (branch `main`, tree clean). Inputs: `LEDGER.md` (L1–L157, backlog B1–B55, open
 questions Q15, Q16, Q18, Q44, Q45, step log), plan rev 3 §9.3 (`:274`), §12.3 (`:345-360`), §12.4, §14 migration rule
 (`:435`) and "5b" exit (`:471`), O10 (`:503`), T15/T20 (`:534`, `:539`), `review/step5a-scoping.md` and
 `review/step4f-scoping.md` (shape), `review/step5a3-implementation-report.md`, and the code: `app/pybind_parse.cpp`,
@@ -9,7 +9,7 @@ questions Q15, Q16, Q18, Q44, Q45, step log), plan rev 3 §9.3 (`:274`), §12.3 
 `docling_pdf/_native.pyi`, `tests/{pdf_builder,rendering_regression,groundtruth_page,outline_fixtures}.py`, all 117
 `tests/test_*.py` files (AST scan of imports and attribute uses), `tests/conformance/*.tsv`, `scripts/`,
 `pyproject.toml`, `uv.lock`, `CMakeLists.txt`, `local_build.py`, `.github/workflows/*.yml`, `MANIFEST.in`, `README.md`,
-`docs/`. Line numbers are at `e028815`.
+`docs/`. Line numbers are at `ef20e5c`.
 
 No build and no test ran. The only scratch file is `/tmp/step5b-scoping/inventory.tsv` (the per-file import scan).
 

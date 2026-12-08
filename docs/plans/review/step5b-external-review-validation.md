@@ -1,16 +1,16 @@
 # Step 5b external review: validation
 
 Review: `step5b-external-review-codex.md` (Codex, APPROVE WITH CHANGES, 2 findings).
-Prompt: `step5b-external-review-prompt.md`. Checked against the code at `dcbbb51`.
+Prompt: `step5b-external-review-prompt.md`. Checked against the code at `70a3287`.
 Scratch: `/tmp/step5b-fixup/`.
 
 ## Finding 1: render configuration errors become empty timing results
 
 **Classification: LEGITIMATE-MINOR for `run_performance_analysis.py`; OVER-CAUTIOUS for
-`run_performance_benchmarking.py`. Introduced (5b.5, `32b45ea`). Fix now (L42 (a)) for the analysis script; no
+`run_performance_benchmarking.py`. Introduced (5b.5, `caa58af`). Fix now (L42 (a)) for the analysis script; no
 change to the benchmark.**
 
-The native refusal itself is not new: since 4b's fix-up (L77, `4c2f7f3`) `dpdf_run_create` refuses a renderable
+The native refusal itself is not new: since 4b's fix-up (L77, `15a807a`) `dpdf_run_create` refuses a renderable
 request with `keep_char_cells`, `create_word_cells` and `create_line_cells` all off (`INVALID_ARGUMENT`), because
 the decoder then renders no text (upstream early return, #208). The legacy scripts ran that combination and timed
 pages rendered without text, silently.
@@ -19,7 +19,7 @@ pages rendered without text, silently.
 `run_performance_analysis.py CSV --nth 1 --backend docling-pdf` with all six cell switches false exits 0 and prints
 "No timing data available." (`/tmp/step5b-fixup/analysis-before.log`). Cause: `analyze_pages_threaded` wraps load,
 request and the whole `parser.run` in `except dp.Error`, so the refusal (raised by `run`) becomes empty rows, as does
-any other run error. Legacy (`32b45ea~1`): only `parser.load(filename, page_numbers=wanted)` was in the `try`, so a
+any other run error. Legacy (`caa58af~1`): only `parser.load(filename, page_numbers=wanted)` was in the `try`, so a
 load or page-selection failure gave empty rows, and a run failure raised from `iterate_results` (RuntimeError) and
 stopped the script. A failed page gave an empty `Timings()` in both; that part is unchanged. Probe: the native
 out-of-range page error is also an `InvalidArgumentError` raised by `run`, so the page check has to move next to the
@@ -35,7 +35,7 @@ restriction is L77's (host decision, 4b); the scripts now report it instead of t
 
 ## Finding 2: Part B report misattributes the skip and collection changes
 
-**Classification: LEGITIMATE-MINOR. Introduced (report `e4e01fb`, §7). Docs only; fix now as a correction note.**
+**Classification: LEGITIMATE-MINOR. Introduced (report `004c900`, §7). Docs only; fix now as a correction note.**
 
 Checked: `step5b2-implementation-report.md` §2.7 M4 says 9 clip tests that were skipped now run and pass; they are
 still collected, so they cannot be among the "deleted" tests. The collection change also nets in the 2 added
@@ -53,16 +53,16 @@ Fix: a short correction note in the Part B report's §7; the original text stays
 
 | # | Finding | Classification | Origin | Action |
 |---|---|---|---|---|
-| 1a | Analysis script turns option and run errors into empty rows | LEGITIMATE-MINOR | introduced (`32b45ea`) | fix now |
+| 1a | Analysis script turns option and run errors into empty rows | LEGITIMATE-MINOR | introduced (`caa58af`) | fix now |
 | 1b | Benchmark should pre-validate the render combination | OVER-CAUTIOUS | (L77 contract) | none |
-| 2 | Part B report's skip and collection attribution | LEGITIMATE-MINOR | introduced (`e4e01fb`) | correction note |
+| 2 | Part B report's skip and collection attribution | LEGITIMATE-MINOR | introduced (`004c900`) | correction note |
 
 Nothing goes to the backlog.
 
 ## Fix-up applied
 
-Commits (as the user, signed off): `0737a31` analysis fix, its test and the Part B report
-correction note; `f3cc9ed` L182 P1 and P4.
+Commits (as the user, signed off): `f59c5cf` analysis fix, its test and the Part B report
+correction note; `c002716` L182 P1 and P4.
 
 - **Finding 1 (analysis).** `analyze_pages_threaded` catches `dp.Error` only around the load, and treats pages
   outside `page_count` as the legacy load did (empty rows). Request and run errors propagate. New test
@@ -79,7 +79,7 @@ correction note; `f3cc9ed` L182 P1 and P4.
 - **Host follow-up (L42 (a)).** The replay's `--help` epilog no longer says `enforce_same_font=True` (text only).
 
 **Tests.** `tests/test_unit_performance_{report,runtime,docs,memory}.py`: 182 passed, 2 failed. The 2 are the known
-launcher-cache pair (`[compatible-…]`, `[after-sync-…]`), which fail the same way at `dcbbb51` (checked on an
+launcher-cache pair (`[compatible-…]`, `[after-sync-…]`), which fail the same way at `70a3287` (checked on an
 archive of HEAD); they now name `Python_EXECUTABLE`. Benchmark sample with all cell switches off: exit 1, native
 message, unchanged. Compile check: fresh configure in `/tmp/step5b-fixup/build`, `run_scaling.exe` and
 `docling_pdf` built, no warnings in the changed files. `pre-commit run --all-files`: all hooks pass (one ruff

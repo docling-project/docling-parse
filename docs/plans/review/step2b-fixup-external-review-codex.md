@@ -2,7 +2,7 @@
 
 No findings.
 
-Checked `git diff 196d692 a410eb9` and connected code at `a410eb9`:
+Checked `git diff f736e61 256f00f` and connected code at `256f00f`:
 
 - **Unload synchronization:** `src/engine/docling_threaded_base.h:686–689` sets `unloading` under the mutex, unlocks, signals the hook, then joins. The helper waits for that signal before accessing the parser (`tests/cpp/test_threaded_cancellation.cpp:125–138`). The worker cannot finish until the helper releases it. This deterministically closes the ordering race. Missing signaling or a retained mutex causes a bounded test failure; the checks cannot pass vacuously.
 - **Production hook:** `docling_threaded_base.h:162` is an inline, nonvirtual empty function. Parser and renderer inherit it; CRTP dispatch selects the test override only for `gated_parser`. It adds no state or virtual dispatch and is eliminated by the configured optimization.

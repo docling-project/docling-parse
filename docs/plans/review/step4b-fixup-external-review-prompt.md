@@ -7,11 +7,11 @@ You are an independent reviewer. Repo root: `<repo>` (`main`). Work
 - `docs/plans/LEDGER.md` **L77** (the fix-up decisions) and L76 (4b's state before it).
 - The review being answered: `docs/plans/review/step4b-external-review-codex.md`; its validation:
   `docs/plans/review/step4b-external-review-validation.md`.
-- The fix-up: `git log --oneline 3b3e249..6f5f909`, `git diff 3b3e249..6f5f909` (`4c2f7f3` code, `ceafc59` docs,
-  `6f5f909` report `docs/plans/review/step4b-fixup-report.md`).
+- The fix-up: `git log --oneline 47ceb46..882ab27`, `git diff 47ceb46..882ab27` (`15a807a` code, `7cff011` docs,
+  `882ab27` report `docs/plans/review/step4b-fixup-report.md`).
 
 ## Check
-1. Does `4c2f7f3` refuse exactly the combination L77 (1) names (renderable with `keep_char_cells`,
+1. Does `15a807a` refuse exactly the combination L77 (1) names (renderable with `keep_char_cells`,
    `create_word_cells` and `create_line_cells` all off), with no other behaviour change? Is the check placed so every
    request in a run is validated before anything starts? Do TSV row 233 (now `renderable=0`) and the new refusal row
    test what they claim in all four runners?

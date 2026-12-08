@@ -10,7 +10,7 @@ No findings.
 
 - **Probe — `tests/cpp/test_worker_containment.cpp:87–91`:** The full-queue semaphore ordering guarantees a buffered owning result when failure occurs. Its deleter waits for another thread to acquire `queue_mutex`; old lock-held destruction therefore cannot pass. Independent retained-binary checks reproduced **3/3 old-code failures** with the expected message, **30/30 fixed containment passes**, and **10/10 cancellation passes**. The dependency is deterministic, subject to the existing five-second scheduling timeout.
 
-- **Scope:** `261b857..026ef26` contains only the L32 drain, probe, and report. Retained build logs support the report’s suite totals; its 300/300 bite count was not independently repeated.
+- **Scope:** `3510cd0..24f43e5` contains only the L32 drain, probe, and report. Retained build logs support the report’s suite totals; its 300/300 bite count was not independently repeated.
 
 Not checked: fresh builds or full-suite reruns; execution used retained binaries. No files changed; pre-existing destructor failure risks remain unchanged.
 

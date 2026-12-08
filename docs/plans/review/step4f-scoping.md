@@ -1,13 +1,13 @@
 # Step 4f scoping: editor native semantics and the legacy rebase (plan §7.2, §7.3, §9.1, §14 "4f", §16 O6/O7)
 
-Read-only investigation at `8251b15` (branch `main`, tree clean). Inputs: `LEDGER.md` (L40, L42, L60, L62 (3), L63,
+Read-only investigation at `ded4b06` (branch `main`, tree clean). Inputs: `LEDGER.md` (L40, L42, L60, L62 (3), L63,
 L70, L87, L88, L90, L97, L99–L109, backlog B1–B46, open questions), plan rev 3 §7, §9, §12.3, §12.4, §14 "4e"/"4f",
 §16 O6/O7, rev 2 §1–§2 (`standalone-multilanguage-bindings.rev2-2026-11-20.md`), `review/step4e-scoping.md` (model),
 the 4e implementation and fix-up reports, `review/step4d-scoping.md` §1.3, and the code: `docling_pdf/pdf_editor.py`,
 `docling_pdf/_pdf_{document,password,output,images}.py`, `docling_pdf/compat/pypdf/`, `docling_pdf/_native.pyi`,
 `src/engine/docling_editor.h`, `src/capi/docling_pdf.cpp`, `src/pybind/{pdf_reader,pdf_writer,edit_bindings}.h`,
 `docs/api/spec.md`, the editor, compat, output, safety, navigation, render and form-appearance tests,
-`tests/test_regression_native_parity.py`, `scripts/benchmarking/`, `docs/editing.md`. Line numbers are at `8251b15`.
+`tests/test_regression_native_parity.py`, `scripts/benchmarking/`, `docs/editing.md`. Line numbers are at `ded4b06`.
 
 Two small probes ran under `/tmp/step4f-scoping/` (nothing in the repo tree): `probe_xmp.py` (XMP packets of the 466
 corpus documents through the legacy reader, document level only, seconds) and `probe_outline.py` (legacy

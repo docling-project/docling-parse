@@ -7,7 +7,7 @@ You are an independent reviewer. Repo root: `<repo>` (`main`). Work
 - `docs/plans/LEDGER.md` decision **L35** (this fix-up's scope) and L33.
 - The validated review: `docs/plans/review/step2d-external-review-codex.md`,
   `docs/plans/review/step2d-external-review-validation.md`.
-- Review only `git diff d604575..f134e79` (`src/parse/utils/numeric.h`, `tests/cpp/test_locale.cpp`,
+- Review only `git diff 38bbcea..ea6a18c` (`src/parse/utils/numeric.h`, `tests/cpp/test_locale.cpp`,
   `.pre-commit-config.yaml`) and the report `docs/plans/review/step2d-fixup-report.md`.
 
 ## Check

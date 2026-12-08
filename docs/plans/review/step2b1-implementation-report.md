@@ -1,7 +1,7 @@
 # Step 2b.1 (native engine out of `src/pybind/`): implementation report
 
 - Scope: ledger L23 (2b.1 part only), plan §14 "2b" and §13.1, rev 2 D-N10. Not in scope and not touched (L23, L24): asset lookup, `ROOT_PATH`, `find_package(pybind11)`, `threaded_cancellation`'s link to `pybind11::embed`, `USE_SYSTEM_DEPS`.
-- Base: `19d68d9` on `main`. Result: `c4169e4..6244ef0` (3 commits), then this report as the last commit. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` not edited.
+- Base: `a3fb8c4` on `main`. Result: `29cc304..5ca8be5` (3 commits), then this report as the last commit. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` not edited.
 - Verdict: **done.** The engine headers live in `src/engine/`; the threaded loaders take a `std::span<const std::byte>` and copy it once; the GIL release for worker joins sits in the binding. The moved headers include no pybind11 and no `Python.h` and call no `Py*` function. Their only remaining Python dependency is `docling_resources` (§6), which 2b.2 removes.
 
 ## 1. Environment and commands
@@ -17,7 +17,7 @@ All runs were started in the background. Logs are in `/tmp/step2b1/` (`build-*.l
 
 ## 2. Results
 
-| Check | Baseline `19d68d9` | `c4169e4` (move) | `a1951e1` (byte span) | `6244ef0` (GIL) |
+| Check | Baseline `a3fb8c4` | `29cc304` (move) | `e2059f3` (byte span) | `5ca8be5` (GIL) |
 |---|---|---|---|---|
 | clean build | ok | ok | ok | ok |
 | ctest | 9/9 | 9/9 | 9/9 | 9/9 |
@@ -25,19 +25,19 @@ All runs were started in the background. Logs are in `/tmp/step2b1/` (`build-*.l
 | `SKIPPED`/`FAILED` lines vs. baseline | 16 lines | identical | identical | identical |
 | pre-commit | all passed | all passed | all passed | all passed |
 
-The 2 failures are the known environment-dependent `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[after-sync-cached Python version]` and `[compatible-CMake cache paths are compatible]`, in every run. The 6 extra passes at `6244ef0` are the new tests: 2 in `a1951e1` and 4 in `6244ef0` (§5).
+The 2 failures are the known environment-dependent `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[after-sync-cached Python version]` and `[compatible-CMake cache paths are compatible]`, in every run. The 6 extra passes at `5ca8be5` are the new tests: 2 in `e2059f3` and 4 in `5ca8be5` (§5).
 
-¹ The full suite at `a1951e1` ran before I added its 2-test case `test_threaded_non_stream_argument_raises` to the commit. Before committing, that test ran on the same build with `tests/test_unit_load_failure.py` and `tests/test_unit_threaded_cancellation.py` (18 passed), and ruff and mypy were clean. It passes in the full run at `6244ef0`. The commit changes no build input after the full run.
+¹ The full suite at `e2059f3` ran before I added its 2-test case `test_threaded_non_stream_argument_raises` to the commit. Before committing, that test ran on the same build with `tests/test_unit_load_failure.py` and `tests/test_unit_threaded_cancellation.py` (18 passed), and ruff and mypy were clean. It passes in the full run at `5ca8be5`. The commit changes no build input after the full run.
 
-**sdist:** `uv build --sdist` at `6244ef0` contains `src/engine/` (all 6 headers) and the 5 files left in `src/pybind/`. `MANIFEST.in` has `recursive-include src *`, so it needed no change.
+**sdist:** `uv build --sdist` at `5ca8be5` contains `src/engine/` (all 6 headers) and the 5 files left in `src/pybind/`. `MANIFEST.in` has `recursive-include src *`, so it needed no change.
 
 ## 3. Commits
 
 | Hash | Subject | Content |
 |---|---|---|
-| `c4169e4` | refactor(2b.1): move the native engine headers from src/pybind to src/engine | 6 `git mv` (§4). Include paths `<pybind/X.h>` → `<engine/X.h>` in the moved headers, `src/pybind/{edit_bindings,pdf_reader,pdf_writer}.h`, `app/pybind_parse.cpp` and `tests/cpp/test_threaded_cancellation.cpp`. The include guards of the moved headers go from `PYBIND_*` to `ENGINE_*`. No code change. |
-| `a1951e1` | refactor(2b.1): the threaded loaders take a byte span; the binding reads the stream | `docling_threaded_base::load_document_from_bytesio(key, std::span<const std::byte> data, …)`. The binding reads the stream (`read_bytes_io`). New test `test_threaded_non_stream_argument_raises` (parser and renderer). |
-| `6244ef0` | refactor(2b.1): release the GIL for worker joins in the binding, not in the core | The `gil_scoped_release` / `Py_IsInitialized` / `PyGILState_Check` / `Py_IsFinalizing` block and `#include <pybind11/gil.h>` leave `join_workers`. They move to the binding's `worker_join_gil_release`, used by `unload_document`, `unload_all_documents` and a holder deleter for destruction. The C++ test and the new Python test are in this commit too (§5). |
+| `29cc304` | refactor(2b.1): move the native engine headers from src/pybind to src/engine | 6 `git mv` (§4). Include paths `<pybind/X.h>` → `<engine/X.h>` in the moved headers, `src/pybind/{edit_bindings,pdf_reader,pdf_writer}.h`, `app/pybind_parse.cpp` and `tests/cpp/test_threaded_cancellation.cpp`. The include guards of the moved headers go from `PYBIND_*` to `ENGINE_*`. No code change. |
+| `e2059f3` | refactor(2b.1): the threaded loaders take a byte span; the binding reads the stream | `docling_threaded_base::load_document_from_bytesio(key, std::span<const std::byte> data, …)`. The binding reads the stream (`read_bytes_io`). New test `test_threaded_non_stream_argument_raises` (parser and renderer). |
+| `5ca8be5` | refactor(2b.1): release the GIL for worker joins in the binding, not in the core | The `gil_scoped_release` / `Py_IsInitialized` / `PyGILState_Check` / `Py_IsFinalizing` block and `#include <pybind11/gil.h>` leave `join_workers`. They move to the binding's `worker_join_gil_release`, used by `unload_document`, `unload_all_documents` and a holder deleter for destruction. The C++ test and the new Python test are in this commit too (§5). |
 
 Each commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` with the configured identity.
 
@@ -58,14 +58,14 @@ Each commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <nore
 
 ## 5. Design
 
-### Byte input (`a1951e1`)
+### Byte input (`e2059f3`)
 
 - **Core** (`src/engine/docling_threaded_base.h:101`, `:366-381`): `load_document_from_bytesio(std::string key, std::span<const std::byte> data, password, page_numbers, page_range)`. The code is C++20 (`CMAKE_CXX_STANDARD 20`), and `src/third_party/pdfium_jbig2.h` already uses `std::span`. The core locks, validates the load state, then makes **the one copy**: `std::make_shared<std::string>(reinterpret_cast<const char*>(data.data()), data.size())`. That `shared_ptr<std::string>` is what `pdf_decoder<DOCUMENT>::process_document_from_bytesio` already takes. The caller keeps ownership of `data`. The method name is unchanged (no renames).
 - **Binding** (`app/pybind_parse.cpp:396` `read_bytes_io`, used by both `load_document_from_bytesio` lambdas): the same code that used to be in the core. If the object has no `read`, it raises `RuntimeError("Expected a BytesIO object")`. Then `seek(0)`, then `pybind11::bytes data = read()`, so a non-`bytes` result raises the same pybind11 `TypeError` as before. A `std::string_view` over the `bytes` object becomes `std::as_bytes(std::span(view))`, which copies nothing. The `bytes` object outlives the call. The GIL stays held during the load, as before.
 - Copies: Python `read()` makes its `bytes`, then the core copies once. Before, `data.cast<std::string>()` made the same single copy, inside the core.
 - The core used to check the state, call Python, then check again (a `read()` callback can start the batch). It now checks once, under the lock, after the binding has read the stream. `test_start_during_stream_read_rejects_load` (a `read()` that starts the batch) still gets "Cannot load documents while a threaded batch is active or closing". The copy now happens under `queue_mutex`. That costs nothing: a load is only allowed while no batch runs, so no worker contends for the lock, and the decode already ran under it.
 
-### GIL (`6244ef0`)
+### GIL (`5ca8be5`)
 
 - **Removed from the core:** the `std::optional<pybind11::gil_scoped_release>` block in `join_workers` and `#include <pybind11/gil.h>`. `join_workers` now only joins.
 - **Added to the binding** (`app/pybind_parse.cpp:359` `worker_join_gil_release`): the moved logic, byte for byte. It releases the GIL only if `Py_IsInitialized() and PyGILState_Check()` and Python is not finalizing (`Py_IsFinalizing`, or `_Py_IsFinalizing` before 3.13). It is used in three places:
@@ -77,12 +77,12 @@ Each commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <nore
 ### GIL proof
 
 - **New Python test** `tests/test_unit_threaded_cancellation.py::test_worker_join_releases_the_gil[{unload,destroy}-{parse,render}]` (4 cases, about 1 s each). A child process sets `sys.setswitchinterval(100)`, so the main thread hands over the GIL only when it blocks. A worker gets one slow synthetic page (30 000 `Tj`). Then the main thread joins it with `cancel` + `unload` or `del parser`, while a second Python thread records a heartbeat every 1 ms. The test asserts that a heartbeat falls inside the join. It runs in a child process for the same reason as `test_destroy_after_cancelling_one_document`: the switch interval and any hang stay out of the xdist worker.
-- **Negative control:** I commented out `release.emplace()` in `worker_join_gil_release`, rebuilt `pdf_parsers`, and copied it in. All 4 cases failed (`no heartbeat in 0.34-0.57 s`). With the release restored, all 4 passed. Earlier, against the baseline build (release still in the core), the same test passed 4/4. The source was restored, and the clean `6244ef0` run above built from the committed tree.
+- **Negative control:** I commented out `release.emplace()` in `worker_join_gil_release`, rebuilt `pdf_parsers`, and copied it in. All 4 cases failed (`no heartbeat in 0.34-0.57 s`). With the release restored, all 4 passed. Earlier, against the baseline build (release still in the core), the same test passed 4/4. The source was restored, and the clean `5ca8be5` run above built from the committed tree.
 - **C++ test** `tests/cpp/test_threaded_cancellation.cpp`: two helper threads used to take `pybind11::gil_scoped_acquire` to prove that the core released the GIL. Now the core does not touch the GIL, so with the scoped interpreter holding it, those threads would have waited until the 5 s timeout. I removed the two `gil_scoped_acquire` lines. Three names that mentioned Python or the GIL changed to match: `cancel_wakes_reader_and_unload_releases_gil` → `cancel_wakes_reader_and_unload_unlocks_while_joining`, `python_thread` → `helper_thread`, and the two "…the Python helper thread run" messages → "…the helper thread run". The test still proves the core property: unload drops `queue_mutex` while it joins (`scheduled_number_of_pages`, `has_tasks`, and a refused second unload run meanwhile), and destruction with a full result queue does not deadlock. The `pybind11::embed` link and the interpreter stay; 2b.2 removes them.
 
 ## 6. Grep exit check and the `docling_resources` dependency
 
-On `6244ef0`:
+On `5ca8be5`:
 
 ```
 $ git grep -nE 'pybind11|Python\.h|Py[A-Z_][a-zA-Z_]*\(' -- src/engine/

@@ -1,6 +1,6 @@
 # Step 4d.4 implementation report: DocumentInfo in Rust, and the final checks of step 4d
 
-Base `294d3e0` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1–U9, L40, L42, L60, L62 (3), L63, L70,
+Base `52860bc` (branch `main`, tree clean). Inputs: `LEDGER.md` (U1–U9, L40, L42, L60, L62 (3), L63, L70,
 L87–L94), `review/step4d-scoping.md` §5, §6 row 4d.4, §7 (b) b13, b16, b17 (amended by L88–L94), the 4d.1, 4d.2,
 4d.3, 4b.4 and 4c.4 implementation reports, `docs/api/spec.md`, `include/docling_pdf.h`, `include/docling_pdf.hpp`,
 `rust/`. Route: macOS arm64, Homebrew rustup with toolchains 1.100.1 and 1.75.0; one short `ubuntu:noble` arm64
@@ -16,20 +16,20 @@ The bindgen output is regenerated with the pinned generator, with no drift. The 
 final checks of all of 4d pass (§5.3). Nothing outside `rust/` and the spec changed. No user decision is open; the
 structure tree (Q18, slice 4d.S) is still open, as before.
 
-## 1. Commits (`294d3e0..`, this report last)
+## 1. Commits (`52860bc..`, this report last)
 
 | Commit | Subject |
 |---|---|
-| `29253f2` | chore(4d.4): regenerate the Rust bindings for the 4d C ABI with the pinned bindgen 0.66.1 |
-| `bc90fe9` | feat(4d.4): the Rust crate binds Parser::document_info, DocumentInfo, its six tables, Encryption, DestinationKind, EncryptionMethod and Column<i64>; the runner reads docinfo.tsv after slice.tsv |
-| `e200e21` | docs(4d.4): spec Rust column for DocumentInfo, its tables, Encryption and the enums |
+| `654a198` | chore(4d.4): regenerate the Rust bindings for the 4d C ABI with the pinned bindgen 0.66.1 |
+| `85ab2b0` | feat(4d.4): the Rust crate binds Parser::document_info, DocumentInfo, its six tables, Encryption, DestinationKind, EncryptionMethod and Column<i64>; the runner reads docinfo.tsv after slice.tsv |
+| `5eecd8c` | docs(4d.4): spec Rust column for DocumentInfo, its tables, Encryption and the enums |
 | (last) | docs(4d.4): implementation report |
 
-All committed as the configured user with `-s` and the `Co-Authored-By` trailer. Checks per commit: `29253f2`, the
-old crate over the new bindings, `cargo +1.100.1 test --locked` 18 passed (280 rows); `bc90fe9`, 20 passed, 407 rows,
-on 1.100.1 and 1.75.0, `fmt --check` and `clippy --all-targets` clean; `e200e21` is text only.
+All committed as the configured user with `-s` and the `Co-Authored-By` trailer. Checks per commit: `654a198`, the
+old crate over the new bindings, `cargo +1.100.1 test --locked` 18 passed (280 rows); `85ab2b0`, 20 passed, 407 rows,
+on 1.100.1 and 1.75.0, `fmt --check` and `clippy --all-targets` clean; `5eecd8c` is text only.
 
-`git diff --numstat 294d3e0 e200e21`: 9 files, +728/−92:
+`git diff --numstat 52860bc 5eecd8c`: 9 files, +728/−92:
 
 - `rust/docling-pdf-sys/src/bindings.rs` +119 (generated);
 - `rust/docling-pdf/src/info.rs` +306 (new), `lib.rs` +9/−4, `page.rs` +8/−3, `run.rs` +12, `handle.rs` +1;
@@ -150,7 +150,7 @@ run, and the bite shows the rows are read. No backlog candidate. Nothing critica
 | the failures | the same two: `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]`, `[after-sync-…]` (environment-dependent) | the same two |
 | `uv run --no-sync pre-commit run --all-files` | **all passed** (ruff format, ruff lint, mypy, uv-lock, locale-safe numbers) | green |
 
-**Test count.** 1739 collected = 1610 (4c) + 129, all in the test inputs changed since 4c.4 (`git diff --stat 387f711 HEAD --
+**Test count.** 1739 collected = 1610 (4c) + 129, all in the test inputs changed since 4c.4 (`git diff --stat bb85fb1 HEAD --
 'tests/*.py' tests/conformance/slice.tsv tests/conformance/docinfo.tsv`):
 
 - +1 the 4c fix-up's row in `slice.tsv` (280 → 281 rows, a `test_conformance_row` case);

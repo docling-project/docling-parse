@@ -1,7 +1,7 @@
 # Step 2b.2 (native asset lookup, Python-free core build): implementation report
 
 - Scope: ledger L23 (2b.2 part), L24 (asset lookup), L11/L12 (`USE_SYSTEM_DEPS` untouched); plan §2, §13.1, §13.2 "Assets (D-N14)", §14 "2b"; rev 2 D-N14.
-- Base: `36bece8` on `main`. Code commits: `43df196`, `df30295`, `4acf1a2`. The host's docs-only commits `a394594`, `08af5c3`, `9f85e3d` (plan §13.5, L26, L27) came in between; this report is the last commit. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` and the plan not edited.
+- Base: `78bee98` on `main`. Code commits: `0c6d11c`, `f3bba0b`, `193ee6d`. The host's docs-only commits `c836fbc`, `a94b394`, `238e4c0` (plan §13.5, L26, L27) came in between; this report is the last commit. Nothing pushed; no branch, worktree or config edit; `LEDGER.md` and the plan not edited.
 - Verdict: **done.** The core finds its assets without Python. `ROOT_PATH` is gone. `DOCLING_PDF_BUILD_PYTHON=OFF` configures, builds and passes the core and every C++ test with no Python found by CMake. This was shown on macOS arm64 with a PATH that has no Python plus a configure trace, and in an arm64 Linux container that has no Python installed (§5).
 
 ## 1. Commands
@@ -17,7 +17,7 @@ All long runs ran in the background. Logs are in `/tmp/step2b2/`.
 
 ## 2. Results
 
-| Check | Baseline `36bece8` | `43df196` | `df30295` | `4acf1a2` | Final `9f85e3d` |
+| Check | Baseline `78bee98` | `0c6d11c` | `f3bba0b` | `193ee6d` | Final `238e4c0` |
 |---|---|---|---|---|---|
 | clean build | ok | ok | ok | ok | ok |
 | ctest (normal build) | 9/9 | 9/9 | 9/9 | **11/11** | 11/11 |
@@ -27,19 +27,19 @@ All long runs ran in the background. Logs are in `/tmp/step2b2/`.
 
 - The 2 failures are the known environment-dependent `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[after-sync-cached Python version]` and `[compatible-CMake cache paths are compatible]`, in every run.
 - The +2 ctest cases are `resource_lookup_env` and `resource_lookup_library`. The +2 pytest cases are `tests/test_unit_resource_lookup.py` (§4).
-- ¹ At `43df196` ruff-format rewrapped one `os.environ.setdefault(...)` call in a script I had edited. I shortened the comment above it, reran pre-commit (green) and `tests/test_unit_performance_{report,runtime}.py` (138 passed, the same 2 failures), then committed. The fix changed no build input.
-- The final column is the committed tree after the host's docs commits. It is the same code as `4acf1a2`.
+- ¹ At `0c6d11c` ruff-format rewrapped one `os.environ.setdefault(...)` call in a script I had edited. I shortened the comment above it, reran pre-commit (green) and `tests/test_unit_performance_{report,runtime}.py` (138 passed, the same 2 failures), then committed. The fix changed no build input.
+- The final column is the committed tree after the host's docs commits. It is the same code as `193ee6d`.
 
 ## 3. Commits
 
 | Hash | Subject | Content |
 |---|---|---|
-| `43df196` | feat(2b.2): look up the assets natively and drop the ROOT_PATH fallback | `src/resources.h` rewritten (§4). `src/pybind/docling_resources.h` deleted. The `docling_resources` base class leaves `docling_threaded_base` and `docling_editor`. `getenv_path` moves from `blend2d_font_resolver` to `utils::filesystem` (`src/parse/utils/utf8_path.h`). `-DROOT_PATH` (POSIX flags, WIN32 `add_definitions`, the three commented-out lines) and the unused WIN32 `TEST_PATH` are removed from `CMakeLists.txt`. `threaded_cancellation` gets `ENVIRONMENT DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}` instead of `WORKING_DIRECTORY` (which only served the `import docling_pdf`). The in-tree native runners set the variable (§6 D5). |
-| `df30295` | build(2b.2): make the Python module optional; threaded_cancellation without pybind11::embed | `option(DOCLING_PDF_BUILD_PYTHON … ON)` guards `find_package(pybind11 CONFIG REQUIRED)`, `pybind11_add_module(pdf_parsers …)` and its `install` rule. The threaded-test block moves above it and links only `docling_pdf_core`. `test_threaded_cancellation.cpp` drops `<pybind11/embed.h>`, the `PyConfig` setup, the scoped interpreter and the Python-executable argument; its four test functions are unchanged. |
-| `4acf1a2` | test(2b.2): asset lookup through DOCLING_PDF_RESOURCES and beside the loaded binary | `tests/cpp/test_resource_lookup.cpp` with 2 ctest cases, and `tests/test_unit_resource_lookup.py` with 2 cases (§4). |
+| `0c6d11c` | feat(2b.2): look up the assets natively and drop the ROOT_PATH fallback | `src/resources.h` rewritten (§4). `src/pybind/docling_resources.h` deleted. The `docling_resources` base class leaves `docling_threaded_base` and `docling_editor`. `getenv_path` moves from `blend2d_font_resolver` to `utils::filesystem` (`src/parse/utils/utf8_path.h`). `-DROOT_PATH` (POSIX flags, WIN32 `add_definitions`, the three commented-out lines) and the unused WIN32 `TEST_PATH` are removed from `CMakeLists.txt`. `threaded_cancellation` gets `ENVIRONMENT DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}` instead of `WORKING_DIRECTORY` (which only served the `import docling_pdf`). The in-tree native runners set the variable (§6 D5). |
+| `f3bba0b` | build(2b.2): make the Python module optional; threaded_cancellation without pybind11::embed | `option(DOCLING_PDF_BUILD_PYTHON … ON)` guards `find_package(pybind11 CONFIG REQUIRED)`, `pybind11_add_module(pdf_parsers …)` and its `install` rule. The threaded-test block moves above it and links only `docling_pdf_core`. `test_threaded_cancellation.cpp` drops `<pybind11/embed.h>`, the `PyConfig` setup, the scoped interpreter and the Python-executable argument; its four test functions are unchanged. |
+| `193ee6d` | test(2b.2): asset lookup through DOCLING_PDF_RESOURCES and beside the loaded binary | `tests/cpp/test_resource_lookup.cpp` with 2 ctest cases, and `tests/test_unit_resource_lookup.py` with 2 cases (§4). |
 | (this) | docs(2b.2): implementation report | this file |
 
-Every commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` with the configured identity. Total code diff `36bece8..4acf1a2`: 15 files, +266/−172.
+Every commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` with the configured identity. Total code diff `78bee98..193ee6d`: 15 files, +266/−172.
 
 ## 4. Lookup design
 
@@ -69,9 +69,9 @@ Every commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <nor
 
 ## 5. No-Python proof
 
-### 5a. macOS arm64, PATH without Python, configure trace (`/tmp/step2b2/nopy-mac.sh 4acf1a2`)
+### 5a. macOS arm64, PATH without Python, configure trace (`/tmp/step2b2/nopy-mac.sh 193ee6d`)
 
-- Source: `git archive 4acf1a2` into a fresh folder, with its own fresh `externals/`. No cached dependency was reused.
+- Source: `git archive 193ee6d` into a fresh folder, with its own fresh `externals/`. No cached dependency was reused.
 - `PATH` is a folder of symlinks to every `/usr/bin` and `/bin` tool **except** `python*`, `pydoc*`, `pip*`, `2to3*` and `idle*`. `command -v python3 python` prints nothing. `PYTHONHOME`, `PYTHONPATH`, `VIRTUAL_ENV` and `DOCLING_PDF_RESOURCES` are unset. cmake and ctest are called by their resolved Homebrew path (CMake 3.31.1). Compilers: `/usr/bin/clang{,++}`.
 - Configure command: `cmake … -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_{THREADED,STRUCTURE}_TESTS=ON -DDOCLING_PDF_BUILD_{MEMORY_PROBE,BLEND2D_TESTS}=ON -DCMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,PythonInterp,PythonLibs,pybind11}=ON --trace-format=json-v1 --trace-redirect=trace.json`.
 - Every `find_package` call in the configure trace:
@@ -88,7 +88,7 @@ Every commit used `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <nor
 ### 5b. Linux arm64 container with no Python installed
 
 - Image `docling-pdf-nopython:2b2`, built with `docker build --platform linux/arm64` from `ubuntu:noble` (Ubuntu 24.04.5 LTS). It adds only `g++ make cmake git ca-certificates zlib1g-dev pkg-config file binutils` with `--no-install-recommends`. `docker image inspect --format '{{.Architecture}}'` gives `arm64` for the image and its base; `uname -m` inside gives `aarch64`. Toolchain: CMake 3.28.3, GCC 13.3.0, Rancher Desktop (Docker 29.5.3). Inside, `dpkg -l | grep -ci python` = 0, no `python*` in `/usr/bin` or `/usr/local/bin`, and `command -v python python3 python3.12 pip` finds nothing. Plan §13.5 (L26) names CentOS Stream 10 arm64 for the RHEL route; for this proof any arm64 image without Python is enough, so I used Ubuntu.
-- Run: `git archive 4acf1a2 | docker run -i --platform linux/arm64 --name nopy2b2 docling-pdf-nopython:2b2 bash -c "$(cat /tmp/step2b2/docker/inside.sh)"`. The script runs the same configure flags as 5a (without the trace), a full build with bundled dependencies cloned and compiled inside the container, ctest, and the cache and binary checks with `ldd`/`nm`. Logs were copied out with `docker cp` and the container removed.
+- Run: `git archive 193ee6d | docker run -i --platform linux/arm64 --name nopy2b2 docling-pdf-nopython:2b2 bash -c "$(cat /tmp/step2b2/docker/inside.sh)"`. The script runs the same configure flags as 5a (without the trace), a full build with bundled dependencies cloned and compiled inside the container, ctest, and the cache and binary checks with `ldd`/`nm`. Logs were copied out with `docker cp` and the container removed.
 - Result: configure, build, **ctest 11/11 passed** (same list as 5a). The same "Manually-specified variables were not used" warning for the five `DISABLE` variables. The top-level `CMakeCache.txt` holds only the passed values; no externals cache mentions python. `ldd`: 0 libpython; `nm`: 0 `Py*` symbols in the 9 binaries.
 - Note: I ran this container proof first without an explicit `--platform`. The image was already arm64, because Docker builds native on this host. I repeated it with `--platform linux/arm64` on build and run after the new rule. Both runs passed; the numbers above are from the explicit run.
 
@@ -127,7 +127,7 @@ uv pip install --python /tmp/step2b2/cleanvenv/bin/python /tmp/step2b2/proof/doc
 cd /tmp/step2b2/proof && env -u DOCLING_PDF_RESOURCES /tmp/step2b2/cleanvenv/bin/python -I /tmp/step2b2/proof.py test.pdf
 ```
 
-`proof.py` is 2a's script (`step2a-implementation-report.md` §5) plus two printed lines: whether the variable is set, and the native module's path. `test.pdf` is 2a's copy of `macroman_encoding_bug_demo.pdf` (sha1 `8878a8e8…`). The wheel was built at `4acf1a2`. Output:
+`proof.py` is 2a's script (`step2a-implementation-report.md` §5) plus two printed lines: whether the variable is set, and the native module's path. `test.pdf` is 2a's copy of `macroman_encoding_bug_demo.pdf` (sha1 `8878a8e8…`). The wheel was built at `193ee6d`. Output:
 
 ```
 DOCLING_PDF_RESOURCES set: False
@@ -158,8 +158,8 @@ $ echo $?
 The remaining matches are only in `docs/plans/` (ledger, plans, review reports), which describe the history.
 
 **`USE_SYSTEM_DEPS`** (not touched, L11/L12):
-- `git diff 36bece8..4acf1a2 -- cmake/ local_build.py setup.py pyproject.toml` is empty. No `USE_SYSTEM_DEPS` line in `CMakeLists.txt` changed.
-- Differential check without RHEL: I configured `-DUSE_SYSTEM_DEPS=ON` (Python ON, `pybind11_DIR` from `.venv`) on `git archive` snapshots of `36bece8` and `4acf1a2`, on this Mac with the Homebrew qpdf, jpeg-turbo, openjpeg, little-cms2, freetype and pkgconf. After path normalisation, the two configure logs differ only in the removed `-DROOT_PATH=…` in the printed cxx-flags and a shifted line number (`CMakeLists.txt:132` → `:126`).
+- `git diff 78bee98..193ee6d -- cmake/ local_build.py setup.py pyproject.toml` is empty. No `USE_SYSTEM_DEPS` line in `CMakeLists.txt` changed.
+- Differential check without RHEL: I configured `-DUSE_SYSTEM_DEPS=ON` (Python ON, `pybind11_DIR` from `.venv`) on `git archive` snapshots of `78bee98` and `193ee6d`, on this Mac with the Homebrew qpdf, jpeg-turbo, openjpeg, little-cms2, freetype and pkgconf. After path normalisation, the two configure logs differ only in the removed `-DROOT_PATH=…` in the printed cxx-flags and a shifted line number (`CMakeLists.txt:132` → `:126`).
 - Both stop at the same point: `Package 'cxxopts' not found`, because this Mac has no system cxxopts, json, utf8cpp or loguru. So only the part before cxxopts was compared. A full system build is step 2e.
 
 ## 9. Not verified, and open items
@@ -186,20 +186,20 @@ Applies L29's five fix-now items from `step2b-external-review-validation.md`. Fi
 
 | Commit | Item | Change |
 |---|---|---|
-| `73aebcc` | 1, race | `src/engine/docling_threaded_base.h`: a protected no-op CRTP hook `on_unload_joining()`, called in `join_workers_for_unload` after `lock.unlock()` and before `join_workers()` (one-line comment: test seam). `gated_parser` overrides it with a `std::function`; the helper in `cancel_wakes_reader_and_unload_unlocks_while_joining` first waits for it (`try_acquire_for(5s)`). Parser and renderer use the base no-op. No sleep. |
-| `d5268ce` | 2, compile guard | `tests/cpp/test_threaded_cancellation.cpp` includes `engine/docling_editor.h`, `docling_threaded_parser.h` and `docling_threaded_renderer.h` with a one-line comment. |
-| `54f8134` | 3, CMake | `CMakeLists.txt:262`: `ENVIRONMENT "DOCLING_PDF_RESOURCES="`. Checked first: `getenv_path` returns `nullopt` for an empty value (`src/parse/utils/utf8_path.h:36,40`), and both `default_resources_dir` (`src/resources.h:98`) and the test's "must be unset" check go through it. |
-| `a279700` | 4, plan | §13.5: `cibuildwheel --platform linux`. |
-| `76ae725` | 5, CI | `checks.yml` step "Test the native core without Python" (in place of the threaded-cancellation step): fresh `build-native`, `DOCLING_PDF_BUILD_PYTHON=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, builds `threaded_cancellation resource_lookup`, runs all ctest cases with `--no-tests=error --output-on-failure`. The `uv run`, `Python_EXECUTABLE`, `pybind11_DIR` and `PYBIND11_FINDPYTHON` arguments are gone. |
+| `79d6a4d` | 1, race | `src/engine/docling_threaded_base.h`: a protected no-op CRTP hook `on_unload_joining()`, called in `join_workers_for_unload` after `lock.unlock()` and before `join_workers()` (one-line comment: test seam). `gated_parser` overrides it with a `std::function`; the helper in `cancel_wakes_reader_and_unload_unlocks_while_joining` first waits for it (`try_acquire_for(5s)`). Parser and renderer use the base no-op. No sleep. |
+| `92f2a75` | 2, compile guard | `tests/cpp/test_threaded_cancellation.cpp` includes `engine/docling_editor.h`, `docling_threaded_parser.h` and `docling_threaded_renderer.h` with a one-line comment. |
+| `f8e32a9` | 3, CMake | `CMakeLists.txt:262`: `ENVIRONMENT "DOCLING_PDF_RESOURCES="`. Checked first: `getenv_path` returns `nullopt` for an empty value (`src/parse/utils/utf8_path.h:36,40`), and both `default_resources_dir` (`src/resources.h:98`) and the test's "must be unset" check go through it. |
+| `d2671d4` | 4, plan | §13.5: `cibuildwheel --platform linux`. |
+| `c8ff5a4` | 5, CI | `checks.yml` step "Test the native core without Python" (in place of the threaded-cancellation step): fresh `build-native`, `DOCLING_PDF_BUILD_PYTHON=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_{Python,Python3,pybind11}=ON`, builds `threaded_cancellation resource_lookup`, runs all ctest cases with `--no-tests=error --output-on-failure`. The `uv run`, `Python_EXECUTABLE`, `pybind11_DIR` and `PYBIND11_FINDPYTHON` arguments are gone. |
 
 ### Race (item 1)
 
-`/tmp/step2b-fixup/loop.sh <binary> <runs>`: `seq N | xargs -P 48`, each run with `DOCLING_PDF_RESOURCES` set, counting non-zero exits. "Unchanged" is `HEAD~`'s `tests/cpp/test_threaded_cancellation.cpp` (`196d692`) built in the same tree.
+`/tmp/step2b-fixup/loop.sh <binary> <runs>`: `seq N | xargs -P 48`, each run with `DOCLING_PDF_RESOURCES` set, counting non-zero exits. "Unchanged" is `HEAD~`'s `tests/cpp/test_threaded_cancellation.cpp` (`f736e61`) built in the same tree.
 
 | Binary | Runs (48 parallel) | Failures |
 |---|---|---|
-| fixed test (`73aebcc`) | 3000 | **0** |
-| fixed test at HEAD, with the compile guard (`76ae725`, fresh build) | 3000 | **0** |
+| fixed test (`79d6a4d`) | 3000 | **0** |
+| fixed test at HEAD, with the compile guard (`c8ff5a4`, fresh build) | 3000 | **0** |
 | unchanged test (bite check) | 3000 | **14** (all rc 134) |
 
 Injected preemption (a 200 ms sleep before the main thread's `unload_document`): the fixed test passes (rc 0); the unchanged test fails every time (rc 134, `terminating due to uncaught exception of type std::runtime_error: Cannot unload documents while another unload is in progress`). The sleep was only in scratch copies; the tree has none.
@@ -210,7 +210,7 @@ Injected preemption (a 200 ms sleep before the main thread's `unload_document`):
 
 ### CI step, run locally (item 5)
 
-`/tmp/step2b-fixup/ci-local.sh 76ae725`: a fresh `git archive` checkout, the workflow's `CMAKE_BUILD_TYPE=Debug`, `DOCLING_PDF_RESOURCES` unset, Homebrew Python 3 on `PATH` (as on a runner, so the `DISABLE` flags are what keeps Python out), CMake 3.31.1, AppleClang 21. The step's three commands, verbatim:
+`/tmp/step2b-fixup/ci-local.sh c8ff5a4`: a fresh `git archive` checkout, the workflow's `CMAKE_BUILD_TYPE=Debug`, `DOCLING_PDF_RESOURCES` unset, Homebrew Python 3 on `PATH` (as on a runner, so the `DISABLE` flags are what keeps Python out), CMake 3.31.1, AppleClang 21. The step's three commands, verbatim:
 
 ```
 cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
@@ -232,8 +232,8 @@ Wall time 5 min 47 s at `--parallel 4` (bundled dependencies built from scratch)
 
 ### No-Python build (item 2)
 
-`/tmp/step2b-fixup/nopy-mac.sh 76ae725` (the §5a method: no Python on `PATH`, configure trace). `find_package` calls: only Git, Threads, ZLIB. Build rc 0, **ctest 11/11**. The compiler dependency file of `test_threaded_cancellation.cpp.o` lists `engine/docling_editor.h`, `docling_threaded_base.h`, `docling_threaded_parser.h`, `docling_threaded_renderer.h`, `docling_threaded_results.h` and `native_memory.h`, and 0 Python or pybind11 headers. 0 libpython links and 0 `_Py*` symbols in all 9 binaries. The arm64 container was not rerun; no Docker image or container was created.
+`/tmp/step2b-fixup/nopy-mac.sh c8ff5a4` (the §5a method: no Python on `PATH`, configure trace). `find_package` calls: only Git, Threads, ZLIB. Build rc 0, **ctest 11/11**. The compiler dependency file of `test_threaded_cancellation.cpp.o` lists `engine/docling_editor.h`, `docling_threaded_base.h`, `docling_threaded_parser.h`, `docling_threaded_renderer.h`, `docling_threaded_results.h` and `native_memory.h`, and 0 Python or pybind11 headers. 0 libpython links and 0 `_Py*` symbols in all 9 binaries. The arm64 container was not rerun; no Docker image or container was created.
 
-### Suite at `76ae725`
+### Suite at `c8ff5a4`
 
 `/tmp/step2b-fixup/check.sh final` (§1's four commands from scratch): build rc 0; **ctest 11/11**; **pytest 1289 passed, 2 failed, 15 skipped** (582 s); the `SKIPPED`/`FAILED` list matches 2b.2's final run (the 2 known `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building` cases); **pre-commit passed**. Between commits, the C++ tests were rebuilt incrementally and `ctest -R 'threaded|resource'` passed 3/3 after each code commit; the full suite ran once, at the last code commit.

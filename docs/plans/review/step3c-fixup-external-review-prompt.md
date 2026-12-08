@@ -8,7 +8,7 @@ builds in the tree; no commits; no network actions. Print your review to stdout 
 - `docs/plans/LEDGER.md` **L58** (the fix-up decisions) and L42.
 - Your previous review: `docs/plans/review/step3c-external-review-codex.md`; its validation:
   `docs/plans/review/step3c-external-review-validation.md`.
-- The fix-up: `git show f8e27b0` (`MANIFEST.in`, `src/python/native.cpp`, `docling_pdf/_native.pyi`,
+- The fix-up: `git show abc29aa` (`MANIFEST.in`, `src/python/native.cpp`, `docling_pdf/_native.pyi`,
   `tests/test_unit_native_conformance.py`) and the report `docs/plans/review/step3c-fixup-report.md`.
 
 ## Check

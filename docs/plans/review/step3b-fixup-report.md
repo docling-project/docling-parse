@@ -1,10 +1,10 @@
 # Step 3b fix-up report
 
-Decision L54 accepted option (b) of `step3b-external-review-validation.md`. The base was `322524e`, with a
-clean tree. One code commit, **`d86fedb`**, followed by this report. Both are authored as the configured git
+Decision L54 accepted option (b) of `step3b-external-review-validation.md`. The base was `45a575d`, with a
+clean tree. One code commit, **`25347ee`**, followed by this report. Both are authored as the configured git
 user with sign-off.
 
-## Changes (`d86fedb`, +95/−38 in 5 files)
+## Changes (`25347ee`, +95/−38 in 5 files)
 
 | Finding | File | Change |
 |---|---|---|
@@ -37,7 +37,7 @@ Python path changed.
 
 | Bite | Result |
 |---|---|
-| The new test against the old header (`git show 322524e:include/docling_pdf.hpp`) | **does not compile**: 3 static asserts fail (`span_from_temporary<Column<uint8_t>>`, `row_from_temporary<TextColumn>`, `iterator_from_temporary<Column<double>>`) |
+| The new test against the old header (`git show 45a575d:include/docling_pdf.hpp`) | **does not compile**: 3 static asserts fail (`span_from_temporary<Column<uint8_t>>`, `row_from_temporary<TextColumn>`, `iterator_from_temporary<Column<double>>`) |
 | Simulated reorder: a header copy passing `nullptr` in place of `err` at all 12 `check` sites, which is what x86-64 GCC copies | `message_case` fails: `got: docling-pdf error 20`, **1 failure**, rc 1 |
 | The ASan read: a scratch copy where `px_span` comes from a column that dies before the read | `heap-use-after-free`, READ of size 1 in `run_row` at the span checksum, rc 134 |
 
