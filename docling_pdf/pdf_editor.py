@@ -10,15 +10,17 @@ with PdfEditor("document.pdf") as editor:
     editor.write("out.pdf")
 ```
 
-Everything but the source forms, `open`, `write`, the Pillow image import,
-`encrypt`'s `allow_*` names and the "#rrggbb" colour form is the native
-editor's method as it is (`docs/api/spec.md` §1.9, §11): pages are numbered
+Everything but the source forms, `open`, `write`, the Pillow image import and
+the Python conveniences the spec keeps (`encrypt`'s `allow_*` names, the
+"#rrggbb" colour form, `add_uri`, `remove_links`, `get_form_text_fields`) is
+the native editor's method as it is (`docs/api/spec.md` §1.9, §11): pages are numbered
 from 1, reads are typed tables (`info()`), errors are the `docling_pdf.Error`
 family. pypdf-shaped dictionaries live in `docling_pdf.compat.pypdf`.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterable, Sequence
 from typing import Any, BinaryIO, Self, Union
@@ -221,6 +223,38 @@ class PdfEditor(_native.PdfEditor):
         if changes.get("color") is not None:
             changes["color"] = _color(changes["color"])
         super().update_outline_item(item_id=item_id, **changes)
+
+    def add_uri(
+        self,
+        page_no: int,
+        *,
+        uri: str,
+        rect: Sequence[float],
+        border: Sequence[float] | None = None,
+    ) -> None:
+        """Add a link over `rect` (left, bottom, right, top) that opens a
+        URL. Without `border` the link has no visible frame."""
+        self.add_annotation(
+            page_no,
+            annotation={
+                "/Subtype": "/Link",
+                "/Rect": [float(value) for value in rect],
+                "/Border": list(border) if border is not None else [0, 0, 0],
+                "/A": {"/Type": "/Action", "/S": "/URI", "/URI": uri},
+            },
+        )
+
+    def remove_links(self) -> int:
+        """Remove every link annotation and return the number removed."""
+        return self.remove_annotations(subtypes="/Link")
+
+    def get_form_text_fields(self) -> dict[str, str]:
+        """The value of every text field, by fully qualified name."""
+        return {
+            name: field["value"]
+            for name, field in json.loads(self.get_fields()).items()
+            if field["kind"] == "text"
+        }
 
     def encrypt(
         self,

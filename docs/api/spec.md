@@ -107,9 +107,9 @@ own side: no exception crosses the library boundary.
 names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `UnsupportedError`, `IoError` (not the
 builtin `IOError`, an alias of `OSError`), `UnknownError`, `OverLimitError`, `InvalidArgumentError`, `MissingContentError`,
 `ClosedError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
-`InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) has its page-error category's class. They are not
-subclasses of `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
-`PdfEditor` raises those). Argument conversion errors stay `TypeError` (for
+`InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) has its page-error category's class. The Python
+editor `docling_pdf.PdfEditor` and `docling_pdf.compat.pypdf` raise them too (5c part 2, Q69): the v7
+`pdf_errors` family is gone, and the README's migration notes map its names to these. Argument conversion errors stay `TypeError` (for
 example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_log_level`).
 
 **Page errors.** A page error has a category and the 1-based page number. The category (5c part 1, L190): a qpdf
@@ -213,8 +213,7 @@ UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data,
 **not** NUL-terminated. So a C++ or Python editor string argument that reaches C as such a `const char*` (a field
 value or name, an outline title, metadata, drawn text, an attachment name, a lookup name, …) with a NUL byte is
 `INVALID_ARGUMENT` rather than cut there (L132), as are passwords and paths. The Python `PdfEditor` raises what the
-method raises for a refused argument: `PdfEditError` `INVALID_EDIT`, or `ValueError` / `KeyError` where it always
-raised those (`add_table_of_contents`; `get_pages_showing_field` raises `KeyError`). Inputs that carry their length
+native method raises for a refused argument (`InvalidArgumentError`, `InvalidEditError`; 5c part 2). Inputs that carry their length
 keep a NUL, as before 4f: the XMP text (`set_xmp_metadata_text`) and strings inside the JSON dictionaries
 (`add_annotation`, `set_viewer_preferences`, so `add_uri` too). Rust refuses a NUL in any string (`InvalidArgument`).
 Before 4f the Python editor kept the NUL.
@@ -288,8 +287,8 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
 
 `docling_pdf._native` (nanobind, steps 3c and 4a.3) binds the C++ SDK classes 1:1 under the names of this file.
 `docling_pdf` re-exports every public name of `_native` lazily (`import docling_pdf as dp; dp.Parser`), beside
-the legacy modules, whose names do not collide; not yet `PdfEditor` and `PdfEditorPage` (4e.3), whose names the
-legacy editor holds until 4f. Stubs: `docling_pdf/_native.pyi` (from `nanobind.stubgen`),
+the Python modules, whose names do not collide; `docling_pdf.PdfEditor` is the Python editor (below), a subclass
+of `_native.PdfEditor`. Stubs: `docling_pdf/_native.pyi` (from `nanobind.stubgen`),
 with `py.typed`.
 
 - **Names.** Classes, members, enums and enum values are the C++ names (`CellKind.word_cells`,
@@ -333,8 +332,9 @@ with `py.typed`.
   on `Parser`, `Run` and `PdfEditor` they raise `TypeError` (move-only). Nothing pickles.
 - **Editor** (4e.3, §11). `PdfEditor(*, source=None, strict=False, read_only=False, preserve_page_labels=True)`
   (no source: the empty document) and `PdfEditorPage` bind §11 under the C++ names, which are today's Python
-  `PdfEditor` names (L99 Q22): every parameter after `page(n)`'s first two (as the `PageRequest` factories) is
-  keyword-only, pages are 1-based, `None` is an `std::optional`'s empty value, an array is any sequence of numbers.
+  `PdfEditor` names (L99 Q22): the leading page-number parameters (`page_no`, `before_page_no`, `first_page_no`,
+  `last_page_no`, `to_page_no`) are positional or keyword (D5, L190), every other parameter after `page(n)`'s
+  first two (as the `PageRequest` factories) is keyword-only, pages are 1-based, `None` is an `std::optional`'s empty value, an array is any sequence of numbers.
   `is_modified`, `trailer` and `root_object` are properties (the last two the C++ `trailer(2)` and
   `root_object(3)`, today's Python depths); `get_object(*, object_id, depth=3)`, `get_fields()`, the view's
   `annotations` and the raw objects are JSON text (`json.loads`), as `viewer_preferences` (L99 Q26), not
@@ -357,6 +357,15 @@ with `py.typed`.
   (`Picture(*, width, height, colorspace="rgb", data, is_jpeg=False, invert=False, alpha=None, dpi=None,
   rotate=0)`, the decoded image: Pillow stays in the Python layer); `write_to_path(path=)` takes a `str` or an
   `os.PathLike`. Every one releases the GIL for the native call.
+- **The Python editor** (5c part 2, L184 (2), L219). `docling_pdf.PdfEditor` is `_native.PdfEditor` plus the
+  Python idioms: `PdfEditor(source, *, password=None, …)`, `open(source, *, password=None)` (the reopen, §12) and
+  `append(source, page_nos=None, *, password=None, …)` take a path, bytes-like, a binary stream, a `Source` (its own
+  password) or another editor (its current state); `write(target)` takes a path (`write_to_path`) or a binary
+  stream; `add_image` / `from_images` read images with Pillow (`add_images`); `encrypt` also takes the `allow_*`
+  names (b7; `permissions=` or the names, not both); `draw_text`, `add_outline_item` and `update_outline_item`
+  also take a `"#rrggbb"` colour; `add_uri`, `remove_links` and `get_form_text_fields` are conveniences on
+  `add_annotation`, `remove_annotations` and `get_fields`; a page size may be numeric strings (L129). Every other
+  call is the native method as it is. pypdf-shaped reads are `docling_pdf.compat.pypdf`'s.
 - **Run.** `for r in run` yields every `PageResult` once; `next()` returns `None` at `DONE` and after `cancel()`
   (`CANCELLED`, A4: iteration simply stops); a fatal run raises `FatalError`. `PageResult`: `bool(r)`, `page`
   (raises the page's error), `error` (`Error | None`), `document`, `page_number`. `cancel()` and
@@ -1086,8 +1095,8 @@ before each document's run; (4e.3) every page of an unedited `PdfEditor` with th
 An editor (4e.1; plan §7.1, §9) opens one document to read it as it is and, from 4e.2, to edit it. It reads the
 **current** document: the opened file until the first edit, then its own copy (the first edit copies the document;
 `is_modified` is true from then on). Its pages are the parser's `Page` (§7), decoded on the calling thread under the
-editor's lock and detached from the editor (§1.4). Python: `docling_pdf._native.PdfEditor` (4e.3, §1.9; not
-re-exported from `docling_pdf`, whose legacy `PdfEditor` and `PdfEditorPage` are unchanged until 4f). For an
+editor's lock and detached from the editor (§1.4). Python: `docling_pdf._native.PdfEditor` (4e.3, §1.9), and
+`docling_pdf.PdfEditor`, its subclass with the Python idioms of §1.9 (5c part 2). For an
 unedited document, `page(n)` equals the `Parser`'s page n in every public value, including a render and the
 encoded images (the corpus once, 4e.3: 4,686 pages), with one difference of the routes, which read the document's
 own page where the parser reads a one-page copy: a page of a document with an AcroForm `/DR` font dictionary

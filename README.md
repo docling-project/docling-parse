@@ -130,6 +130,29 @@ platforms:
   access) are gone: inspect single pages with `PdfEditor`
 - `PdfEditor.annotations` is gone: `info()` gives the language, XMP, outline
   and structure tree, `get_fields()` and the pages' widgets the form
+- `PdfEditor` is the native editor plus a few Python conveniences (source
+  forms, `open`, `write`, Pillow images, `encrypt`'s `allow_*` names,
+  `"#rrggbb"` colours, `add_uri`, `remove_links`, `get_form_text_fields`).
+  Page numbers are one-based and may be positional. Its reads are typed:
+  `info()` tables (metadata, outline, destinations, page labels, attachments,
+  encryption), JSON text (`get_fields()`, `get_object()`, `trailer`,
+  `root_object`, a page view's `annotations`, `add_annotation`'s result) and
+  `Rect` boxes. The v7 dictionary reads (`metadata`, `outline`,
+  `named_destinations`, `page_labels`, `encryption`, `permissions`,
+  `attachments`, ...) are `PdfReader`'s and `PdfWriter`'s, also on an editor
+  (`PdfReader(editor)`). `extract_text` and `PdfExtractionMode` ->
+  `editor.page(n).text(TextMode.layout)`; `render_page` ->
+  `editor.page(n, True).render(scale)`; `add_blank_page` ->
+  `insert_blank_page(page_count() + 1, ...)`; `merge` -> `append(...,
+  before_page_no=...)`; `loglevel=` is gone (`docling_pdf.set_log_level`)
+- `docling_pdf.pdf_errors` is gone: `PdfEditor`, `PdfReader` and `PdfWriter`
+  raise the `docling_pdf.Error` family, one class per category.
+  `PdfPasswordError` -> `PasswordError`; `PdfLoadError` -> `DamagedError`,
+  `IoError` or `PasswordError` by category; `PdfEditError` ->
+  `InvalidEditError`, `InvalidArgumentError` or the category's class;
+  `PdfUnsupportedError` -> `UnsupportedError`; `PdfStaleHandleError` ->
+  `StaleHandleError`; `PdfWriteError` -> `WriteError`. Catch
+  `docling_pdf.Error` for all of them
 - `PdfReader` and `PdfWriter` moved to `docling_pdf.compat.pypdf`, and the
   `pdf_reader` and `pdf_writer` modules are gone:
   old `from docling_parse import PdfReader, PdfWriter` -> `from docling_pdf.compat.pypdf import PdfReader, PdfWriter`
@@ -194,20 +217,22 @@ cancels the run and releases the parser.
 ## PDF reading and editing
 
 Use `PdfEditor` for PDF inspection, text extraction, editing and output.
-Its methods take named arguments and one-based page numbers.
+Its page numbers are one-based, by position or keyword; other arguments are
+named.
 
 ```python
-from docling_pdf import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, TextMode
 
-with PdfEditor(source="document.pdf") as editor:
-    print(editor.page_count(), editor.metadata.get("Title"))
-    print(editor.extract_text(page_no=1, extraction_mode=PdfExtractionMode.LAYOUT))
-    editor.rotate_page(page_no=1, angle=90)
-    editor.write(target="changed.pdf")
+with PdfEditor("document.pdf") as editor:
+    print(editor.page_count())
+    with editor.page(1) as page:
+        print(page.text(TextMode.layout))
+    editor.rotate_page(1, angle=90)
+    editor.write("changed.pdf")
 ```
 
-`PdfEditor(source=..., password=..., strict=..., read_only=..., preserve_page_labels=...)` sets how the
-document is opened; `page(page_no=...)`, `info()` and `source()` give the parser's page, document information and
+`PdfEditor(source, password=..., strict=..., read_only=..., preserve_page_labels=...)` sets how the
+document is opened; `page(page_no)`, `info()` and `source()` give the parser's page, document information and
 source for the current state, and `encrypt(...)` protects the output. The
 [editing guide](./docs/editing.md#opening-options-and-native-access) lists these and the other keyword options.
 

@@ -7,37 +7,39 @@
 The inspection example assumes the form has a field named `name`.
 
 ```python
+import json
+
 from docling_pdf import PdfEditor
 
 with PdfEditor(source="form.pdf") as editor:
-    fields = editor.get_fields()
+    fields = json.loads(editor.get_fields())
     for name, field in fields.items():
         print(
             name, field["kind"], field["value"], field["states"],
-            field["pages"], field["bboxes"]
+            field["pages"], field["rects"]
         )
     print(editor.get_form_text_fields())
     print(editor.get_pages_showing_field(name="name"))
     print(editor.has_form(), editor.has_form_on_page(page_no=1), editor.has_xfa())
 ```
 
-`get_fields()` returns a dictionary keyed by fully qualified field name.
+`get_fields()` returns JSON text of an object keyed by fully qualified field
+name.
 Each field reports `kind`, `value`, `default_value`, `choices`, `states`,
 `flags`, `read_only`, its names, and information about where it appears.
 
 A field holds one logical value. A widget is a page annotation that gives
 the field a position and an appearance. A radio group with three choices on
-page 1 has one selected value, `pages=[1]`, and three `bboxes`. Each choice
+page 1 has one selected value, `pages=[1]`, and three `rects`. Each choice
 needs its own clickable area. A text field shown on pages 1 and 3 can have
 two widgets that display the same value and update together. The distinction
 lets the PDF store shared field data alongside each widget's placement and
 appearance.
 
-`pages` lists distinct one-based page numbers. `bboxes` contains one `PdfBox`
-per widget, with `left`, `bottom`, `right`, and `top` coordinates in default
-PDF user space. Each box comes from the widget's PDF `/Rect` entry. The
+`pages` lists distinct one-based page numbers. `rects` contains one
+`[left, bottom, right, top]` list per widget, in default PDF user space. Each box comes from the widget's PDF `/Rect` entry. The
 lists cannot be paired by position because several widgets can occupy the
-same page. Reader and Writer report zero-based `pages` and raw `rects`.
+same page. Reader and Writer report zero-based `pages` and the same `rects`.
 
 Editor `get_pages_showing_field(name="name")` returns read-only page views.
 Reader and Writer accept a field dictionary or a name in
@@ -65,7 +67,7 @@ This example creates a new one-page form:
 from docling_pdf import PdfEditor
 
 with PdfEditor() as editor:
-    editor.add_blank_page(width=595, height=842)
+    editor.insert_blank_page(1, width=595, height=842)
     editor.add_text_field(
         page_no=1, name="name", rect=(72, 700, 300, 720),
         value="Ada", tooltip="Your full name"
@@ -134,7 +136,7 @@ with PdfEditor(source="created-form.pdf") as editor:
 
 Fields are addressed by fully qualified name, such as `address.street`.
 An unambiguous partial name also works. Unknown names and button states raise
-`PdfEditError`. Checkboxes accept booleans or state names and update every
+`InvalidEditError`. Checkboxes accept booleans or state names and update every
 widget of the field. A radio value selects a named state, with or without
 its leading slash. `/Off` clears the selection.
 
@@ -142,7 +144,7 @@ Text and choice values are strings. Use an option's export value when a
 PDF defines separate export and display values. An editable combo box also
 accepts unlisted text. Replacing options clears a removed selection and
 updates any selection indices. Multi-select values are returned as lists.
-Changing a multi-select field's selection or options raises `PdfUnsupportedError`.
+Changing a multi-select field's selection or options raises `UnsupportedError`.
 
 The editor generates an appearance when the field's font can represent the
 text. Otherwise it preserves the Unicode value and sets `NeedAppearances`
@@ -172,7 +174,7 @@ with PdfEditor(source="filled.pdf") as editor:
 Use `fields={}` to flatten the current values. The editor prepares missing
 appearances for visible widgets and paints them into the page. Other
 annotations stay interactive. XFA forms and widgets that cannot be painted
-raise `PdfUnsupportedError` before values or pages change.
+raise `UnsupportedError` before values or pages change.
 
 `editor.flatten_annotations()` also flattens non-form annotations that
 have appearances.

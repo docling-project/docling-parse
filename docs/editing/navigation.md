@@ -6,20 +6,27 @@
 
 ```python
 from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf import PdfReader
 
-with PdfEditor(source="document.pdf") as editor:
-    print(editor.outline)
-    print(editor.named_destinations)
-    print(editor.page_labels)
-    print(editor.open_destination)
-    print(editor.page_layout, editor.page_mode, editor.viewer_preferences)
+with PdfEditor("document.pdf") as editor:
+    with editor.info() as info:
+        for item in info.outline():  # one row per bookmark, depth first
+            print(item.level, item.title, item.page if item.has_page else None)
+        for row in info.named_destinations():
+            print(row.name, row.page, row.kind)
+        print([info.page_label(n) for n in range(1, editor.page_count() + 1)])
+    with PdfReader(editor) as reader:  # the same as dictionaries
+        print(reader.outline, reader.named_destinations, reader.open_destination)
+        print(reader.page_layout, reader.page_mode, reader.viewer_preferences)
 ```
 
-Bookmarks are dictionaries containing `id`, `title`, `page`, `url`, `open`,
-`children`, destination details and styling. Destination dictionaries contain
-`page`, `kind` and `arguments`. Editor destinations report one-based page
-numbers, so you can pass a resolved `page` to an Editor `page_no` argument.
-Reader and Writer report zero-based indices. Unresolved targets are `None`.
+The Editor's `info()` gives typed tables: an outline row has `level`, `title`,
+`page` (with `has_page`), `url`, `open`, `object` (its id) and styling; a
+destination row has `page`, `kind` and `arguments`. Editor pages are
+one-based, so you can pass a resolved `page` to an Editor `page_no` argument.
+Reader and Writer give dictionaries (bookmarks with `id`, `title`, `page`,
+`url`, `open`, `children`; destinations with `page`, `kind`, `arguments`) and
+report zero-based indices. Unresolved targets are `None`.
 
 Bookmark IDs are PDF object numbers valid within the object that returned
 them. Reopen a written file and retrieve its IDs again; serialization can

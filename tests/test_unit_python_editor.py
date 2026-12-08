@@ -190,3 +190,18 @@ def test_colours_take_the_hex_form():
         assert json.loads(editor.get_object(object_id=item))["/C"] == [0, 0, 1]
         with pytest.raises(ValueError, match="rrggbb"):
             editor.draw_text(1, text="x", x=1, y=1, color="#fff")
+
+
+def test_links_and_text_field_conveniences():
+    with PdfEditor(THREE) as editor:
+        editor.add_uri(1, uri="https://example.org", rect=(10, 10, 60, 30))
+        editor.add_link(1, rect=(10, 40, 60, 60), target_page_no=2)
+        link = json.loads(editor.get_page(1).annotations)[0]
+        assert link["/A"]["/URI"] == "https://example.org"
+        assert link["/Border"] == [0, 0, 0]
+        assert editor.remove_links() == 2
+        assert json.loads(editor.get_page(1).annotations) == []
+        assert editor.get_form_text_fields() == {}
+        editor.add_text_field(1, name="name", rect=(20, 250, 180, 270), value="Ada")
+        editor.add_checkbox(1, name="agree", rect=(20, 200, 40, 220))
+        assert editor.get_form_text_fields() == {"name": "Ada"}

@@ -33,7 +33,7 @@ The output is PDF text that can be selected, searched and extracted.
 
 No font program is embedded. WinAnsiEncoding supports Western European text,
 including the euro sign and smart quotes. Characters outside that encoding,
-such as Greek, Cyrillic and CJK text, raise `PdfUnsupportedError`. General
+such as Greek, Cyrillic and CJK text, raise `UnsupportedError`. General
 Unicode text drawing and exact font-metric layout are not implemented.
 The [contents-page generator](navigation.md#generate-contents-pages) has its own
 replacement and truncation policy for unsupported or long titles.
@@ -41,10 +41,10 @@ replacement and truncation policy for unsupported or long titles.
 ## Export existing page images
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf import PdfReader
 
-with PdfEditor(source="document.pdf") as editor:
-    for index, image in enumerate(editor.get_page(page_no=1).images):
+with PdfReader("document.pdf") as reader:  # or PdfReader(editor)
+    for index, image in enumerate(reader.pages[0].images):
         print(image.name, image.bbox, image.width, image.height, image.format)
         if image.format == "raw":
             image.to_pil().save(f"extracted-{index}.png")
@@ -52,7 +52,7 @@ with PdfEditor(source="document.pdf") as editor:
             image.save(f"extracted-{index}{image.extension}")
 ```
 
-Each `PdfImage` carries `name`, `bbox`, `width`, `height`, `format`, `mode` and
+Each image of a Reader's or Writer's page carries `name`, `bbox`, `width`, `height`, `format`, `mode` and
 `data`. Enumeration decodes the page. `save` writes the stored bytes as-is;
 it does not convert their format. Formats include:
 
@@ -64,7 +64,7 @@ it does not convert their format. Formats include:
 
 Raw samples saved directly with `save` are not a PNG or JPEG. Use `to_pil()`
 and Pillow's save methods to encode them. `to_pil()` supports JPEG, JP2 and raw
-samples; unsupported formats raise `PdfUnsupportedError`.
+samples; unsupported formats raise `UnsupportedError`.
 Failed decoding can produce an empty `data` value.
 
 ## Create PDFs from images

@@ -5,14 +5,17 @@
 ## Inspect annotations
 
 ```python
+import json
+
 from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
-    for annotation in editor.get_page(page_no=1).annotations:
+    for annotation in json.loads(editor.get_page(1).annotations):
         print(annotation["/Subtype"], annotation["/Rect"], annotation.get("/Contents"))
 ```
 
-Annotations are detached dictionaries keyed by PDF names, such as `/Subtype`
+An Editor view's `annotations` is JSON text of a list of objects (a Reader's or
+Writer's page gives the dictionaries directly), keyed by PDF names, such as `/Subtype`
 and `/Contents`. A resolved local link reports a one-based `page` number on
 an Editor view and a zero-based index on Reader and Writer pages.
 Appearance streams and back-references such as `/P` are omitted from this
@@ -104,7 +107,8 @@ from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_js(javascript="this.print({bUI: true});", name="print")
-    print(editor.javascript)
+    with editor.info() as info:
+        print({item.name: item.script for item in info.scripts()})
     editor.remove_javascript()
     editor.write(target="without-scripts.pdf")
 ```

@@ -2,24 +2,27 @@
 
 [Editing overview](../editing.md) · [Navigation and preservation](navigation.md)
 
-Editor methods take named arguments and one-based page numbers.
+Editor methods take one-based page numbers, by position or keyword, and
+named other arguments.
 Reader and Writer keep zero-based indices for pypdf migration.
 
 ## Open and inspect
 
-A source can be a path, bytes, a binary stream, or another Reader, Writer or
-Editor. Streams you provide are read and remain open. Passwords are supplied
+A source can be a path, bytes, a binary stream, a `docling_pdf.Source` or
+another Editor (a Reader or Writer takes another Reader, Writer or Editor too). Streams you provide are read and remain open. Passwords are supplied
 when opening; there is no separate `decrypt()` step.
 
 ```python
-from docling_pdf import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, TextMode
 
-with PdfEditor(source="document.pdf") as editor:
-    first = editor.get_page(page_no=1)
+with PdfEditor("document.pdf") as editor:
+    first = editor.get_page(1)
     print(editor.page_count(), first.page_no)
-    print(editor.extract_text(page_no=1))
-    print(editor.extract_text(page_no=1, extraction_mode=PdfExtractionMode.LAYOUT))
-    print(first.mediabox, first.cropbox, first.rotation, first.user_unit)
+    with editor.page(1) as page:
+        print(page.text())
+        print(page.text(TextMode.layout))
+    box = first.mediabox
+    print(box.x0, box.y0, box.x1, box.y1, first.rotation, first.user_unit)
 ```
 
 Plain extraction joins the decoder's line cells with newlines. Layout mode
@@ -27,8 +30,9 @@ places words on a character grid to retain columns, indentation and vertical
 spacing. Neither promises character-for-character agreement with pypdf.
 Visitor functions and other pypdf text extraction options are unavailable.
 
-`mediabox`, `cropbox`, `trimbox`, `bleedbox` and `artbox` are
-`PdfBox(left, bottom, right, top)` values with `width` and `height`.
+On an Editor's page view, `mediabox`, `cropbox`, `trimbox`, `bleedbox` and
+`artbox` are `Rect(x0, y0, x1, y1)` values (left, bottom, right, top); a
+Reader's or Writer's page has pypdf-style boxes with `width` and `height`.
 Coordinates are in default PDF user space: normally one unit is 1/72 inch;
 `user_unit` reports any additional physical scale. The crop box defaults to
 the media box, and the other three boxes default to the crop box.
@@ -130,7 +134,7 @@ absolute value. Both require multiples of 90. Transferring rotation to the
 content adjusts text and graphics, annotation coordinates and page boxes.
 
 After insertion, removal or reordering, reacquire page handles. Old handles
-raise `PdfStaleHandleError`; they do not silently follow a different page.
+raise `StaleHandleError`; they do not silently follow a different page.
 
 ## Stamps and watermarks
 

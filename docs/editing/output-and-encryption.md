@@ -22,11 +22,11 @@ target. It syncs the file before replacement and syncs the parent directory
 where supported. An existing target keeps its permissions, ownership, and
 access ACL on supported filesystems. A new file has owner-only access.
 Symbolic links are followed, including links to a new file in an existing
-directory. A destination with multiple hard links raises `PdfWriteError`.
+directory. A destination with multiple hard links raises `WriteError`.
 Writing to the source path is supported because input is already in memory.
 
 Stream output serializes to memory and retries short writes until the PDF is
-complete. A stream that reports no progress raises `PdfWriteError`. A failed
+complete. A stream that reports no progress raises `WriteError`. A failed
 stream write can leave partial output in the stream. The caller owns the
 stream, and `PdfEditor.write` returns `None`.
 
@@ -89,13 +89,17 @@ with PdfEditor(source="document.pdf") as editor:
     editor.write(target="protected-output.pdf")
 ```
 
-Editor defaults to `algorithm="AES-256"`. `owner_password` defaults to the user
+Editor defaults to `algorithm=EncryptionAlgorithm.aes_256`
+(`docling_pdf.EncryptionAlgorithm`: `rc4_40`, `rc4_128`, `aes_128`,
+`aes_256_r5`, `aes_256`); the Writer takes pypdf's names (`"AES-256"`, ...). `owner_password` defaults to the user
 password. A nonempty owner password with an empty user password permits opening
 without a password while still setting owner permissions.
 
 Editor permission arguments are `allow_print`, `allow_modify`, `allow_extract`,
 `allow_annotate`, `allow_fill_forms`, `allow_accessibility` and `allow_assemble`.
 Printing accepts `True`, `False` or `"low"`. Defaults allow all permissions.
+`permissions=` takes the `/P` bits (ISO 32000-1 table 22) instead of the
+`allow_*` names.
 Conforming viewers interpret the flags; docling-pdf reports them and does
 not enforce them as access control. Older encryption revisions cannot represent
 all newer permission distinctions.
@@ -157,7 +161,7 @@ valid. The current API does not implement signing, signature validation, or
 a warn/refuse policy specifically for signed input.
 
 Incremental writing is unavailable:
-`PdfWriter(..., incremental=True)` raises `PdfUnsupportedError`.
+`PdfWriter(..., incremental=True)` raises `UnsupportedError`.
 The other pypdf-shaped constructor options do not add an incremental serializer
 or editable PDF object model. Use the documented workflows rather than
 assuming that accepting a constructor signature implies every corresponding

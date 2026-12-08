@@ -2013,7 +2013,7 @@ class PdfEditor:
 
     def add_choice_field(self, page_no: int, *, name: str, rect: Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
 
-    def add_radio_group(self, *, page_no: int, name: str, buttons: dict[str, Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+    def add_radio_group(self, page_no: int, *, name: str, buttons: dict[str, Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
         """buttons: each state's rect, in order."""
 
     def add_signature_field(self, page_no: int, *, name: str, rect: Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...

@@ -7,8 +7,7 @@
 
 ## Agent 1 — the one Python editor (commits 1–3)
 
-**Status: commits 1 and 2 done; commit 3 is half done (saved as a patch, not committed).** The budget ran out in
-the test migration of commit 3. The tree is clean at commit 2, which is green.
+**Status: commits 1 and 2 done; commit 3 was half done (saved as a patch) and is finished by agent 1b below.**
 
 ### Commits
 
@@ -100,47 +99,135 @@ commit 3 needs its reason (covered by an `editor.tsv` / `editor4f.tsv` row and o
 
 ---
 
-## Hand-over (for the agent finishing commit 3, then agent 2, page frame)
+## Agent 1b — the one Python editor, finished (commit 3, in two commits)
 
-**State.** Branch `docling-pdf` at the commit of this report (after `acddfac`), tree clean, nothing pushed. The
-in-tree `docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
-(sha1 `da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source (commit 1
-changed `native.cpp`): `check.sh swap` before any Python test, copy the originals back at the end. Fresh copies of
-the commit-2 build: `/tmp/step5c2/fresh/`.
+**Status: done.** Commit 3 of the scoping's split landed as two commits; agent 1's patch
+(`/tmp/step5c2/commit3-wip.patch`) was the start, checked and corrected (one mangled line,
+`first.get_object()` → `er.obj(first, )`; several `er.size`/`er.box` applied to compat boxes).
 
-**Commit 3 is half done.** `/tmp/step5c2/commit3-wip.patch` (`git apply`; it applies at the report's commit) holds:
-the deletion of the four v7 files under `compat/pypdf/`; the v7-shape test files pointed at `docling_pdf.PdfEditor`
-and the native errors (`PdfEditError` → `dp.Error`, `PdfStaleHandleError` → `dp.StaleHandleError`, …); a tests-only
-helper (`/tmp/step5c2/editor_reads.py`, to go to `tests/editor_reads.py`, imported as `er`) with plain-value reads of
-the one editor (`er.text`, `er.outline` (1-based tree), `er.fields`, `er.obj`, `er.rendered_page`,
-`er.add_blank_page`, `er.named_destinations`, `er.open_destination`, `er.page_labels`, `er.text_fields`,
-`er.reader(editor)` for the shim-owned dict reads, `er.size(rect)`); `bytes(x.to_bytes())` everywhere; overlay
-sources as native views. With it applied, about **100 tests still fail** (list and messages:
-`/tmp/step5c2/commit3-wip-pytest.log`). Groups: v7 conveniences the one editor dropped (`encrypt` with `allow_*` or
-algorithm strings, `"#rrggbb"` colours, `PdfEditor(source=reader)`, compat pages as sources, `set_page_box` with a
-`Rect`, `open()`, `loglevel=`); `render_page`'s argument checks (the render tests: rewrite on `page(n, True).render`
-or delete as covered); the three subprocess tests in `test_unit_pdf_editor_safety.py` (inline v7 code);
-`test_unit_pdf_compat.py`'s four v7-editor tests (delete two per D5, rewrite or move the other two); a few
-`er.reader(...)` replacements that hit a compat writer variable named like an editor. Per test: move to
-`compat.pypdf`, rewrite on the one editor, or delete with the covering conformance row as the reason (L60, L168).
-Then commit 3's docs (L209): `README.md` (migration notes `:118-135`: the dict reads live in `compat.pypdf`; the
-`pdf_errors` → native name map (`PdfLoadError` → `DamagedError` / `IoError` / `PasswordError` by category,
-`PdfPasswordError` → `PasswordError`, `PdfEditError` → `InvalidEditError` / `InvalidArgumentError` / …,
-`PdfStaleHandleError` → `StaleHandleError`, `PdfWriteError` → `WriteError`, `PdfUnsupportedError` →
-`UnsupportedError`); the editor example `:196-215`), `docs/editing.md` and `docs/editing/pages.md` (v7 shapes),
-`docs/api/spec.md` §1.3 (`:109-111`, the two hierarchies sentence), §1.9 (the editor bullet: positional page numbers,
-source forms, `write`, Pillow; the stale "not yet `PdfEditor`" sentence) and §11's Python column;
-`scripts/benchmarking/README.md` (one mention). Then the four D2 tests above and this report's commit-3 rows.
+### Commits
 
-**Build dir, reusable.** `/tmp/step5c2/build` (configured as the part 1 hand-over: Release, `.venv` Python,
-nanobind from `.venv`, `DOCLING_PDF_BUILD_THREADED_TESTS=ON`, `DOCLING_PDF_BUILD_C_API=ON`; first build about 5
-minutes, incremental under a minute). `/tmp/step5c2/check.sh build|swap|ctest|rows|cargo|py <files>` as part 1's
-(logs in `/tmp/step5c2/*.log`; cargo target `/tmp/step5c2/cargo-target`). Stubs after a swap:
-`DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi`.
-Hooks: `UV_NO_SYNC=1 uv run --no-sync pre-commit run --files …` (run until no file changes; mypy runs on
-`docling_pdf tests scripts`). Bindgen: not needed so far (no header change); recreate the container as in the part 1
-hand-over when agent 2 changes the header.
+| Commit | What |
+|---|---|
+| `a94e8cc` test(editor) | The host correction (L219) and the test migration. The public editor gets back `open(source, *, password=None)` (a private native `_reopen` swaps the document under the editor's lock; the old document is closed, its views keep their own reference and read it, as after `close()`), `encrypt`'s `allow_*` names (b7; `permissions=` or the names, not both), the `"#rrggbb"` colour (`draw_text`, `add_outline_item`, `update_outline_item`), and `add_table_of_contents`'s page-size conversion (L129, as `add_image` had). An `append` with `page_nos=[]` opens no source again (v7 behaviour; commit 1 had lost it). One test each in `test_unit_python_editor.py`. The v7-shape tests run on the one editor (`tests/editor_reads.py`) or on `compat.pypdf`; the four D2 tests; the four v7 files deleted; three stale C++ comments that named `pdf_errors` corrected |
+| (this commit) docs | `add_uri`, `remove_links`, `get_form_text_fields` back on the public editor (choice 1 below) with a test; `add_radio_group`'s `nb::sig` made the page number positional (the binding already was; D5's stub was wrong); `README.md` (editor example, migration notes incl. the Q69 `pdf_errors` map), `docs/editing.md` and `docs/editing/*.md` (v7 shapes: `extract_text`, `render_page`, `metadata`, `outline`, `PdfBox`, `PdfImage` on the editor, `pdf_errors` names), spec §1.3, §1.5, §1.9 (D5 positional page numbers; a bullet for the Python editor), §11's intro; this report |
 
-**Baselines at `acddfac`.** ctest 14/14; C and C++ conformance 1,100 rows, 0 failures; Python conformance 1,124 rows
-(passes); `cargo test` 27; **199 public `dpdf_*` + 1 private**; the 12 editor/compat test files 315 tests, all pass.
-The full suite was not run (L40; the gate runs it).
+### What ran
+
+| Check | `a94e8cc` | docs commit |
+|---|---|---|
+| Build (`/tmp/step5c2/build`) | ok | ok (`nb::sig` change) |
+| ctest | 14/14 | 14/14 |
+| C and C++ conformance | 1,100 rows, 0 failures each | same |
+| `cargo test` | not run (no Rust or header change) | not run |
+| Python: the 12 editor/compat files + `test_unit_native_conformance.py` | **1,456 passed, 1 skipped** | **1,457 passed, 1 skipped** |
+| `pre-commit` on the changed files (`UV_NO_SYNC=1`, incl. mypy) | all hooks pass | all hooks pass |
+| Public `dpdf_*` | 199 + 1 private (no C change) | same |
+
+The 12 files: `test_regression_locale_safety`, `test_unit_acroform_widgets`, `test_unit_pdf_compat`,
+`test_unit_pdf_editor`, `_navigation`, `_render`, `_safety`, `test_unit_pdf_form_appearances`,
+`test_unit_pdf_output`, `test_unit_signed_form_json`, `test_unit_python_editor`, `test_unit_native_editor`
+(333 tests; the rest is the 1,124 conformance rows). The doc snippets of `docs/editing.md` and `rendering.md` were
+run once by hand.
+
+### Output differences
+
+- **Parser output: none** (no engine, C API or header change; L139, L143).
+- **Python errors (Q69, accepted):** where the v7 editor raised `ValueError` / `IndexError` / `KeyError` /
+  `PdfWriteError` for a refused argument, the one editor raises the native class: a page number out of range, a
+  bad scale, an unknown page size, a NUL in a password, `PdfEditor(read_only=True)` without a source, a missing
+  field name in `get_pages_showing_field`, `write("")` → `InvalidArgumentError`; a wrong-length `ctm` or a
+  non-number outline `top` → `TypeError` (nanobind). The tests now expect these.
+- **`compat.pypdf`:** no change from this agent (the D2 tests pin today's results).
+
+### Choices (for the review)
+
+1. **`add_uri`, `remove_links`, `get_form_text_fields` restored (host may veto).** Spec §11 lists them in the
+   same sentence as `"#rrggbb"`: "Python's conveniences `remove_links`, `get_form_text_fields`, `add_uri` (on
+   `add_annotation`, 4f) and `"#rrggbb"`"; L219 restored `"#rrggbb"` from that sentence, so the same reading
+   keeps these three (about 25 lines; v7 signatures with the page number positional). Not restored, as no spec
+   line keeps them: `add_attachment(data=str)` (the native takes bytes; compat still takes `str`),
+   `set_page_box(bounds=Rect)`, compat pages and readers as editor sources, algorithm strings in `encrypt`
+   (`EncryptionAlgorithm`; compat keeps pypdf's names), `extract_text`, `render_page`, `add_blank_page`,
+   `merge`, `loglevel=`, the dict reads (agent 1's choice 5).
+2. **Views after `open()`.** v7 made earlier views stale; the native views keep their own reference to the
+   old document, so they read it (as after `close()`); `get_page_no(page=old)` refuses it ("another document").
+   Making them stale would need an engine change; the test states the new behaviour.
+3. **`_reopen` is a private binding** (not in the stub, not in C or C++): the reopen is Python's own (spec §12).
+
+### Deletions (L60, L168)
+
+- `compat/pypdf/_editor.py`, `_document.py`, `_errors.py`, `_output.py`: the v7 editor layer, the second editor
+  removed by L184 (2); unused by `compat.pypdf` since `acddfac`, only the old tests imported it.
+- `test_all_editor_parameters_are_keyword_only`, `test_editor_rejects_positional_and_zero_page_arguments`: they
+  assert the opposite of D5 (L190); `test_page_numbers_are_positional_and_one_based` covers both.
+- `test_render_page_requires_named_arguments_and_integer_page_number`: `render_page` left the editor (scoping
+  §3.1.2); the native page's `render` argument checks are the binding's.
+- `test_insert_handle_is_stale_when_page_moves_before_python_receives_it`: it paused the v7 layer between its
+  native call and its Python handle; the one editor returns the native view from one locked call, so the seam
+  is gone; staleness after a page-list change stays in `test_stale_page_handle`.
+- Inside kept tests: the closed compat reader as an overlay source, the view's `images` in
+  `test_stale_page_handle` (the native view has none; compat's page reads them), and two redundant asserts
+  in `test_editor_page_by_page_assembly` (`pdf_header`, now in `test_compat_document_reads`; page 5's width,
+  in `widths`).
+
+### The D2 list (scoping §3.1.3), final
+
+**Works today:** one test per row, each through `compat.pypdf`, all passing:
+
+| Row | Test |
+|---|---|
+| `PdfReader(...)`, `strict=`, `password=` | `test_compatibility_method_signatures`, `test_strict_reader_rejects_repaired_input`, `test_compat_reader_password_forms` |
+| page sequence | `test_compatibility_page_sequence` |
+| `metadata`, `xmp_metadata`, `is_encrypted`, `encryption`, `permissions`, `pdf_header` | `test_editor_inspection_uses_one_based_targets`, `test_compat_document_reads` |
+| `outline`, `named_destinations`, `open_destination` | `test_integer_destination_page_is_a_zero_based_index`, `test_editor_inspection_uses_one_based_targets`, navigation tests |
+| `page_labels`, `page_layout`, `page_mode`, `viewer_preferences` | `test_compat_document_reads` |
+| `get_fields`, `get_form_text_fields`, `has_form`, `has_xfa`, `get_pages_showing_field` | `test_get_pages_showing_field_accepts_returned_field_dictionary`, form tests |
+| `attachments`, `attachment_info`, `get_attachment`, `javascript` | `test_compat_document_reads` |
+| `page.extract_text()`, layout mode | `test_editor_extraction_uses_enum_and_includes_edits` (now: through `PdfReader(editor)`) |
+| page boxes, `rotation`, `user_unit`, `images`, `annotations` | `test_public_writer_copies_and_edits_pages`, `test_compat_page_reads` |
+| `PdfWriter()`, `PdfWriter(path)`, `clone_from=` | `test_unsupported_writer_constructor_options`, `test_writer_write_path_result` |
+| `append`, `merge`, `add_page`, `insert_page`, blank pages, `remove_page(clean=)`, `del pages[i]` | `test_positional_pypdf_workflow`, `test_remove_page_clean_controls_stray_references` |
+| page edits | `test_public_writer_page_merge_positional_arguments`, `test_writer_merge_expands_transformed_media_box`, `test_writer_merge_clips_to_transformed_crop_box` |
+| `add_metadata`, `set_page_layout`, `set_page_label`, `add_named_destination`, `add_outline_item(parent=)`, `set_need_appearances_writer` | `test_compat_writer_document_edits` |
+| `add_annotation` (dict, `Link`, `FreeText`), `add_uri`, `remove_annotations`, `remove_links`, `add_attachment`, `add_js` | `test_compat_writer_annotations` |
+| `encrypt(...)`, `write(...)` | `test_compatibility_encryption_algorithms`, `test_encryption_defaults_differ_at_the_api_boundary` |
+
+**The 22 gaps:** deferred as one backlog row (Q70), unchanged from agent 1's list above.
+
+### Backlog candidates (L42)
+
+1. A file source's load error says "PDF buffer: …" (agent 1's candidate 2): pre-existing, cosmetic.
+2. `set_page_box(bounds=)` refuses the `Rect` the views return (a sequence only): pre-existing native shape,
+   small; the v7 editor took both.
+3. `set_need_appearances_writer` on a document without a form is `InvalidEditError` (pypdf creates the form):
+   pre-existing (the native editor's refusal; not checked against 7.28.0's shim); the D2 test uses a form.
+4. C-1 and C-2 (agent 1's candidate 3): pre-existing, upstream shim; part of the deferred gaps row.
+
+---
+
+## Hand-over (for agent 2, page frame)
+
+**State.** Branch `docling-pdf` at the docs commit after `a94e8cc`, tree clean, nothing pushed. The in-tree
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
+(sha1 `da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source:
+`/tmp/step5c2/check.sh swap` before any Python test, copy the originals back at the end. Nothing is half done.
+
+**Build dir, reusable.** `/tmp/step5c2/build` (Release, `.venv` Python, nanobind from `.venv`,
+`DOCLING_PDF_BUILD_THREADED_TESTS=ON`, `DOCLING_PDF_BUILD_C_API=ON`; incremental under a minute).
+`/tmp/step5c2/check.sh build|swap|ctest|rows|cargo|py <files>` (logs in `/tmp/step5c2/*.log`; cargo target
+`/tmp/step5c2/cargo-target`; in zsh pass a file list as `${=T}`). `/tmp/step5c2/T.txt` lists the 12 editor/compat
+test files. Stubs after a swap:
+`DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi`
+(private names such as `_reopen` are left out). Hooks: `UV_NO_SYNC=1 uv run --no-sync pre-commit run --files …`
+(run until no file changes; mypy runs on `docling_pdf tests scripts`). Bindgen: not needed so far; recreate the
+container as in the part 1 hand-over when agent 2 changes the header.
+
+**Baselines at the docs commit.** ctest 14/14; C and C++ conformance 1,100 rows, 0 failures; Python conformance
+1,124 rows (passes); `cargo test` 27 (at `acddfac`; no Rust or header change since); **199 public `dpdf_*` + 1
+private**; the 12 editor/compat test files 333 tests, all pass (1 skip). The full suite was not run (L40; the
+gate runs it).
+
+**For agent 2.** Editor tests compare plain values through `tests/editor_reads.py` (`er.box`, `er.size`,
+`er.outline`, `er.named_destinations`, `er.open_destination`, …): destination points read there come from
+`info()`, so Q73's page-frame change shows up in `er` reads and in compat's destination dictionaries.

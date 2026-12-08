@@ -1784,7 +1784,7 @@ NB_MODULE(_native, m)
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("buttons"), nb::arg("selected").none() = nb::none(),
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
-      nb::sig("def add_radio_group(self, *, page_no: int, name: str, buttons: dict[str, collections.abc.Sequence[float]], "
+      nb::sig("def add_radio_group(self, page_no: int, *, name: str, buttons: dict[str, collections.abc.Sequence[float]], "
               "selected: str | None = None, read_only: bool = False, required: bool = False, "
               "tooltip: str | None = None) -> None"),
       "buttons: each state's rect, in order.")
