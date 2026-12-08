@@ -40,6 +40,8 @@ form_self.pdf	editor_page	2	damaged	-
 form_cycle.pdf	editor_page	2	damaged	-
 form_deep.pdf	editor_page	1	ok	-
 form_deep.pdf	editor_page	2	over_limit	-
+content.pdf	editor_page	max_num_lines=0 1	over_limit	-
+content.pdf	editor_page	max_num_bitmaps=2 1	ok	-
 # set_output_options, the one edit of 4e.1: the status, then is_modified; a refused edit changes nothing
 slice.pdf	edit	set_output_options 1 preserve 0	ok 1	-
 slice.pdf	edit	set_output_options 0 generate 1	ok 1	-

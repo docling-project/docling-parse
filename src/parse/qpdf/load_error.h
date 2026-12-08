@@ -19,7 +19,7 @@ namespace pdflib
     constexpr const char* IO          = "io";          // file missing or unreadable
     constexpr const char* UNKNOWN     = "unknown";
     constexpr const char* INTERNAL    = "internal";    // a page error: out of memory
-    constexpr const char* OVER_LIMIT  = "over_limit";  // a page error: over a cap (the form nesting cap)
+    constexpr const char* OVER_LIMIT  = "over_limit";  // a page error: over a cap (form nesting, max_num_*)
 
     inline std::string category_of(qpdf_error_code_e code)
     {

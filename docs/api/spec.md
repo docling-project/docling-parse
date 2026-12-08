@@ -80,7 +80,7 @@ argument have no `err` parameter.
 | 3 | `DPDF_ERR_UNSUPPORTED` | a feature the reader does not implement (load; a DocumentInfo section) | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
 | 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
-| 6 | `DPDF_ERR_OVER_LIMIT` | a page over a cap (5c part 1, L205 (1)): form XObjects nested deeper than 32 levels | `over_limit` | `ErrorCategory.over_limit` | `OverLimit` |
+| 6 | `DPDF_ERR_OVER_LIMIT` | a page over a cap (5c part 1, L205 (1)): form XObjects nested deeper than 32 levels, `max_num_lines`, `max_num_bitmaps` (§6.1) | `over_limit` | `ErrorCategory.over_limit` | `OverLimit` |
 | 10 | `DPDF_ERR_INVALID_EDIT` | an edit the editor refuses: a `read_only` editor, an option value it does not know (4e.1); an edit that cannot apply (4e.2) | `invalid_edit` | `ErrorCategory.invalid_edit` | `InvalidEdit` |
 | 11 | `DPDF_ERR_STALE_HANDLE` | a read of an editor page view (4e.2b, §11), or its use as an edit's source page (4e.2c), after its editor's page list changed (a page removed or moved, one inserted before the last) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
 | 12 | `DPDF_ERR_WRITE` | writing the document failed (`to_bytes`, `source()` of an edited document; 4f: to a path) | `write` | `ErrorCategory.write` | `Write` |
@@ -288,7 +288,7 @@ with `py.typed`.
   plain `int`. `ParserOptions` become keyword arguments of `Parser(...)`, `DecodeOptions` keyword arguments
   of the `PageRequest` factories: `renderable=False` (also positional), then keyword-only `keep_shapes=True`,
   …, `page_boundary=PageBoundary.crop`, `min_visible_clip_extent=0.001`, `keep_image_bytes=False`,
-  `eager: RenderConfig | None = None` (§6.1). `Geometry` is a value (`page.geometry`); `TextMode`,
+  `max_num_lines: int | None = None`, `max_num_bitmaps: int | None = None`, `eager: RenderConfig | None = None` (§6.1). `Geometry` is a value (`page.geometry`); `TextMode`,
   `PageBoundary`, `PixelFormat`, `ImageFormat` and `ColorModel` are enums. `RenderConfig` is a value with a
   keyword-only constructor and read-write attributes of the C++ field names (§7); `render` takes a scale or a
   `RenderConfig` (two overloads, `render(scale)` and `render(config)`). `DocumentInfo` (4d.3, §5.1): its scalars
@@ -560,11 +560,12 @@ as `MISSING_CONTENT`, never as an empty result (plan §5).
 | `page_boundary` | `int32_t` box, `DPDF_BOX_CROP` (C++ `PageBoundary::crop`, `media`) | the cell frame's origin and extent: the crop box or the media box; any other box is `INVALID_ARGUMENT` |
 | `min_visible_clip_extent` | double, `1e-3` | a clip path at most this wide or high does not clip an image (`is_visible`, `visible_*`); not finite or `< 0` is `INVALID_ARGUMENT` |
 | `keep_image_bytes` | bool, false | on: `dpdf_page_encoded_image` gives each placement's bytes (§9), also on a parse-only page, which then defilters the image samples as a renderable page does (b12; D-R5); off: it is `MISSING_CONTENT`, also on a renderable page, which holds the samples anyway (one rule per switch, plan §5). With `keep_bitmaps` off there are no placements and it is `MISSING_CONTENT` too (4c.2) |
+| `max_num_lines`, `max_num_bitmaps` | `int32_t`, `-1` (C++ `std::optional<int>`, Python `int \| None`, Rust `Option<u32>`; `nullopt`/`None`: no cap) | 5c part 1 (L188 (3)): a page with more shape rows (subpaths, the `SHAPES` table), or more image rows (`IMAGES`), than the cap fails as a page error `OVER_LIMIT`, in a run and in the editor's `page(n)`; at the cap it passes. The counts are the table rows the caller would see, so with `keep_shapes` (`keep_bitmaps`) off a cap never trips. The check runs after the decode: it fails the page, it does not limit the work. Below `-1` is `INVALID_ARGUMENT` (Rust cannot express it) |
 
 With every cell switch off, `intersects` with `CHARS` is `MISSING_CONTENT` (the chars are not built). Not exposed
 (L70): the deprecated contraction fields, `populate_json_objects`, the render-internal font-program, image-sample
 and resolution switches (`renderable`, `keep_image_bytes` and the eager scale set them, 4c.1, 4c.2), `do_thread_safe` and `release_native_memory_every_n_pages` (L60), `do_sanitization`,
-`keep_qpdf_warnings`, and `max_num_lines`/`max_num_bitmaps` (no decoder reads them; `review/step4b2-implementation-report.md` D-item for the user).
+and `keep_qpdf_warnings`.
 
 Several requests may name one document (for example pages 1–3 parse-only and page 5 renderable), but no two
 requests of one run may select the same (document, page): that run is refused with `INVALID_ARGUMENT` (L62).
@@ -972,7 +973,7 @@ row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`
 | `cancel_run` | — | state | `cancel` before the first `next`: `CANCELLED`, again on the next call, no page (C++: `nullopt`, no exception) |
 | `unload` | `done` \| `running` | status | unload after `DONE` (then the document is unknown); refused with pages outstanding, allowed after `cancel` |
 | `view_after_unload` | page, table, field | the field and text of row 0 | a page taken before its document is unloaded still gives its tables |
-| `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws the category's type) |
+| `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive (both requests with the row's decode options; page 1 is requested alone); its error names the 1-based page, in the message too (C++: `page()` throws the category's type) |
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
 | `info` | `language` \| `xmp` \| `marked` \| `unknown_doc`; 4f.1 (`editor4f.tsv`): `xmp_text` (the byte count, then the text's first 48 bytes); 4d.2: `version` \| `encryption` password-or-`-` \| `page_label` page \| `page_layout` \| `page_mode` \| `viewer_preferences`; 5b.1: `structure_tree` (as `xmp_text`) | the text \| the byte count and the first four bytes in hex \| 0 or 1 \| version and extension level \| encrypted, R, V, P and the three method codes; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know; `encryption` loads the file with the password; `page_label 0` and past the last page are `invalid_argument` |

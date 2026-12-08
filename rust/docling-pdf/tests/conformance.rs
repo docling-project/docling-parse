@@ -330,6 +330,9 @@ fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
                 }
             }
             "min_visible_clip_extent" => o.min_visible_clip_extent = value.parse().unwrap(),
+            // a cap below 0 is unrepresentable in Option<u32>
+            "max_num_lines" => o.max_num_lines = Some(value.parse().ok()?),
+            "max_num_bitmaps" => o.max_num_bitmaps = Some(value.parse().ok()?),
             other => panic!("{}: unknown option {other}", row.line),
         }
     }
@@ -806,13 +809,15 @@ fn contract_row(row: &Row) -> Check {
             ensure!(table.text()?.get(0)? == row.exp[1], "text after unload");
         }
         "page_error" => {
-            // the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
+            // the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3)); both
+            // with the row's options, page 1 alone
             let n = row.argi(0);
             let (mut errors, mut healthy) = (0, Vec::new());
-            let requests = [
-                PageRequest::pages(doc, &[n]),
-                PageRequest::range(doc, 1, n - 1),
-            ];
+            let options = options(row, false).unwrap();
+            let mut requests = vec![PageRequest::pages(doc, &[n]).options(options)];
+            if n > 1 {
+                requests.push(PageRequest::range(doc, 1, n - 1).options(options));
+            }
             for result in parser.run(&requests)? {
                 let result = result?;
                 let Some(error) = result.error() else {

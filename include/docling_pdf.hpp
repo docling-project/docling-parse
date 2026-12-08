@@ -1462,6 +1462,9 @@ namespace docling_pdf
     PageBoundary page_boundary = PageBoundary::crop;
     double min_visible_clip_extent = 1e-3; // a narrower clip path does not clip an image
     bool keep_image_bytes = false;         // Page::encoded_images
+    // A page with more shape rows (subpaths) or image rows fails with OverLimitError; nullopt: no cap.
+    std::optional<int> max_num_lines;
+    std::optional<int> max_num_bitmaps;
     std::optional<RenderConfig> eager;     // rendered in the worker; needs renderable, no crop
   };
 
@@ -1591,6 +1594,8 @@ namespace docling_pdf
       detail::check(dpdf_request_set_page_boundary(c, static_cast<std::int32_t>(o.page_boundary), &err), err);
       detail::check(dpdf_request_set_min_visible_clip_extent(c, o.min_visible_clip_extent, &err), err);
       detail::check(dpdf_request_set_keep_image_bytes(c, o.keep_image_bytes, &err), err);
+      detail::check(dpdf_request_set_max_num_lines(c, o.max_num_lines.value_or(-1), &err), err);
+      detail::check(dpdf_request_set_max_num_bitmaps(c, o.max_num_bitmaps.value_or(-1), &err), err);
       if(o.eager) { detail::check(dpdf_request_set_eager_render(c, detail::make_render_config(*o.eager).get(), &err), err); }
     }
 

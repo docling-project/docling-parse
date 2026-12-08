@@ -410,6 +410,19 @@ namespace pdflib
         has_marked_content = false;
       }
 
+    // The caps on the table rows the caller sees (L188 (3)): a page over one fails; -1 is no cap.
+    const auto over_cap = [](std::size_t rows, int cap) { return cap >= 0 and rows > std::size_t(cap); };
+    if(over_cap(page_shapes.size(), config.max_num_lines))
+      {
+        throw page_error(load_error::OVER_LIMIT, "the page has " + std::to_string(page_shapes.size())
+                         + " shape rows, over max_num_lines " + std::to_string(config.max_num_lines));
+      }
+    if(over_cap(page_images.size(), config.max_num_bitmaps))
+      {
+        throw page_error(load_error::OVER_LIMIT, "the page has " + std::to_string(page_images.size())
+                         + " image rows, over max_num_bitmaps " + std::to_string(config.max_num_bitmaps));
+      }
+
     timings.add_timing(pdf_timings::KEY_DECODE_PAGE, global.get_time());
   }
 

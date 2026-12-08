@@ -1219,12 +1219,12 @@ NB_MODULE(_native, m)
   bool renderable, bool keep_shapes, bool keep_bitmaps, bool keep_clips, bool keep_char_cells, bool create_word_cells, \
     bool create_line_cells, bool keep_glyphs, bool char_normalization, bool apply_actual_text,                         \
     bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent, bool keep_image_bytes, \
-    std::optional<dp::RenderConfig> eager
+    std::optional<int> max_num_lines, std::optional<int> max_num_bitmaps, std::optional<dp::RenderConfig> eager
 #define DOCLING_PDF_DECODE_OPTIONS                                                                                \
   dp::DecodeOptions{renderable,      keep_shapes,        keep_bitmaps,      keep_clips,                         \
                     keep_char_cells, create_word_cells,  create_line_cells, keep_glyphs,                        \
                     char_normalization, apply_actual_text, remove_duplicate_cells, page_boundary,              \
-                    min_visible_clip_extent, keep_image_bytes, eager}
+                    min_visible_clip_extent, keep_image_bytes, max_num_lines, max_num_bitmaps, eager}
 #define DOCLING_PDF_DECODE_ARG(name) nb::arg(#name) = dp::DecodeOptions{}.name
 #define DOCLING_PDF_DECODE_ARGS                                                                                     \
   DOCLING_PDF_DECODE_ARG(renderable), nb::kw_only(), DOCLING_PDF_DECODE_ARG(keep_shapes),                          \
@@ -1233,7 +1233,8 @@ NB_MODULE(_native, m)
     DOCLING_PDF_DECODE_ARG(keep_glyphs), DOCLING_PDF_DECODE_ARG(char_normalization),                               \
     DOCLING_PDF_DECODE_ARG(apply_actual_text), DOCLING_PDF_DECODE_ARG(remove_duplicate_cells),                     \
     DOCLING_PDF_DECODE_ARG(page_boundary), DOCLING_PDF_DECODE_ARG(min_visible_clip_extent),                       \
-    DOCLING_PDF_DECODE_ARG(keep_image_bytes), DOCLING_PDF_DECODE_ARG(eager)
+    DOCLING_PDF_DECODE_ARG(keep_image_bytes), DOCLING_PDF_DECODE_ARG(max_num_lines),                              \
+    DOCLING_PDF_DECODE_ARG(max_num_bitmaps), DOCLING_PDF_DECODE_ARG(eager)
 
   nb::class_<dp::PageRequest>(m, "PageRequest")
     .def_static(

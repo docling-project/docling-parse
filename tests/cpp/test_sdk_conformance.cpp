@@ -350,6 +350,8 @@ namespace
         if(auto it = flags.find(name); it != flags.end()) { o.*(it->second) = number(value) != 0; }
         else if(name == "page_boundary") { o.page_boundary = dp::PageBoundary(boxes.at(value)); }
         else if(name == "min_visible_clip_extent") { o.min_visible_clip_extent = number(value); }
+        else if(name == "max_num_lines") { o.max_num_lines = int(number(value)); }
+        else if(name == "max_num_bitmaps") { o.max_num_bitmaps = int(number(value)); }
         else { throw dp::Error(dp::ErrorCategory::internal, "unknown option " + name); }
       }
     return o;
@@ -968,9 +970,13 @@ namespace
       }
     else if(v == "page_error")
       {
-        // the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
+        // the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3)); both with
+        // the row's options, page 1 alone
         const int failing = int(r.argn[0]);
-        auto run = parser.run({dp::PageRequest::pages(doc, {failing}), dp::PageRequest::range(doc, 1, failing - 1)});
+        const auto options = options_of(r, false);
+        std::vector<dp::PageRequest> requests{dp::PageRequest::pages(doc, {failing}, options)};
+        if(failing > 1) { requests.push_back(dp::PageRequest::range(doc, 1, failing - 1, options)); }
+        auto run = parser.run(requests);
         int errors = 0;
         std::vector<int> healthy, expected(std::size_t(failing - 1));
         std::iota(expected.begin(), expected.end(), 1);

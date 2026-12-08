@@ -573,6 +573,20 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_request_set_max_num_lines(
+        request: *mut dpdf_request_t,
+        max: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_max_num_bitmaps(
+        request: *mut dpdf_request_t,
+        max: i32,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_request_set_keep_image_bytes(
         request: *mut dpdf_request_t,
         keep: bool,

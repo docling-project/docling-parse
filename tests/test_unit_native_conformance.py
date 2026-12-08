@@ -314,6 +314,8 @@ def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
             )  # a box outside the enum stays a str
         elif name == "min_visible_clip_extent":
             kw[name] = float(value)
+        elif name in ("max_num_lines", "max_num_bitmaps"):
+            kw[name] = int(value)
         else:
             kw[name] = value != "0"
     return kw
@@ -538,12 +540,15 @@ def _contract_row(row: Row) -> None:
         assert item.title == row.exp[0]
         assert memoryview(page_column.tobytes()).cast("i")[0] == int(row.exp[1])
     elif v == "page_error":
-        # the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3))
+        # the failing (last) page's request first; pages 1..n-1 must all arrive (L67 (3)); both with
+        # the row's options, page 1 alone
         n = int(row.args[0])
         errors, healthy = 0, []
-        for result in parser.run(
-            [dp.PageRequest.pages(doc, [n]), dp.PageRequest.range(doc, 1, n - 1)]
-        ):
+        kw = _options(row.opts)
+        requests = [dp.PageRequest.pages(doc, [n], **kw)]
+        if n > 1:
+            requests.append(dp.PageRequest.range(doc, 1, n - 1, **kw))
+        for result in parser.run(requests):
             if result:
                 healthy.append(result.page_number)
                 continue

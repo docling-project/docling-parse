@@ -296,6 +296,14 @@ pub struct DecodeOptions {
     pub min_visible_clip_extent: f64,
     /// Keep the image bytes for [`Page::encoded_images`].
     pub keep_image_bytes: bool,
+    /// A page with more shape rows (subpaths) fails with [`ErrorKind::OverLimit`]; `None`: no cap.
+    ///
+    /// [`ErrorKind::OverLimit`]: crate::ErrorKind::OverLimit
+    pub max_num_lines: Option<u32>,
+    /// A page with more image rows fails with [`ErrorKind::OverLimit`]; `None`: no cap.
+    ///
+    /// [`ErrorKind::OverLimit`]: crate::ErrorKind::OverLimit
+    pub max_num_bitmaps: Option<u32>,
     /// Render the pages with this config in the worker, after decoding; a later
     /// [`Page::render_with`] that matches it returns that image. Needs `renderable`; refused with
     /// a crop. Images are decoded for its scale (a finer render decodes them again).
@@ -319,6 +327,8 @@ impl Default for DecodeOptions {
             page_boundary: PageBoundary::Crop,
             min_visible_clip_extent: 1e-3,
             keep_image_bytes: false,
+            max_num_lines: None,
+            max_num_bitmaps: None,
             eager: None,
         }
     }
@@ -437,6 +447,12 @@ impl PageRequest {
         })?;
         call(|err| unsafe {
             sys::dpdf_request_set_min_visible_clip_extent(q.0, o.min_visible_clip_extent, err)
+        })?;
+        // -1 is no cap; a cap beyond i32 is none in practice
+        let cap = |max: Option<u32>| max.map_or(-1, |n| i32::try_from(n).unwrap_or(i32::MAX));
+        call(|err| unsafe { sys::dpdf_request_set_max_num_lines(q.0, cap(o.max_num_lines), err) })?;
+        call(|err| unsafe {
+            sys::dpdf_request_set_max_num_bitmaps(q.0, cap(o.max_num_bitmaps), err)
         })?;
         if let Some(eager) = &o.eager {
             let c = eager.to_c()?;

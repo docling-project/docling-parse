@@ -311,6 +311,11 @@ DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int
 /* [1e-3] a clip path at most this wide or high (finite, >= 0) does not clip an image. */
 DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* request,
                                                               double extent, dpdf_error_t** err);
+/* [-1: no cap] a page with more shape rows (subpaths, DPDF_TABLE_SHAPES) or image rows (DPDF_TABLE_IMAGES)
+ * than the cap fails as a page error DPDF_ERR_OVER_LIMIT; >= 0 the cap, below -1 DPDF_ERR_INVALID_ARGUMENT. Without
+ * keep_shapes (keep_bitmaps) the page has no such rows, so the cap never trips. */
+DPDF_API dpdf_status dpdf_request_set_max_num_lines(dpdf_request_t* request, int32_t max, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_request_set_max_num_bitmaps(dpdf_request_t* request, int32_t max, dpdf_error_t** err);
 /* [false] keep the image bytes for dpdf_page_encoded_image (also on a renderable request). */
 DPDF_API dpdf_status dpdf_request_set_keep_image_bytes(dpdf_request_t* request, bool keep,
                                                        dpdf_error_t** err);

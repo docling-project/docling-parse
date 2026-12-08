@@ -455,6 +455,10 @@ static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_e
             s = dpdf_request_set_page_boundary(request, box, err);
         } else if (strcmp(name, "min_visible_clip_extent") == 0) {
             s = dpdf_request_set_min_visible_clip_extent(request, r->optn[i], err);
+        } else if (strcmp(name, "max_num_lines") == 0) {
+            s = dpdf_request_set_max_num_lines(request, (int32_t)r->optn[i], err);
+        } else if (strcmp(name, "max_num_bitmaps") == 0) {
+            s = dpdf_request_set_max_num_bitmaps(request, (int32_t)r->optn[i], err);
         } else {
             row_fail(r, "unknown option");
         }
@@ -1635,17 +1639,21 @@ static int run_contract_row(const row_t* r)
         dpdf_table_release(table);
     } else if (strcmp(v, "page_error") == 0) {
         /* the run goes on past a failed page; its error names the 1-based page. The failing
-           (last) page's request comes first, then pages 1..n-1, which must all arrive (L67 (3)). */
+           (last) page's request comes first, then pages 1..n-1, which must all arrive (L67 (3)).
+           Both with the row's decode options; page 1 fails alone. */
         int errors = 0;
         unsigned healthy = 0;
         const int32_t failing = (int32_t)r->argn[0];
         dpdf_request_t* requests[2] = {NULL, NULL};
         if (ok(r, dpdf_request_create(doc, &requests[0], &err), &err, "request_create") &&
             ok(r, dpdf_request_set_pages(requests[0], &failing, 1, &err), &err, "set_pages") &&
-            ok(r, dpdf_request_create(doc, &requests[1], &err), &err, "request_create") &&
-            ok(r, dpdf_request_set_range(requests[1], 1, failing - 1, &err), &err, "set_range") &&
-            ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)requests, 2, &run, &err), &err,
-               "run_create")) {
+            ok(r, apply_options(r, requests[0], &err), &err, "options") &&
+            (failing == 1 ||
+             (ok(r, dpdf_request_create(doc, &requests[1], &err), &err, "request_create") &&
+              ok(r, dpdf_request_set_range(requests[1], 1, failing - 1, &err), &err, "set_range") &&
+              ok(r, apply_options(r, requests[1], &err), &err, "options"))) &&
+            ok(r, dpdf_run_create(parser, (const dpdf_request_t* const*)requests, failing == 1 ? 1 : 2, &run, &err),
+               &err, "run_create")) {
             for (;;) {
                 int32_t state = 0, page_number = 0;
                 uint64_t got = 0;

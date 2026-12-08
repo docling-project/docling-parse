@@ -222,6 +222,15 @@ content.pdf	select_error	keep_shapes=0 renderable=1 all	invalid_argument	-
 content.pdf	rows	keep_bitmaps=0 renderable=0 1 images	missing_content	-
 content.pdf	intersects	keep_bitmaps=0 renderable=0 1 bitmaps 0 0 612 792	missing_content	-
 content.pdf	select_error	keep_bitmaps=0 renderable=1 all	invalid_argument	-
+# 5c part 1, the caps (L188 (3), L205 (3)): content.pdf page 1 has 1 shape row and 2 image rows; at a cap the
+# page passes, over it the page fails as over_limit; without its content a cap never trips
+content.pdf	rows	max_num_lines=1 1 shapes	1	-
+content.pdf	page_error	max_num_lines=0 1	over_limit	-
+content.pdf	rows	max_num_bitmaps=2 1 images	2	-
+content.pdf	page_error	max_num_bitmaps=1 1	over_limit	-
+content.pdf	rows	keep_shapes=0 keep_bitmaps=0 renderable=0 max_num_lines=0 max_num_bitmaps=0 1 word	6	-
+content.pdf	select_error	max_num_lines=-2 all	invalid_argument	-
+content.pdf	select_error	max_num_bitmaps=-2 all	invalid_argument	-
 # a parse-only page decodes no image XObject samples (b8; inline images still do, B34) but keeps the placements and their metadata
 content.pdf	i32	renderable=0 1 images 0 image_width	3	-
 content.pdf	u8	renderable=0 1 images 1 is_visible	0	-
