@@ -85,8 +85,8 @@ argument have no `err` parameter.
 | 12 | `DPDF_ERR_WRITE` | writing the document failed (`to_bytes`, `source()` of an edited document; 4f: to a path) | `write` | `ErrorCategory.write` | `Write` |
 | 20 | `DPDF_ERR_INVALID_ARGUMENT` | a NULL, out-of-range or ill-timed argument | `invalid_argument` | `ErrorCategory.invalid_argument` | `InvalidArgument` |
 | 21 | `DPDF_ERR_MISSING_CONTENT` | the content was not produced (e.g. render on a non-renderable page) | `missing_content` | `ErrorCategory.missing_content` | `MissingContent` |
-| 22 | `DPDF_ERR_CLOSED` | a call on a closed wrapper (SDK and bindings) | `closed` | `ErrorCategory.closed` | `Closed` (never produced: ownership) |
-| 23 | `DPDF_ERR_CANCELLED` | reserved: a cancelled run ends quietly (§6), with status `OK` | `cancelled` | `ErrorCategory.cancelled` | `Cancelled` |
+| 22 | `DPDF_ERR_CLOSED` | a call on a closed wrapper (C++ and Python; the C ABI never returns it) | `closed` | `ErrorCategory.closed` | — (ownership rules out a closed handle; a 22 maps to `Internal`) |
+| 23 | — | unused (5c part 1, L204 (3)): a cancelled run ends quietly (§6), with status `OK` | — | — | — |
 | 24 | `DPDF_ERR_FATAL` | the run failed outside a page; it is over | `fatal` | `ErrorCategory.fatal` | `Fatal` |
 | 25 | `DPDF_ERR_INTERNAL` | anything unclassified, including out of memory | `internal` | `ErrorCategory.internal` | `Internal` |
 
@@ -96,7 +96,7 @@ An error carries a category (its status code), a UTF-8 message, and a page numbe
 `docling_pdf::Error : std::exception`, which has `category()` (`ErrorCategory`, the codes above), `what()` (the
 message) and `std::optional<int> page_number()`: `PasswordError` (with `bool password_supplied()`: the source
 carried a password, so it was wrong), `DamagedError`, `UnsupportedError`, `IoError`, `UnknownError`,
-`InvalidArgumentError`, `MissingContentError`, `ClosedError`, `CancelledError`, `FatalError`, `InternalError`,
+`InvalidArgumentError`, `MissingContentError`, `ClosedError`, `FatalError`, `InternalError`,
 and (4e.1) `InvalidEditError`, `StaleHandleError`, `WriteError`. The SDK throws the type itself, also when it
 rethrows a stored page error (`PageResult::page()`), so `catch (const DamagedError&)` works; it converts on its
 own side: no exception crosses the library boundary.
@@ -105,7 +105,7 @@ own side: no exception crosses the library boundary.
 `page_number` (`int | None`) and `str(e)` = the message. Each category raises its own subclass, with the C++
 names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `UnsupportedError`, `IoError` (not the
 builtin `IOError`, an alias of `OSError`), `UnknownError`, `InvalidArgumentError`, `MissingContentError`,
-`ClosedError`, `CancelledError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
+`ClosedError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
 `InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) has its page-error category's class. They are not
 subclasses of `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
 `PdfEditor` raises those). Argument conversion errors stay `TypeError` (for

@@ -49,7 +49,7 @@ typedef int32_t dpdf_status;
 #define DPDF_ERR_INVALID_ARGUMENT 20
 #define DPDF_ERR_MISSING_CONTENT  21
 #define DPDF_ERR_CLOSED           22
-#define DPDF_ERR_CANCELLED        23
+/* 23: unused (a cancelled run ends quietly, with status OK) */
 #define DPDF_ERR_FATAL            24
 #define DPDF_ERR_INTERNAL         25
 

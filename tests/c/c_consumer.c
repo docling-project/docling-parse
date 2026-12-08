@@ -209,7 +209,6 @@ static const char* status_name(dpdf_status s)
     case DPDF_ERR_INVALID_ARGUMENT: return "invalid_argument";
     case DPDF_ERR_MISSING_CONTENT: return "missing_content";
     case DPDF_ERR_CLOSED: return "closed";
-    case DPDF_ERR_CANCELLED: return "cancelled";
     case DPDF_ERR_FATAL: return "fatal";
     case DPDF_ERR_INTERNAL: return "internal";
     default: return "?";

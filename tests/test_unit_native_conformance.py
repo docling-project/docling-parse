@@ -111,7 +111,6 @@ ERROR_TYPES = {
     dp.ErrorCategory.invalid_argument: dp.InvalidArgumentError,
     dp.ErrorCategory.missing_content: dp.MissingContentError,
     dp.ErrorCategory.closed: dp.ClosedError,
-    dp.ErrorCategory.cancelled: dp.CancelledError,
     dp.ErrorCategory.fatal: dp.FatalError,
     dp.ErrorCategory.internal: dp.InternalError,
 }

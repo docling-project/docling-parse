@@ -13,7 +13,6 @@ pub const DPDF_ERR_WRITE: i32 = 12;
 pub const DPDF_ERR_INVALID_ARGUMENT: i32 = 20;
 pub const DPDF_ERR_MISSING_CONTENT: i32 = 21;
 pub const DPDF_ERR_CLOSED: i32 = 22;
-pub const DPDF_ERR_CANCELLED: i32 = 23;
 pub const DPDF_ERR_FATAL: i32 = 24;
 pub const DPDF_ERR_INTERNAL: i32 = 25;
 pub const DPDF_LOG_INFO: i32 = 0;

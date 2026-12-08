@@ -162,7 +162,6 @@ namespace
       case dp::ErrorCategory::invalid_argument: return "invalid_argument";
       case dp::ErrorCategory::missing_content: return "missing_content";
       case dp::ErrorCategory::closed: return "closed";
-      case dp::ErrorCategory::cancelled: return "cancelled";
       case dp::ErrorCategory::fatal: return "fatal";
       case dp::ErrorCategory::internal: return "internal";
       default: return "?";
@@ -182,7 +181,6 @@ namespace
       case dp::ErrorCategory::invalid_argument: return dynamic_cast<const dp::InvalidArgumentError*>(&e) != nullptr;
       case dp::ErrorCategory::missing_content: return dynamic_cast<const dp::MissingContentError*>(&e) != nullptr;
       case dp::ErrorCategory::closed: return dynamic_cast<const dp::ClosedError*>(&e) != nullptr;
-      case dp::ErrorCategory::cancelled: return dynamic_cast<const dp::CancelledError*>(&e) != nullptr;
       case dp::ErrorCategory::fatal: return dynamic_cast<const dp::FatalError*>(&e) != nullptr;
       case dp::ErrorCategory::internal: return dynamic_cast<const dp::InternalError*>(&e) != nullptr;
       case dp::ErrorCategory::invalid_edit: return dynamic_cast<const dp::InvalidEditError*>(&e) != nullptr;

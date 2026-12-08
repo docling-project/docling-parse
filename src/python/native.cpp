@@ -714,7 +714,6 @@ NB_MODULE(_native, m)
     .value("invalid_argument", dp::ErrorCategory::invalid_argument)
     .value("missing_content", dp::ErrorCategory::missing_content)
     .value("closed", dp::ErrorCategory::closed)
-    .value("cancelled", dp::ErrorCategory::cancelled)
     .value("fatal", dp::ErrorCategory::fatal)
     .value("internal", dp::ErrorCategory::internal);
 
@@ -810,7 +809,6 @@ NB_MODULE(_native, m)
       {dp::ErrorCategory::invalid_argument, "InvalidArgumentError"},
       {dp::ErrorCategory::missing_content, "MissingContentError"},
       {dp::ErrorCategory::closed, "ClosedError"},
-      {dp::ErrorCategory::cancelled, "CancelledError"},
       {dp::ErrorCategory::fatal, "FatalError"},
       {dp::ErrorCategory::internal, "InternalError"},
     };

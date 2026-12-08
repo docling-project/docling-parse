@@ -167,8 +167,6 @@ fn kind_name(kind: ErrorKind) -> &'static str {
         ErrorKind::Write => "write",
         ErrorKind::InvalidArgument => "invalid_argument",
         ErrorKind::MissingContent => "missing_content",
-        ErrorKind::Closed => "closed",
-        ErrorKind::Cancelled => "cancelled",
         ErrorKind::Fatal => "fatal",
         _ => "internal",
     }

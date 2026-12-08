@@ -47,7 +47,6 @@ namespace docling_pdf
     invalid_argument = DPDF_ERR_INVALID_ARGUMENT,
     missing_content = DPDF_ERR_MISSING_CONTENT,
     closed = DPDF_ERR_CLOSED,
-    cancelled = DPDF_ERR_CANCELLED,
     fatal = DPDF_ERR_FATAL,
     internal = DPDF_ERR_INTERNAL,
   };
@@ -84,7 +83,6 @@ namespace docling_pdf
   using InvalidArgumentError = CategoryError<ErrorCategory::invalid_argument>;
   using MissingContentError = CategoryError<ErrorCategory::missing_content>;
   using ClosedError = CategoryError<ErrorCategory::closed>;
-  using CancelledError = CategoryError<ErrorCategory::cancelled>;
   using FatalError = CategoryError<ErrorCategory::fatal>;
   using InternalError = CategoryError<ErrorCategory::internal>;
   using InvalidEditError = CategoryError<ErrorCategory::invalid_edit>;
@@ -124,7 +122,6 @@ namespace docling_pdf
         case ErrorCategory::invalid_argument: throw InvalidArgumentError(std::move(m), page);
         case ErrorCategory::missing_content: throw MissingContentError(std::move(m), page);
         case ErrorCategory::closed: throw ClosedError(std::move(m), page);
-        case ErrorCategory::cancelled: throw CancelledError(std::move(m), page);
         case ErrorCategory::fatal: throw FatalError(std::move(m), page);
         case ErrorCategory::internal: throw InternalError(std::move(m), page);
         default: throw e;

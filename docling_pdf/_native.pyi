@@ -29,8 +29,6 @@ class ErrorCategory(enum.Enum):
 
     closed = 22
 
-    cancelled = 23
-
     fatal = 24
 
     internal = 25
@@ -179,9 +177,6 @@ class MissingContentError(Error):
     """A docling-pdf error of this category."""
 
 class ClosedError(Error):
-    """A docling-pdf error of this category."""
-
-class CancelledError(Error):
     """A docling-pdf error of this category."""
 
 class FatalError(Error):

@@ -15,7 +15,7 @@ pub enum ErrorKind {
     Unsupported,
     /// A file missing or unreadable; the asset folder missing.
     Io,
-    /// A load or page failure without a finer category (every page error).
+    /// A load or page failure without a finer category.
     Unknown,
     /// An edit the editor refuses: a `read_only` editor, an argument it does not accept (4e).
     InvalidEdit,
@@ -28,10 +28,6 @@ pub enum ErrorKind {
     InvalidArgument,
     /// The content was not produced (for example render on a non-renderable page).
     MissingContent,
-    /// Never produced in Rust: ownership rules out a closed handle.
-    Closed,
-    /// Reserved: a cancelled run ends quietly.
-    Cancelled,
     /// The run failed outside a page; it is over.
     Fatal,
     /// Anything unclassified, including out of memory.
@@ -51,8 +47,6 @@ impl ErrorKind {
             sys::DPDF_ERR_WRITE => ErrorKind::Write,
             sys::DPDF_ERR_INVALID_ARGUMENT => ErrorKind::InvalidArgument,
             sys::DPDF_ERR_MISSING_CONTENT => ErrorKind::MissingContent,
-            sys::DPDF_ERR_CLOSED => ErrorKind::Closed,
-            sys::DPDF_ERR_CANCELLED => ErrorKind::Cancelled,
             sys::DPDF_ERR_FATAL => ErrorKind::Fatal,
             _ => ErrorKind::Internal,
         }
