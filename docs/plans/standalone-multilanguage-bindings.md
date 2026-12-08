@@ -125,13 +125,14 @@ Python editor (L184 (2), L187); the new annotation table (L195 (4), L199); decod
 #### Part 3 — cleanup and the freeze list (master 3.11, 3.12, 3.13, 3.2; about 2 weeks)
 
 Ledger: L187, L189, L194, L195 (6), L197. Depends on parts 1 and 2: `run_scaling` needs part 1's options; the spec
-and the freeze list need the final API. Order: D4 as listed; the freeze list last.
+and the freeze list need the final API. Order: D4 as listed; the idiom check after the spec (L206); the freeze list last.
 
 | Change | Decision | Tests that prove it |
 |---|---|---|
 | D4 in its order: port `run_scaling` onto the C++ SDK (pages by request, render mode by eager render), keep cxxopts, drop its `do_sanitization` and `keep_qpdf_warnings` flags, route its `max_num_*` flags to part 1's options; then delete the old render engine, the engine's load-time page selection, the uncalled engine and editor methods, the `page_storage::get` serializer (its two tests get another snapshot) and B26. Document the private render export as an unsupported diagnostic with a named owner (D6) | L189 (D4, D6) | `run_scaling` runs a small corpus on the SDK and reports the same pages as before; build and the full suite after the deletions; a search finds no deleted symbol in live code; the two `page_storage` tests pass on their new snapshot |
 | Test gaps: `shape_lines` clipping and curve exclusion, the Windows render-worker exit guard (#357), `rendering_mode` and text direction in the comparator | master 3.12 | Each new test fails when its behaviour is broken |
 | Spec: one section on frames (the page frame, PDF user space, the converters) and the `Rect` docs; §8.1 corner order, baseline edge and the axis box; the lazy-field table; the text folds; what a crop costs and holds; the stale line 560 (`do_thread_safe`) | L197, L195 (6), L194 | Review of the text |
+| An idiom check of the finished API, one read-only check per language (C, C++, Python, Rust): does each binding read as natural code in its language, within the spec's allowed idioms (§4 "One API spec")? It starts from audit-4 §2 and the findings L190 kept, and looks at the API as it stands after parts 1 and 2. It changes nothing: each finding goes to the owner with the facts and a recommendation, and is fixed in part 3, put on the freeze list as provisional, or sent to the backlog, as the owner decides | L206 | A findings report per language, `review/step5c-part3-idioms.md`; the owner's answers in the ledger before the freeze list |
 | The ABI 1 freeze list: each editor function as core, shim-expected or provisional. For the frozen part, the master's proposals (int enums for the eight string enums, a size contract for the editor input structs, a schema for the JSON reads) | L187 (D2) | The list goes to the owner before the freeze; no proposal lands without the owner's go |
 
 Allowed output changes: those of parts 1 and 2; no further page-output changes; `run_scaling` loses two flags
