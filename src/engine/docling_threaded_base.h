@@ -896,6 +896,7 @@ namespace docling
     if((processed % every_n) == 0)
       {
         release_native_memory(processed);
+        LOG_S(INFO) << "released native memory after " << processed << " pages"; // the count test's record
       }
   }
 

@@ -79,6 +79,7 @@ fn run_consumed_on_one_thread_cancelled_from_others() {
     let parser = Parser::new(ParserOptions {
         threads: 1,
         max_pending_results: 1,
+        ..ParserOptions::default()
     })
     .unwrap();
     let source = Source::from_file(fixture("pages.pdf"), None).unwrap();
@@ -124,6 +125,7 @@ fn pages_tables_and_columns_cross_threads() {
     let parser = Parser::new(ParserOptions {
         threads: 2,
         max_pending_results: 2,
+        ..ParserOptions::default()
     })
     .unwrap();
     let doc = parser

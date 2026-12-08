@@ -196,6 +196,13 @@ release; the source bytes when the source and every parser that loaded it are re
 of its page. A page's eager image is one buffer, shared by the page and every `Image` of it, and freed with the
 last of them.
 
+**Returning freed memory to the system** (5c part 1, L184 (3), L195 (1)). The parser option
+`release_native_memory_every_n_pages` (§5; default 0, off) asks the allocator to return freed heap pages to the
+system after every n-th page the parser decodes, counted across its runs: glibc `malloc_trim(0)`, macOS
+`malloc_zone_pressure_relief`, Windows `HeapCompact` on the process heap; elsewhere nothing. It is **process-wide**:
+it trims the whole process's heap, not only this library's, and it runs on the worker that finished the page. It
+changes no output.
+
 ### 1.5 Strings and paths
 
 UTF-8 throughout. Inputs are NUL-terminated `const char*`. Table text is `{data, length}` (`dpdf_span_t`) and is
@@ -478,7 +485,7 @@ Latin-1, B48) and its raw UTF-8, each only after a wrong-password error. Text th
 
 | C | C++ (`Parser`, move-only) | Python (`Parser`) | Rust (`Parser`, not `Clone`) | Parameters | Errors |
 |---|---|---|---|---|---|
-| `dpdf_parser_create(int32_t threads, int32_t max_pending_results, dpdf_parser_t** out, err)` | `explicit Parser(const ParserOptions& = {})`; `ParserOptions{int threads = 4; int max_pending_results = 32;}` (today's Python defaults) | `Parser(threads=4, max_pending_results=32)` | `Parser::new(options: ParserOptions) -> Result<Parser>`; `ParserOptions { threads: i32, max_pending_results: i32 }`, `Default` 4 and 32 | `threads ≥ 1` workers; `max_pending_results ≥ 1` (§6) | `INVALID_ARGUMENT` (`threads < 1`, `max_pending_results < 1`), `IO` (asset folder missing) |
+| `dpdf_parser_create(int32_t threads, int32_t max_pending_results, int32_t release_native_memory_every_n_pages, dpdf_parser_t** out, err)` | `explicit Parser(const ParserOptions& = {})`; `ParserOptions{int threads = 4; int max_pending_results = 32; int release_native_memory_every_n_pages = 0;}` (today's Python defaults) | `Parser(threads=4, max_pending_results=32, release_native_memory_every_n_pages=0)` | `Parser::new(options: ParserOptions) -> Result<Parser>`; `ParserOptions { threads: i32, max_pending_results: i32, release_native_memory_every_n_pages: i32 }`, `Default` 4, 32 and 0 | `threads ≥ 1` workers; `max_pending_results ≥ 1` (§6); `release_native_memory_every_n_pages ≥ 0`, 0 off, n: return freed memory to the system after every n-th decoded page (§1.4, process-wide) | `INVALID_ARGUMENT` (`threads < 1`, `max_pending_results < 1`, `release_native_memory_every_n_pages < 0`), `IO` (asset folder missing) |
 | `dpdf_parser_load(dpdf_parser_t*, const dpdf_source_t*, uint64_t* doc, err)` | `DocumentId load(const Source&)` (a password error is a `PasswordError` with `password_supplied()`) | `load(source: Source) -> int` | `load(&self, &Source) -> Result<DocumentId>`; `DocumentId(pub u64)` | returns the document id; allowed before and between runs | `PASSWORD`, `DAMAGED`, `UNSUPPORTED`, `IO`, `UNKNOWN`; `INVALID_ARGUMENT` (while a run is running) |
 | `dpdf_parser_page_count(const dpdf_parser_t*, uint64_t doc, int32_t* count, err)` | `int page_count(DocumentId)` | `page_count(doc: int) -> int` | `page_count(&self, DocumentId) -> Result<i32>` | | `INVALID_ARGUMENT` (unknown doc) |
 | `dpdf_parser_unload(dpdf_parser_t*, uint64_t doc, err)` | `void unload(DocumentId)` | `unload(doc: int)` | `unload(&self, DocumentId) -> Result<()>` | frees the document's parsed structure; pages already returned stay valid | `INVALID_ARGUMENT` (unknown doc; while pages of a run are outstanding: cancel first, or read the run to its end) |
@@ -564,7 +571,7 @@ as `MISSING_CONTENT`, never as an empty result (plan §5).
 
 With every cell switch off, `intersects` with `CHARS` is `MISSING_CONTENT` (the chars are not built). Not exposed
 (L70): the deprecated contraction fields, `populate_json_objects`, the render-internal font-program, image-sample
-and resolution switches (`renderable`, `keep_image_bytes` and the eager scale set them, 4c.1, 4c.2), `do_thread_safe` and `release_native_memory_every_n_pages` (L60), `do_sanitization`,
+and resolution switches (`renderable`, `keep_image_bytes` and the eager scale set them, 4c.1, 4c.2), `do_thread_safe` (L60), `do_sanitization`,
 and `keep_qpdf_warnings`.
 
 Several requests may name one document (for example pages 1–3 parse-only and page 5 renderable), but no two
@@ -931,13 +938,16 @@ row's request, for any verb; booleans are `0`/`1`, `page_boundary` takes a box n
 renderable unless a row sets `renderable=0`. A render option (§7, 4c.1) is a `name=value` arg too and goes to the
 row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`, `format`, the switches,
 `min_stroke_width`, `font_similarity_cutoff`, `color_widgets=r:g:b`; the scale stays positional (`-`: unset).
+The parser option `release_native_memory_every_n_pages=n` (5c part 1) is a `name=value` arg of a run row and goes
+to the row's parser. `c_consumer` also counts the releases through the log callback: none at 0, `floor(5 / n)` on
+`pages.pdf` at `n` (the INFO record "released native memory after N pages"; its text is not a contract).
 
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
 | `abi_version` | — | version | `dpdf_abi_version()` equals the header's |
 | `log_level` | level | status | the level is validated |
 | `resources_dir` | a folder below the fixture dir, or `late` | status | a non-directory is `io`; any call once a parser exists is `invalid_argument` |
-| `parser_create` | threads, max_pending_results | status | boundary validation |
+| `parser_create` | threads, max_pending_results, release_native_memory_every_n_pages | status | boundary validation |
 | `load_error` | password or `-` | status | typed load error (C++: the category's type; `PasswordError::password_supplied()`) |
 | `page_count` | — | count | load, page count |
 | `source_bytes` | — | count | `from_bytes` copies (the caller's buffer is cleared before the load) |

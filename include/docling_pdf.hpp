@@ -1503,6 +1503,7 @@ namespace docling_pdf
   {
     int threads = 4;                // ≥ 1
     int max_pending_results = 32;   // ≥ 1
+    int release_native_memory_every_n_pages = 0; // ≥ 0; 0 off (spec §5)
   };
 
   // Move-only (plan §9.3). Destroying the last reference stops and joins the workers.
@@ -1604,7 +1605,7 @@ namespace docling_pdf
       detail::require_abi();
       dpdf_parser_t* p = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_parser_create(o.threads, o.max_pending_results, &p, &err), err);
+      detail::check(dpdf_parser_create(o.threads, o.max_pending_results, o.release_native_memory_every_n_pages, &p, &err), err);
       return p;
     }
   };

@@ -339,6 +339,9 @@ static int is_editor_option(const char* opt)
     return 0;
 }
 
+/* The parser option of a run row (5c part 1): it goes to dpdf_parser_create, not to the request. */
+#define RELEASE_OPTION "release_native_memory_every_n_pages"
+
 /* The value of editor option `name`, NULL when the row has none. */
 static const char* editor_option(const row_t* r, const char* name)
 {
@@ -426,7 +429,7 @@ static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_e
         bool on = r->optn[i] != 0;
         copy_token(name, r->opts[i]);
         name[value - 1 - r->opts[i]] = '\0';
-        if (is_render_option(r->opts[i]) || is_editor_option(r->opts[i])) {
+        if (is_render_option(r->opts[i]) || is_editor_option(r->opts[i]) || option_is(r->opts[i], RELEASE_OPTION)) {
             continue;
         }
 #define DPDF_FLAG(option) else if (strcmp(name, #option) == 0) s = dpdf_request_set_##option(request, on, err)
@@ -1102,7 +1105,9 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, const dpdf
     }
     fixture_path(r, path, sizeof path);
     if (!ok(r, dpdf_source_from_file(path, password, &d->source, &err), &err, "source_from_file") ||
-        !ok(r, dpdf_parser_create(threads, 4, &d->parser, &err), &err, "parser_create") ||
+        !ok(r, dpdf_parser_create(threads, 4, editor_option(r, RELEASE_OPTION) ? atoi(editor_option(r, RELEASE_OPTION)) : 0,
+                                  &d->parser, &err),
+            &err, "parser_create") ||
         !ok(r, dpdf_parser_load(d->parser, d->source, &d->doc, &err), &err, "parser_load") ||
         !start_all(r, d->parser, d->doc, renderable, eager, &d->run) ||
         !ok(r, dpdf_run_total(d->run, &d->total), NULL, "run_total")) {
@@ -1252,7 +1257,7 @@ static int open_parser(const row_t* r, int32_t threads, int32_t pending, dpdf_so
     *source = NULL;
     *parser = NULL;
     if (ok(r, dpdf_source_from_file(path, NULL, source, &err), &err, "source_from_file") &&
-        ok(r, dpdf_parser_create(threads, pending, parser, &err), &err, "parser_create") &&
+        ok(r, dpdf_parser_create(threads, pending, 0, parser, &err), &err, "parser_create") &&
         ok(r, dpdf_parser_load(*parser, *source, doc, &err), &err, "parser_load")) {
         return 1;
     }
@@ -1814,7 +1819,7 @@ static void render_row(const row_t* r)
         dpdf_status s;
         fixture_path(r, path, sizeof path);
         if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create") &&
+            ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create") &&
             ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
             ok(r, dpdf_request_create(doc, &request, &err), &err, "request_create") &&
             ok(r, dpdf_request_set_renderable(request, true, &err), &err, "set_renderable")) {
@@ -2475,7 +2480,7 @@ static void run_row(const row_t* r)
         dpdf_parser_t* parser = NULL;
         if (strcmp(r->args[0], "late") == 0) {
             /* after a parser exists, even the right folder is refused */
-            if (!ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create")) {
+            if (!ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create")) {
                 return;
             }
             dpdf_parser_release(parser);
@@ -2488,7 +2493,8 @@ static void run_row(const row_t* r)
     }
     if (strcmp(v, "parser_create") == 0) {
         dpdf_parser_t* parser = NULL;
-        dpdf_status s = dpdf_parser_create((int32_t)r->argn[0], (int32_t)r->argn[1], &parser, &err);
+        dpdf_status s = dpdf_parser_create((int32_t)r->argn[0], (int32_t)r->argn[1], (int32_t)r->argn[2], &parser,
+                                                  &err);
         if ((s == DPDF_OK) != (parser != NULL)) {
             row_fail(r, "out handle does not match the status");
         }
@@ -2510,7 +2516,7 @@ static void run_row(const row_t* r)
         fixture_path(r, path, sizeof path);
         if (ok(r, dpdf_source_from_file(path, r->nargs ? r->args[0] : NULL, &source, &err), &err,
                "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create")) {
+            ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create")) {
             expect_status(r, dpdf_parser_load(parser, source, &doc, &err), &err);
         }
         dpdf_parser_release(parser);
@@ -2525,7 +2531,7 @@ static void run_row(const row_t* r)
         int32_t count = 0;
         fixture_path(r, path, sizeof path);
         if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
-            ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create") &&
+            ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create") &&
             ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
             ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
             expect_near(r, count, r->expn[0], 0);
@@ -2554,7 +2560,7 @@ static void run_row(const row_t* r)
         fclose(f);
         if (ok(r, dpdf_source_from_bytes(buffer, size, NULL, &source, &err), &err, "source_from_bytes")) {
             memset(buffer, 0, size);
-            if (ok(r, dpdf_parser_create(1, 1, &parser, &err), &err, "parser_create") &&
+            if (ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create") &&
                 ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
                 ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
                 expect_near(r, count, r->expn[0], 0);
@@ -3120,6 +3126,50 @@ static void default_level_case(void)
     ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
 }
 
+/* 5c part 1 (L205 (5)): release_native_memory_every_n_pages reaches the engine. Each release logs one INFO
+   record; a fresh parser over pages.pdf (5 pages) releases floor(5 / n) times, none at 0. A value that is
+   checked and then dropped logs none. The message is not a contract; only its prefix is matched. */
+static int release_records;
+static void count_release(void* user_data, int32_t level, const char* message)
+{
+    (void)user_data;
+    (void)level;
+    if (strncmp(message, "released native memory", 22) == 0) {
+        ++release_records;
+    }
+}
+
+static void release_case(void)
+{
+    static const int every[] = {0, 1, 2, 5};
+    size_t i;
+    dpdf_error_t* err = NULL;
+    for (i = 0; i < sizeof every / sizeof every[0]; ++i) {
+        row_t r;
+        doc_t d;
+        memset(&r, 0, sizeof r);
+        snprintf(r.verb, sizeof r.verb, "release count %d", every[i]);
+        snprintf(r.file, sizeof r.file, "pages.pdf");
+        snprintf(r.opts[0], sizeof r.opts[0], RELEASE_OPTION "=%d", every[i]);
+        r.nopts = 1;
+        release_records = 0;
+        if (!ok(&r, dpdf_set_log_level(DPDF_LOG_INFO, &err), &err, "set_log_level") ||
+            !ok(&r, dpdf_set_log_callback(count_release, NULL, &err), &err, "set_log_callback")) {
+            return;
+        }
+        if (open_doc(&r, 2, false, NULL, &d)) {
+            close_doc(&d); /* the last release joins the workers, so every page's release is counted */
+            if (release_records != (every[i] ? 5 / every[i] : 0)) {
+                char what[64];
+                snprintf(what, sizeof what, "%d release records", release_records);
+                row_fail(&r, what);
+            }
+        }
+        ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
+        ok(&r, dpdf_set_log_level(DPDF_LOG_FATAL, &err), &err, "set_log_level");
+    }
+}
+
 /* 4f.2 (b): what the C++ types cannot express, so no row: an outline item without DPDF_OUTLINE_TITLE, a NULL
    item, unknown DPDF_OUTLINE_* and DPDF_FIELD_* bits; each INVALID_ARGUMENT with the document unchanged. */
 static void typed_spec_case(void)
@@ -3285,6 +3335,7 @@ int main(int argc, char** argv)
     }
     typed_spec_case();
     render_export_case();
+    release_case();
 
     if (saved_locale[0] != '\0' && strcmp(setlocale(LC_ALL, NULL), saved_locale) != 0) {
         fprintf(stderr, "FAIL: the locale changed to %s\n", setlocale(LC_ALL, NULL));

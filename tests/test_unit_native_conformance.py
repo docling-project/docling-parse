@@ -302,12 +302,16 @@ class EditorDoc:
 AnyDoc = Union[Doc, EditorDoc]
 
 
+# The parser option of a run row (5c part 1): it goes to dp.Parser, not to the request.
+RELEASE_OPTION = "release_native_memory_every_n_pages"
+
+
 def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
     """The PageRequest keyword arguments of a row's name=value args, over `renderable`."""
     kw: dict[str, Any] = {"renderable": renderable}
     for name, value in opts.items():
-        if name in RENDER_OPTIONS or name in EDITOR_OPTIONS:
-            continue  # a RenderConfig's (_render_config), an editor's (_open_editor)
+        if name in RENDER_OPTIONS or name in EDITOR_OPTIONS or name == RELEASE_OPTION:
+            continue  # a RenderConfig's (_render_config), an editor's (_open_editor), the parser's (_doc)
         if name == "page_boundary":
             kw[name] = getattr(
                 dp.PageBoundary, value, value
@@ -330,7 +334,11 @@ def _doc(
     password: str | None = None,
 ) -> Doc:
     source = dp.Source.from_file(path, password)  # os.PathLike (L62 (d))
-    parser = dp.Parser(threads=threads, max_pending_results=4)
+    parser = dp.Parser(
+        threads=threads,
+        max_pending_results=4,
+        release_native_memory_every_n_pages=int((opts or {}).get(RELEASE_OPTION, 0)),
+    )
     doc_id = parser.load(source)
     kw = _options(opts or {}, renderable)
     run = parser.run([dp.PageRequest.all(doc_id, eager=eager, **kw)])
@@ -1709,8 +1717,17 @@ def test_conformance_row(row: Row) -> None:
         assert _status(lambda: dp.set_resources_dir(target)) == want
         return
     if v == "parser_create":
-        t, m = (int(a) for a in row.args)
-        assert _status(lambda: dp.Parser(threads=t, max_pending_results=m)) == want
+        t, m, n = (int(a) for a in row.args)
+        assert (
+            _status(
+                lambda: dp.Parser(
+                    threads=t,
+                    max_pending_results=m,
+                    release_native_memory_every_n_pages=n,
+                )
+            )
+            == want
+        )
         return
     if v == "load_error":
         source = dp.Source.from_file(str(path), row.args[0] if row.args else None)

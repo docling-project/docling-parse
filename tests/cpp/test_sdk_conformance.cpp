@@ -271,6 +271,9 @@ namespace
     return std::nullopt;
   }
 
+  // The parser option of a run row (5c part 1): it goes to the Parser, not to the request.
+  const std::string release_option = "release_native_memory_every_n_pages";
+
   bool editor_flag(const row_t& r, const std::string& name, bool fallback)
   {
     const auto value = editor_option(r, name);
@@ -346,7 +349,7 @@ namespace
       {"art", DPDF_BOX_ART}};
     for(const auto& [name, value] : r.opts)
       {
-        if(is_render_option(name) or is_editor_option(name)) { continue; }
+        if(is_render_option(name) or is_editor_option(name) or name == release_option) { continue; }
         if(auto it = flags.find(name); it != flags.end()) { o.*(it->second) = number(value) != 0; }
         else if(name == "page_boundary") { o.page_boundary = dp::PageBoundary(boxes.at(value)); }
         else if(name == "min_visible_clip_extent") { o.min_visible_clip_extent = number(value); }
@@ -741,7 +744,10 @@ namespace
   struct doc_t
   {
     explicit doc_t(const row_t& r, int threads, bool renderable, std::optional<dp::RenderConfig> eager = std::nullopt):
-      source(source_of(r)), parser({.threads = threads, .max_pending_results = 4})
+      source(source_of(r)),
+      parser({.threads = threads,
+              .max_pending_results = 4,
+              .release_native_memory_every_n_pages = std::stoi(editor_option(r, release_option).value_or("0"))})
     {
       if(r.editor) // an editor row: every page by page(n); `eager` is refused on the editor route
         {
@@ -1411,7 +1417,9 @@ namespace
     if(v == "parser_create")
       {
         expect_status(r, want, [&] {
-          dp::Parser parser({.threads = int(r.argn[0]), .max_pending_results = int(r.argn[1])});
+          dp::Parser parser({.threads = int(r.argn[0]),
+                             .max_pending_results = int(r.argn[1]),
+                             .release_native_memory_every_n_pages = int(r.argn[2])});
         });
         return;
       }

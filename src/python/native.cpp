@@ -1264,11 +1264,13 @@ NB_MODULE(_native, m)
   parser
     .def(
       "__init__",
-      [](py_parser* self, int threads, int max_pending_results) {
+      [](py_parser* self, int threads, int max_pending_results, int release_native_memory_every_n_pages) {
         release_gil r; // the first parser loads the font tables
-        new(self) py_parser(dp::Parser(dp::ParserOptions{threads, max_pending_results}));
+        new(self) py_parser(
+          dp::Parser(dp::ParserOptions{threads, max_pending_results, release_native_memory_every_n_pages}));
       },
-      nb::arg("threads") = 4, nb::arg("max_pending_results") = 32)
+      nb::arg("threads") = 4, nb::arg("max_pending_results") = 32,
+      nb::arg("release_native_memory_every_n_pages") = 0)
     .def("load", [](py_parser& p, const dp::Source& s) {
       dp::Source local = s;
       return p.call([&](dp::Parser& o) { return std::uint64_t(o.load(local)); });

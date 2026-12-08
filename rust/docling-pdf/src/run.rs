@@ -149,6 +149,9 @@ pub struct ParserOptions {
     pub threads: i32,
     /// Finished results queued for the consumer, ≥ 1 (spec §6.2).
     pub max_pending_results: i32,
+    /// After every n-th decoded page, return freed heap memory to the system (process-wide,
+    /// spec §5); 0 off, ≥ 0.
+    pub release_native_memory_every_n_pages: i32,
 }
 
 impl Default for ParserOptions {
@@ -156,6 +159,7 @@ impl Default for ParserOptions {
         ParserOptions {
             threads: 4,
             max_pending_results: 32,
+            release_native_memory_every_n_pages: 0,
         }
     }
 }
@@ -181,7 +185,13 @@ impl Parser {
     pub fn new(options: ParserOptions) -> Result<Parser> {
         require_abi()?;
         let handle = Handle::create(|out, err| unsafe {
-            sys::dpdf_parser_create(options.threads, options.max_pending_results, out, err)
+            sys::dpdf_parser_create(
+                options.threads,
+                options.max_pending_results,
+                options.release_native_memory_every_n_pages,
+                out,
+                err,
+            )
         })?;
         Ok(Parser {
             handle,

@@ -6,9 +6,12 @@
 -	log_level	9	invalid_argument	-
 -	resources_dir	no_such_dir	io	-
 -	resources_dir	late	invalid_argument	-
--	parser_create	0 1	invalid_argument	-
--	parser_create	1 0	invalid_argument	-
--	parser_create	1 1	ok	-
+# parser_create: threads, max_pending_results, release_native_memory_every_n_pages
+-	parser_create	0 1 0	invalid_argument	-
+-	parser_create	1 0 0	invalid_argument	-
+-	parser_create	1 1 0	ok	-
+-	parser_create	1 1 -1	invalid_argument	-
+-	parser_create	1 1 2	ok	-
 not_a_pdf.bin	load_error	-	damaged	-
 slice.pdf	page_count	-	2	-
 slice.pdf	source_bytes	-	2	-
@@ -57,6 +60,11 @@ slice.pdf	view_after_release	1 word r_x0	72.0 Hello	0.01
 # 4a.2: requests, runs, cancel and unload. pages.pdf has five pages, one word each.
 # Pages arrive in completion order for any thread count; rows compare them sorted (L62).
 pages.pdf	select	all	1,2,3,4,5	-
+# 5c part 1 (L205 (5)): the parser option release_native_memory_every_n_pages (a name=value arg of a run row,
+# for the parser, not the request) gives the same pages as 0; c_consumer counts the releases
+pages.pdf	run_order	release_native_memory_every_n_pages=2 1	1,2,3,4,5	-
+pages.pdf	text	release_native_memory_every_n_pages=1 5 word 0	P5	-
+pages.pdf	text	5 word 0	P5	-
 pages.pdf	select	range 2 4	2,3,4	-
 pages.pdf	select	range 4 9	4,5	-
 pages.pdf	select	pages 5,1,3,3	1,3,5	-

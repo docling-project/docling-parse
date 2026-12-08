@@ -417,6 +417,7 @@ extern "C" {
     pub fn dpdf_parser_create(
         threads: i32,
         max_pending_results: i32,
+        release_native_memory_every_n_pages: i32,
         out: *mut *mut dpdf_parser_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;

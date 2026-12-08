@@ -181,9 +181,16 @@ struct dpdf_page_view : refcounted
 
 struct dpdf_parser : refcounted
 {
-  dpdf_parser(int threads, int max_pending_results):
-    engine(std::nullopt, threads, max_pending_results, pdflib::decode_config{})
+  dpdf_parser(int threads, int max_pending_results, int release_every_n):
+    engine(std::nullopt, threads, max_pending_results, engine_config(release_every_n))
   {}
+
+  static pdflib::decode_config engine_config(int release_every_n)
+  {
+    pdflib::decode_config config;
+    config.release_native_memory_every_n_pages = release_every_n;
+    return config;
+  }
 
   docling::docling_threaded_parser engine;
 
@@ -1334,6 +1341,7 @@ DPDF_API void dpdf_source_release(dpdf_source_t* source) { release(source); }
 // ---- parser ----------------------------------------------------------------
 
 DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_results,
+                                        int32_t release_native_memory_every_n_pages,
                                         dpdf_parser_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
@@ -1342,10 +1350,14 @@ DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_res
     // threads = 0 drops every page; max_pending_results = 0 blocks the workers forever.
     if(threads < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "threads must be >= 1"); }
     if(max_pending_results < 1) { fail(DPDF_ERR_INVALID_ARGUMENT, "max_pending_results must be >= 1"); }
+    if(release_native_memory_every_n_pages < 0)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "release_native_memory_every_n_pages must be >= 0");
+      }
 
     require_assets();
 
-    *out = new dpdf_parser(threads, max_pending_results);
+    *out = new dpdf_parser(threads, max_pending_results, release_native_memory_every_n_pages);
     return DPDF_OK;
   });
 }

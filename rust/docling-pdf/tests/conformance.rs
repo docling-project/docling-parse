@@ -299,6 +299,9 @@ fn render_config(row: &Row, scale_arg: usize) -> Option<RenderConfig> {
     Some(c)
 }
 
+/// The parser option of a run row (5c part 1): it goes to `Parser::new`, not to the request.
+const RELEASE_OPTION: &str = "release_native_memory_every_n_pages";
+
 /// The row's decode options over `renderable`; `None` for a value the Rust types cannot hold.
 fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
     let mut o = DecodeOptions {
@@ -309,7 +312,8 @@ fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
         let on = value != "0";
         match name.as_str() {
             _ if RENDER_OPTIONS.contains(&name.as_str())
-                || EDITOR_OPTIONS.contains(&name.as_str()) => {}
+                || EDITOR_OPTIONS.contains(&name.as_str())
+                || name == RELEASE_OPTION => {}
             "keep_image_bytes" => o.keep_image_bytes = on,
             "renderable" => o.renderable = on,
             "keep_shapes" => o.keep_shapes = on,
@@ -343,6 +347,7 @@ fn one_thread() -> ParserOptions {
     ParserOptions {
         threads: 1,
         max_pending_results: 1,
+        ..ParserOptions::default()
     }
 }
 
@@ -431,9 +436,11 @@ fn open_doc(
         d.editor = Some(editor);
         return Ok(d);
     }
+    let release = row.opts.iter().find(|(name, _)| name == RELEASE_OPTION);
     let parser = Parser::new(ParserOptions {
         threads,
         max_pending_results: 4,
+        release_native_memory_every_n_pages: release.map_or(0, |(_, v)| v.parse().unwrap()),
     })?;
     let doc = parser.load(&Source::from_file(path_of(row), None)?)?;
     let info = wants_info.then(|| parser.document_info(doc)).transpose()?;
@@ -1904,6 +1911,7 @@ fn run_row(row: &Row) -> Check {
             let options = ParserOptions {
                 threads: row.argi(0),
                 max_pending_results: row.argi(1),
+                release_native_memory_every_n_pages: row.argi(2),
             };
             return expect_status(row, &Parser::new(options));
         }
