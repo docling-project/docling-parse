@@ -985,7 +985,7 @@ namespace
             expect(r, result.page_number() == int(r.argn[0]) and result.error()->page_number() == result.page_number()
                         and std::string(result.error()->what()).find("page " + r.args[0]) != std::string::npos,
                    "page error");
-            expect_status(r, want, [&] { (void)result.page(); }); // rethrown as UnknownError
+            expect_status(r, want, [&] { (void)result.page(); }); // rethrown as the category's type
           }
         expect(r, errors == 1, "expected one page error");
         std::sort(healthy.begin(), healthy.end());

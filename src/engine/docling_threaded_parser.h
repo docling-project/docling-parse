@@ -7,6 +7,7 @@
 #include <memory>
 
 #include <engine/docling_threaded_base.h>
+#include <parse/qpdf/page_error.h>
 #include <render/blend2d_renderer.h>
 
 namespace docling
@@ -144,6 +145,7 @@ namespace docling
         catch(const std::exception& exc)
           {
             result.success = false;
+            result.error_category = pdflib::page_error_category(std::current_exception());
             result.error_message = "Error decoding page " + std::to_string(page_number + 1)
               + " of " + doc_key + ": " + exc.what();
           }

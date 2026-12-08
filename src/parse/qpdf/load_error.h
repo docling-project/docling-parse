@@ -18,6 +18,7 @@ namespace pdflib
     constexpr const char* UNSUPPORTED = "unsupported"; // a feature qpdf does not implement
     constexpr const char* IO          = "io";          // file missing or unreadable
     constexpr const char* UNKNOWN     = "unknown";
+    constexpr const char* INTERNAL    = "internal";    // a page error: out of memory
 
     inline std::string category_of(qpdf_error_code_e code)
     {

@@ -552,7 +552,8 @@ def _contract_row(row: Row) -> None:
             assert result.error is not None
             assert result.error.page_number == result.page_number
             assert f"page {row.args[0]}" in str(result.error)
-            assert _status(lambda: result.page) == want  # raised as UnknownError
+            # raised as the category's class
+            assert _status(lambda: result.page) == want
         assert errors == 1
         assert sorted(healthy) == list(range(1, n))
     else:

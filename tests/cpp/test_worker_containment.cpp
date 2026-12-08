@@ -24,6 +24,7 @@
 
 #include <engine/docling_threaded_base.h>
 #include <engine/docling_threaded_renderer.h>
+#include <parse/qpdf/page_error.h>
 
 namespace
 {
@@ -244,6 +245,20 @@ namespace
     require(pages == std::vector<int>{0, 1, 2}, "the run after a failed start lost pages");
     engine.unload_all_documents();
   }
+
+  // The page-error classifier (L190): the categories no conformance fixture produces.
+  void page_error_categories()
+  {
+    const auto category = [](auto&& error) {
+      return pdflib::page_error_category(std::make_exception_ptr(error));
+    };
+    require(category(QPDFExc(qpdf_e_unsupported, "f", "", 0, "x")) == "unsupported", "unsupported");
+    require(category(QPDFExc(qpdf_e_damaged_pdf, "f", "", 0, "x")) == "damaged", "qpdf damaged");
+    require(category(QPDFExc(qpdf_e_system, "f", "", 0, "x")) == "io", "io");
+    require(category(pdflib::missing_page_object_error("x")) == "damaged", "missing object");
+    require(category(std::bad_alloc()) == "internal", "out of memory");
+    require(category(std::runtime_error("x")) == "unknown", "unknown");
+  }
 }
 
 int main()
@@ -258,4 +273,5 @@ int main()
   real_renderer_fails_constructing_worker_cache();
   thread_start_failure_rolls_back(0);
   thread_start_failure_rolls_back(1);
+  page_error_categories();
 }

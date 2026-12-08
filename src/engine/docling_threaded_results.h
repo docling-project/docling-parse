@@ -34,6 +34,7 @@ namespace docling
     int page_number = 0;
     bool success = false;
     std::string error_message;
+    std::string error_category = pdflib::load_error::UNKNOWN; // of a page error (L190)
     // The finished page; its decoder is destroyed in the worker (plan §8).
     std::shared_ptr<pdflib::page_storage> page;
   };

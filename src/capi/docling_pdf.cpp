@@ -95,6 +95,7 @@ namespace
     if(category == pdflib::load_error::DAMAGED) { return DPDF_ERR_DAMAGED; }
     if(category == pdflib::load_error::UNSUPPORTED) { return DPDF_ERR_UNSUPPORTED; }
     if(category == pdflib::load_error::IO) { return DPDF_ERR_IO; }
+    if(category == pdflib::load_error::INTERNAL) { return DPDF_ERR_INTERNAL; }
     return DPDF_ERR_UNKNOWN;
   }
 
@@ -1807,7 +1808,8 @@ DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* do
     if(not result.success or not result.page)
       {
         *state = DPDF_RUN_PAGE_ERROR;
-        set_error(err, DPDF_ERR_UNKNOWN, result.error_message.c_str(), *page_number);
+        set_error(err, status_of_load_category(result.error_category), result.error_message.c_str(),
+                  *page_number);
         return DPDF_OK;
       }
 

@@ -82,7 +82,7 @@ pages.pdf	cancel_run	-	cancelled	-
 pages.pdf	unload	done	ok	-
 pages.pdf	unload	running	invalid_argument	-
 slice.pdf	view_after_unload	1 word r_x0	72.0 Hello	0.01
-damaged_page.pdf	page_error	2	unknown	-
+damaged_page.pdf	page_error	2	damaged	-
 slice.pdf	page_count_source	-	2	-
 not_a_pdf.bin	page_count_source	-	damaged	-
 encrypted.pdf	page_count_source	-	password	-

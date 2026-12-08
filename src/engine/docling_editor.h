@@ -28,6 +28,7 @@
 #include <parse.h>
 
 #include <edit.h>
+#include <parse/qpdf/page_error.h>
 #include <render/blend2d_renderer.h>
 
 namespace docling
@@ -491,18 +492,9 @@ namespace docling
       {
         throw;
       }
-    catch(const QPDFExc& exc)
-      {
-        throw pdflib::pdf_edit_error(pdflib::load_error::category_of(exc.getErrorCode()),
-                                     exc.what());
-      }
-    catch(const pdflib::missing_page_object_error& exc)
-      {
-        throw pdflib::pdf_edit_error(pdflib::load_error::DAMAGED, exc.what());
-      }
     catch(const std::exception& exc)
       {
-        throw pdflib::pdf_edit_error(pdflib::load_error::UNKNOWN, exc.what());
+        throw pdflib::pdf_edit_error(pdflib::page_error_category(std::current_exception()), exc.what());
       }
   }
 

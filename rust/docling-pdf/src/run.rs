@@ -464,7 +464,7 @@ impl PageResult {
         self.page_number
     }
 
-    /// The page, or its error ([`ErrorKind::Unknown`] with the page number).
+    /// The page, or its error (its page-error category, with the page number).
     pub fn page(&self) -> Result<&Page, &Error> {
         self.page.as_ref()
     }

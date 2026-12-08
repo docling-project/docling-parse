@@ -384,6 +384,10 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
                                      const dpdf_request_t* const* requests, size_t n,
                                      dpdf_run_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_run_total(const dpdf_run_t* run, int64_t* total);
+/* The next page of the run in *state: DPDF_RUN_PAGE (*page set), DPDF_RUN_DONE or DPDF_RUN_CANCELLED (status
+ * DPDF_OK), DPDF_RUN_FATAL (status DPDF_ERR_FATAL). A failed page is DPDF_RUN_PAGE_ERROR with status DPDF_OK, and
+ * the run goes on: *err (if err is not NULL) is a new error the caller releases, the page's category (DAMAGED,
+ * UNSUPPORTED, IO, INTERNAL, UNKNOWN) with its 1-based page number; *page is NULL. */
 DPDF_API dpdf_status dpdf_run_next(dpdf_run_t* run, int32_t* state, uint64_t* doc,
                                    int32_t* page_number, dpdf_page_t** page,
                                    dpdf_error_t** err);

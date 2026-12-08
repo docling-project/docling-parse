@@ -106,12 +106,14 @@ own side: no exception crosses the library boundary.
 names: `PasswordError` (with `password_supplied: bool`), `DamagedError`, `UnsupportedError`, `IoError` (not the
 builtin `IOError`, an alias of `OSError`), `UnknownError`, `InvalidArgumentError`, `MissingContentError`,
 `ClosedError`, `CancelledError`, `FatalError`, `InternalError`, and the three edit categories (4e.3)
-`InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) is an `UnknownError`. They are not
+`InvalidEditError`, `StaleHandleError`, `WriteError`. A stored page error (`PageResult.error`, raised by `PageResult.page`) has its page-error category's class. They are not
 subclasses of `pdf_errors.PdfLoadError`/`PdfPasswordError` (whose `category` is a different enum;
 `PdfEditor` raises those). Argument conversion errors stay `TypeError` (for
 example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_log_level`).
 
-**Page errors.** A page error has category `UNKNOWN` (the engine does not keep the cause's type) and the 1-based page number. Its message is the engine's
+**Page errors.** A page error has a category and the 1-based page number. The category (5c part 1, L190): a qpdf
+error by its code (`DAMAGED`, `UNSUPPORTED`, `IO`), an object the page needs that is missing from the file
+`DAMAGED`, out of memory `INTERNAL`, any other cause `UNKNOWN`; the editor's `page(n)` uses the same rule. Its message is the engine's
 and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; plan §10).
 
 ### 1.4 Threads, blocking and memory
@@ -342,7 +344,7 @@ with `py.typed`.
   `os.PathLike`. Every one releases the GIL for the native call.
 - **Run.** `for r in run` yields every `PageResult` once; `next()` returns `None` at `DONE` and after `cancel()`
   (`CANCELLED`, A4: iteration simply stops); a fatal run raises `FatalError`. `PageResult`: `bool(r)`, `page`
-  (raises the page's `UnknownError`), `error` (`Error | None`), `document`, `page_number`. `cancel()` and
+  (raises the page's error), `error` (`Error | None`), `document`, `page_number`. `cancel()` and
   `cancel_document(doc)` may be called from any thread, also while another thread is blocked in `next()`: they
   do not take the run's call mutex. `close()` (and `with`, and destruction) cancels first, so a `next()` on
   another thread returns, then takes the call mutex and releases the run.
@@ -580,7 +582,7 @@ There is no random access to one page of a parser: a page is read by running a r
 | State | Status | Out-parameters |
 |---|---|---|
 | `DPDF_RUN_PAGE` (1) | `OK` | `doc`, `page_number` (1-based), `*page` a new handle |
-| `DPDF_RUN_PAGE_ERROR` (2) | `OK` | `doc`, `page_number`; `*err` (if `err` is not NULL) the page error, `UNKNOWN` with the page number; `*page` NULL |
+| `DPDF_RUN_PAGE_ERROR` (2) | `OK` | `doc`, `page_number`; `*err` (if `err` is not NULL) a new error the caller releases: the page error's category (§1.3, page errors) with the page number; `*page` NULL. The run goes on |
 | `DPDF_RUN_DONE` (3) | `OK` | the run delivered every page (or `cancel_document` emptied it); later calls return `DONE` again |
 | `DPDF_RUN_FATAL` (4) | `FATAL` | `*err` names the cause; the run is over; later calls return `FATAL` again |
 | `DPDF_RUN_CANCELLED` (5) | `OK` | `dpdf_run_cancel` ended the run (A4: quietly, not an error); later calls return `CANCELLED` again. C++: `next()` returns `std::nullopt` |
@@ -966,7 +968,7 @@ row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`
 | `cancel_run` | — | state | `cancel` before the first `next`: `CANCELLED`, again on the next call, no page (C++: `nullopt`, no exception) |
 | `unload` | `done` \| `running` | status | unload after `DONE` (then the document is unknown); refused with pages outstanding, allowed after `cancel` |
 | `view_after_unload` | page, table, field | the field and text of row 0 | a page taken before its document is unloaded still gives its tables |
-| `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws `UnknownError`) |
+| `page_error` | page | category | the run goes on past a failed page: with the failing (last) page's request first, pages 1 … n−1 all arrive; its error names the 1-based page, in the message too (C++: `page()` throws the category's type) |
 | `page_count_source` | password or `-` | count \| status | `dpdf_page_count`; load errors typed as for a load |
 | `log_callback` | — | level | at level `ERROR` a failed page count delivers ERROR records and nothing below; none after the callback is unset |
 | `info` | `language` \| `xmp` \| `marked` \| `unknown_doc`; 4f.1 (`editor4f.tsv`): `xmp_text` (the byte count, then the text's first 48 bytes); 4d.2: `version` \| `encryption` password-or-`-` \| `page_label` page \| `page_layout` \| `page_mode` \| `viewer_preferences`; 5b.1: `structure_tree` (as `xmp_text`) | the text \| the byte count and the first four bytes in hex \| 0 or 1 \| version and extension level \| encrypted, R, V, P and the three method codes; `absent` \| status | a `DocumentInfo` scalar of the loaded document (4d.1); `absent` when the section has none (not the empty value); `unknown_doc`: `document_info` of a document id the parser does not know; `encryption` loads the file with the password; `page_label 0` and past the last page are `invalid_argument` |
