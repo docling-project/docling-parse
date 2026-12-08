@@ -1112,6 +1112,11 @@ DPDF_API uint32_t dpdf_abi_version(void)
   return DPDF_ABI_VERSION;
 }
 
+DPDF_API const char* dpdf_version(void)
+{
+  return DPDF_VERSION;
+}
+
 DPDF_API dpdf_status dpdf_set_log_level(int32_t level, dpdf_error_t** err)
 {
   return guarded(err, [&]() {

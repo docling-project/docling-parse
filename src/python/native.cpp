@@ -847,6 +847,7 @@ NB_MODULE(_native, m)
   // ---- library ---------------------------------------------------------------
 
   m.def("abi_version", &dp::abi_version);
+  m.def("version", [] { return std::string(dp::version()); }, "The library version, e.g. \"8.0.0\".");
   m.def("set_log_level", &dp::set_log_level, nb::arg("level"), "Process-global, startup only (spec §1.7).");
   m.def("set_resources_dir", &dp::set_resources_dir, nb::arg("utf8_path"),
         "Process-global, before the first parser (spec §1.7).");
@@ -1252,8 +1253,10 @@ NB_MODULE(_native, m)
       nb::arg("doc"), nb::arg("pages"), DOCLING_PDF_DECODE_ARGS, "These pages (1-based), sorted and de-duplicated.")
     .def_static(
       "range",
-      [](std::uint64_t doc, int first, int last, DOCLING_PDF_DECODE_PARAMS) {
-        return dp::PageRequest::range(dp::DocumentId(doc), first, last, DOCLING_PDF_DECODE_OPTIONS);
+      [](std::uint64_t doc, int first, std::int64_t last, DOCLING_PDF_DECODE_PARAMS) {
+        // a Python last may be sys.maxsize; clipped to the document anyway
+        const auto last32 = static_cast<int>(std::clamp<std::int64_t>(last, INT32_MIN, INT32_MAX));
+        return dp::PageRequest::range(dp::DocumentId(doc), first, last32, DOCLING_PDF_DECODE_OPTIONS);
       },
       nb::arg("doc"), nb::arg("first"), nb::arg("last"), DOCLING_PDF_DECODE_ARGS,
       "Pages first..last inclusive (1-based); a last beyond the document is clipped.")

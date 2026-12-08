@@ -318,7 +318,7 @@ if(DOCLING_PDF_BUILD_C_API)
     target_link_libraries(docling_pdf PRIVATE docling_pdf_core utf8proc)
     target_include_directories(docling_pdf PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
-    target_compile_definitions(docling_pdf PRIVATE DPDF_BUILDING)
+    target_compile_definitions(docling_pdf PRIVATE DPDF_BUILDING DPDF_VERSION="${PROJECT_VERSION}")
     set_target_properties(docling_pdf PROPERTIES
         C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
     # No VERSION/SOVERSION until the system install (5c): a wheel cannot hold the symlinks.

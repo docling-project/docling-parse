@@ -80,6 +80,8 @@ if TYPE_CHECKING:
         PdfExtractionMode as PdfExtractionMode,
     )
 
+    __version__: str
+
 # The native API (docs/api/spec.md, docling_pdf._native); none of these names was public before.
 _NATIVE_EXPORTS = (
     "ErrorCategory",
@@ -163,6 +165,11 @@ _LAZY_EXPORTS = {
 
 
 def __getattr__(name: str):
+    if name == "__version__":
+        from docling_pdf._native import version
+
+        globals()[name] = version()
+        return globals()[name]
     module_name = _LAZY_EXPORTS.get(name)
     if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

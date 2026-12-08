@@ -192,6 +192,9 @@ class InternalError(Error):
 
 def abi_version() -> int: ...
 
+def version() -> str:
+    """The library version, e.g. "8.0.0"."""
+
 def set_log_level(level: LogLevel) -> None:
     """Process-global, startup only (spec §1.7)."""
 

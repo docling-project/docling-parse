@@ -3,6 +3,7 @@
 # Expected values were taken from the C ABI and cross-checked once against the
 # Python path (review/step3b1-implementation-report.md §5).
 -	abi_version	-	0	-
+-	version	-	8.0.0	-
 -	log_level	9	invalid_argument	-
 -	resources_dir	no_such_dir	io	-
 -	resources_dir	late	invalid_argument	-

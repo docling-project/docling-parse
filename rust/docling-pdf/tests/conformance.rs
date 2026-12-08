@@ -1900,6 +1900,14 @@ fn run_row(row: &Row) -> Check {
             );
             return Ok(());
         }
+        "version" => {
+            ensure!(
+                docling_pdf::version() == row.want(),
+                "version {}",
+                docling_pdf::version()
+            );
+            return Ok(());
+        }
         "log_level" => {
             // does not apply: a LogLevel cannot hold an unknown level
             ensure!(row.want() == "invalid_argument", "expected {}", row.want());

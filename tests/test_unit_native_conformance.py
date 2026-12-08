@@ -1706,6 +1706,9 @@ def test_conformance_row(row: Row) -> None:
     if v == "abi_version":
         assert dp.abi_version() == int(row.exp[0])
         return
+    if v == "version":
+        assert dp.version() == want
+        return
     if v == "log_level":
         # A level outside the enum cannot reach the library: the binding refuses it (TypeError).
         assert want == "invalid_argument"
@@ -1931,6 +1934,20 @@ def test_columns_are_zero_copy() -> None:
     assert address(cells.r_x0) == address(cells.r_x0)
     assert address(cells.r_y0) - address(cells.r_x0) == 8
     assert np.asarray(cells.r_x0).strides == cells.r_x0.strides
+
+
+def test_version_is_the_package_version() -> None:
+    import importlib.metadata
+
+    import docling_pdf
+
+    assert docling_pdf.__version__ == importlib.metadata.version("docling-pdf")
+
+
+def test_range_to_sys_maxsize_gives_every_page() -> None:
+    d = _doc(CONFORMANCE / "pages.pdf")
+    run = d.parser.run([dp.PageRequest.range(d.id, 1, sys.maxsize)])
+    assert sorted(r.page_number for r in run) == list(range(1, d.total + 1))
 
 
 def test_close_raises_closed() -> None:

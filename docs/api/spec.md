@@ -64,7 +64,7 @@ Each entry has one row per language. Columns not yet built say so.
 ### 1.3 Errors
 
 Every function returns a `dpdf_status` (an `int32_t`; the C enum type never crosses), except
-`dpdf_abi_version`, the `retain`/`release` functions, `dpdf_error_category` and `dpdf_error_message`, which
+`dpdf_abi_version`, `dpdf_version`, the `retain`/`release` functions, `dpdf_error_category` and `dpdf_error_message`, which
 cannot fail on a handle the caller holds. No C++ exception crosses the boundary.
 
 The last parameter of a fallible call is `dpdf_error_t** err`, which may be NULL. On failure `*err` is a new
@@ -440,6 +440,7 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
 | C | C++ | Python | Rust | Parameters | Errors |
 |---|---|---|---|---|---|
 | `uint32_t dpdf_abi_version(void)` | `std::uint32_t abi_version()` | `abi_version() -> int` | `abi_version() -> u32` | — | — |
+| `const char* dpdf_version(void)` (static UTF-8, the CMake project version) | `std::string_view version()` | `docling_pdf.__version__: str` (`_native.version()`); equals the package metadata version | `version() -> &'static str` | — | — |
 | `dpdf_set_log_level(int32_t level, err)` | `void set_log_level(LogLevel)` (`info`, `warning`, `error`, `fatal`) | `set_log_level(level: LogLevel)` | `set_log_level(LogLevel) -> Result<()>` (`Info`, `Warning`, `Error`, `Fatal`) | `DPDF_LOG_INFO 0`, `_WARNING 1`, `_ERROR 2`, `_FATAL 3` | `INVALID_ARGUMENT` (unknown level) |
 | `dpdf_set_resources_dir(const char* utf8_path, err)` | `void set_resources_dir(const std::string& utf8_path)` | `set_resources_dir(utf8_path: str)` | `set_resources_dir(path: impl AsRef<Path>) -> Result<()>` | an existing directory | `INVALID_ARGUMENT` (NULL; or a parser was already created: the assets are loaded once per process), `IO` (not a directory) |
 | `dpdf_set_log_callback(dpdf_log_fn fn_or_null, void* user_data, err)`; `typedef void (*dpdf_log_fn)(void* user_data, int32_t level, const char* message)` | `void set_log_callback(LogCallback)` | `set_log_callback(callback: Callable[[LogLevel, str], None] \| None)` (deferred delivery, §1.9) | `set_log_callback(Option<LogCallback>) -> Result<()>`; `LogCallback = Box<dyn Fn(LogLevel, &str) + Send + Sync>` | `level` is `DPDF_LOG_*`; `message` is UTF-8, valid during the call; NULL (C++: an empty function) restores stderr | — |
@@ -545,7 +546,7 @@ the caller (no retain, like `dpdf_error_t`); `dpdf_run_create` copies it. In C++
 | C | C++ (`PageRequest`) | Python | Rust (`PageRequest`) | Parameters | Errors |
 |---|---|---|---|---|---|
 | `dpdf_request_create(uint64_t doc, dpdf_request_t** out, err)` | `static PageRequest all(DocumentId, DecodeOptions = {})` | `PageRequest.all(doc, renderable=False)` | `PageRequest::all(doc)` | every page, parse-only | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_request_set_range(dpdf_request_t*, int32_t first, int32_t last, err)` | `static PageRequest range(DocumentId, int first, int last, DecodeOptions = {})` | `PageRequest.range(doc, first, last, renderable=False)` | `PageRequest::range(doc, first, last)` | pages `first..last` inclusive (1-based); a `last` beyond the document is clipped | `INVALID_ARGUMENT` (`first < 1`, `last < first`) |
+| `dpdf_request_set_range(dpdf_request_t*, int32_t first, int32_t last, err)` | `static PageRequest range(DocumentId, int first, int last, DecodeOptions = {})` | `PageRequest.range(doc, first, last, renderable=False)` (`last` may be any `int`, e.g. `sys.maxsize`) | `PageRequest::range(doc, first, last)` | pages `first..last` inclusive (1-based); a `last` beyond the document is clipped | `INVALID_ARGUMENT` (`first < 1`, `last < first`) |
 | `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | `PageRequest.pages(doc, pages: Sequence[int], renderable=False)` | `PageRequest::pages(doc, &[i32])` | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
 | `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false; …}` | `renderable=` of the factories; `request.document` | `.renderable(bool)` (a builder; C++ `DecodeOptions`); `request.document()` | keep what `dpdf_page_render` needs (embedded font programs, image samples) for this request's pages; a parse-only page does not defilter the samples of image XObjects (b8); inline images, which come inside the content stream, are still defiltered (B34) | `INVALID_ARGUMENT` (NULL; at `dpdf_run_create`: `renderable` with `keep_shapes` or `keep_bitmaps` off, a render draws both, or with `keep_char_cells`, `create_word_cells` and `create_line_cells` all off, the text is drawn only when a cell table is built, L77) |
 | `dpdf_request_set_<option>(dpdf_request_t*, value, err)`, one per decode option below | the `DecodeOptions` field of the same name | the keyword argument of the same name of the factories, keyword-only (`keep_shapes=True`, …; `page_boundary: PageBoundary`) | the `DecodeOptions` field of the same name (public fields, `Default` = the defaults below, `renderable` included; `page_boundary: PageBoundary::Crop`, `Media`), set by `.options(DecodeOptions)`; `.renderable(bool)` sets that one field | the decode options of this request's pages; a request that sets none decodes as before 4b.2 | `INVALID_ARGUMENT` (NULL; a value outside its range) |
@@ -948,6 +949,7 @@ to the row's parser. `c_consumer` also counts the releases through the log callb
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
 | `abi_version` | — | version | `dpdf_abi_version()` equals the header's |
+| `version` | — | version text | `dpdf_version()` (C++/Rust `version()`, Python `_native.version()`) equals it |
 | `log_level` | level | status | the level is validated |
 | `resources_dir` | a folder below the fixture dir, or `late` | status | a non-directory is `io`; any call once a parser exists is `invalid_argument` |
 | `parser_create` | threads, max_pending_results, release_native_memory_every_n_pages | status | boundary validation |

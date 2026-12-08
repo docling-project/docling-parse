@@ -1400,6 +1400,11 @@ namespace
                "abi version");
         return;
       }
+    if(v == "version")
+      {
+        expect(r, dp::version() == want, "version " + std::string(dp::version()));
+        return;
+      }
     if(v == "log_level")
       {
         expect_status(r, want, [&] { dp::set_log_level(static_cast<dp::LogLevel>(r.argn[0])); });

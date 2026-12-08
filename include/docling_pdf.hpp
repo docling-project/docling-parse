@@ -263,6 +263,7 @@ namespace docling_pdf
   };
 
   inline std::uint32_t abi_version() noexcept { return dpdf_abi_version(); }
+  inline std::string_view version() noexcept { return dpdf_version(); }
 
   // Process-global, startup only (spec §1.7).
   inline void set_log_level(LogLevel level)

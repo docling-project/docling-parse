@@ -321,6 +321,9 @@ extern "C" {
     pub fn dpdf_abi_version() -> u32;
 }
 extern "C" {
+    pub fn dpdf_version() -> *const ::std::os::raw::c_char;
+}
+extern "C" {
     pub fn dpdf_set_log_level(level: i32, err: *mut *mut dpdf_error_t) -> dpdf_status;
 }
 extern "C" {

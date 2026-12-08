@@ -105,6 +105,14 @@ pub fn abi_version() -> u32 {
     unsafe { sys::dpdf_abi_version() }
 }
 
+/// The library version, e.g. `"8.0.0"`.
+pub fn version() -> &'static str {
+    // a static UTF-8 string of the library, never NULL
+    unsafe { std::ffi::CStr::from_ptr(sys::dpdf_version()) }
+        .to_str()
+        .expect("the library version is UTF-8")
+}
+
 pub(crate) fn require_abi() -> Result<()> {
     let found = abi_version();
     if found == sys::DPDF_ABI_VERSION as u32 {

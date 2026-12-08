@@ -2518,6 +2518,12 @@ static void run_row(const row_t* r)
         }
         return;
     }
+    if (strcmp(v, "version") == 0) {
+        if (strcmp(dpdf_version(), r->exp[0]) != 0) {
+            row_fail(r, dpdf_version());
+        }
+        return;
+    }
     if (strcmp(v, "log_level") == 0) {
         expect_status(r, dpdf_set_log_level((int32_t)r->argn[0], &err), &err);
         return;
