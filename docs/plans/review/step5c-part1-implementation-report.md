@@ -1,0 +1,156 @@
+# Step 5c part 1 — implementation report
+
+Plan: `review/step5c-part1-scoping.md` §7, with the owner's answers L204 and L205 (they win over the scoping).
+
+## Agent 1 (commits 1–5; 6 and 7 handed over)
+
+The host capped each agent's context, so agent 1 stopped after commit 5. Commits 6 and 7 are for the next agent
+(see "Hand-over" below). Builds and scratch under `/tmp/step5c1/`; macOS arm64, Apple clang, the in-tree `.venv`
+(CPython 3.15), Rust 1.100.1 (and 1.75 once, the MSRV).
+
+### Commits
+
+| # | Hash | What it does |
+|---|---|---|
+| 1 | `bd21652` | `fix(engine)`: page errors carry their category. One classifier, `pdflib::page_error_category` (new `src/parse/qpdf/page_error.h`), for the parser's workers and the editor's `guarded()`: a qpdf error by its code, a missing page object `DAMAGED`, `std::bad_alloc` `INTERNAL` (new `load_error::INTERNAL`), anything else `UNKNOWN`. `page_task_result` gains `error_category`; `dpdf_run_next` maps it. Header comment on `dpdf_run_next` documents the OK-with-error of `DPDF_RUN_PAGE_ERROR` (L204 (1)). Spec §1.3, §6.2, §10 text |
+| 2 | `f7b9c24` | `refactor(api)`: `DPDF_ERR_CANCELLED` removed (code 23 stays unused, a comment in the header says so); C++ `ErrorCategory::cancelled`/`CancelledError`, Python `ErrorCategory.cancelled`/`CancelledError` (and its export), Rust `ErrorKind::Cancelled` and `ErrorKind::Closed` removed; C++ and Python `ClosedError` stay (L204 (3)). Bindings and stub regenerated; runners' name maps; spec table |
+| 3 | `459e6d0` | `fix(engine)`: the form XObject guard. `do_form` keeps a `thread_local` stack of the forms being drawn (`QPDFObjGen`): a form already on it fails the page `DAMAGED`, a 33rd nested form `OVER_LIMIT` (cap 32, L205 (2)). The error is a new `pdflib::page_error` (a `std::exception`, not a `runtime_error`, so the per-operator recovery in `execute_operator` does not swallow it); the tiling-cell and soft-mask catches rethrow it, so the page fails wherever the form is drawn. **The new category `DPDF_ERR_OVER_LIMIT` = 6 lands here**, with its first producer, in all four languages (L205 (1)) |
+| 4 | `d7c8d2c` | `feat(api)`: `max_num_lines` (SHAPES rows, "shape rows (subpaths)", L205 (3)) and `max_num_bitmaps` (IMAGES rows). Check at the end of `decode_page` (so parser and editor), a page over a cap is a page error `OVER_LIMIT`. C `dpdf_request_set_max_num_lines`/`_max_num_bitmaps` (-1 no cap, below -1 `INVALID_ARGUMENT`); C++ `std::optional<int>`, Python `int \| None` keyword-only (factories and editor `page()`), Rust `Option<u32>`. Closes B32 (ledger closure is the host's) |
+| 5 | `eaf4a99` | `fix(engine)`: the cell axis box on `/Rotate` 90, 180, 270 pages. After the page-boundary filter (scoping §3.2 risk), on a rotated page each cell's `x0…y1` becomes the bounds of its four corners. New verb `axis_box`, fixture `rotated.pdf`. Closes B74 (host) |
+
+Every commit: build, ctest 14/14, C and C++ conformance 0 failures, `cargo test` 27 passed, the touched Python
+files, `pre-commit run --files <changed>` clean, privacy scan of the staged diff clean, signed off as the configured
+user with the Co-Authored-By trailer.
+
+### What ran (final state, `eaf4a99`)
+
+- ctest 14/14 (no new ctest target; `checks.yml` needs no edit).
+- C runner (`c_consumer`, also the comma-locale run) and C++ runner (`sdk_conformance`): **1,059 rows, 0 failures**
+  (baseline 1,021: +3 form rows and +4 editor form rows in commit 3, +7 slice and +2 editor cap rows in commit 4, +22
+  axis-box/geometry rows in commit 5).
+- `cargo test` (1.100.1): 27 passed; `cargo +1.75 test`: 27 passed.
+- Python (touched files only, no full suite): `test_unit_native_conformance.py` (1,043 cases at commit 1, more with each commit's rows), all pass; the new
+  `test_unit_form_recursion.py` 3 passed; also run and green: `test_unit_page_count.py`, `test_unit_load_failure_reason.py`,
+  `test_unit_native_editor.py`, `test_unit_damaged_content_streams.py`, `test_unit_form_streaming.py`,
+  `test_unit_patterns.py`, `test_unit_pattern_replay.py`, the soft-mask, transparency and Type 3 tests,
+  `test_unit_rotated_cell_contraction.py`, `test_unit_page_geometry_boxes.py`.
+- Bindings regenerated with bindgen 0.66.1 in an arm64 `ubuntu:noble` container (`--memory 2g`, removed); commit 1's
+  header change (a comment) left `bindings.rs` byte-identical (drift check). Stubs regenerated with nanobind stubgen
+  (CPython 3.15); each stub diff was only the intended names.
+
+### Each new test fails without its change (shown in the build dir, then restored)
+
+| Commit | Revert | Result |
+|---|---|---|
+| 1 | `dpdf_run_next` back to `DPDF_ERR_UNKNOWN`; classifier without the `bad_alloc` case | C and C++ runners 1 failure each (the `damaged_page.pdf page_error` row); `worker_containment` fails ("out of memory") |
+| 3 | both guard checks disabled | `c_consumer`, its locale run and `sdk_conformance` die of a bus error (stack overflow); `test_unit_form_recursion.py` 3 failed (children exit with signal -10, the deep chain exits 1: page 2 has no error) |
+| 4 | the cap check returns false | C and C++ runners 5 failures each; `cargo test` conformance fails |
+| 5 | the rotated-page loop disabled | C runner 4 failures, C++ runner 212 (per-row checks) |
+
+Commit 2 has no test of its own (a removal): the build of all four bindings and a search find no `CANCELLED`,
+`CancelledError`, `ErrorKind::Cancelled` or `ErrorKind::Closed` outside the run-state names.
+
+An `unsupported` page error has no natural producer: a content stream with an unknown filter (`/FooDecode`,
+`/JBIG2Decode`, `/DCTDecode`) only makes qpdf log "errors while decoding content stream", and the page decodes empty.
+So `unsupported` (and `io`, `internal`) are covered by the classifier case in `worker_containment` (scoping §2 allows it).
+
+### Parity subset (the rotated documents only)
+
+The axis-box check for commit 7 (`parity.py` `axis_box_defects`, a summary line, a self-check perturbation; see
+hand-over) was run on the 23 regression documents with a `/Rotate` page (223 pages, 38 rotated: 29 at 90, 8 at
+270, 1 at 180), `--mode render --threads 4`, docling-parse 7.28.0 (PyPI) against docling-pdf in one CPython 3.15 venv.
+The self-check passes with 11 perturbations caught (8 before; +3 axis-box swaps).
+
+| docling-pdf | axis box (new side) | every compared table (char, word, line, shapes, images, image px, widgets, links, shape lines, connected bounds, marked, intersects, geometry, render, crop, render ×2) |
+|---|---|---|
+| `d7c8d2c` (before commit 5) | **30 pages**; char 106,774 inverted and 106,774 not the corner bounds; word 4,048; line 785 (= audit-6c §2.4: 103,473 + 3,301 chars, 4,031 + 17 words, 782 + 3 lines) | equal, except audit-1 classes 1 (XMP, 8 documents), 2 (link URIs, 8 rows on 3 pages of 1 document) and 5 (rotation) |
+| `eaf4a99` (commit 5) | **0 pages** | the same: equal except classes 1, 2, 5 |
+
+So the box change touches only the box columns, and no cell, word or line row (corners, text, fonts, flags) moves.
+
+### ABI changes
+
+- Public `dpdf_*` functions: 198 → **200** (+`dpdf_request_set_max_num_lines`, +`dpdf_request_set_max_num_bitmaps`),
+  plus 1 private (`dpdf_private_page_render_export`): 201 exported `_dpdf_` symbols. `check_exports` passes.
+- Status codes: `+DPDF_ERR_OVER_LIMIT 6`; `−DPDF_ERR_CANCELLED` (23 unused). Page errors now carry `DAMAGED`,
+  `UNSUPPORTED`, `IO`, `OVER_LIMIT`, `INTERNAL` or `UNKNOWN`.
+- C++ `ErrorCategory::over_limit`/`OverLimitError`, `DecodeOptions::max_num_lines`/`max_num_bitmaps` (between
+  `keep_image_bytes` and `eager`; the Python aggregate initialiser follows that order); `cancelled`/`CancelledError` gone.
+- Python `ErrorCategory.over_limit`/`OverLimitError` (exported from `docling_pdf`); `cancelled`/`CancelledError` gone.
+- Rust `ErrorKind::OverLimit`, `DecodeOptions::max_num_lines`/`max_num_bitmaps: Option<u32>` (a value above
+  `i32::MAX` is passed as `i32::MAX`); `ErrorKind::Cancelled` and `ErrorKind::Closed` gone (22 and 23 map to `Internal`).
+- `DPDF_ABI_VERSION` stays 0. No public struct changed.
+
+### Output differences
+
+All within the accepted list (plan allowed changes, L205 (6)):
+- `damaged_page.pdf` page 2 reads `damaged`, not `unknown` (categories instead of unknown).
+- Form self, cycle and deeper-than-32 chains fail their page (`DAMAGED`, `DAMAGED`, `OVER_LIMIT`) instead of crashing.
+- The cell axis box on rotated pages (90, 180, 270) is now in order. **For the host to confirm:** the fix is
+  "the box becomes the bounds of the four corners", not a plain swap. A swap alone leaves 180 and 270 boxes one ulp
+  (1e-13) off the corners (12 of 33 chars on `rotated.pdf`'s 270 page, 2 at 180), which fails the plan's own check
+  ("the box equals the corner bounds", exact) and would show as parity axis-box defects. On 90 pages the two give
+  the same values. Only the box columns of rotated pages change; it is the value 7.28.0's Python showed
+  (`to_bounding_box` from the corners). Unrotated pages are untouched (the loop runs only when `/Rotate` is not 0).
+- **For the host to confirm:** the editor's `guarded()` now classifies with the shared classifier on every editor
+  call, not only `page(n)`: an out-of-memory failure of any editor call reads `INTERNAL` (was `UNKNOWN`). The owner
+  accepted it for the page error (L205 (6) item 4); the other calls follow from the scoping's "one classifier".
+- No other difference was seen.
+
+### Notes and small deviations
+
+- `OVER_LIMIT` came in commit 3, not 4: the form guard's depth case is its first producer, and the caps commit reuses it.
+- The `page_error` verb (four runners, spec §10) now applies the row's decode options to both requests and requests page
+  1 alone when page 1 is the failing page; the existing row is unchanged.
+- The Rust runner treats a cap below 0 as unrepresentable (`Option<u32>`), so the two `-2` rows do not apply to Rust,
+  as for `page_boundary=trim`.
+- The legacy Python `pdf_errors.PdfEditErrorCategory` has no `internal` or `over_limit`; `docling_pdf.PdfEditor` maps
+  them to `UNKNOWN` (its existing fallback). Left for part 2's one Python editor.
+- The guard's cap (32) was not re-measured on Linux; audit 5 measured 100 levels passing on a macOS worker (512 KiB
+  stack), and the macOS worker runs the 32-level page of `form_deep.pdf` in every runner.
+
+### Backlog candidates (L42)
+
+1. Rotated-page boundary filter reads the turned box (pre-existing, upstream; scoping §8 item 1): on a rotated page a
+   cell straddling the page edge on an inverted axis is kept where an unrotated page drops it. Unchanged here (the box
+   is re-derived after the filter on purpose).
+2. The legacy `pdf_errors` categories lack `internal`/`over_limit` (introduced by this part; part 2's editor work).
+3. The Type 3 and tiling guards skip quietly while the form guard fails the page (introduced by the plan's choice;
+   scoping §8 item 3).
+4. No `UNSUPPORTED` page error can be produced through a content stream: qpdf only warns on a filter it does not
+   implement (upstream; informational).
+
+## Hand-over (for the agent doing commits 6 and 7)
+
+**State.** Branch `docling-pdf` at `eaf4a99`, tree clean apart from this report's commit. Nothing pushed.
+The in-tree `docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
+(built 2026-12-07, before 5c), so they are stale against the source: swap fresh ones in before any Python test, and
+restore the originals at the end (copies in `/tmp/step5c1/orig/`).
+
+**Build dir, reusable.** `/tmp/step5c1/build`: one tree with the Python module, the C API and the threaded tests
+(`cmake -S . -B /tmp/step5c1/build -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE=$PWD/.venv/bin/python
+-Dnanobind_DIR=<nanobind cmake dir> -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DDOCLING_PDF_BUILD_C_API=ON`; the first
+build took 5 minutes, incremental ones under a minute). `/tmp/step5c1/check.sh build|ctest|rows|cargo|swap|py <files>`
+does: incremental build; ctest (serially: `c_consumer` and its locale run write the same file, so `ctest -j` fails
+`write_path`); the C/C++ row counts; `cargo test` (target `/tmp/step5c1/cargo-target`); swap (copies the two binaries
+into `docling_pdf/`, rewrites the rpath to `@loader_path`, re-signs ad hoc); pytest. Stubs:
+`DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi`
+after a swap. Bindgen: `/tmp/step5c1/bindgen.sh` pipes the header and `bindgen.sh` into a container named
+`step5c1-bindgen` (removed; recreate with `docker run -d --name step5c1-bindgen --memory 2g --platform linux/arm64
+ubuntu:noble sleep infinity` and `apt-get install bindgen rustc rustfmt libclang-dev libc6-dev`, which gives 0.66.1).
+No pre-commit hook is installed: run `UV_NO_SYNC=1 uv run --no-sync pre-commit run --files …` by hand; rustfmt is not a
+hook, but the Rust files were rustfmt-clean at HEAD and should stay so.
+
+**Commit 7 is half done.** The `parity.py`/`parity_summary.py`/`parity_selfcheck.py` change is saved as
+`/tmp/step5c1/commit7-parity.patch` (apply with `git apply`). Its before/after runs on the rotated documents are done
+and recorded above (inputs: `/tmp/step5c1/rotated-docs.txt`; venv `/tmp/step5c1/venv-parity` with docling-parse 7.28.0,
+docling-core 2.110.0, numpy, Pillow; packages `/tmp/step5c1/pkg-pre5` and `pkg-post5` holding the module of `d7c8d2c`
+and `eaf4a99`; outputs `parity-pre5.*`, `parity-post5.*`). Run it from `/tmp/step5c1` with `PYTHONPATH=<pkg dir>` and
+without `-I` (so the package dir is used; `-I` drops `PYTHONPATH`). What is left: apply, re-run the self-check, commit.
+
+**Commit 6 pointers** (not started). `maybe_release_native_memory` (`src/engine/docling_threaded_base.h` ~`:887`) reads
+the engine's construction config; `dpdf_parser` passes `decode_config{}` (`src/capi/docling_pdf.cpp`, the parser
+struct near `:180`). The `parser_create` rows in `slice.tsv` take two arguments today (`threads max_pending`), parsed
+by all four runners. L205 (5): the value is a third parameter of `dpdf_parser_create`; default 0, negative refused.
+
+**Numbers to carry.** 200 public `dpdf_*` + 1 private; conformance 1,059 rows; `cargo test` 27; ctest 14.
