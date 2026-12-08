@@ -2069,6 +2069,40 @@ fn run_row(row: &Row) -> Check {
                 near(x, row.expn(i), row.tol)?;
             }
         }
+        "axis_box" => {
+            // every row's box is ordered; a cell's box is the bounds of its four corners (5c part 1, B74)
+            let t = table(row, &d)?;
+            let cell = ["char", "word", "line"].contains(&row.args[1].as_str());
+            let col =
+                |f: &str| -> Result<Vec<f64>, Fail> { Ok(t.column::<f64>(f)?.iter().collect()) };
+            let (x0, y0, x1, y1) = (col("x0")?, col("y0")?, col("x1")?, col("y1")?);
+            for i in 0..x0.len() {
+                ensure!(x0[i] <= x1[i] && y0[i] <= y1[i], "row {i}: an inverted box");
+                if cell {
+                    let xs = [
+                        col("r_x0")?[i],
+                        col("r_x1")?[i],
+                        col("r_x2")?[i],
+                        col("r_x3")?[i],
+                    ];
+                    let ys = [
+                        col("r_y0")?[i],
+                        col("r_y1")?[i],
+                        col("r_y2")?[i],
+                        col("r_y3")?[i],
+                    ];
+                    let (lo, hi) = (
+                        |v: [f64; 4]| v.iter().copied().fold(f64::INFINITY, f64::min),
+                        |v: [f64; 4]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+                    );
+                    ensure!(
+                        [x0[i], y0[i], x1[i], y1[i]] == [lo(xs), lo(ys), hi(xs), hi(ys)],
+                        "row {i}: the box is not the bounds of the corners"
+                    );
+                }
+            }
+            near(x0.len() as f64, row.expn(0), 0.0)?;
+        }
         "points" => {
             let col = table(row, &d)?.span_column(&row.args[3])?;
             let points = col.get(row.argi(2) as usize).ok_or(Fail("row".into()))?;

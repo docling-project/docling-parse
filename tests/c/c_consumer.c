@@ -2779,6 +2779,40 @@ static void run_row(const row_t* r)
             }
         }
         dpdf_table_release(table);
+    } else if (strcmp(v, "axis_box") == 0) {
+        /* every row's box is ordered; a cell's box is the bounds of its four corners (5c part 1, B74).
+           Expected: the row count */
+        static const char* const fields[] = {"x0", "y0", "x1", "y1", "r_x0", "r_y0", "r_x1", "r_y1",
+                                             "r_x2", "r_y2", "r_x3", "r_y3"};
+        const int n = table_kind(r->args[1]) <= DPDF_TABLE_LINE_CELLS ? 12 : 4;
+        dpdf_table_t* table = table_of(r, &d);
+        dpdf_column_t col[12];
+        int k, have = table != NULL;
+        for (k = 0; k < n && have; ++k) {
+            have = column_of(r, table, fields[k], &col[k]);
+        }
+        if (have) {
+            int64_t i;
+            for (i = 0; i < col[0].length; ++i) {
+                double v[12];
+                for (k = 0; k < n; ++k) {
+                    v[k] = *(const double*)row_at(&col[k], i);
+                }
+                if (v[0] > v[2] || v[1] > v[3]) {
+                    row_fail(r, "an inverted box");
+                    break;
+                }
+                if (n == 12 && (v[0] != fmin(fmin(v[4], v[6]), fmin(v[8], v[10])) ||
+                                v[1] != fmin(fmin(v[5], v[7]), fmin(v[9], v[11])) ||
+                                v[2] != fmax(fmax(v[4], v[6]), fmax(v[8], v[10])) ||
+                                v[3] != fmax(fmax(v[5], v[7]), fmax(v[9], v[11])))) {
+                    row_fail(r, "the box is not the bounds of the corners");
+                    break;
+                }
+            }
+            expect_near(r, (double)col[0].length, r->expn[0], 0);
+        }
+        dpdf_table_release(table);
     } else if (strcmp(v, "points") == 0) {
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;

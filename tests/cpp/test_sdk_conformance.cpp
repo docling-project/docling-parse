@@ -1608,6 +1608,27 @@ namespace
         for(i = 0; i < col.size(); ++i) { expect_near(r, col[std::int64_t(i)], r.expn[i], r.tol); }
         expect(r, std::distance(col.begin(), col.end()) == std::ptrdiff_t(col.size()), "iterator distance");
       }
+    else if(v == "axis_box")
+      {
+        // every row's box is ordered; a cell's box is the bounds of its four corners (5c part 1, B74)
+        auto table = table_of(d, r);
+        const bool cell = r.args[1] == "char" or r.args[1] == "word" or r.args[1] == "line";
+        const auto x0 = table.column<double>("x0"), y0 = table.column<double>("y0");
+        const auto x1 = table.column<double>("x1"), y1 = table.column<double>("y1");
+        for(std::int64_t i = 0; i < std::int64_t(x0.size()); ++i)
+          {
+            expect(r, x0[i] <= x1[i] and y0[i] <= y1[i], "an inverted box");
+            if(not cell) { continue; }
+            const std::array<double, 4> xs{table.column<double>("r_x0")[i], table.column<double>("r_x1")[i],
+                                           table.column<double>("r_x2")[i], table.column<double>("r_x3")[i]};
+            const std::array<double, 4> ys{table.column<double>("r_y0")[i], table.column<double>("r_y1")[i],
+                                           table.column<double>("r_y2")[i], table.column<double>("r_y3")[i]};
+            expect(r, x0[i] == std::ranges::min(xs) and y0[i] == std::ranges::min(ys) and x1[i] == std::ranges::max(xs)
+                        and y1[i] == std::ranges::max(ys),
+                   "the box is not the bounds of the corners");
+          }
+        expect_near(r, double(x0.size()), r.expn[0], 0);
+      }
     else if(v == "points")
       {
         auto table = table_of(d, r);

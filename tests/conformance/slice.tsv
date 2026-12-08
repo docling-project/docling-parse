@@ -231,6 +231,31 @@ content.pdf	page_error	max_num_bitmaps=1 1	over_limit	-
 content.pdf	rows	keep_shapes=0 keep_bitmaps=0 renderable=0 max_num_lines=0 max_num_bitmaps=0 1 word	6	-
 content.pdf	select_error	max_num_lines=-2 all	invalid_argument	-
 content.pdf	select_error	max_num_bitmaps=-2 all	invalid_argument	-
+# 5c part 1, the axis box (L195 (6), L205 (4), B74): every row's x0 <= x1 and y0 <= y1, and a cell's box is the
+# bounds of its four corners; expected: the row count. slice.pdf page 2 is /Rotate 90; rotated.pdf is content.pdf
+# page 1 at /Rotate 90, 180 and 270 (make_fixtures.py rotated_pdf)
+slice.pdf	axis_box	2 char	7	-
+slice.pdf	axis_box	2 word	1	-
+slice.pdf	axis_box	2 line	1	-
+rotated.pdf	axis_box	1 char	33	-
+rotated.pdf	axis_box	1 word	6	-
+rotated.pdf	axis_box	1 line	5	-
+rotated.pdf	axis_box	1 images	2	-
+rotated.pdf	axis_box	1 widgets	1	-
+rotated.pdf	axis_box	1 hyperlinks	1	-
+rotated.pdf	axis_box	2 char	33	-
+rotated.pdf	axis_box	2 word	6	-
+rotated.pdf	axis_box	2 line	5	-
+rotated.pdf	axis_box	2 images	2	-
+rotated.pdf	axis_box	2 widgets	1	-
+rotated.pdf	axis_box	2 hyperlinks	1	-
+rotated.pdf	axis_box	3 char	33	-
+rotated.pdf	axis_box	3 word	6	-
+rotated.pdf	axis_box	3 line	5	-
+rotated.pdf	axis_box	3 images	2	-
+rotated.pdf	axis_box	3 widgets	1	-
+rotated.pdf	axis_box	3 hyperlinks	1	-
+rotated.pdf	geometry	3 rotation	270	-
 # a parse-only page decodes no image XObject samples (b8; inline images still do, B34) but keeps the placements and their metadata
 content.pdf	i32	renderable=0 1 images 0 image_width	3	-
 content.pdf	u8	renderable=0 1 images 1 is_visible	0	-

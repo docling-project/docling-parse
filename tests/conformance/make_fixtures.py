@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
-image_name.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf, not_a_pdf.bin).
+image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -180,6 +180,38 @@ def content_pdf() -> bytes:
             " /Resources << /Font << /F1 3 0 R /F2 12 0 R >> >> /Contents 13 0 R >>",
         ]
     )
+
+
+def rotated_pdf() -> bytes:
+    """content.pdf page 1 (CONTENT_1: text, an image, a link, a widget) three times, at /Rotate 90, 180 and
+    270 (5c part 1, the axis box)."""
+    font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+    objects: list[str | bytes] = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [7 0 R 10 0 R 13 0 R] /Count 3 >>",
+        font,
+        content_stream(CONTENT_1),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 3 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            b"\x00\xff\x00\xff\x00\xff",
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 200 20] /Resources << /Font << /F1 3 0 R >> >>",
+            b"BT /F1 10 Tf 2 5 Td (Value) Tj ET",
+        ),
+    ]
+    for rotate in (90, 180, 270):
+        page = len(objects) + 1
+        objects += [
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate {rotate}"
+            " /Resources << /Font << /F1 3 0 R >> /XObject << /Im1 5 0 R >> >>"
+            f" /Contents 4 0 R /Annots [{page + 1} 0 R {page + 2} 0 R] >>",
+            "<< /Type /Annot /Subtype /Link /Rect [72 500 200 520]"
+            " /A << /S /URI /URI (https://example.com/a) >> >>",
+            f"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name{rotate}) /V (Value)"
+            " /Rect [72 400 272 420] /AP << /N 6 0 R >> >>",
+        ]
+    return build_pdf(objects)
 
 
 def images_pdf() -> bytes:
@@ -421,6 +453,7 @@ if __name__ == "__main__":
     (HERE / "encrypted.pdf").write_bytes(encrypted_pdf())
     (HERE / "content.pdf").write_bytes(content_pdf())
     (HERE / "images.pdf").write_bytes(images_pdf())
+    (HERE / "rotated.pdf").write_bytes(rotated_pdf())
     (HERE / "docinfo.pdf").write_bytes(docinfo_pdf())
     (HERE / "docinfo_damaged.pdf").write_bytes(docinfo_damaged_pdf())
     (HERE / "editor.pdf").write_bytes(editor_pdf())

@@ -590,6 +590,7 @@ CONTENT_VERBS = {
     "u8",
     "i64",
     "column",
+    "axis_box",
     "points",
     "intersects",
     "page_text",
@@ -650,6 +651,19 @@ def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
         assert [getattr(c, row.args[2]) for c in cells] == pytest.approx(
             row.expn, abs=row.tol
         )
+    elif v == "axis_box":
+        # every row's box is ordered; a cell's box is the bounds of its four corners (5c part 1, B74)
+        table = _table_of(row, d, page)
+        box = [getattr(table, f).tolist() for f in ("x0", "y0", "x1", "y1")]
+        for i, (x0, y0, x1, y1) in enumerate(zip(*box)):
+            assert x0 <= x1 and y0 <= y1, f"row {i}: an inverted box"
+            if row.args[1] in KINDS:
+                xs = [getattr(table, f"r_x{k}")[i] for k in range(4)]
+                ys = [getattr(table, f"r_y{k}")[i] for k in range(4)]
+                assert (x0, y0, x1, y1) == (min(xs), min(ys), max(xs), max(ys)), (
+                    f"row {i}"
+                )
+        assert len(table) == int(row.exp[0])
     elif v == "points":
         # a SPAN_F64 field of one row: the table's per-row views and the row view's;
         # an expected nan matches a NaN (4d.1)

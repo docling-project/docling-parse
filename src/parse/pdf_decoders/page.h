@@ -351,6 +351,20 @@ namespace pdflib
 
       sanitator.sanitize(config.page_boundary); // update the top-level bbox
       sanitator.sanitize(page_cells, config.page_boundary);
+      // /Rotate turns the cell box's two corners without re-sorting them (B74), and rounds them apart from
+      // the four corners at 180 and 270. The box becomes the corners' bounds, as on an unrotated page and as
+      // 7.28.0's Python derived it; here, after the boundary filter that reads the turned box, so the cells
+      // kept stay 7.28.0's (L195 (6), L205 (4)).
+      if(page_frame_angle % 360 != 0)
+        {
+          for(auto& cell : page_cells)
+            {
+              cell.x0 = std::min({cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3});
+              cell.y0 = std::min({cell.r_y0, cell.r_y1, cell.r_y2, cell.r_y3});
+              cell.x1 = std::max({cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3});
+              cell.y1 = std::max({cell.r_y0, cell.r_y1, cell.r_y2, cell.r_y3});
+            }
+        }
       sanitator.sanitize(page_shapes, config.page_boundary);
       sanitator.sanitize(page_images, config.page_boundary);
       sanitator.translate(page_widgets, config.page_boundary);
