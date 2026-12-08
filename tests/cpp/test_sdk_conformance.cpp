@@ -412,14 +412,17 @@ namespace
     return token[0] == 't' ? dp::Password::text(bytes) : dp::Password::bytes(std::as_bytes(std::span(bytes)));
   }
 
+  // The password of a token: none ("-" or no token), plain text, or a t+/x+ token.
+  std::optional<dp::Password> token_password(const std::optional<std::string>& token)
+  {
+    if(not token or *token == "-") { return std::nullopt; }
+    return password_token(*token).value_or(dp::Password::text(*token));
+  }
+
   // A source of `path` with the password token, if any.
   dp::Source token_source(const std::string& path, const std::optional<std::string>& token)
   {
-    if(token)
-      {
-        if(const auto password = password_token(*token)) { return dp::Source::from_file(path, *password); }
-      }
-    return dp::Source::from_file(path, token);
+    return dp::Source::from_file(path, token_password(token));
   }
 
   // A JSON token (4f.2), as c_consumer.c json_token: ; is a comma, ~ a colon, _ a space.
@@ -1276,10 +1279,7 @@ namespace
         std::string got = "ok";
         try
           {
-            const auto password = password_token(token);
-            const auto again = password ? dp::Source::from_bytes(data, *password)
-                                        : dp::Source::from_bytes(data, token == "-" ? std::nullopt
-                                                                                    : std::optional<std::string>(token));
+            const auto again = dp::Source::from_bytes(data, token_password(token));
             if(r.args[0] == "parse") // 5c: the page count and a parser load
               {
                 const int pages = dp::page_count(again);
@@ -1320,11 +1320,7 @@ namespace
           {
             const auto editor = open_editor(r, source_of(r));
             editor.write_to_path(target);
-            const std::string& token = r.args.at(1);
-            const auto password = password_token(token);
-            got += " " + std::to_string(dp::page_count(
-                    password ? dp::Source::from_file(target, *password)
-                             : dp::Source::from_file(target, token == "-" ? std::nullopt : std::optional<std::string>(token))));
+            got += " " + std::to_string(dp::page_count(token_source(target, r.args.at(1))));
           }
         catch(const dp::Error& e)
           {
@@ -1935,18 +1931,20 @@ namespace
     expect(r, info.encryption().stream_method == dp::EncryptionMethod::none, "EncryptionMethod");
   }
 
-  // L117 (1): the std::string-password Source overloads refuse a NUL byte, as the Password ones (b3); they cut the
-  // password there before ("se\0cret" opened as "se", a wrong password).
+  // L117 (1): a text password with a NUL byte is refused, not cut there ("se\0cret" opened as "se", a wrong
+  // password); 5c (L204 (2)): so is a path with one ("a.pdf\0x" opened a.pdf).
   void nul_password_case()
   {
     row_t r;
     r.file = "encrypted.pdf";
     r.verb = "nul password";
-    const std::string with_nul("secret\0x", 8);
+    const auto with_nul = dp::Password::text(std::string("secret\0x", 8));
     expect_status(r, "invalid_argument", [&] { (void)dp::Source::from_file(path_of(r), with_nul); });
     const std::string data = "%PDF-1.4"; // refused before the bytes are read
     expect_status(r, "invalid_argument", [&] { (void)dp::Source::from_bytes(std::as_bytes(std::span(data)), with_nul); });
-    expect(r, dp::page_count(dp::Source::from_file(path_of(r), std::string("secret"))) == 1, "the password without NUL");
+    expect(r, dp::page_count(dp::Source::from_file(path_of(r), dp::Password::text("secret"))) == 1,
+           "the password without NUL");
+    expect_status(r, "invalid_argument", [&] { (void)dp::Source::from_file(path_of(r) + std::string("\0x", 2)); });
   }
 
   // L132: a PdfEditor string argument with a NUL byte is refused, not cut there (where a name would match another

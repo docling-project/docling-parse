@@ -607,7 +607,7 @@ fn info_row(row: &Row) -> Check {
         drop((editor, source));
         info
     } else {
-        let source = Source::from_file(path_of(row), password)?;
+        let source = token_file(&path_of(row), password)?;
         let parser = Parser::new(one_thread())?;
         let doc = parser.load(&source)?;
         if what == "unknown_doc" {
@@ -1148,19 +1148,19 @@ impl Token {
     }
 }
 
-/// A source of `path` with the password token, if any, as C++'s token_source: plain text through
-/// `from_file`, a `t+`/`x+` token through `from_file_with_password`.
+/// A source of `path` with the password token, if any, as C++'s token_source: plain text as
+/// `Password::Text`, a `t+`/`x+` token as its kind.
 fn token_file(path: &Path, token: Option<&str>) -> Result<Source, Error> {
     match token.and_then(password_token) {
-        Some(t) => Source::from_file_with_password(path, t.password()?),
-        None => Source::from_file(path, token),
+        Some(t) => Source::from_file(path, Some(t.password()?)),
+        None => Source::from_file(path, token.map(Password::Text)),
     }
 }
 
 fn token_bytes(data: &[u8], token: Option<&str>) -> Result<Source, Error> {
     match token.and_then(password_token) {
-        Some(t) => Source::from_bytes_with_password(data, t.password()?),
-        None => Source::from_bytes(data, token),
+        Some(t) => Source::from_bytes(data, Some(t.password()?)),
+        None => Source::from_bytes(data, token.map(Password::Text)),
     }
 }
 

@@ -359,7 +359,9 @@ extern "C" {
 extern "C" {
     pub fn dpdf_source_from_file(
         utf8_path: *const ::std::os::raw::c_char,
-        password_or_null: *const ::std::os::raw::c_char,
+        password_kind: i32,
+        password_or_null: *const u8,
+        password_size: usize,
         out: *mut *mut dpdf_source_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
@@ -368,27 +370,8 @@ extern "C" {
     pub fn dpdf_source_from_bytes(
         data: *const ::std::os::raw::c_void,
         size: usize,
-        password_or_null: *const ::std::os::raw::c_char,
-        out: *mut *mut dpdf_source_t,
-        err: *mut *mut dpdf_error_t,
-    ) -> dpdf_status;
-}
-extern "C" {
-    pub fn dpdf_source_from_file_with_password(
-        utf8_path: *const ::std::os::raw::c_char,
         password_kind: i32,
-        password: *const u8,
-        password_size: usize,
-        out: *mut *mut dpdf_source_t,
-        err: *mut *mut dpdf_error_t,
-    ) -> dpdf_status;
-}
-extern "C" {
-    pub fn dpdf_source_from_bytes_with_password(
-        data: *const ::std::os::raw::c_void,
-        size: usize,
-        password_kind: i32,
-        password: *const u8,
+        password_or_null: *const u8,
         password_size: usize,
         out: *mut *mut dpdf_source_t,
         err: *mut *mut dpdf_error_t,

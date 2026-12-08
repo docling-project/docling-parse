@@ -1150,7 +1150,7 @@ NB_MODULE(_native, m)
         std::optional<dp::Password> local;
         if(password) { local = password_of(*password); }
         release_gil r;
-        return local ? dp::Source::from_file(utf8, *local) : dp::Source::from_file(utf8);
+        return dp::Source::from_file(utf8, local);
       },
       nb::arg("utf8_path"), nb::arg("password") = nb::none(),
       "The file is read once, now. password: str (text, prepared now: SASLprep, then Latin-1, then the raw\n"
@@ -1164,7 +1164,7 @@ NB_MODULE(_native, m)
         std::optional<dp::Password> local;
         if(password) { local = password_of(*password); }
         release_gil r;
-        return local ? dp::Source::from_bytes(bytes, *local) : dp::Source::from_bytes(bytes);
+        return dp::Source::from_bytes(bytes, local);
       },
       nb::arg("data"), nb::arg("password") = nb::none(),
       "The bytes are copied once, now. password: as from_file's.")

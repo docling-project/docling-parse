@@ -1229,47 +1229,31 @@ namespace docling_pdf
   public:
     using SourceHandle::SourceHandle;
 
-    // The file is read once, now. A NUL byte in the password is InvalidArgumentError (L117: never cut there).
-    static Source from_file(const std::string& utf8_path, const std::optional<std::string>& password = std::nullopt)
+    // The file is read once, now. password: none, or either kind (4f.1); a NUL byte in it, or in the path, is
+    // InvalidArgumentError (L117: never cut there).
+    static Source from_file(const std::string& utf8_path, const std::optional<Password>& password = std::nullopt)
     {
       detail::require_abi();
-      refuse_nul(password);
+      if(utf8_path.find('\0') != std::string::npos) { throw InvalidArgumentError("the path holds a NUL byte"); }
       dpdf_source_t* s = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_source_from_file(utf8_path.c_str(), password ? password->c_str() : nullptr, &s, &err), err);
-      return Source(s);
-    }
-
-    // The bytes are copied once, now.
-    static Source from_bytes(std::span<const std::byte> bytes, const std::optional<std::string>& password = std::nullopt)
-    {
-      detail::require_abi();
-      refuse_nul(password);
-      dpdf_source_t* s = nullptr;
-      dpdf_error_t* err = nullptr;
-      detail::check(dpdf_source_from_bytes(bytes.data(), bytes.size(), password ? password->c_str() : nullptr, &s, &err),
+      detail::check(dpdf_source_from_file(utf8_path.c_str(), password ? password->kind_ : 0,
+                                          password ? password->data() : nullptr, password ? password->value_.size() : 0,
+                                          &s, &err),
                     err);
       return Source(s);
     }
 
-    // With a password of either kind (4f.1); a NUL byte in it is InvalidArgumentError.
-    static Source from_file(const std::string& utf8_path, const Password& password)
+    // The bytes are copied once, now; password as from_file's.
+    static Source from_bytes(std::span<const std::byte> bytes, const std::optional<Password>& password = std::nullopt)
     {
       detail::require_abi();
       dpdf_source_t* s = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_source_from_file_with_password(utf8_path.c_str(), password.kind_, password.data(),
-                                                        password.value_.size(), &s, &err), err);
-      return Source(s);
-    }
-
-    static Source from_bytes(std::span<const std::byte> bytes, const Password& password)
-    {
-      detail::require_abi();
-      dpdf_source_t* s = nullptr;
-      dpdf_error_t* err = nullptr;
-      detail::check(dpdf_source_from_bytes_with_password(bytes.data(), bytes.size(), password.kind_, password.data(),
-                                                         password.value_.size(), &s, &err), err);
+      detail::check(dpdf_source_from_bytes(bytes.data(), bytes.size(), password ? password->kind_ : 0,
+                                           password ? password->data() : nullptr, password ? password->value_.size() : 0,
+                                           &s, &err),
+                    err);
       return Source(s);
     }
 
@@ -1286,14 +1270,6 @@ namespace docling_pdf
     friend class Parser;
     friend class PdfEditor;
     friend int page_count(const Source&);
-    // The C call takes a C string: a password with a NUL byte would be cut there (L117, as the Password overloads).
-    static void refuse_nul(const std::optional<std::string>& password)
-    {
-      if(password and password->find('\0') != std::string::npos)
-        {
-          throw InvalidArgumentError("the PDF password API cannot represent a NUL byte");
-        }
-    }
     dpdf_source_t* c_handle() const { return get(); }
     bool has_password() const
     {

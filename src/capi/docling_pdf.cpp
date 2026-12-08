@@ -13,7 +13,6 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -1266,68 +1265,33 @@ namespace
       }
   }
 
-  void set_text_password(dpdf_source& source, const char* password_or_null)
-  {
-    if(password_or_null)
-      {
-        set_password(source, DPDF_PASSWORD_TEXT, reinterpret_cast<const uint8_t*>(password_or_null),
-                     std::strlen(password_or_null));
-      }
-  }
 }
 
 extern "C" {
 
-DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* password_or_null,
+DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, int32_t password_kind,
+                                           const uint8_t* password_or_null, size_t password_size,
                                            dpdf_source_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     require_out(out, "out");
     *out = nullptr;
     auto source = file_source(utf8_path);
-    set_text_password(*source, password_or_null);
+    if(password_or_null) { set_password(*source, password_kind, password_or_null, password_size); }
     *out = source.release();
     return DPDF_OK;
   });
 }
 
-DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
-                                            const char* password_or_null,
+DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size, int32_t password_kind,
+                                            const uint8_t* password_or_null, size_t password_size,
                                             dpdf_source_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     require_out(out, "out");
     *out = nullptr;
     auto source = bytes_source(data, size);
-    set_text_password(*source, password_or_null);
-    *out = source.release();
-    return DPDF_OK;
-  });
-}
-
-DPDF_API dpdf_status dpdf_source_from_file_with_password(const char* utf8_path, int32_t password_kind,
-                                                         const uint8_t* password, size_t password_size,
-                                                         dpdf_source_t** out, dpdf_error_t** err)
-{
-  return guarded(err, [&]() {
-    require_out(out, "out");
-    *out = nullptr;
-    auto source = file_source(utf8_path);
-    set_password(*source, password_kind, password, password_size);
-    *out = source.release();
-    return DPDF_OK;
-  });
-}
-
-DPDF_API dpdf_status dpdf_source_from_bytes_with_password(const void* data, size_t size, int32_t password_kind,
-                                                          const uint8_t* password, size_t password_size,
-                                                          dpdf_source_t** out, dpdf_error_t** err)
-{
-  return guarded(err, [&]() {
-    require_out(out, "out");
-    *out = nullptr;
-    auto source = bytes_source(data, size);
-    set_password(*source, password_kind, password, password_size);
+    if(password_or_null) { set_password(*source, password_kind, password_or_null, password_size); }
     *out = source.release();
     return DPDF_OK;
   });

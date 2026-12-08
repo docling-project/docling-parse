@@ -546,7 +546,7 @@ static dpdf_status source_view(dpdf_editor_t* ed, const char* file, int32_t page
         return dpdf_editor_get_page(ed, page_no, view, err);
     }
     snprintf(path, sizeof path, "%s/%s", conformance_dir, file + stale);
-    s = dpdf_source_from_file(path, NULL, &source, err);
+    s = dpdf_source_from_file(path, 0, NULL, 0, &source, err);
     if (s == DPDF_OK) {
         s = dpdf_editor_open(source, false, false, true, &other, err);
     }
@@ -583,7 +583,7 @@ static size_t password_token(const char* token, int32_t* kind, uint8_t* buf, siz
 }
 
 /* A source of the file at `path`, or of data[size] when path is NULL, with the password token (NULL or "-":
-   none; plain text through the calls without a kind). */
+   none; plain text as DPDF_PASSWORD_TEXT). */
 static dpdf_status token_source(const char* path, const uint8_t* data, size_t size, const char* token,
                                 dpdf_source_t** source, dpdf_error_t** err)
 {
@@ -594,12 +594,13 @@ static dpdf_status token_source(const char* path, const uint8_t* data, size_t si
         token = NULL;
     }
     n = token ? password_token(token, &kind, buf, sizeof buf) : 0;
-    if (path == NULL) {
-        return kind ? dpdf_source_from_bytes_with_password(data, size, kind, buf, n, source, err)
-                    : dpdf_source_from_bytes(data, size, token, source, err);
+    if (kind == 0) {
+        kind = DPDF_PASSWORD_TEXT;
     }
-    return kind ? dpdf_source_from_file_with_password(path, kind, buf, n, source, err)
-                : dpdf_source_from_file(path, token, source, err);
+    if (path == NULL) {
+        return dpdf_source_from_bytes(data, size, kind, token ? buf : NULL, n, source, err);
+    }
+    return dpdf_source_from_file(path, kind, token ? buf : NULL, n, source, err);
 }
 
 /* A JSON token (4f.2): JSON text with ; for a comma, ~ for a colon and _ for a space (the TSV splits on spaces and
@@ -809,7 +810,7 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     if (s == DPDF_OK && strcmp(op, "append") == 0) {
         char path[2048];
         snprintf(path, sizeof path, "%s/%s", conformance_dir, e->tok[1]);
-        s = dpdf_source_from_file(path, NULL, &other, err);
+        s = dpdf_source_from_file(path, 0, NULL, 0, &other, err);
     }
     if (s == DPDF_OK && strcmp(op, "overlay_page") == 0) {
         s = source_view(ed, e->tok[2], (int32_t)a[3], &view, err);
@@ -1104,7 +1105,7 @@ static int open_doc(const row_t* r, int32_t threads, bool renderable, const dpdf
         return open_editor_doc(r, password, renderable, d); /* `eager` is refused on the editor route */
     }
     fixture_path(r, path, sizeof path);
-    if (!ok(r, dpdf_source_from_file(path, password, &d->source, &err), &err, "source_from_file") ||
+    if (!ok(r, token_source(path, NULL, 0, password, &d->source, &err), &err, "source_from_file") ||
         !ok(r, dpdf_parser_create(threads, 4, editor_option(r, RELEASE_OPTION) ? atoi(editor_option(r, RELEASE_OPTION)) : 0,
                                   &d->parser, &err),
             &err, "parser_create") ||
@@ -1256,7 +1257,7 @@ static int open_parser(const row_t* r, int32_t threads, int32_t pending, dpdf_so
     fixture_path(r, path, sizeof path);
     *source = NULL;
     *parser = NULL;
-    if (ok(r, dpdf_source_from_file(path, NULL, source, &err), &err, "source_from_file") &&
+    if (ok(r, dpdf_source_from_file(path, 0, NULL, 0, source, &err), &err, "source_from_file") &&
         ok(r, dpdf_parser_create(threads, pending, 0, parser, &err), &err, "parser_create") &&
         ok(r, dpdf_parser_load(*parser, *source, doc, &err), &err, "parser_load")) {
         return 1;
@@ -1818,7 +1819,7 @@ static void render_row(const row_t* r)
         char path[2048];
         dpdf_status s;
         fixture_path(r, path, sizeof path);
-        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
+        if (ok(r, dpdf_source_from_file(path, 0, NULL, 0, &source, &err), &err, "source_from_file") &&
             ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create") &&
             ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
             ok(r, dpdf_request_create(doc, &request, &err), &err, "request_create") &&
@@ -2549,7 +2550,7 @@ static void run_row(const row_t* r)
         uint64_t doc = 0;
         int32_t count = 0;
         fixture_path(r, path, sizeof path);
-        if (ok(r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source_from_file") &&
+        if (ok(r, dpdf_source_from_file(path, 0, NULL, 0, &source, &err), &err, "source_from_file") &&
             ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create") &&
             ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
             ok(r, dpdf_parser_page_count(parser, doc, &count, &err), &err, "page_count")) {
@@ -2577,7 +2578,7 @@ static void run_row(const row_t* r)
         }
         size = fread(buffer, 1, sizeof buffer, f);
         fclose(f);
-        if (ok(r, dpdf_source_from_bytes(buffer, size, NULL, &source, &err), &err, "source_from_bytes")) {
+        if (ok(r, dpdf_source_from_bytes(buffer, size, 0, NULL, 0, &source, &err), &err, "source_from_bytes")) {
             memset(buffer, 0, size);
             if (ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create") &&
                 ok(r, dpdf_parser_load(parser, source, &doc, &err), &err, "parser_load") &&
@@ -3208,7 +3209,7 @@ static void typed_spec_case(void)
     snprintf(r.verb, sizeof r.verb, "typed spec");
     snprintf(r.exp[0], sizeof r.exp[0], "invalid_argument");
     snprintf(path, sizeof path, "%s/editor.pdf", conformance_dir);
-    if (ok(&r, dpdf_source_from_file(path, NULL, &source, &err), &err, "source") &&
+    if (ok(&r, dpdf_source_from_file(path, 0, NULL, 0, &source, &err), &err, "source") &&
         ok(&r, dpdf_editor_open(source, false, false, true, &editor, &err), &err, "editor_open")) {
         item.title = "X"; /* given, but DPDF_OUTLINE_TITLE is not set */
         expect_status(&r, dpdf_editor_add_outline_item(editor, &item, 0, &id, &err), &err);

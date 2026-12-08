@@ -2,7 +2,7 @@ use crate::error::{call, Error, ErrorKind, Result};
 use crate::handle::Handle;
 use crate::info::DocumentInfo;
 use crate::page::{Page, RenderConfig};
-use crate::{c_path, c_string, require_abi};
+use crate::{c_path, require_abi};
 use docling_pdf_sys as sys;
 use std::path::Path;
 use std::ptr;
@@ -37,47 +37,22 @@ impl Password<'_> {
 }
 
 impl Source {
-    /// Reads the file once, now. The password is text: a parser passes it to the PDF reader
-    /// unchanged, an editor prepares it (spec §4).
-    pub fn from_file(path: impl AsRef<Path>, password: Option<&str>) -> Result<Source> {
+    /// Reads the file once, now, with a text or bytes password, if any (spec §4, 4f.1).
+    pub fn from_file(path: impl AsRef<Path>, password: Option<Password<'_>>) -> Result<Source> {
         require_abi()?;
         let path = c_path(path.as_ref())?;
-        let password = password.map(c_string).transpose()?;
-        let pw = password.as_ref().map_or(ptr::null(), |p| p.as_ptr());
-        Handle::create(|out, err| unsafe {
-            sys::dpdf_source_from_file(path.as_ptr(), pw, out, err)
-        })
-        .map(Source)
-    }
-
-    /// Copies the bytes once, now; `data` may go afterwards.
-    pub fn from_bytes(data: &[u8], password: Option<&str>) -> Result<Source> {
-        require_abi()?;
-        let password = password.map(c_string).transpose()?;
-        let pw = password.as_ref().map_or(ptr::null(), |p| p.as_ptr());
-        Handle::create(|out, err| unsafe {
-            sys::dpdf_source_from_bytes(data.as_ptr().cast(), data.len(), pw, out, err)
-        })
-        .map(Source)
-    }
-
-    /// As [`from_file`](Self::from_file), with a text or bytes password (4f.1).
-    pub fn from_file_with_password(
-        path: impl AsRef<Path>,
-        password: Password<'_>,
-    ) -> Result<Source> {
-        require_abi()?;
-        let path = c_path(path.as_ref())?;
-        let (kind, pw) = password.raw();
+        let (kind, pw) = password
+            .as_ref()
+            .map_or((0, None), |p| (p.raw().0, Some(p.raw().1)));
         Handle::create(|out, err| {
             // SAFETY: `path` and `pw` live across the call (an empty slice's pointer is never
             // NULL); `out` and `err` are out-variables of `Handle::create`.
             unsafe {
-                sys::dpdf_source_from_file_with_password(
+                sys::dpdf_source_from_file(
                     path.as_ptr(),
                     kind,
-                    pw.as_ptr(),
-                    pw.len(),
+                    pw.map_or(ptr::null(), <[u8]>::as_ptr),
+                    pw.map_or(0, <[u8]>::len),
                     out,
                     err,
                 )
@@ -86,19 +61,21 @@ impl Source {
         .map(Source)
     }
 
-    /// As [`from_bytes`](Self::from_bytes), with a text or bytes password (4f.1).
-    pub fn from_bytes_with_password(data: &[u8], password: Password<'_>) -> Result<Source> {
+    /// Copies the bytes once, now; `data` may go afterwards. The password as `from_file`'s.
+    pub fn from_bytes(data: &[u8], password: Option<Password<'_>>) -> Result<Source> {
         require_abi()?;
-        let (kind, pw) = password.raw();
+        let (kind, pw) = password
+            .as_ref()
+            .map_or((0, None), |p| (p.raw().0, Some(p.raw().1)));
         Handle::create(|out, err| {
             // SAFETY: `data` and `pw` live across the call; `out` and `err` are out-variables.
             unsafe {
-                sys::dpdf_source_from_bytes_with_password(
+                sys::dpdf_source_from_bytes(
                     data.as_ptr().cast(),
                     data.len(),
                     kind,
-                    pw.as_ptr(),
-                    pw.len(),
+                    pw.map_or(ptr::null(), <[u8]>::as_ptr),
+                    pw.map_or(0, <[u8]>::len),
                     out,
                     err,
                 )

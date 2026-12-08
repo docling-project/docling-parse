@@ -224,20 +224,15 @@ DPDF_API void dpdf_error_release(dpdf_error_t* error);
 
 /* ---- source ------------------------------------------------------------- */
 
-DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* password_or_null,
+/* The file is read once, now; the bytes are copied once, now. password_or_null: none, or password_size bytes of
+ * the DPDF_PASSWORD_* kind password_kind (both ignored when it is NULL); a NUL byte in it, and text that is not
+ * UTF-8, is DPDF_ERR_INVALID_ARGUMENT, as no PDF reader takes one (4f.1, 5c). */
+DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, int32_t password_kind,
+                                           const uint8_t* password_or_null, size_t password_size,
                                            dpdf_source_t** out, dpdf_error_t** err);
-DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
-                                            const char* password_or_null,
+DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size, int32_t password_kind,
+                                            const uint8_t* password_or_null, size_t password_size,
                                             dpdf_source_t** out, dpdf_error_t** err);
-/* As the two above with a password of password_size bytes of a DPDF_PASSWORD_* kind (their password_or_null is
- * text); a NUL byte in it, and text that is not UTF-8, is DPDF_ERR_INVALID_ARGUMENT, as no PDF reader takes one
- * (4f.1, 5c). */
-DPDF_API dpdf_status dpdf_source_from_file_with_password(const char* utf8_path, int32_t password_kind,
-                                                         const uint8_t* password, size_t password_size,
-                                                         dpdf_source_t** out, dpdf_error_t** err);
-DPDF_API dpdf_status dpdf_source_from_bytes_with_password(const void* data, size_t size, int32_t password_kind,
-                                                          const uint8_t* password, size_t password_size,
-                                                          dpdf_source_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_source_has_password(const dpdf_source_t* source, bool* has_password);
 /* The source's bytes, valid while the source is retained. */
 DPDF_API dpdf_status dpdf_source_bytes(const dpdf_source_t* source, const uint8_t** data, size_t* size);
