@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L184**, next question **Q54**, next backlog **B60**.
+   its date, reasoning, and source. Continue the numbering: next decision **L185**, next question **Q55**, next backlog **B60**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -201,7 +201,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 ## Current task
 
 Steps 0 to **5b are approved** (5a except publication, L156; 5b L183). Next: **5c — Release** (plan §14 "5c"), on the
-user's go. Next numbers: decision **L184**, question **Q54**, backlog **B60**.
+user's go. Next numbers: decision **L185**, question **Q55**, backlog **B60**.
 
 **Release prep, owned by the user (L175):** publish the converted dataset (git-ignored
 `.references/docling-pdf-dataset/`, `manifest.json`; check B53 first); the user names and places it (Q41 → L142) and

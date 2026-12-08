@@ -1,0 +1,41 @@
+documents: 466  pages: 4686
+load_err_old: 0 []
+load_err_new: 0 []
+page count differs: []
+doc-level language: 0 documents differ []
+doc-level xmp: 156 documents differ [('1019810004787-2.pdf', ['"<?xpacket begin=\'\' id=\'W5M0MpCehiHzreSzNTczkc9d\' bytes=\'1115\'?><rdf:RDF xmlns:rdf=\'http://www.w3.org/1999/02/22-rdf-syn', '"<?xpacket begin=\'\' id=\'W5M0MpCehiHzreSzNTczkc9d\' bytes=\'1115\'?><rdf:RDF xmlns:rdf=\'http://www.w3.org/1999/02/22-rdf-syn']), ('1019870008820-3.pdf', ['"<?xpacket begin=\'\' id=\'W5M0MpCehiHzreSzNTczkc9d\' bytes=\'1115\'?><rdf:RDF xmlns:rdf=\'http://www.w3.org/1999/02/22-rdf-syn', '"<?xpacket begin=\'\' id=\'W5M0MpCehiHzreSzNTczkc9d\' bytes=\'1115\'?><rdf:RDF xmlns:rdf=\'http://www.w3.org/1999/02/22-rdf-syn']), ('1019890003654-9.pdf', ['"<?xpacket begin=\'\\ufeff\' id=\'W5M0MpCehiHzreSzNTczkc9d\'?><x:xmpmeta xmlns:x=\'adobe:ns:meta/\' x:xmptk=\'XMP toolkit 2.9-9,', '"<?xpacket begin=\'\\ufeff\' id=\'W5M0MpCehiHzreSzNTczkc9d\'?>\\n<x:xmpmeta xmlns:x=\'adobe:ns:meta/\' x:xmptk=\'XMP toolkit 2.9-'])]
+doc-level toc: 0 documents differ []
+doc-level toc entries compared: 2602
+structure present (old, new): {(False, False): 397, (True, True): 69}
+form present in old annotations: 26
+new_error: 0 []
+old_missing: 0 []
+new_missing: 0 []
+old_error: 1 [('ga-drivers-manual-2023-2024.pdf', 4, 'client exception ValueError: Decoded image exceeds size limit of 20971520 bytes.')]
+rows compared (old side): {'char': 8988360, 'word': 1604971, 'line': 305404, 'shapes': 596313, 'images': 18740, 'widgets': 316, 'links': 3197}
+== char: no difference
+== word: no difference
+== line: no difference
+== shapes: no difference
+== images: no difference
+== image_px: no difference
+== widgets: no difference
+== links: 21 pages in 11 documents differ; rows 38; fields {'4': 38}
+    10003567098752154021-14.pdf 16 {"n_old": 2, "n_new": 2, "rows_differ": 2, "per_field": {"4": 2}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://jimgibbon.com/wp-content/uploads/2006/05/Gibbon-UnveilingIslamophobia.pdf%20('"], "new": ["'http://jimgibbon.com/wp-content/uploads/2006/05/Gibbon-UnveilingIslamophobia.pdf ('"]}, {"row": 1, "fields": ["4"], "old": ["'http://jimgibbon.com/wp-content/uploads/2006/05/Gibbon-UnveilingIslamophobia.pdf%20('"], "new": ["'http://jimgibbon.com/wp-content/uploads/2006/05/Gibbon-UnveilingIslamophobia.pdf ('"]}]}
+    10003567098752154021-14.pdf 18 {"n_old": 3, "n_new": 3, "rows_differ": 3, "per_field": {"4": 3}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://islamophobiatv.wordpress.com/2011/06/01/dutch-politician-geert-wilders-speaks-about-islam-at-u-s-megachurch%20('"], "new": ["'http://islamophobiatv.wordpress.com/2011/06/01/dutch-politician-geert-wilders-speaks-about-islam-at-u-s-megachurch ('"]}, {"row": 1, "fields": ["4"], "old": ["'http://islamophobiatv.wordpress.com/2011/06/01/dutch-politician-geert-wilders-speaks-about-islam-at-u-s-megachurch%20('"], "new": ["'http://islamophobiatv.wordpress.com/2011/06/01/dutch-politician-geert-wilders-speaks-about-islam-at-u-s-megachurch ('"]}, {"row": 2, "fields": ["4"], "old": 
+    10003567098752154021-14.pdf 17 {"n_old": 3, "n_new": 3, "rows_differ": 3, "per_field": {"4": 3}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://www.uu.nl/SiteCollectionDocuments/SW/Ercomer/digital&percnt;20%20publications/dekker_pisa07.pdf%20('"], "new": ["'http://www.uu.nl/SiteCollectionDocuments/SW/Ercomer/digital&percnt;20 publications/dekker_pisa07.pdf ('"]}, {"row": 1, "fields": ["4"], "old": ["'http://www.uu.nl/SiteCollectionDocuments/SW/Ercomer/digital&percnt;20%20publications/dekker_pisa07.pdf%20('"], "new": ["'http://www.uu.nl/SiteCollectionDocuments/SW/Ercomer/digital&percnt;20 publications/dekker_pisa07.pdf ('"]}, {"row": 2, "fields": ["4"], "old": ["'http://home.gwu.edu/~jsides/muslims.pdf%20('"], "
+    11831013430589524848.pdf 1 {"n_old": 1, "n_new": 1, "rows_differ": 1, "per_field": {"4": 1}, "examples": [{"row": 0, "fields": ["4"], "old": ["'mailto:<email>'"], "new": ["'mailto:<email>\\x00'"]}]}
+== shape_lines: no difference
+== conn_bounds: no difference
+== marked: no difference
+== intersects: no difference
+== geom: no difference
+
+== render: compared 0 pages
+== render: no difference
+== crop: no difference
+== render2: no difference
+render differs only in alpha (RGB equal): 0
+old model fields without decoder data, violations: {}
+new-only data: {'clip_rows_char': 1111199, 'clip_rows_word': 195945, 'clip_rows_line': 73424, 'invisible_images': 896, 'multi_subpath_paths_old': 0}
+old angle vs new rotation (where different): {(0.0, 90): 29, (360.0, 0): 5, (0.0, 270): 8, (0.0, 180): 1}

@@ -1,0 +1,6 @@
+{"impl": "old", "pages": 150, "crops_per_page": 4, "scale": 2.0, "ms_per_page": 6.66}
+{"impl": "new", "pages": 150, "crops_per_page": 4, "scale": 2.0, "ms_per_page": 25.64}
+{"impl": "new-cached", "pages": 150, "crops_per_page": 4, "scale": 2.0, "ms_per_page": 9.32}
+{"impl": "old", "pages": 150, "crops_per_page": 4, "scale": 3.0, "ms_per_page": 13.05}
+{"impl": "new", "pages": 150, "crops_per_page": 4, "scale": 3.0, "ms_per_page": 51.24}
+{"impl": "new-cached", "pages": 150, "crops_per_page": 4, "scale": 3.0, "ms_per_page": 18.92}

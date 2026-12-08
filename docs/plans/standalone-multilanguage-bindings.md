@@ -157,7 +157,7 @@ parser.unload(doc);
   destroying the parser cancels, wakes blocked producers and joins (today's `shutdown_workers`).
 - **Retries** to gain a capability are new requests; returned values survive `unload()`.
 - **Concurrency.** Different pages may be queried and rendered concurrently; same-page concurrency only after the closure audit certifies `const`-safety. Bindings release the GIL around `next()` and native work.
-- `release_native_memory_every_n_pages` and `do_thread_safe` are not public (rev 2 §9).
+- `do_thread_safe` is not public (rev 2 §9). `release_native_memory_every_n_pages` becomes a public option in all four languages (L184 (3), supersedes "not public").
 
 ---
 
