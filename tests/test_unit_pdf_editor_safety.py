@@ -11,6 +11,7 @@ from threading import Event
 import pypdf
 import pytest
 
+import docling_pdf as dp
 from docling_pdf import _pdf_images
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.compat.pypdf._editor import PdfEditor
@@ -44,14 +45,14 @@ def test_writer_rejects_stale_and_foreign_page_handles(operation):
         writer.insert_blank_page(90, 100, 0)
 
         for handle in (stale, other.pages[0]):
-            with pytest.raises(PdfStaleHandleError):
+            with pytest.raises(dp.StaleHandleError):
                 operation(writer, handle)
 
         assert [page.mediabox.width for page in writer.pages] == [90, 200, 210, 220]
         assert not writer.outline
         assert all(not page.annotations for page in writer.pages)
         for read in (lambda: stale.index, lambda: stale.page_number):
-            with pytest.raises(PdfStaleHandleError):
+            with pytest.raises(dp.StaleHandleError):
                 read()
 
 
@@ -60,7 +61,7 @@ def test_writer_append_checks_handle_owner_and_generation():
         stale = source.pages[2]
         source.remove_page(0)
         for handle in (stale, other.pages[0]):
-            with pytest.raises(PdfStaleHandleError):
+            with pytest.raises(dp.StaleHandleError):
                 writer.append(source, pages=[handle])
         assert not writer.pages
 
@@ -75,7 +76,7 @@ def test_writer_rechecks_the_source_after_reading_the_selection():
             yield source.pages[0]
             source.remove_page(0)
 
-        with pytest.raises(PdfStaleHandleError):
+        with pytest.raises(dp.StaleHandleError):
             writer.append(source, pages=pages())
         assert not writer.pages
 
@@ -161,7 +162,7 @@ def test_writer_checks_bookmark_sibling_before_linking_new_bookmark():
         parent = writer.add_outline_item("Parent", 0)
         child = writer.add_outline_item("Child", 1, parent)
         original = writer.outline
-        with pytest.raises(PdfEditError, match="same parent"):
+        with pytest.raises(dp.InvalidEditError, match="same parent"):
             writer.add_outline_item("Unlinked", 1, before=child)
         assert writer.outline == original
         writer.add_outline_item("First", 1, before=parent)

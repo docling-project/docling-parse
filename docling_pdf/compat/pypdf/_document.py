@@ -175,9 +175,24 @@ def _box(rect: _native.Rect) -> PdfBox:
     return PdfBox(rect.x0, rect.y0, rect.x1, rect.y1)
 
 
-def _page_view_of(page: Any) -> _PageView:
+class _NativeView:
+    """A native view (a compat page on the one editor) where a view is taken."""
+
+    __slots__ = ("_view",)
+    _owner = None
+
+    def __init__(self, view: _native.PdfEditorPage):
+        self._view = view
+
+    def _live(self) -> _native.PdfEditorPage:
+        return self._view
+
+
+def _page_view_of(page: Any) -> Any:
     """The page view a page argument is or wraps (see the module docstring)."""
-    return getattr(page, "_pdf_editor_page", page)
+    view = getattr(page, "_compat_view", page)
+    view = getattr(view, "_pdf_editor_page", view)
+    return _NativeView(view) if isinstance(view, _native.PdfEditorPage) else view
 
 
 def _zero_based_target(target: dict[str, Any]) -> dict[str, Any]:

@@ -19,6 +19,7 @@ from types import ModuleType
 
 import pytest
 
+import docling_pdf as dp
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
 from docling_pdf.compat.pypdf._editor import PdfEditor, PdfExtractionMode
 from docling_pdf.compat.pypdf._errors import (
@@ -46,8 +47,11 @@ GARBAGE = b"%PDF-1.4\nthis is not a valid pdf at all"
 
 
 def _source_page_nos(source, selection):
-    with PdfReader(source) as reader:
-        count = len(reader.pages)
+    if isinstance(source, PdfEditor):  # the v7 base: compat takes the one editor
+        count = source.page_count()
+    else:
+        with PdfReader(source) as reader:
+            count = len(reader.pages)
     indices = (
         range(*selection.indices(count)) if isinstance(selection, slice) else selection
     )
@@ -336,9 +340,9 @@ def test_reader_sources(kind, tmp_path):
 
 
 def test_reader_reports_load_failure(tmp_path):
-    with pytest.raises(PdfLoadError):
+    with pytest.raises(dp.DamagedError):
         PdfReader(GARBAGE)
-    with pytest.raises(PdfLoadError):
+    with pytest.raises(dp.IoError):
         PdfReader(tmp_path / "missing.pdf")
 
 
@@ -652,7 +656,7 @@ def test_merge_page_rejects_stale_and_closed_sources():
     reader = PdfReader(STAMP)
     stamp = reader.pages[0]
     reader.close()
-    with pytest.raises(PdfEditError):
+    with pytest.raises(dp.ClosedError):
         document.overlay_page(page_no=1, source_page=stamp)
 
     # nothing was drawn by the failed calls
@@ -1316,7 +1320,7 @@ def test_attachments():
         assert info["data ü.bin"]["size"] == 256
         assert info["notes.txt"]["size"] == len(b"replaced")
 
-        with pytest.raises(PdfEditError):
+        with pytest.raises(dp.InvalidArgumentError):
             reader.get_attachment("missing")
 
     if pypdf is not None:
@@ -2391,11 +2395,11 @@ def encrypted_pdf(password: str) -> bytes:
 def test_encrypted_source_needs_its_password():
     data = encrypted_pdf("secret")
 
-    with pytest.raises(PdfPasswordError) as excinfo:
+    with pytest.raises(dp.PasswordError) as excinfo:
         PdfReader(data)
     assert excinfo.value.password_supplied is False
 
-    with pytest.raises(PdfPasswordError) as excinfo:
+    with pytest.raises(dp.PasswordError) as excinfo:
         PdfReader(data, password="wrong")
     assert excinfo.value.password_supplied is True
 
@@ -2440,7 +2444,7 @@ def test_encrypt_output():
     document.encrypt(user_password="secret")
     data = document.to_bytes()
 
-    with pytest.raises(PdfPasswordError):
+    with pytest.raises(dp.PasswordError):
         PdfReader(data)
 
     with PdfReader(data, password="secret") as reader:

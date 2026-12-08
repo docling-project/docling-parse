@@ -7,19 +7,26 @@ indices, arguments and results to it. PDF semantics live in the editor.
 
 from __future__ import annotations
 
+import json
+import math
 import operator
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from io import FileIO
 from typing import Any
 
-from docling_pdf.compat.pypdf._editor import PdfEditor, PdfEditorPage
-from docling_pdf.compat.pypdf._errors import (
-    PdfEditError,
-    PdfEditErrorCategory,
-    PdfStaleHandleError,
-    PdfUnsupportedError,
+from docling_pdf import (
+    DestinationKind,
+    DocumentInfo,
+    EncryptionAlgorithm,
+    InvalidArgumentError,
+    InvalidEditError,
+    PdfEditor,
+    PdfEditorPage,
+    StaleHandleError,
+    UnsupportedError,
 )
 from docling_pdf.compat.pypdf._page import (
     PdfEditablePage,
@@ -40,23 +47,113 @@ class _Fit:
 
 _DEFAULT_FIT = _Fit()
 
+_DESTINATION_KINDS = {
+    DestinationKind.xyz.value: "/XYZ",
+    DestinationKind.fit.value: "/Fit",
+    DestinationKind.fit_h.value: "/FitH",
+    DestinationKind.fit_v.value: "/FitV",
+    DestinationKind.fit_r.value: "/FitR",
+    DestinationKind.fit_b.value: "/FitB",
+    DestinationKind.fit_bh.value: "/FitBH",
+    DestinationKind.fit_bv.value: "/FitBV",
+}
 
-def _zero_based_outline(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        {
-            **zero_based_target(item),
-            "children": _zero_based_outline(item["children"]),
+# The algorithm names of `encrypt`.
+_ALGORITHMS = {
+    "RC4-40": EncryptionAlgorithm.rc4_40,
+    "RC4-128": EncryptionAlgorithm.rc4_128,
+    "AES-128": EncryptionAlgorithm.aes_128,
+    "AES-256-R5": EncryptionAlgorithm.aes_256_r5,
+    "AES-256": EncryptionAlgorithm.aes_256,
+}
+
+# /P of an encryption dictionary: bit positions are 1-based (ISO 32000-1,
+# table 22).
+_PERMISSION_BITS = {
+    "print": 3,
+    "modify": 4,
+    "extract": 5,
+    "annotate": 6,
+    "fill_forms": 9,
+    "accessibility": 10,
+    "assemble": 11,
+    "print_high_quality": 12,
+}
+
+
+@contextmanager
+def _value_errors() -> Iterator[None]:
+    """A refused argument as the ValueError the shim has always raised here."""
+    try:
+        yield
+    except InvalidArgumentError as exc:
+        raise ValueError(str(exc)) from None
+
+
+def _destination(row: Any) -> dict[str, Any]:
+    """A `DocumentInfo` destination row as the shim has always returned it:
+    zero-based "page" (or None), "kind" and "arguments" (None for a PDF
+    null)."""
+    return {
+        "page": row.page - 1 if row.has_page else None,
+        "kind": _DESTINATION_KINDS.get(row.kind),
+        "arguments": [None if math.isnan(value) else value for value in row.arguments],
+    }
+
+
+def _outline_tree(table: Iterable[Any]) -> list[dict[str, Any]]:
+    """The flat `DocumentInfo` outline (depth-first, with levels) as a tree:
+    "title", "page" (zero-based or None), "url", "open", "id" (the item's
+    object number) and "children"."""
+    tree: list[dict[str, Any]] = []
+    stack: list[tuple[int, list[dict[str, Any]]]] = [(-1, tree)]
+    for item in table:
+        node = {
+            "title": item.title,
+            "page": item.page - 1 if item.has_page else None,
+            "url": item.url or None,
+            "open": item.open,
+            "id": item.object,
+            "children": [],
         }
-        for item in items
-    ]
+        while stack[-1][0] >= item.level:
+            stack.pop()
+        stack[-1][1].append(node)
+        stack.append((item.level, node["children"]))
+    return tree
 
 
-def _delegated(name: str) -> property:
-    """A read-only property that returns the editor's property of that name."""
-    return property(
-        lambda self: getattr(self._pdf_editor, name),
-        doc=getattr(PdfEditor, name).__doc__,
-    )
+def _encryption(info: DocumentInfo) -> dict[str, Any] | None:
+    encryption = info.encryption
+    if not encryption.encrypted:
+        return None
+    return {
+        "revision": encryption.revision,
+        "version": encryption.version,
+        "permissions": encryption.permissions,
+        "stream_method": encryption.stream_method.name,
+        "string_method": encryption.string_method.name,
+        "file_method": encryption.file_method.name,
+    }
+
+
+def _color(value: Sequence[float] | str | None) -> list[float] | None:
+    """An RGB color as three numbers in 0..1, from a tuple or "#rrggbb"."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.lstrip("#")
+        if len(text) != 6:
+            raise ValueError(f"a color is (r, g, b) or '#rrggbb', not {value!r}")
+        return [int(text[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    components = [float(component) for component in value]
+    if len(components) != 3 or not all(0 <= c <= 1 for c in components):
+        raise ValueError("a color is three numbers between 0 and 1")
+    return components
+
+
+def _stale() -> StaleHandleError:
+    return StaleHandleError("the page handle belongs to another document")
 
 
 class _PdfReaderCompat:
@@ -73,19 +170,22 @@ class _PdfReaderCompat:
         **options: Any,
     ) -> None:
         if root_object_recovery_limit != 10000:
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "qpdf does not expose pypdf's root-object recovery limit",
+            raise UnsupportedError(
+                "qpdf does not expose pypdf's root-object recovery limit"
             )
-        self._pdf_editor = PdfEditor(
-            source=stream, password=password, strict=strict, **options
-        )
+        # Another reader, writer or editor is opened as it is now, its own
+        # password ignored.
+        stream = getattr(stream, "_pdf_editor", stream)
+        if isinstance(stream, PdfEditor):
+            password = None
+        with _value_errors():
+            self._pdf_editor = PdfEditor(
+                stream, password=password, strict=strict, **options
+            )
 
     def _compat_page(self, index: int) -> PdfPage:
         """The page at a valid zero-based position."""
-        return self._compat_page_class(
-            self, self._pdf_editor.get_page(page_no=index + 1)
-        )
+        return self._compat_page_class(self, self._pdf_editor.get_page(index + 1))
 
     def _compat_remove_page(self, index: int) -> None:
         raise TypeError(f"{type(self).__name__} is read-only")
@@ -103,12 +203,12 @@ class _PdfReaderCompat:
         document."""
         if isinstance(page, (PdfPage, PdfEditorPage)):
             if not isinstance(page, PdfPage) or page._compat_owner is not self:
-                raise PdfStaleHandleError(
-                    PdfEditErrorCategory.STALE_HANDLE,
-                    "the page handle belongs to another document",
-                )
+                raise _stale()
             return page.index
         return self._compat_existing(page)
+
+    def _compat_info(self) -> DocumentInfo:
+        return self._pdf_editor.info()
 
     def close(self) -> None:
         """Release the document. The object can not be used afterwards."""
@@ -120,41 +220,138 @@ class _PdfReaderCompat:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    pdf_header = _delegated("pdf_header")
-    pdf_version = _delegated("pdf_version")
-    is_encrypted = _delegated("is_encrypted")
-    encryption = _delegated("encryption")
-    metadata = _delegated("metadata")
-    xmp_metadata = _delegated("xmp_metadata")
-    permissions = _delegated("permissions")
-    page_layout = _delegated("page_layout")
-    page_mode = _delegated("page_mode")
-    viewer_preferences = _delegated("viewer_preferences")
-    page_labels = _delegated("page_labels")
-    attachment_info = _delegated("attachment_info")
-    attachments = _delegated("attachments")
-    javascript = _delegated("javascript")
+    @property
+    def pdf_header(self) -> str:
+        """The first line of the file, for example "%PDF-1.7"."""
+        return f"%PDF-{self.pdf_version}"
+
+    @property
+    def pdf_version(self) -> str:
+        """The PDF version the file declares, for example "1.7"."""
+        with self._compat_info() as info:
+            return info.pdf_version
+
+    @property
+    def is_encrypted(self) -> bool:
+        return self.encryption is not None
+
+    @property
+    def encryption(self) -> dict[str, Any] | None:
+        """The encryption parameters, or None for an unencrypted document.
+
+        `permissions` is the raw /P flag word. The flags are reported, not
+        enforced.
+        """
+        with self._compat_info() as info:
+            return _encryption(info)
+
+    @property
+    def metadata(self) -> dict[str, str]:
+        """The document information dictionary (/Info): Title, Author, ..."""
+        with self._compat_info() as info:
+            return {entry.key: entry.value for entry in info.info()}
+
+    @property
+    def xmp_metadata(self) -> str | None:
+        """The XMP metadata packet, or None when the document has none."""
+        with self._compat_info() as info:
+            return info.xmp_text
+
+    @property
+    def permissions(self) -> dict[str, bool] | None:
+        """What the user password allows, by name, or None for an unencrypted
+        document. The flags are reported, not enforced."""
+        encryption = self.encryption
+        if encryption is None:
+            return None
+        flags = encryption["permissions"]
+        return {
+            name: bool(flags & (1 << (bit - 1)))
+            for name, bit in _PERMISSION_BITS.items()
+        }
+
+    @property
+    def page_layout(self) -> str | None:
+        """How pages are laid out when the document opens ("/OneColumn",
+        "/TwoPageLeft", ...), or None when the document does not say."""
+        with self._compat_info() as info:
+            return info.page_layout
+
+    @property
+    def page_mode(self) -> str | None:
+        """What a viewer shows beside the pages ("/UseOutlines",
+        "/FullScreen", ...), or None when the document does not say."""
+        with self._compat_info() as info:
+            return info.page_mode
+
+    @property
+    def viewer_preferences(self) -> dict[str, Any] | None:
+        """The viewer preferences dictionary, keyed by PDF name."""
+        with self._compat_info() as info:
+            text = info.viewer_preferences
+        return None if text is None else json.loads(text)
+
+    @property
+    def page_labels(self) -> list[str]:
+        """The label of every page as a viewer shows it ("i", "ii", "1",
+        "A-1", ...); "1", "2", ... when the document defines none."""
+        count = self._pdf_editor.page_count()
+        with self._compat_info() as info:
+            return [info.page_label(page) for page in range(1, count + 1)]
+
+    @property
+    def attachment_info(self) -> list[dict[str, Any]]:
+        """The embedded files: "name", "filename", "description", "size",
+        "mime_type", "creation_date" and "modification_date" of each."""
+        with self._compat_info() as info:
+            return [
+                {
+                    "name": item.name,
+                    "filename": item.filename,
+                    "description": item.description,
+                    "size": item.file_size,
+                    "mime_type": item.mime_type,
+                    "creation_date": item.creation_date,
+                    "modification_date": item.modification_date,
+                }
+                for item in info.attachments()
+            ]
+
+    @property
+    def attachments(self) -> dict[str, list[bytes]]:
+        """The embedded files by name; each value is a list with the file's
+        content, the shape pypdf uses."""
+        return {
+            item["name"]: [self.get_attachment(item["name"])]
+            for item in self.attachment_info
+        }
+
+    @property
+    def javascript(self) -> dict[str, str]:
+        """The document-level scripts by name. They are data: docling-pdf
+        never runs them."""
+        with self._compat_info() as info:
+            return {item.name: item.script for item in info.scripts()}
 
     @property
     def outline(self) -> list[dict[str, Any]]:
         """The document outline (bookmarks) as a tree: each item has "title",
         "page" (zero-based index, or None), "children" and "id"."""
-        return _zero_based_outline(self._pdf_editor.outline)
+        with self._compat_info() as info:
+            return _outline_tree(info.outline())
 
     @property
     def named_destinations(self) -> dict[str, dict[str, Any]]:
         """Named destinations: name to "page", "kind" and "arguments"."""
-        return {
-            name: zero_based_target(target)
-            for name, target in self._pdf_editor.named_destinations.items()
-        }
+        with self._compat_info() as info:
+            return {row.name: _destination(row) for row in info.named_destinations()}
 
     @property
     def open_destination(self) -> dict[str, Any] | None:
         """Where the document opens: "page", "kind" and "arguments", or None
         when it has no open destination."""
-        target = self._pdf_editor.open_destination
-        return None if target is None else zero_based_target(target)
+        with self._compat_info() as info:
+            return next(map(_destination, info.open_destination()), None)
 
     @property
     def pages(self) -> PdfPages:
@@ -177,10 +374,11 @@ class _PdfReaderCompat:
             name = field
         else:
             name = field.get("name", field.get("/T", ""))
-        return [
-            self._compat_page_class(self, view)
-            for view in self._pdf_editor.get_pages_showing_field(name=str(name))
-        ]
+        try:
+            views = self._pdf_editor.get_pages_showing_field(name=str(name))
+        except InvalidArgumentError:
+            raise KeyError(str(name)) from None
+        return [self._compat_page_class(self, view) for view in views]
 
     @property
     def has_form(self) -> bool:
@@ -189,6 +387,13 @@ class _PdfReaderCompat:
     @property
     def has_xfa(self) -> bool:
         return self._pdf_editor.has_xfa()
+
+    def _compat_fields(self) -> dict[str, dict[str, Any]]:
+        """The editor's fields by fully qualified name, "pages" zero-based."""
+        return {
+            name: {**field, "pages": [page - 1 for page in field["pages"]]}
+            for name, field in json.loads(self._pdf_editor.get_fields()).items()
+        }
 
     def get_fields(
         self,
@@ -208,18 +413,10 @@ class _PdfReaderCompat:
             or _depth
             or _traversal_state is not None
         ):
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "subtree traversal requires the PDF object editing API",
+            raise UnsupportedError(
+                "subtree traversal requires the PDF object editing API"
             )
-        # The editor's fields with zero-based "pages" and without its "bboxes".
-        fields = {
-            name: {
-                **{key: value for key, value in field.items() if key != "bboxes"},
-                "pages": [page - 1 for page in field["pages"]],
-            }
-            for name, field in self._pdf_editor.get_fields().items()
-        }
+        fields = self._compat_fields()
         if retval is not None:
             retval.update(fields)
             fields = retval
@@ -229,7 +426,11 @@ class _PdfReaderCompat:
         return fields
 
     def get_form_text_fields(self, full_qualified_name: bool = False) -> dict[str, Any]:
-        fields = self._pdf_editor.get_form_text_fields()
+        fields = {
+            name: field["value"]
+            for name, field in self._compat_fields().items()
+            if field["kind"] == "text"
+        }
         if full_qualified_name:
             return fields
         result: dict[str, Any] = {}
@@ -262,18 +463,16 @@ class _PdfWriterCompat(_PdfReaderCompat):
         incremental_clone_object_id_limit: int | None,
     ) -> bool:
         if incremental or full:
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "incremental output requires the incremental serializer",
+            raise UnsupportedError(
+                "incremental output requires the incremental serializer"
             )
         if (
             keep_initial_header
             or incremental_clone_object_count_limit != 500_000
             or incremental_clone_object_id_limit != 1_000_000
         ):
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "header preservation and custom incremental clone limits are unsupported",
+            raise UnsupportedError(
+                "header preservation and custom incremental clone limits are unsupported"
             )
         source = clone_from
         if source is None and fileobj is not None and fileobj != "":
@@ -299,7 +498,7 @@ class _PdfWriterCompat(_PdfReaderCompat):
 
     def _compat_remove_page(self, index: int) -> None:
         self._pdf_editor.remove_page(
-            page_no=self._compat_existing(index) + 1, detach_references=False
+            self._compat_existing(index) + 1, detach_references=False
         )
 
     def _compat_position(self, index: int) -> int:
@@ -322,15 +521,12 @@ class _PdfWriterCompat(_PdfReaderCompat):
                     return found
             return None
 
-        tree = self._pdf_editor.outline
+        tree = self.outline
         siblings = tree if not parent else children(tree) or []
         for index, node in enumerate(siblings):
             if node["id"] == before:
                 return index
-        raise PdfEditError(
-            PdfEditErrorCategory.INVALID_EDIT,
-            "before must be a bookmark with the same parent",
-        )
+        raise InvalidEditError("before must be a bookmark with the same parent")
 
     def _compat_append(
         self,
@@ -347,9 +543,8 @@ class _PdfWriterCompat(_PdfReaderCompat):
                 raise TypeError("page selection supplied twice")
             pages, outline_item = outline_item, None
         if excluded_fields:
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "excluding imported page keys requires the PDF object editing API",
+            raise UnsupportedError(
+                "excluding imported page keys requires the PDF object editing API"
             )
         at = -1 if position is None else self._compat_position(position)
         if isinstance(pages, (list, range)) and not pages:
@@ -358,7 +553,7 @@ class _PdfWriterCompat(_PdfReaderCompat):
             source, opened = fileobj, None
         else:
             # Opened once: counted here, copied from below.
-            source = opened = PdfEditor(source=fileobj, read_only=True)
+            source = opened = PdfEditor(fileobj, read_only=True)
         try:
             editor = (
                 source._pdf_editor if isinstance(source, _PdfReaderCompat) else source
@@ -378,22 +573,13 @@ class _PdfWriterCompat(_PdfReaderCompat):
                 for page in pages:
                     if isinstance(page, (PdfPage, PdfEditorPage)):
                         if isinstance(page, PdfPage):
-                            view, owner = page._pdf_editor_page, page._compat_owner
+                            view, owner = page._compat_view, page._compat_owner
                         else:
                             view, owner = page, editor
                         if owner is not source:
-                            raise PdfStaleHandleError(
-                                PdfEditErrorCategory.STALE_HANDLE,
-                                "the page handle belongs to another document",
-                            )
-                        try:
-                            index = editor.get_page_no(page=view) - 1
-                        except ValueError:
-                            raise PdfStaleHandleError(
-                                PdfEditErrorCategory.STALE_HANDLE,
-                                "the page handle belongs to another document",
-                            ) from None
+                            raise _stale()
                         views.append(view)
+                        index = view.page_no - 1
                     else:
                         index = operator.index(page)
                     selected.append(index)
@@ -405,8 +591,8 @@ class _PdfWriterCompat(_PdfReaderCompat):
             if any(p < 0 or p >= count for p in selected):
                 raise IndexError("source page index out of range")
             self._pdf_editor.append(
-                source=source,
-                page_nos=[p + 1 for p in selected],
+                editor,
+                [p + 1 for p in selected],
                 before_page_no=None if at < 0 else at + 1,
                 import_outline=import_outline,
                 outline_item=outline_item,
@@ -419,15 +605,15 @@ class _PdfWriterCompat(_PdfReaderCompat):
         self, *, page: Any, index: int | None, excluded_keys: Iterable[str]
     ) -> PdfEditablePage:
         if tuple(excluded_keys):
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "excluding page keys requires the PDF object editing API",
+            raise UnsupportedError(
+                "excluding page keys requires the PDF object editing API"
             )
+        source = getattr(page, "_compat_view", page)
         if index is None:
-            view = self._pdf_editor.add_page(page=page)
+            view = self._pdf_editor.add_page(page=source)
         else:
             view = self._pdf_editor.insert_page(
-                page=page, before_page_no=self._compat_position(index) + 1
+                page=source, before_page_no=self._compat_position(index) + 1
             )
         return PdfEditablePage(self, view)
 
@@ -439,17 +625,14 @@ class _PdfWriterCompat(_PdfReaderCompat):
             if not count:
                 raise ValueError("width and height are required for the first page")
             position = count - 1 if index is None else min(index, count - 1)
-            box = self.pages[position].mediabox
-            width = box.width if width is None else width
-            height = box.height if height is None else height
-        if index is None:
-            view = self._pdf_editor.add_blank_page(width=width, height=height)
-        else:
-            view = self._pdf_editor.insert_blank_page(
-                before_page_no=self._compat_position(index) + 1,
-                width=width,
-                height=height,
-            )
+            media = self.pages[position].mediabox
+            width = media.width if width is None else width
+            height = media.height if height is None else height
+        count = self._pdf_editor.page_count()
+        before = count + 1 if index is None else self._compat_position(index) + 1
+        view = self._pdf_editor.insert_blank_page(
+            before, width=float(width), height=float(height)
+        )
         return PdfEditablePage(self, view)
 
     def append(
@@ -510,16 +693,14 @@ class _PdfWriterCompat(_PdfReaderCompat):
 
     def remove_page(self, page: Any, clean: bool = False) -> None:
         self._pdf_editor.remove_page(
-            page_no=self._compat_index(page) + 1,
-            clean=clean,
-            detach_references=clean,
+            self._compat_index(page) + 1, clean=clean, detach_references=clean
         )
 
     def add_metadata(self, infos: dict[str, str | None]) -> None:
-        return self._pdf_editor.add_metadata(infos=infos)
+        self._pdf_editor.add_metadata(infos=dict(infos))
 
     def set_page_layout(self, layout: str | None) -> None:
-        return self._pdf_editor.set_page_layout(layout=layout)
+        self._pdf_editor.set_page_layout(layout=layout or None)
 
     def set_page_label(
         self,
@@ -530,10 +711,10 @@ class _PdfWriterCompat(_PdfReaderCompat):
         start: int | None = 0,
     ) -> None:
         self._pdf_editor.set_page_label(
-            first_page_no=self._compat_existing(page_index_from) + 1,
-            last_page_no=self._compat_existing(page_index_to) + 1,
-            style=style,
-            prefix=prefix,
+            self._compat_existing(page_index_from) + 1,
+            self._compat_existing(page_index_to) + 1,
+            style=style or None,
+            prefix=prefix or None,
             start=start or 1,
         )
 
@@ -541,11 +722,8 @@ class _PdfWriterCompat(_PdfReaderCompat):
         self, title: str, page_number: int, fit: Any = None
     ) -> Any:
         if fit is not None and getattr(fit, "fit_type", "/Fit") != "/Fit":
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "this destination fit mode is not supported",
-            )
-        return self._pdf_editor.add_named_destination(
+            raise UnsupportedError("this destination fit mode is not supported")
+        self._pdf_editor.add_named_destination(
             title=title, page_no=self._compat_existing(page_number) + 1
         )
 
@@ -561,47 +739,51 @@ class _PdfWriterCompat(_PdfReaderCompat):
         fit: Any = _DEFAULT_FIT,
         is_open: bool = True,
     ) -> Any:
-        options: dict[str, Any] = {}
+        position: dict[str, Any] = {}
         if fit is not None:
             kind = getattr(fit, "fit_type", "/Fit")
             if kind == "/XYZ":
-                options.update(zip(("left", "top", "zoom"), fit.fit_args))
+                position.update(zip(("left", "top", "zoom"), fit.fit_args))
             elif kind != "/Fit":
-                raise PdfUnsupportedError(
-                    PdfEditErrorCategory.UNSUPPORTED,
-                    "this outline fit mode is not supported",
-                )
+                raise UnsupportedError("this outline fit mode is not supported")
         index = None if page_number is None else self._compat_index(page_number)
-        position = (
-            None if before is None else self._compat_sibling_index(parent, before)
-        )
-        item = self._pdf_editor.add_outline_item(
-            title=title,
-            page_no=None if index is None else index + 1,
-            parent=parent,
-            color=color,
-            bold=bold,
-            italic=italic,
-            is_open=is_open,
-            **options,
-        )
-        if position is not None:
+        if index is None and any(value is not None for value in position.values()):
+            raise ValueError("left, top and zoom need a page_number")
+        if not any(value is not None for value in position.values()):
+            position = {}
+        sibling = None if before is None else self._compat_sibling_index(parent, before)
+        try:
+            item = self._pdf_editor.add_outline_item(
+                title=title,
+                page_no=None if index is None else index + 1,
+                parent=parent or None,
+                color=_color(color),
+                bold=bool(bold),
+                italic=bool(italic),
+                is_open=bool(is_open),
+                **position,
+            )
+        except TypeError as exc:
+            # A value of the wrong type is an invalid edit, as the outline
+            # spec has always refused it.
+            raise InvalidEditError(str(exc)) from None
+        if sibling is not None:
             self._pdf_editor.move_outline_item(
-                item_id=item, parent=parent, index=position
+                item_id=item, parent=parent or None, index=sibling
             )
         return item
 
     def set_need_appearances_writer(self, state: bool = True) -> None:
-        return self._pdf_editor.set_need_appearances_writer(state=state)
+        self._pdf_editor.set_need_appearances_writer(state=bool(state))
 
     def add_annotation(
         self, page_number: int | PdfPage, annotation: dict[str, Any]
     ) -> dict[str, Any]:
-        return zero_based_target(
-            self._pdf_editor.add_annotation(
-                page_no=self._compat_index(page_number) + 1, annotation=annotation
+        with _value_errors():
+            text = self._pdf_editor.add_annotation(
+                self._compat_index(page_number) + 1, annotation=dict(annotation)
             )
-        )
+        return zero_based_target(json.loads(text))
 
     def add_uri(
         self,
@@ -610,24 +792,31 @@ class _PdfWriterCompat(_PdfReaderCompat):
         rect: Sequence[float],
         border: Sequence[float] | None = None,
     ) -> None:
-        return self._pdf_editor.add_uri(
-            page_no=self._compat_index(page_number) + 1,
-            uri=uri,
-            rect=rect,
-            border=border,
+        self.add_annotation(
+            page_number,
+            {
+                "/Subtype": "/Link",
+                "/Rect": [float(value) for value in rect],
+                "/Border": list(border) if border is not None else [0, 0, 0],
+                "/A": {"/Type": "/Action", "/S": "/URI", "/URI": uri},
+            },
         )
 
     def remove_annotations(self, subtypes: Any) -> None:
-        self._pdf_editor.remove_annotations(subtypes=subtypes)
+        if isinstance(subtypes, str):
+            subtypes = [subtypes]
+        selected = {s if s.startswith("/") else "/" + s for s in subtypes or ()}
+        self._pdf_editor.remove_annotations(subtypes=sorted(selected) or None)
 
     def remove_links(self) -> None:
-        self._pdf_editor.remove_links()
+        self.remove_annotations("/Link")
 
     def add_attachment(self, filename: str, data: str | bytes) -> Any:
-        return self._pdf_editor.add_attachment(filename=filename, data=data)
+        content = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+        self._pdf_editor.add_attachment(filename=filename, data=content)
 
     def add_js(self, javascript: str) -> None:
-        return self._pdf_editor.add_js(javascript=javascript)
+        self._pdf_editor.add_js(javascript=javascript)
 
     def encrypt(
         self,
@@ -638,24 +827,36 @@ class _PdfWriterCompat(_PdfReaderCompat):
         *,
         algorithm: str | None = None,
     ) -> None:
+        name = algorithm or ("RC4-128" if use_128bit else "RC4-40")
+        if name not in _ALGORITHMS:
+            raise InvalidEditError(
+                f"unknown encryption algorithm {name!r}; expected one of "
+                + ", ".join(_ALGORITHMS)
+            )
+        # pypdf's flag word, cut to the /P bits the editor sets; high-quality
+        # printing only with printing.
         flags = int(permissions_flag)
-        self._pdf_editor.encrypt(
-            user_password=user_password,
-            owner_password=owner_password,
-            algorithm=algorithm or ("RC4-128" if use_128bit else "RC4-40"),
-            allow_print=(True if flags & 2048 else "low") if flags & 4 else False,
-            allow_modify=bool(flags & 8),
-            allow_extract=bool(flags & 16),
-            allow_annotate=bool(flags & 32),
-            allow_fill_forms=bool(flags & 256),
-            allow_accessibility=bool(flags & 512),
-            allow_assemble=bool(flags & 1024),
-        )
+        granted = {
+            name: bool(flags & (1 << (bit - 1)))
+            for name, bit in _PERMISSION_BITS.items()
+        }
+        granted["print_high_quality"] &= granted["print"]
+        with _value_errors():
+            self._pdf_editor.encrypt(
+                user_password=user_password,
+                owner_password=owner_password,
+                algorithm=_ALGORITHMS[name],
+                permissions=sum(
+                    1 << (bit - 1)
+                    for key, bit in _PERMISSION_BITS.items()
+                    if granted[key]
+                ),
+            )
 
     def write(self, stream: Any) -> tuple[bool, Any]:
         if stream == "":
             raise ValueError("output path is empty")
-        self._pdf_editor.write(target=stream)
+        self._pdf_editor.write(stream)
         if isinstance(stream, (str, os.PathLike)):
             # A closed file object named after the target, as pypdf returns.
             result = FileIO(os.devnull, "wb")

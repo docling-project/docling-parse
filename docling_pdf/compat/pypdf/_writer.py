@@ -20,8 +20,24 @@ from __future__ import annotations
 from typing import Any
 
 from docling_pdf.compat.pypdf._compat import _PdfWriterCompat
-from docling_pdf.compat.pypdf._editor import STANDARD_FONTS, PdfBox, PdfImage
-from docling_pdf.compat.pypdf._page import PdfEditablePage, PdfPages
+from docling_pdf.compat.pypdf._page import PdfBox, PdfEditablePage, PdfImage, PdfPages
+
+# The fonts text can be drawn in: the standard 14 fonts that hold Latin text,
+# which every PDF viewer provides without embedding.
+STANDARD_FONTS = (
+    "Helvetica",
+    "Helvetica-Bold",
+    "Helvetica-Oblique",
+    "Helvetica-BoldOblique",
+    "Times-Roman",
+    "Times-Bold",
+    "Times-Italic",
+    "Times-BoldItalic",
+    "Courier",
+    "Courier-Bold",
+    "Courier-Oblique",
+    "Courier-BoldOblique",
+)
 
 __all__ = [
     "STANDARD_FONTS",

@@ -3,7 +3,7 @@
 A page wraps a `PdfEditorPage` (`_pdf_editor_page`, the name the editor
 accepts a wrapped page by) and the reader or writer it belongs to. The view
 refuses a stale use (pages inserted, removed or moved since it was taken, or
-the document closed) with `PdfStaleHandleError`. A call that needs the page
+the document closed) with `StaleHandleError` (`ClosedError`). A call that needs the page
 number reads it from the view and then calls the editor with it: two locked
 calls, so a page-list change by another thread between them is not detected
 (the spec's time-of-check gap, b20).
@@ -11,29 +11,122 @@ calls, so a page-list change by another thread between them is not detected
 
 from __future__ import annotations
 
+import json
 import math
+import os
 from collections.abc import Callable, Sequence
-from typing import Any, overload
+from typing import Any, NamedTuple, overload
 
-from docling_pdf.compat.pypdf._editor import (
-    PdfBox,
+from docling_pdf import (
+    ClosedError,
+    ColorModel,
+    ImageFormat,
+    InvalidEditError,
     PdfEditorPage,
-    PdfExtractionMode,
-    PdfImage,
-)
-from docling_pdf.compat.pypdf._errors import (
-    PdfEditError,
-    PdfEditErrorCategory,
-    PdfUnsupportedError,
+    Rect,
+    TextMode,
+    UnsupportedError,
 )
 
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+class PdfBox(NamedTuple):
+    """A page boundary in default user space units, normalized so that
+    `left < right` and `bottom < top`."""
+
+    left: float
+    bottom: float
+    right: float
+    top: float
+
+    @property
+    def width(self) -> float:
+        return self.right - self.left
+
+    @property
+    def height(self) -> float:
+        return self.top - self.bottom
+
+
+def box(rect: Rect) -> PdfBox:
+    return PdfBox(rect.x0, rect.y0, rect.x1, rect.y1)
+
+
+_IMAGE_EXTENSIONS = {"jpeg": ".jpg", "jp2": ".jp2", "jbig2": ".jb2"}
+
+
+class PdfImage(NamedTuple):
+    """An image drawn by a page, with the bytes to save it.
+
+    `format` says what `data` is: "jpeg" and "jp2" are complete image files,
+    "jbig2" is the embedded JBIG2 stream, and "raw" is uncompressed samples in
+    `mode` ("1", "L", "RGB" or "CMYK"), `width` x `height` pixels. `data` is
+    empty when the image could not be decoded.
+    """
+
+    name: str
+    """The resource name the page draws the image under."""
+    bbox: PdfBox
+    """Where the image sits on the page."""
+    width: int
+    height: int
+    format: str
+    mode: str
+    data: bytes
+
+    @property
+    def extension(self) -> str:
+        """A file extension for `data`, with its dot: ".jpg", ".jp2", ..."""
+        return _IMAGE_EXTENSIONS.get(self.format, ".bin")
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Write `data` to `path` as it is."""
+        with open(path, "wb") as stream:
+            stream.write(self.data)
+
+    def to_pil(self) -> Any:
+        """The image as a PIL image. Needs Pillow, which is imported here and
+        nowhere else in this module."""
+        from io import BytesIO
+
+        from PIL import Image
+
+        if self.format in ("jpeg", "jp2"):
+            return Image.open(BytesIO(self.data))
+        if self.format == "raw":
+            return Image.frombytes(self.mode, (self.width, self.height), self.data)
+        raise UnsupportedError(f"cannot build a PIL image from {self.format} data")
+
+
+_IMAGE_FORMATS = {
+    ImageFormat.jpeg: "jpeg",
+    ImageFormat.jpx: "jp2",
+    ImageFormat.jbig2: "jbig2",
+    ImageFormat.ccitt: "raw",  # as the shim always said (L82 D5)
+    ImageFormat.raw: "raw",
+}
+_IMAGE_MODES = {
+    ColorModel.gray: "L",
+    ColorModel.rgb: "RGB",
+    ColorModel.cmyk: "CMYK",
+    ColorModel.bilevel: "1",
+    ColorModel.other: "RGB",  # as the shim always said (L82 D5)
+}
 
 
 def zero_based_target(target: dict[str, Any]) -> dict[str, Any]:
     """The editor's one-based "page" of a target as pypdf's zero-based index."""
     page = target.get("page")
     return {**target, "page": page - 1} if page is not None else target
+
+
+def transformation_matrix(ctm: Any) -> list[float]:
+    """Six numbers, from a sequence or a pypdf `Transformation` (`.ctm`)."""
+    matrix = [float(value) for value in getattr(ctm, "ctm", ctm)]
+    if len(matrix) != 6:
+        raise ValueError("a transformation matrix has six entries")
+    return matrix
 
 
 class PdfPage:
@@ -48,13 +141,25 @@ class PdfPage:
     def __repr__(self) -> str:
         try:
             return f"{type(self).__name__}(index={self.index})"
-        except PdfEditError:
+        except Exception:
             return f"{type(self).__name__}(stale)"
+
+    @property
+    def _compat_view(self) -> PdfEditorPage:
+        """The native view, while the document is open."""
+        if self._compat_owner._pdf_editor.is_closed:
+            raise ClosedError("the document is closed")
+        return self._pdf_editor_page
+
+    @property
+    def _compat_page_no(self) -> int:
+        """The view's one-based page number: the one translation to the editor."""
+        return self._compat_view.page_no
 
     @property
     def index(self) -> int:
         """Zero-based position of the page in its document."""
-        return self._pdf_editor_page.page_no - 1
+        return self._compat_page_no - 1
 
     @property
     def page_number(self) -> int:
@@ -63,45 +168,63 @@ class PdfPage:
 
     @property
     def mediabox(self) -> PdfBox:
-        return self._pdf_editor_page.mediabox
+        return box(self._compat_view.mediabox)
 
     @property
     def cropbox(self) -> PdfBox:
-        return self._pdf_editor_page.cropbox
+        return box(self._compat_view.cropbox)
 
     @property
     def bleedbox(self) -> PdfBox:
-        return self._pdf_editor_page.bleedbox
+        return box(self._compat_view.bleedbox)
 
     @property
     def trimbox(self) -> PdfBox:
-        return self._pdf_editor_page.trimbox
+        return box(self._compat_view.trimbox)
 
     @property
     def artbox(self) -> PdfBox:
-        return self._pdf_editor_page.artbox
+        return box(self._compat_view.artbox)
 
     @property
     def rotation(self) -> int:
         """Clockwise display rotation in degrees: 0, 90, 180 or 270."""
-        return self._pdf_editor_page.rotation
+        return self._compat_view.rotation
 
     @property
     def user_unit(self) -> float:
         """Size of one user space unit in 1/72 inch; 1.0 unless the page says otherwise."""
-        return self._pdf_editor_page.user_unit
+        return self._compat_view.user_unit
 
     @property
     def annotations(self) -> list[dict[str, Any]]:
         """The page's annotations, one dictionary each, keyed by PDF name
         ("/Subtype", "/Rect", "/Contents", ...). A link into the document
         also has "page", the zero-based index of its target."""
-        return [zero_based_target(item) for item in self._pdf_editor_page.annotations]
+        return [
+            zero_based_target(item)
+            for item in json.loads(self._compat_view.annotations)
+        ]
+
+    def _compat_decoded(self, **options: Any) -> Any:
+        return self._compat_owner._pdf_editor.page(self._compat_page_no, **options)
 
     @property
     def images(self) -> list[PdfImage]:
         """The images the page draws, in drawing order. Decodes the page."""
-        return self._pdf_editor_page.images
+        with self._compat_decoded(keep_shapes=False, keep_image_bytes=True) as page:
+            return [
+                PdfImage(
+                    name=image.name,
+                    bbox=box(image.box),
+                    width=image.width,
+                    height=image.height,
+                    format=_IMAGE_FORMATS[image.format],
+                    mode=_IMAGE_MODES[image.color_model],
+                    data=bytes(image.bytes),
+                )
+                for image in page.encoded_images()
+            ]
 
     def extract_text(
         self,
@@ -124,16 +247,17 @@ class PdfPage:
             or visitor_text is not None
             or kwargs
         ):
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED,
-                "only the extraction_mode option is supported for text extraction",
+            raise UnsupportedError(
+                "only the extraction_mode option is supported for text extraction"
             )
         if extraction_mode not in ("plain", "layout"):
             raise ValueError('extraction_mode is "plain" or "layout"')
-        return self._compat_owner._pdf_editor.extract_text(
-            page_no=self._pdf_editor_page.page_no,
-            extraction_mode=PdfExtractionMode(extraction_mode),
-        )
+        layout = extraction_mode == "layout"
+        # Text only, as the shim has always decoded for this call.
+        with self._compat_decoded(
+            keep_shapes=False, keep_bitmaps=False, create_word_cells=layout
+        ) as page:
+            return page.text(TextMode.layout if layout else TextMode.plain)
 
 
 class PdfEditablePage(PdfPage):
@@ -141,15 +265,14 @@ class PdfEditablePage(PdfPage):
 
     __slots__ = ()
 
-    def _compat_edit(self, operation: str, **arguments: Any) -> None:
-        """Call the editor's page operation on this page's current number."""
-        editor = self._compat_owner._pdf_editor
-        getattr(editor, operation)(page_no=self._pdf_editor_page.page_no, **arguments)
+    @property
+    def _compat_editor(self) -> Any:
+        return self._compat_owner._pdf_editor
 
     def rotate(self, angle: int) -> PdfEditablePage:
         """Rotate clockwise by `angle` degrees (a multiple of 90), on top of
         the page's current rotation."""
-        self._compat_edit("rotate_page", angle=angle)
+        self._compat_editor.rotate_page(self._compat_page_no, angle=angle)
         return self
 
     def merge_page(self, page2: Any, expand: bool = False, over: bool = True) -> None:
@@ -164,11 +287,12 @@ class PdfEditablePage(PdfPage):
         expand: bool = False,
     ) -> None:
         """Merge a page after applying the given affine transformation."""
-        self._compat_edit(
-            "overlay_page",
-            source_page=page2,
+        matrix = transformation_matrix(ctm)
+        self._compat_editor.overlay_page(
+            self._compat_page_no,
+            source_page=getattr(page2, "_compat_view", page2),
             over=over,
-            ctm=ctm,
+            ctm=matrix,
             crop=True,
             expand=expand,
         )
@@ -205,21 +329,21 @@ class PdfEditablePage(PdfPage):
     def transfer_rotation_to_content(self) -> None:
         """Turn the page's rotation into a rotation of its content, boxes and
         annotations. The page looks the same and `rotation` becomes 0."""
-        self._compat_edit("transfer_page_rotation_to_content")
+        self._compat_editor.transfer_page_rotation_to_content(self._compat_page_no)
 
     def add_transformation(self, ctm: Sequence[float], expand: bool = False) -> None:
         """Apply the matrix `(a, b, c, d, e, f)` to the page's content and
         annotations. The page boundaries are not changed."""
         if expand:
-            raise PdfUnsupportedError(
-                PdfEditErrorCategory.UNSUPPORTED, "expanding the page is unsupported"
-            )
-        self._compat_edit("transform_page", ctm=ctm)
+            raise UnsupportedError("expanding the page is unsupported")
+        self._compat_editor.transform_page(
+            self._compat_page_no, ctm=transformation_matrix(ctm)
+        )
 
     def scale(self, sx: float, sy: float) -> None:
         """Scale the page by `sx` horizontally and `sy` vertically: its
         content, its annotations and all of its boundaries."""
-        self._compat_edit("scale_page", sx=sx, sy=sy)
+        self._compat_editor.scale_page(self._compat_page_no, sx=float(sx), sy=float(sy))
 
     def scale_by(self, factor: float) -> None:
         """Scale the page by the same factor in both directions."""
@@ -227,58 +351,67 @@ class PdfEditablePage(PdfPage):
 
     def scale_to(self, width: float, height: float) -> None:
         """Scale the page so that its media box gets the given size."""
-        self._compat_edit("scale_page_to", width=width, height=height)
+        media = self.mediabox
+        if not (media.width > 0 and media.height > 0):
+            raise InvalidEditError("the page has an empty media box")
+        self.scale(width / media.width, height / media.height)
+
+    def _compat_set_box(self, name: str, bounds: Sequence[float]) -> None:
+        left, bottom, right, top = (float(value) for value in bounds)
+        self._compat_editor.set_page_box(
+            self._compat_page_no, box=name, bounds=[left, bottom, right, top]
+        )
 
     # The setters repeat the getters because a property is one object: a
     # subclass cannot add only the setter to an inherited read-only property.
 
     @property
     def rotation(self) -> int:
-        return self._pdf_editor_page.rotation
+        return self._compat_view.rotation
 
     @rotation.setter
     def rotation(self, angle: int) -> None:
-        self._compat_edit("set_page_rotation", angle=angle)
+        self._compat_editor.set_page_rotation(self._compat_page_no, angle=angle)
 
     @property
     def mediabox(self) -> PdfBox:
-        return self._pdf_editor_page.mediabox
+        return box(self._compat_view.mediabox)
 
     @mediabox.setter
-    def mediabox(self, box: Sequence[float]) -> None:
-        self._compat_edit("set_page_box", box="media", bounds=box)
+    def mediabox(self, bounds: Sequence[float]) -> None:
+        self._compat_set_box("media", bounds)
 
     @property
     def cropbox(self) -> PdfBox:
-        return self._pdf_editor_page.cropbox
+        return box(self._compat_view.cropbox)
 
     @cropbox.setter
-    def cropbox(self, box: Sequence[float]) -> None:
-        self._compat_edit("set_page_box", box="crop", bounds=box)
+    def cropbox(self, bounds: Sequence[float]) -> None:
+        self._compat_set_box("crop", bounds)
 
     @property
     def bleedbox(self) -> PdfBox:
-        return self._pdf_editor_page.bleedbox
+        return box(self._compat_view.bleedbox)
 
     @bleedbox.setter
-    def bleedbox(self, box: Sequence[float]) -> None:
-        self._compat_edit("set_page_box", box="bleed", bounds=box)
+    def bleedbox(self, bounds: Sequence[float]) -> None:
+        self._compat_set_box("bleed", bounds)
 
     @property
     def trimbox(self) -> PdfBox:
-        return self._pdf_editor_page.trimbox
+        return box(self._compat_view.trimbox)
 
     @trimbox.setter
-    def trimbox(self, box: Sequence[float]) -> None:
-        self._compat_edit("set_page_box", box="trim", bounds=box)
+    def trimbox(self, bounds: Sequence[float]) -> None:
+        self._compat_set_box("trim", bounds)
 
     @property
     def artbox(self) -> PdfBox:
-        return self._pdf_editor_page.artbox
+        return box(self._compat_view.artbox)
 
     @artbox.setter
-    def artbox(self, box: Sequence[float]) -> None:
-        self._compat_edit("set_page_box", box="art", bounds=box)
+    def artbox(self, bounds: Sequence[float]) -> None:
+        self._compat_set_box("art", bounds)
 
 
 class PdfPages(Sequence[PdfPage]):
