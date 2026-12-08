@@ -159,7 +159,9 @@ skip, compute or materialize); `materialize_bitmap_bytes` became
 
 A `Parser` decodes the pages of one or more loaded documents on its worker
 threads; `max_pending_results` bounds the finished pages waiting to be read
-(backpressure):
+(backpressure). `release_native_memory_every_n_pages=n` (default 0, off) returns
+freed memory to the system after every n-th page; it trims the whole process's
+heap and helps mostly on long, heavy documents:
 
 ```python
 import docling_pdf as dp
