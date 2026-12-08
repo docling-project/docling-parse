@@ -546,7 +546,7 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, key)
+    DOCLING_PDF_FIELD(TextColumn, step)
     DOCLING_PDF_FIELD(Column<double>, seconds)
   };
 

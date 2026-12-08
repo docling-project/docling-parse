@@ -2336,9 +2336,9 @@ fn same_pixels(a: &Image, b: &Image) -> bool {
         && a.pixels() == b.pixels()
 }
 
-fn has_timing(page: &Page, key: &str) -> Result<bool, Fail> {
-    let keys = page.timings()?.key()?;
-    let found = keys.iter().any(|k| k.as_deref() == Ok(key));
+fn has_timing(page: &Page, step: &str) -> Result<bool, Fail> {
+    let steps = page.timings()?.step()?;
+    let found = steps.iter().any(|s| s.as_deref() == Ok(step));
     Ok(found)
 }
 

@@ -904,7 +904,7 @@ NB_MODULE(_native, m)
 
   bind_rows<link_table, link_tag>(m, "LinkTable", "Link", "LinkIterator").box().text("uri");
 
-  bind_rows<timing_table, timing_tag>(m, "TimingTable", "Timing", "TimingIterator").text("key").scalar<double>("seconds");
+  bind_rows<timing_table, timing_tag>(m, "TimingTable", "Timing", "TimingIterator").text("step").scalar<double>("seconds");
 
   bind_table<dp::BoxTable, box_tag>(m, "BoxTable").box();
 

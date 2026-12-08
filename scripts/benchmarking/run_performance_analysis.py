@@ -127,7 +127,7 @@ STATIC_TIMING_KEYS = frozenset(
 
 @dataclass
 class Timings:
-    """A page's timings from `Page.timings()`: one summed value per key."""
+    """A page's timings from `Page.timings()`: one summed value per step."""
 
     data: Dict[str, float] = field(default_factory=dict)
 
@@ -440,7 +440,7 @@ def analyze_pages_threaded(
         )
         timings_by_page = {
             result.page_number: (
-                Timings({t.key: t.seconds for t in result.page.timings()})
+                Timings({t.step: t.seconds for t in result.page.timings()})
                 if result
                 else Timings()
             )

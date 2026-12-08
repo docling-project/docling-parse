@@ -1021,10 +1021,10 @@ namespace
     return px.as_span().data();
   }
 
-  bool has_timing(const dp::Page& page, const std::string& key)
+  bool has_timing(const dp::Page& page, const std::string& step)
   {
-    const auto keys = page.timings().key();
-    return std::any_of(keys.begin(), keys.end(), [&](std::string_view k) { return k == key; });
+    const auto steps = page.timings().step();
+    return std::any_of(steps.begin(), steps.end(), [&](std::string_view s) { return s == step; });
   }
 
   // eager and render_after_eager (spec §10; the C runner's render_row says what they check).
@@ -1905,7 +1905,7 @@ namespace
     const auto l = page.hyperlinks();
     (void)l.x0(), (void)l.y0(), (void)l.x1(), (void)l.y1(), (void)l.uri();
     const auto t = page.timings();
-    (void)t.key(), (void)t.seconds();
+    (void)t.step(), (void)t.seconds();
     // 4d.1: the DocumentInfo outline (docinfo.pdf: eight items)
     r.file = "docinfo.pdf";
     doc_t di(r, 1, false);

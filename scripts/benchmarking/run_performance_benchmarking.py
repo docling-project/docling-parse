@@ -515,11 +515,11 @@ def print_parameter_tables(tables: List[Tuple[str, List[List[object]]]]) -> None
 
 
 def _stage_timings(page) -> Dict[str, float]:
-    """Native per-stage timings of one page (`Page.timings()`, one sum per key).
+    """Native per-stage timings of one page (`Page.timings()`, one sum per step).
 
     The native timing table has no make_page_decoder timing; it stays 0.
     """
-    seconds = {timing.key: timing.seconds for timing in page.timings()}
+    seconds = {timing.step: timing.seconds for timing in page.timings()}
     return {
         "decode_page_s": seconds.get("decode_page", 0.0),
         "create_word_cells_s": seconds.get("create_word_cells", 0.0),

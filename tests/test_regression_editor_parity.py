@@ -122,7 +122,7 @@ def _page_values(page: dp.Page) -> dict[str, list]:
     for f in BOX:
         v[f"hyperlinks.{f}"] = links.column(f).tolist()
     v["hyperlinks.uri"] = links.uri()
-    v["timings.key"] = sorted(page.timings().key())  # the values are times
+    v["timings.step"] = sorted(page.timings().step())  # the values are times
     g = page.geometry
     for name in ("media", "crop", "bleed", "trim", "art"):
         r = getattr(g, name)
@@ -177,14 +177,14 @@ def _known_route_differences(t: Tally, new: dict, old: dict) -> None:
             new[f"hyperlinks.{lo}"] = list(map(min, a, b))
             new[f"hyperlinks.{hi}"] = list(map(max, a, b))
     # 2. the /DR fonts' timing keys on a page that decodes no font of its own
-    extra = set(new["timings.key"]) - set(old["timings.key"])
+    extra = set(new["timings.step"]) - set(old["timings.step"])
     if (
         extra
         and extra <= DR_FONT_KEYS
-        and set(old["timings.key"]) <= set(new["timings.key"])
+        and set(old["timings.step"]) <= set(new["timings.step"])
     ):
         t.counts["pages with the AcroForm /DR font timings (editor only)"] += 1
-        new["timings.key"] = old["timings.key"]
+        new["timings.step"] = old["timings.step"]
 
 
 def test_editor_page_matches_parser_page_on_the_corpus() -> None:

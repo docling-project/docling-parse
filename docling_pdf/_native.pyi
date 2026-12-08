@@ -811,7 +811,7 @@ class TimingTable(Table):
 
     def __exit__(self, *args) -> None: ...
 
-    def key(self) -> list[str]:
+    def step(self) -> list[str]:
         """Every row's value, copied into str."""
 
     @property
@@ -823,7 +823,7 @@ class Timing:
     def __deepcopy__(self, memo: object) -> Timing: ...
 
     @property
-    def key(self) -> str: ...
+    def step(self) -> str: ...
 
     @property
     def seconds(self) -> float: ...

@@ -199,8 +199,8 @@ content.pdf	f64	1 hyperlinks 0 x0	72	0.01
 content.pdf	f64	1 hyperlinks 0 y1	520	0.01
 content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
 content.pdf	rows	2 hyperlinks	0	-
-# timings: keys sorted, values not compared (machine-dependent)
-content.pdf	text	1 timings * key	decode_page	-
+# timings: steps sorted, values not compared (machine-dependent)
+content.pdf	text	1 timings * step	decode_page	-
 # geometry: boxes in the stored frame, the cell frame's size, the applied /Rotate, /UserUnit
 content.pdf	geometry	1 media	0 0 612 792	0
 content.pdf	geometry	1 user_unit	1	0

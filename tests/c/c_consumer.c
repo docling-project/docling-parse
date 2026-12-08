@@ -1763,18 +1763,18 @@ static uint64_t encoded_checksum(const dpdf_encoded_image_t* image)
     return checksum(data, size);
 }
 
-/* Whether the page's TIMINGS has the key `key`. */
-static int has_timing(const row_t* r, const dpdf_page_t* page, const char* key)
+/* Whether the page's TIMINGS has the step `step`. */
+static int has_timing(const row_t* r, const dpdf_page_t* page, const char* step)
 {
     dpdf_error_t* err = NULL;
     dpdf_table_t* table = NULL;
     dpdf_column_t col;
     int64_t i, n = 0, found = 0;
     if (ok(r, dpdf_page_table(page, DPDF_TABLE_TIMINGS, &table, &err), &err, "timings") &&
-        column_of(r, table, "key", &col) && ok(r, dpdf_table_row_count(table, &n), NULL, "row_count")) {
+        column_of(r, table, "step", &col) && ok(r, dpdf_table_row_count(table, &n), NULL, "row_count")) {
         for (i = 0; i < n; ++i) {
             const dpdf_span_t* span = (const dpdf_span_t*)row_at(&col, i);
-            found |= span->length == (int64_t)strlen(key) && memcmp(span->data, key, strlen(key)) == 0;
+            found |= span->length == (int64_t)strlen(step) && memcmp(span->data, step, strlen(step)) == 0;
         }
     }
     dpdf_table_release(table);

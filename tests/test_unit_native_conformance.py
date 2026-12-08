@@ -248,8 +248,8 @@ def _render_row(row: Row) -> None:
         assert bytes(first.pixels) == bytes(plain.pixels)
         assert _address(pa.render(other)) != _address(first)
         assert bytes(pa.render(cropped).pixels) == bytes(pb.render(cropped).pixels)
-        assert "render_page" in pa.timings().key()
-        assert "render_page" not in pb.timings().key()
+        assert "render_page" in pa.timings().step()
+        assert "render_page" not in pb.timings().step()
         return
     coarse, fine = (
         dp.RenderConfig(scale=row.argn[1]),
@@ -2060,7 +2060,7 @@ def test_content_views_keep_their_owner_alive() -> None:
 
     assert word0.font_name == "/Helvetica" and word4.artifact_subtype == "/Footer"
     assert widget0.text == "Value" and link0.uri == "https://example.com/a"
-    assert "decode_page" in [t.key for t in timing_rows]
+    assert "decode_page" in [t.step for t in timing_rows]
     assert image1.is_visible is False and shape0.line_cap == 1
     del word0, word4, widget0, link0, timing_rows, image1
     gc.collect()

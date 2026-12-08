@@ -296,7 +296,7 @@ namespace
 
   struct timing_row
   {
-    std::string key;
+    std::string step;
     double seconds;
   };
 
@@ -706,7 +706,7 @@ namespace
   };
 
   const field_def timing_fields[] = {
-    DPDF_SPAN(timing_row, "key", DPDF_DTYPE_SPAN_UTF8, r.key),
+    DPDF_SPAN(timing_row, "step", DPDF_DTYPE_SPAN_UTF8, r.step),
     DPDF_MEMBER(timing_row, DPDF_DTYPE_F64, seconds),
   };
 
@@ -1980,7 +1980,7 @@ DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
         {
           const auto sums = storage.get_timings().to_sum_map();
           const std::map<std::string, double> sorted(sums.begin(), sums.end());
-          for(const auto& [key, seconds] : sorted) { table->timings.push_back({key, seconds}); }
+          for(const auto& [step, seconds] : sorted) { table->timings.push_back({step, seconds}); }
           bind_container(*table, table->timings, timing_fields);
           break;
         }

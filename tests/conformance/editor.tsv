@@ -86,7 +86,7 @@ content.pdf	page_text	1 plain	Range 1-2\nClipped\nTagged\nFooter\nValue	-
 content.pdf	page_text	edited=1 1 plain	Range 1-2\nClipped\nTagged\nFooter\nValue	-
 content.pdf	text	1 widgets 0 field_name	name	-
 content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
-content.pdf	text	1 timings * key	decode_page	-
+content.pdf	text	1 timings * step	decode_page	-
 images.pdf	encoded	1 0	missing_content	-
 images.pdf	encoded	keep_image_bytes=1 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
 images.pdf	encoded	keep_image_bytes=1 edited=1 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-

@@ -766,13 +766,13 @@ and colour model of row `i` are encoded image `i` (§9, 4c.2); a rendered image 
 
 ### 8.6 Timings (`TIMINGS`)
 
-The page's decode timings, summed per key, sorted by key. Copied when the table opens. A page rendered eagerly
+The page's decode timings, summed per step, sorted by step. Copied when the table opens. A page rendered eagerly
 (§6.1) also has `render_page` (the whole eager render) and the renderer's `render_page.*` phases, as the legacy
 renderer engine reports them (b6); a caller-side render does not change the page.
 
 | Field | dtype | C++ (`TimingTable`) | Python (`TimingTable`; row view `Timing`) | Rust (`TimingTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `key` | SPAN_UTF8 | `TextColumn key()` | `key() -> list[str]`; row `str` | `key() -> Result<TextColumn>` | the step (`decode_page`, …) | 4b.1 |
+| `step` | SPAN_UTF8 | `TextColumn step()` | `step() -> list[str]`; row `str` | `step() -> Result<TextColumn>` | the step (`decode_page`, …); `key` before 5c | 4b.1 |
 | `seconds` | F64 | `Column<double> seconds()` | `memoryview` (`d`); row `float` | `seconds() -> Result<Column<f64>>` | the summed time in seconds | 4b.1 |
 
 ### 8.7 Outline (`OUTLINE`, a DocumentInfo table)
@@ -1089,7 +1089,7 @@ encoded images (the corpus once, 4e.3: 4,686 pages), with two differences of the
 own page where the parser reads a one-page copy: a link whose `/Rect` is stored reversed keeps that order here
 (`y0 > y1`), where the copy (qpdf's `fixCopiedAnnotations`) normalizes it (78 links on 25 pages); and a page of a
 document with an AcroForm `/DR` font dictionary decodes those fonts here also when it has no annotations, so its
-`TIMINGS` has their keys (8 pages). Rust (4e.4): `docling_pdf::PdfEditor` and `PdfEditorPage` with the C++ names;
+`TIMINGS` has their steps (8 pages). Rust (4e.4): `docling_pdf::PdfEditor` and `PdfEditorPage` with the C++ names;
 every call takes `&self` (the editor is `Send + Sync`, serialised by its lock), C++'s defaulted parameters are
 explicit, `std::optional` is `Option`, a JSON text is a `String`, a `Result` carries every error; 4f.5 adds the
 4f calls with the input shapes of §1.10.

@@ -621,8 +621,8 @@ table! {
 }
 
 table! {
-    /// The decode timings of a page, sorted by key (spec §8.6).
-    TimingTable { key: TextColumn, seconds: Column<f64> }
+    /// The decode timings of a page, sorted by step (spec §8.6).
+    TimingTable { step: TextColumn, seconds: Column<f64> }
 }
 
 table! {
