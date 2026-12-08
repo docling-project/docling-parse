@@ -106,7 +106,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L217**, next question **Q69**, next backlog **B104**.
+   its date, reasoning, and source. Continue the numbering: next decision **L217**, next question **Q74**, next backlog **B104**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -257,7 +257,7 @@ that carries the privacy rule.
      files and tests per change, the converters' form within L197 (plan "Two host readings" (2)), the D2 list of
      shim calls a pypdf user could expect, the parity run as the gate, the native differences to collect for the
      owner, a commit split into agents of **two or three commits each**, and where part 2's review splits if it
-     grows past about twice part 1's added code (L208 (2)). Its open points become Q-numbers for the owner (Q69 on).
+     grows past about twice part 1's added code (L208 (2)). Its open points become Q-numbers for the owner (Q69 on). _Done: the scoping is in; Q69–Q73 are open (ledger)._
    - Ask the owner its questions, batched, with facts and recommendations; record the answers; then implement with
      chained agents and checkpoint commits. Report: `docs/plans/review/step5c-part2-implementation-report.md`.
    - Then part 2's gate (the full suite once, the full parity run, bindgen), its external review, the validation, the
@@ -302,4 +302,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L217**, question **Q69**, backlog **B104**.
+Decision **L217**, question **Q74**, backlog **B104**.

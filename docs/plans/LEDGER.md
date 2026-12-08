@@ -438,6 +438,15 @@ evidence. Add new entries here, not to the step sequence.
 ## Open questions for the user
 
 Open:
+- **Q69–Q73** (2026-12-08, 5c part 2 scoping; `review/step5c-part2-scoping.md` §10 Q-1 to Q-5, facts and options there;
+  §6 "New, for the owner" lists the three output differences behind Q69, Q71 and Q73). **Q69** what `compat.pypdf`
+  raises: (a) delete `pdf_errors`, raise the native errors [recommended] or (b) keep the old names as aliases.
+  **Q70** the 22 pypdf gaps that failed the same way in 7.28.0's shim: (a) defer all after v1 as one backlog row
+  (L187) [recommended], (b) add the four short ones now, (c) also the metadata object. **Q71** 16-bit images in
+  `decoded_image`: (a) refuse as `UNSUPPORTED` until B95 [recommended] or (b) return the renderer's pixels.
+  **Q72** the crop slot and `unload`: (a) the slot goes with the page and `release_render_cache()` [recommended] or
+  (b) `unload` also empties it. **Q73** the editor's `info()` destination points: (a) page frame on the crop box,
+  as the parser (L202) [recommended] or (b) the old frame through a second code path.
 - **Q54** (2026-12-08, post-5b audit; narrowed by L196 and L197) Still open: the rest of **D10** (CI on the fork as
   the x86-64 route, its jobs), decided at the release step 5d (was "5c", L193, L198 (2)). Options:
   `review/audit-0-master-report.md` §3. Answered: D1, D8 (L184); D2 (L187); D3, D17, D19, D21 (L188); D4, D6 (L189);
