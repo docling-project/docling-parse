@@ -59,7 +59,8 @@ the release step (L198 (2)). The parts come from the master report's §5 phases 
 **Process (unchanged but for the branch).** Serial commits on the branch `docling-pdf` (L200; was `main`), at most two
 subagents (U7). Every push to the public fork first passes the scan for local paths and personal data (L186). The owner wants few stops: each part
 runs on one go, with chained agents (L176), and the host checks it before the next part. One external review gate
-for the step, after part 3, as for 5b (L183). User decisions stay the user's: an open point gets a Q-number and
+per part, after its exit checks (L208; was one after part 3, as for 5b, L183); the step is approved when all
+three have passed with their validation, fix-up and fix-up check. User decisions stay the user's: an open point gets a Q-number and
 waits for the owner. L42, L70, L188 (no new limits) and L189 (keep the consumers' capabilities) apply. Tests are
 proportional to the claim; the full suite runs once, at the end of the step (L40).
 
@@ -136,7 +137,7 @@ and the freeze list need the final API. Order: D4 as listed; the idiom check aft
 | The ABI 1 freeze list: each editor function as core, shim-expected or provisional. For the frozen part, the master's proposals (int enums for the eight string enums, a size contract for the editor input structs, a schema for the JSON reads) | L187 (D2) | The list goes to the owner before the freeze; no proposal lands without the owner's go |
 
 Allowed output changes: those of parts 1 and 2; no further page-output changes; `run_scaling` loses two flags
-(L189 (2)). Then the full suite once, and the external review of 5c.
+(L189 (2)). Then the full suite once, and part 3's external review (L208).
 
 #### 5d — Release (was "5c")
 
