@@ -44,6 +44,11 @@ namespace pdflib
     // content delivery.
     void set_base_matrix(const std::array<double, 6>& matrix);
 
+    // Revises the visibility of the page's glyphs from what the content
+    // stream painted after showing them (see text_visibility_tracker). Call
+    // once, after the page's content stream is decoded.
+    void apply_text_visibility();
+
   private:
 
     // Internal save/restore scopes cannot depend on normal return: a nested
@@ -127,6 +132,26 @@ namespace pdflib
 
     void execute_operator(qpdf_stream_instruction op,
                           std::vector<qpdf_stream_instruction>& parameters);
+
+    // Reports to the text visibility tracker what an operator is about to
+    // do: text objects that clip, paints, and opaque paints. Runs before the
+    // operator, while its current path is still there.
+    void observe_text_visibility(pdf_operator::operator_name name,
+                                 std::vector<qpdf_stream_instruction>& parameters);
+
+    // True when a paint with the current graphics state replaces what is
+    // under it: full constant alpha, the Normal blend mode and no soft mask
+    // (11.3.5, 11.6.4.4, 11.6.5.2). `uses_fill_colour` also requires a plain
+    // colour, not a pattern.
+    bool paints_opaquely(bool uses_fill_colour);
+
+    // The part of `box` (page space) the clip in force lets a paint reach,
+    // when that part is known exactly; false otherwise.
+    bool clip_exactly(std::array<double, 4>& box);
+
+    // The page-space box of the unit square under the CTM, as an image is
+    // painted (8.9.4); false unless the image is axis-aligned.
+    bool image_box(std::array<double, 4>& box, bool& axis_aligned);
 
     void do_image(const std::string& xobj_name,
 		  const xobject_subtype_name& xobj_subtype);
@@ -321,6 +346,13 @@ namespace pdflib
     // Greater than zero while decoding a soft mask's own group. A mask set
     // inside a mask is not composited; it is reported instead.
     int soft_mask_depth_ = 0;
+
+    // Shared, like soft_mask_cache_, by the decoders of the page's form
+    // XObjects, since their paints are page paints. Type3 glyph procedures,
+    // tiling cells and soft-mask groups keep their own: what they paint is
+    // not drawn onto the page where it stands.
+    std::shared_ptr<text_visibility_tracker> text_visibility_ =
+      std::make_shared<text_visibility_tracker>(pdf_state<TEXT>::instr_count);
 
     // BDC/EMC pairs must balance within a single content stream (PDF 32000-1,
     // 14.6), so this stack is per-decoder; cells created by nested form
@@ -2117,6 +2149,7 @@ namespace pdflib
 
         new_stream.soft_mask_cache_ = soft_mask_cache_;
         new_stream.soft_mask_depth_ = soft_mask_depth_;
+        new_stream.text_visibility_ = text_visibility_;
 
         bool updated_stack = new_stream.update_stack(stack, stack_count);
         if(xobj.has_bbox())
@@ -2790,11 +2823,193 @@ namespace pdflib
     page_cells.erase(page_cells.begin()+(begin+1), page_cells.begin()+end);
   }
 
+  void pdf_decoder<STREAM>::apply_text_visibility()
+  {
+    text_visibility_->apply(page_cells, config.do_detect_occluded_text);
+  }
+
+  bool pdf_decoder<STREAM>::paints_opaquely(bool uses_fill_colour)
+  {
+    const pdf_state<GRPH>& grph = current_graphic_state();
+
+    if(grph.get_fill_alpha() < 1.0 or grph.get_blend_mode() != BLEND_MODE_NORMAL)
+      {
+        return false;
+      }
+    if(grph.get_soft_mask() == SOFT_MASK_PRESENT or grph.has_pending_soft_mask() or
+       grph.get_soft_mask_instruction() != nullptr or grph.get_group_soft_mask() != nullptr)
+      {
+        return false;
+      }
+    if(uses_fill_colour and
+       (grph.get_fill_is_unresolved_pattern() or not grph.get_fill_pattern_name().empty()))
+      {
+        return false;
+      }
+    return true;
+  }
+
+  bool pdf_decoder<STREAM>::clip_exactly(std::array<double, 4>& box)
+  {
+    // Without tracked paths the clip in force is unknown.
+    if(not (config.keep_shapes or config.keep_clips)) { return false; }
+
+    const pdf_state<SHAPE>& shape = current_shape_state();
+    std::array<double, 4> clip = {0.0, 0.0, 0.0, 0.0};
+    if(not shape.get_clip_bbox(clip)) { return true; }
+    if(not shape.get_clip_bbox_is_exact()) { return false; }
+
+    box[0] = std::max(box[0], clip[0]);
+    box[1] = std::max(box[1], clip[1]);
+    box[2] = std::min(box[2], clip[2]);
+    box[3] = std::min(box[3], clip[3]);
+    return box[2] > box[0] and box[3] > box[1];
+  }
+
+  bool pdf_decoder<STREAM>::image_box(std::array<double, 4>& box, bool& axis_aligned)
+  {
+    const std::array<double, 9>& m = current_global_state().trafo_matrix;
+
+    const std::array<std::array<double, 2>, 4> corners = {{
+        {m[6], m[7]},
+        {m[0] + m[6], m[1] + m[7]},
+        {m[3] + m[6], m[4] + m[7]},
+        {m[0] + m[3] + m[6], m[1] + m[4] + m[7]}}};
+
+    box = {corners[0][0], corners[0][1], corners[0][0], corners[0][1]};
+    for(const auto& p : corners)
+      {
+        if(not std::isfinite(p[0]) or not std::isfinite(p[1])) { return false; }
+        box[0] = std::min(box[0], p[0]);
+        box[1] = std::min(box[1], p[1]);
+        box[2] = std::max(box[2], p[0]);
+        box[3] = std::max(box[3], p[1]);
+      }
+
+    // The unit square maps onto its box only when the matrix keeps the axes
+    // (a scale, or a quarter turn).
+    constexpr double eps = 1.e-9;
+    axis_aligned = (std::abs(m[1]) <= eps and std::abs(m[3]) <= eps) or
+                   (std::abs(m[0]) <= eps and std::abs(m[4]) <= eps);
+    return box[2] > box[0] and box[3] > box[1];
+  }
+
+  void pdf_decoder<STREAM>::observe_text_visibility(
+    pdf_operator::operator_name name,
+    std::vector<qpdf_stream_instruction>& parameters)
+  {
+    text_visibility_tracker& tracker = *text_visibility_;
+    const int order = pdf_state<TEXT>::instr_count;
+
+    // A stream that has returned from a deeper state (the end of a form
+    // XObject restores the caller's stack without a Q) has lost the text
+    // clips set down there.
+    tracker.restore_to(stack.size());
+
+    switch(name)
+      {
+      case pdf_operator::BT:
+        {
+          const int mode = current_text_state().rendering_mode;
+          tracker.begin_text_object(order, mode >= 4 and mode <= 7);
+        }
+        return;
+
+      case pdf_operator::Tr:
+        {
+          if(parameters.size() == 1)
+            {
+              const int mode = parameters[0].to_int();
+              if(mode >= 4 and mode <= 7) { tracker.mark_text_object_clips(); }
+            }
+        }
+        return;
+
+      case pdf_operator::ET:
+        {
+          tracker.end_text_object(order, stack.size());
+        }
+        return;
+
+      case pdf_operator::S:
+      case pdf_operator::s:
+      case pdf_operator::f:
+      case pdf_operator::F:
+      case pdf_operator::fStar:
+      case pdf_operator::B:
+      case pdf_operator::BStar:
+      case pdf_operator::b:
+      case pdf_operator::bStar:
+        {
+          std::array<double, 4> box = {0.0, 0.0, 0.0, 0.0};
+          if(current_shape_state().get_current_path_bbox(box)) { tracker.paint(box); }
+          else                                                 { tracker.paint_everywhere(); }
+
+          const bool fills = name != pdf_operator::S and name != pdf_operator::s;
+          std::array<double, 4> cover = {0.0, 0.0, 0.0, 0.0};
+          if(fills and paints_opaquely(true) and
+             current_shape_state().get_current_path_rectangle(cover) and
+             clip_exactly(cover))
+            {
+              tracker.add_opaque_cover(order, cover);
+            }
+        }
+        return;
+
+      case pdf_operator::sh:
+        {
+          // 8.7.4.2: `sh` paints the whole clip region.
+          tracker.paint_everywhere();
+        }
+        return;
+
+      case pdf_operator::Do:
+      case pdf_operator::EI:
+        {
+          bool opaque = false;
+          if(name == pdf_operator::Do)
+            {
+              if(parameters.size() != 1) { return; }
+              const std::string xobj_name = parameters[0].to_utf8_string();
+              if(not page_xobjects->has(xobj_name) or
+                 page_xobjects->get_subtype(xobj_name) != XOBJECT_IMAGE)
+                {
+                  // a form reports its own operators
+                  return;
+                }
+              opaque = page_xobjects->get_image(xobj_name).is_opaque();
+            }
+          else
+            {
+              if(not inline_image.active or not inline_image.has_header) { return; }
+              // an inline image cannot carry /Mask or /SMask (8.9.7)
+              opaque = not inline_image.image_mask;
+            }
+
+          std::array<double, 4> box = {0.0, 0.0, 0.0, 0.0};
+          bool axis_aligned = false;
+          if(not image_box(box, axis_aligned)) { return; }
+          tracker.paint(box);
+
+          if(opaque and axis_aligned and paints_opaquely(false) and clip_exactly(box))
+            {
+              tracker.add_opaque_cover(order, box);
+            }
+        }
+        return;
+
+      default:
+        return;
+      }
+  }
+
   void pdf_decoder<STREAM>::execute_operator(qpdf_stream_instruction              op,
                                              std::vector<qpdf_stream_instruction>& parameters)
   {
     pdf_operator::operator_name name = pdf_operator::to_name(op.val);
     const auto cells_begin = page_cells.size();
+
+    observe_text_visibility(name, parameters);
 
     switch(name)
       {
@@ -2875,6 +3090,8 @@ namespace pdflib
         {
           LOG_S(INFO) << "executing " << to_string(name);
           this->Q();
+          // a text clip set in the restored state is gone (9.3.6)
+          text_visibility_->restore_to(stack.size());
         }
         break;
 

@@ -444,6 +444,9 @@ class DecodeConfig(BaseModel):
     do_thread_safe: bool = True
     release_native_memory_every_n_pages: int = 0
     apply_actual_text: bool = True
+    # Mark glyphs entirely covered by a later opaque paint (a rectangle fill
+    # or an unmasked image) as occluded (ISO 32000-1, 8.1).
+    do_detect_occluded_text: bool = True
     do_char_normalization: bool = True
     keep_glyphs: bool = False
     keep_qpdf_warnings: bool = False
@@ -480,6 +483,7 @@ def _compile_decode_config(
         decode_config.release_native_memory_every_n_pages
     )
     cpp.apply_actual_text = decode_config.apply_actual_text
+    cpp.do_detect_occluded_text = decode_config.do_detect_occluded_text
     cpp.do_char_normalization = decode_config.do_char_normalization
     cpp.keep_glyphs = decode_config.keep_glyphs
     cpp.keep_qpdf_warnings = decode_config.keep_qpdf_warnings
@@ -618,6 +622,19 @@ def _clip_bbox_fields_from_decoder(cell) -> Dict[str, Any]:
     }
 
 
+# Whether the text leaves ink on the page ("painted"), and if not, why
+# ("invisible", "clip-only", "clipped-out", "transparent", "occluded"), lands
+# in docling-core's PdfTextCell.visibility. As with clip_bbox, releases before
+# that field exist do not receive the keyword.
+_PDF_TEXT_CELL_HAS_VISIBILITY = "visibility" in PdfTextCell.model_fields
+
+
+def _visibility_fields_from_decoder(cell) -> Dict[str, Any]:
+    if not _PDF_TEXT_CELL_HAS_VISIBILITY:
+        return {}
+    return {"visibility": cell.visibility}
+
+
 def _to_cells_from_decoder(cells_container) -> List[Union[PdfTextCell, TextCell]]:
     result: List[Union[PdfTextCell, TextCell]] = []
     rgba_default = _PDF_TEXT_CELL_RGBA_DEFAULT
@@ -649,6 +666,7 @@ def _to_cells_from_decoder(cells_container) -> List[Union[PdfTextCell, TextCell]
                 index=ind,
                 rendering_mode=cell.rendering_mode,
                 **_clip_bbox_fields_from_decoder(cell),
+                **_visibility_fields_from_decoder(cell),
             )
         )
 

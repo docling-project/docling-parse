@@ -325,9 +325,142 @@ def test_arabic_marks_contract_with_their_base_letter():
     and 375). Selecting one of them by unordered-map iteration order made the
     reported space width platform dependent, and that width is the advance
     fallback for zero-advance combining marks, so the marks were split off
-    their base letter on one platform and kept on the other."""
+    their base letter on one platform and kept on the other.
+
+    Word paints each word left to right and each mark just before its base
+    letter, at an origin inside that letter. On line y~673.7 the sukun at
+    x 380.11 sits on yeh (379.27-382.20) of khayran and the sukun at x 349.99
+    on noon (349.15-352.08). Earlier output glued these marks to the letter
+    painted before them ("ْرا", three times "ْب"); in logical order a mark
+    follows its own base, so the checks below look for base + sukun."""
     page = _page("17791c05056ff856_0022.pdf", 1)
     words = [cell.text for cell in page.word_cells]
 
-    assert "ْرا" in words  # sukun + reh + alef
-    assert words.count("ْب") == 3  # sukun + beh
+    assert any("يْر" in word for word in words)  # yeh + sukun + reh
+    assert any("نْب" in word for word in words)  # noon + sukun + beh
+    # the sukun of yeh read as the mark of reh, its neighbour in paint order
+    assert "ْرا" not in words
+
+
+def test_punctuation_around_numbers_reads_right_to_left():
+    """A word of digits and punctuation is left to right, so its glyphs were
+    appended in paint order and a bracket or period on the visual right of
+    a number came after it (`127(`, `.2050`). Inside right-to-left text the
+    punctuation takes the right-to-left direction (UAX #9, N1/N2), the
+    number stays left to right, and a bracket before the number opens."""
+    words = [cell.text for cell in _page("9528c2089295e005_0001.pdf", 1).word_cells]
+    assert "(127" in words  # the font names this bracket by meaning
+    assert "2050." in words
+    assert "127(" not in words
+    assert ".2050" not in words
+
+    # this font names its brackets by shape: the pair around 1360 is painted
+    # `(` `1360` `)` and reads (1360) both ways
+    words = [cell.text for cell in _page("994ed640a9c152e5_0001.pdf", 1).word_cells]
+    assert "(1360)" in words
+    assert ")1360(" not in words
+
+
+def test_right_to_left_lines_read_numbers_and_brackets_in_order():
+    """A right-to-left line is read from its first word on, so numbers at its
+    left end follow the right-to-left order (`2021 -2023`, not `2023- 2021`).
+    A font that names right-to-left brackets by their shape gives `)…(` in
+    logical order; a page whose bracket pairs vote for that gets them
+    mirrored, Latin words (`(CET1)`) and number words aside."""
+    lines = [cell.text for cell in _page("9528c2089295e005_0001.pdf", 1).textline_cells]
+    assert any(line.endswith("الكلي 2021 -2023") for line in lines)
+
+    # named by shape: mirrored
+    lines = [cell.text for cell in _page("335fea0ba454ba15_0004.pdf", 1).textline_cells]
+    assert any("(قال لكهنة)" in line for line in lines)
+    assert not any(")قال لكهنة(" in line for line in lines)
+
+    lines = [cell.text for cell in _page("d1772bd40a118271_0001.pdf", 1).textline_cells]
+    assert any("(ﻧﺴﺒﺔ ﺍﻟﺸﻖ 1 + ﺍﻟﺸﻖ 2)" in line for line in lines)
+    assert any("(CET1)" in line for line in lines)
+
+    # named by meaning: a bracket before a footnote number stays as it is
+    lines = [cell.text for cell in _page("153a16136ed8f5ac_0011.pdf", 1).textline_cells]
+    assert any(line.endswith("والسياسيييييية(") for line in lines)
+
+
+def test_marks_with_a_width_stay_on_their_base_letter():
+    """Some fonts give a combining mark a width; the producer then moves the
+    cursor back with a TJ offset. On 335fea the shadda+fatha of `ونصَّب` is
+    painted at x 134.28-136.81, between beh (122.04-130.60) and sad
+    (130.56-140.71), on top of sad. Judged as a glyph of its own it opened a
+    paint-order piece that sorted to the right end of the line, so the marks
+    read at the start of the line and the gap before them split the word."""
+    words = [cell.text for cell in _page("335fea0ba454ba15_0004.pdf", 1).word_cells]
+    # waw noon sad + shadda fatha (in the order of the font's /ToUnicode,
+    # not the canonical fatha-first order) + beh
+    assert any(word.endswith("\u0648\u0646\u0635\u0651\u064e\u0628") for word in words)
+
+    # a tanwin painted before its alef, right after the previous word
+    lines = [cell.text for cell in _page("4796728975040539044-1.pdf", 1).textline_cells]
+    assert any("ﻧﻘداً أو" in line for line in lines)
+    assert not any("ﻧﻘدا ًأو" in line for line in lines)
+
+    lines = [cell.text for cell in _page("9528c2089295e005_0001.pdf", 1).textline_cells]
+    assert any("سلباً على" in line for line in lines)
+
+
+def test_space_painted_before_a_right_to_left_run_opens_it():
+    """Word paints the space at the left end of a right-to-left run first,
+    while the previous line is still open: on 069af5eb the space at x
+    337.66-340.66 between `فرهنگ` and `حاکم` ended in the line above and the
+    two words were joined. `خلیجفارس` has no space glyph and no gap between
+    jeem (219.43) and feh (ends 219.33), so it stays one word."""
+    lines = [cell.text for cell in _page("069af5ebf89bc7b3_0030.pdf", 1).textline_cells]
+    assert any("فرهنگ حاکم" in line for line in lines)
+    assert not any("فرهنگحاکم" in line for line in lines)
+    assert any("خلیجفارس" in line for line in lines)
+
+
+def test_neutrals_at_the_edge_of_a_right_to_left_word_read_right_to_left():
+    """On ec62 the caption ends with `]` at x 87.89 and `.` at 84.77, left of
+    `الاجتماعي`. Appended left to right they read `.]`; as neutrals of a
+    right-to-left word (UAX #9, N1/N2) they read `].`. Brackets next to a
+    number in such a word open before it and close after it."""
+    lines = [cell.text for cell in _page("ec62f8dc0265e965_0018.pdf", 1).textline_cells]
+    assert any(
+        line.endswith("[11-17-1943، الحزب السوري القومي الاجتماعي].") for line in lines
+    )
+
+    words = [cell.text for cell in _page("f41b4838d5d45f01_0004.pdf", 1).word_cells]
+    assert "ﺒﻴﻜﻭﻥ(1996)." in words
+    assert "ﺒﻴﻜﻭﻥ)1996(." not in words
+
+
+def test_right_to_left_line_takes_the_font_most_of_its_glyphs_are_in():
+    """A joined right-to-left line took the font of its leftmost cell, the
+    final period in /F4, while its words are /F3. Taking the font of its
+    first word instead gave a bold lead word (`وعليه،` in /F6) or a list
+    number the whole line: the line takes the font of most of its glyphs."""
+    page = _page("right_to_left.pdf", 1)
+    line = next(
+        cell
+        for cell in page.textline_cells
+        if cell.text.endswith("مثالية للباحثين والمحللين.")
+    )
+    assert line.font_key == "/F3"
+
+    page = _page("right_to_left_02.pdf", 1)
+    line = next(
+        cell for cell in page.textline_cells if cell.text.startswith("وعليه، فإن")
+    )
+    assert line.font_key == "/F3"
+
+
+def test_glyph_painted_wholly_left_of_the_last_one_is_a_jump_back():
+    """On 9528 the `%` of `(+%7.9` is painted after `7.9`, at x 260.45-268.88,
+    and a space after it at 257.69-260.33, wholly on its left. The space
+    stayed in the paint-order piece of the wide `%` and fell between `%` and
+    `7`, splitting the number: `7.9 %`. Every other percentage on the page
+    reads `%5.3`, `%1.8`. The same jump splits Persian words whose last,
+    wide letter is followed by a glyph painted on its left (`ﺑﺮدار ي`)."""
+    words = [cell.text for cell in _page("9528c2089295e005_0001.pdf", 1).word_cells]
+    assert "%7.9" in words
+
+    words = [cell.text for cell in _page("b766d7d18edf92b1_0002.pdf", 1).word_cells]
+    assert "ﺑﺮداري" in words
