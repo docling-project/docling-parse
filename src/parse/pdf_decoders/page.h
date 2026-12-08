@@ -38,6 +38,10 @@ namespace pdflib
 
     bool is_thread_safe() const { return thread_safe; }
 
+    // The page is a copy (pdf_decoder<DOCUMENT>::get_thread_safe_page_buffer): the annotation rows of the file's
+    // page, whose dictionary entries the copy's /Annots holds in order.
+    void set_source_annotations(std::vector<annotation_row> rows) { source_annotation_rows = std::move(rows); }
+
     // Typed accessors
     page_item<PAGE_CELLS>& get_page_cells() { return page_cells; }
     page_item<PAGE_SHAPES>& get_page_shapes() { return page_shapes; }
@@ -96,11 +100,12 @@ namespace pdflib
     void decode_contents(const decode_config& config);
 
     void decode_annots_from_qpdf();
-    void extract_page_items_from_annots(QPDFObjectHandle annots);
+    // `listed`: the page's /Annots, whose positions key the rows' `annotation`; else the /Annot quirk (-1)
+    void extract_page_items_from_annots(QPDFObjectHandle annots, bool listed);
 
     void add_page_cell_from_annot(QPDFObjectHandle annot);
-    void add_page_hyperlink_from_annot(QPDFObjectHandle annot);
-    void add_page_widget_from_annot(QPDFObjectHandle annot);
+    void add_page_hyperlink_from_annot(QPDFObjectHandle annot, std::int32_t annotation);
+    void add_page_widget_from_annot(QPDFObjectHandle annot, std::int32_t annotation);
 
     // Load /AcroForm/DR/Font into acroform_fonts (called once before widget processing).
     void load_acroform_dr_fonts();
@@ -171,6 +176,8 @@ namespace pdflib
 
     page_item<PAGE_WIDGETS>    page_widgets;
     page_item<PAGE_HYPERLINKS> page_hyperlinks;
+    std::vector<annotation_row> page_annotations;
+    std::optional<std::vector<annotation_row> > source_annotation_rows;
 
     // line cells made by sanitise_contents, reused by create_line_cells
     page_item<PAGE_CELLS>  cells;
@@ -747,7 +754,7 @@ namespace pdflib
             auto annot_json = to_json(annot);
             LOG_S(INFO) << "annot: " << annot_json.dump(2);
 
-            extract_page_items_from_annots(annot);
+            extract_page_items_from_annots(annot, false);
           }
       }
 
@@ -761,13 +768,15 @@ namespace pdflib
           }
         else
           {
-            extract_page_items_from_annots(annots);
+            extract_page_items_from_annots(annots, true);
           }
       }
+
+    page_annotations = source_annotation_rows ? *source_annotation_rows : read_annotation_rows(qpdf_page);
   }
 
   // FIXME: we need to expand the capabilities of the annotation extraction!
-  void pdf_decoder<PAGE>::extract_page_items_from_annots(QPDFObjectHandle annots)
+  void pdf_decoder<PAGE>::extract_page_items_from_annots(QPDFObjectHandle annots, bool listed)
   {
     LOG_S(INFO) << __FUNCTION__;
 
@@ -776,6 +785,13 @@ namespace pdflib
         LOG_S(WARNING) << "annotation is not an array";
         return;
       }
+
+    // the position of entry l in the file's /Annots: a copied page keeps only its dictionaries, in order
+    const auto position = [&](int l) -> std::int32_t {
+      if(not listed) { return -1; }
+      if(not source_annotation_rows) { return l; }
+      return l < static_cast<int>(source_annotation_rows->size()) ? (*source_annotation_rows)[l].index : -1;
+    };
 
     for(int l=0; l<annots.getArrayNItems(); l++)
       {
@@ -834,14 +850,14 @@ namespace pdflib
            annot.hasKey("/A")
            )
           {
-            add_page_hyperlink_from_annot(annot);
+            add_page_hyperlink_from_annot(annot, position(l));
           }
         else if(subtype=="/Widget" and
                 annot.hasKey("/Rect") and
                 annot.getKey("/Rect").isArray()
                 )
           {
-            add_page_widget_from_annot(annot);
+            add_page_widget_from_annot(annot, position(l));
           }
         else if(annot_is_rendered(annot, subtype))
           {
@@ -938,7 +954,7 @@ namespace pdflib
 
   }
 
-  void pdf_decoder<PAGE>::add_page_hyperlink_from_annot(QPDFObjectHandle annot)
+  void pdf_decoder<PAGE>::add_page_hyperlink_from_annot(QPDFObjectHandle annot, std::int32_t annotation)
   {
     LOG_S(INFO) << __FUNCTION__;
 
@@ -978,11 +994,12 @@ namespace pdflib
       hyperlink.y1 = std::max(bbox[1], bbox[3]);
 
       hyperlink.uri = uri;
+      hyperlink.annotation = annotation;
     }
     page_hyperlinks.push_back(hyperlink);
   }
 
-  void pdf_decoder<PAGE>::add_page_widget_from_annot(QPDFObjectHandle annot)
+  void pdf_decoder<PAGE>::add_page_widget_from_annot(QPDFObjectHandle annot, std::int32_t annotation)
   {
     LOG_S(INFO) << __FUNCTION__;
 
@@ -1039,6 +1056,7 @@ namespace pdflib
       widget.field_type       = field_type;
       widget.field_flags      = field_flags;
       widget.appearance_state = appearance_state;
+      widget.annotation = annotation;
     }
     page_widgets.push_back(widget);
 
@@ -1584,6 +1602,7 @@ namespace pdflib
     page->page_images = std::move(page_images);
     page->page_widgets = std::move(page_widgets);
     page->page_hyperlinks = std::move(page_hyperlinks);
+    page->page_annotations = std::move(page_annotations);
 
     page->word_cells = std::move(word_cells);
     page->line_cells = std::move(line_cells);
@@ -1595,6 +1614,21 @@ namespace pdflib
     page->page_frame_angle = page_frame_angle;
     page->page_frame_delta = page_frame_delta;
     page->page_frame_origin = page_frame_origin;
+
+    // each annotation's page-frame rect: both raw corners mapped, then ordered (as dpdf_page_from_user_space)
+    for(auto& a : page->page_annotations)
+      {
+        if(std::isnan(a.rect_x0) or std::isnan(a.rect_y0) or std::isnan(a.rect_x1) or std::isnan(a.rect_y1))
+          {
+            continue;
+          }
+        const auto p = page->to_page_frame_point(a.rect_x0, a.rect_y0);
+        const auto q = page->to_page_frame_point(a.rect_x1, a.rect_y1);
+        a.x0 = std::min(p.first, q.first);
+        a.y0 = std::min(p.second, q.second);
+        a.x1 = std::max(p.first, q.first);
+        a.y1 = std::max(p.second, q.second);
+      }
 
     page->timings = std::move(timings);
 

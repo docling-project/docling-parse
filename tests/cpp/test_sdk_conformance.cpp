@@ -813,6 +813,7 @@ namespace
     if(name == "images") { return page.images(); }
     if(name == "widgets") { return page.widgets(); }
     if(name == "hyperlinks") { return page.hyperlinks(); }
+    if(name == "annotations") { return page.annotations(); }
     if(name == "timings") { return page.timings(); }
     return page.cells(cell_kind(name));
   }
@@ -1618,6 +1619,55 @@ namespace
           }
         expect(r, got.size() == r.expn.size(), "user_space");
         for(std::size_t i = 0; i < got.size() and i < r.expn.size(); ++i) { expect_near(r, got[i], r.expn[i], r.tol); }
+      }
+    else if(v == "annotations")
+      {
+        // page -> index:subtype per row (5c part 2, L195 (4), L199); the editor view's rows are the same by index
+        // with the same raw rect; the page-frame rect is from_user_space of the raw rect (NaN with a NaN in it);
+        // each widget and link row's `annotation` names a row of that subtype with its box
+        const auto page = d.page(r, 0);
+        const auto table = page.annotations();
+        std::optional<dp::PdfEditor> own;
+        if(not d.editor) { own.emplace(open_editor(r, d.source)); }
+        const auto view = (d.editor ? *d.editor : *own).get_page(int(r.argn[0])).annotation_table();
+        expect(r, view.size() == table.size(), "the view's row count");
+        expect_status(r, "invalid_argument", [&] { (void)view.column<double>("x0"); });
+        const auto index = table.index();
+        const auto subtype = table.subtype();
+        const auto vindex = view.index();
+        const auto vsubtype = view.subtype();
+        const std::array raw{table.rect_x0(), table.rect_y0(), table.rect_x1(), table.rect_y1()};
+        const std::array vraw{view.rect_x0(), view.rect_y0(), view.rect_x1(), view.rect_y1()};
+        const std::array frame{table.x0(), table.y0(), table.x1(), table.y1()};
+        std::string got;
+        for(std::int64_t i = 0; i < std::int64_t(table.size()) and table.size() == view.size(); ++i)
+          {
+            got += (i ? " " : "") + std::to_string(index[i]) + ":" + std::string(subtype[i]);
+            expect(r, vindex[i] == index[i] and vsubtype[i] == subtype[i], "the view's row differs");
+            dp::Rect in{raw[0][i], raw[1][i], raw[2][i], raw[3][i]};
+            for(std::size_t b = 0; b < 4; ++b) { expect_near(r, vraw[b][i], raw[b][i], 0); }
+            const bool nan = std::isnan(in.x0) or std::isnan(in.y0) or std::isnan(in.x1) or std::isnan(in.y1);
+            const double n = std::nan("");
+            const dp::Rect want = nan ? dp::Rect{n, n, n, n} : page.from_user_space(in);
+            const std::array w{want.x0, want.y0, want.x1, want.y1};
+            for(std::size_t b = 0; b < 4; ++b) { expect_near(r, frame[b][i], w[b], 0); }
+          }
+        const auto joins = [&](const auto& part, std::string_view kind) {
+          const auto at = part.annotation();
+          const std::array box{part.x0(), part.y0(), part.x1(), part.y1()};
+          for(std::int64_t k = 0; k < std::int64_t(part.size()); ++k)
+            {
+              if(at[k] < 0) { continue; } // the page's /Annot key, not its /Annots
+              std::int64_t j = 0;
+              while(j < std::int64_t(table.size()) and index[j] != at[k]) { ++j; }
+              if(j == std::int64_t(table.size())) { fail(r, "a subset row names no annotation row"); continue; }
+              expect(r, subtype[j] == kind, "a subset row names a row of another subtype");
+              for(std::size_t b = 0; b < 4; ++b) { expect_near(r, box[b][k], frame[b][j], 0); }
+            }
+        };
+        joins(page.widgets(), "/Widget");
+        joins(page.hyperlinks(), "/Link");
+        expect(r, got == (r.exp_raw == "-" ? "" : r.exp_raw), got);
       }
     else if(v == "f64" or v == "i32" or v == "u8" or v == "i64")
       {

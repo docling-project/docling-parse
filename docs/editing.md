@@ -61,7 +61,8 @@ zero-based positions within their parent.
 
 `get_page` returns a read-only view (`PdfEditorPage`) with a one-based
 `page_no`, the five boxes as `Rect` (`x0`, `y0`, `x1`, `y1`), `rotation`,
-`user_unit` and `annotations` (JSON text). Use the
+`user_unit`, `annotations` (JSON text) and `annotation_table()` (one row per
+`/Annots` entry with its raw `/Rect`, the rows of the parser's `Page.annotations()`). Use the
 Editor methods to change pages. Iterate over page numbers with
 `range(1, editor.page_count() + 1)`.
 

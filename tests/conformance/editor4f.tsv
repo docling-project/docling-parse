@@ -154,7 +154,7 @@ image_name.pdf	encoded_name	keep_image_bytes=1 1 0	/Im�	-
 docinfo.pdf	info	do=set_viewer_preferences:{"/HideMenubar"~true;"/Direction"~"/L2R"} viewer_preferences	{"/Direction":"/L2R","/HideMenubar":true}	-
 slice.pdf	info	do=set_viewer_preferences:{"NumCopies"~2;"/PrintPageRange"~[1;2];"/Duplex"~"/Simplex"} viewer_preferences	{"/Duplex":"/Simplex","/NumCopies":2,"/PrintPageRange":[1,2]}	-
 docinfo.pdf	info	do=set_viewer_preferences:- viewer_preferences	absent	-
-slice.pdf	annotate	1 {"/Subtype"~"/Text";"/Rect"~[50;700;70;720];"/Contents"~"Note"}	{"/Contents":"Note","/Rect":[50,700,70,720],"/Subtype":"/Text","/Type":"/Annot"}	-
+slice.pdf	annotate	1 {"/Subtype"~"/Text";"/Rect"~[50;700;70;720];"/Contents"~"Note"}	{"/Contents":"Note","/Rect":[50,700,70,720],"/Subtype":"/Text","/Type":"/Annot","index":0}	-
 slice.pdf	annotate	1 {"/Subtype"~"/Text";"/Rect"~[50;700;70;720];"/Contents"~"/Note";"/Name"~"/Comment"}	"/Contents":"/Note","/Name":"/Comment"	-
 slice.pdf	annotate	1 {"Subtype"~"/Square";"Rect"~[10;10;20.5;20];"C"~[1;0;0.25];"/T"~"café"}	"/C":[1,0,0.25],"/Rect":[10,10,20.5,20],"/Subtype":"/Square","/T":"café"	-
 slice.pdf	annotate	2 {"/Subtype"~"/Link";"/Rect"~[1;2;3;4];"/A"~{"/S"~"/URI";"/URI"~"https~//example.com/a\u005fb"}}	"/A":{"/S":"/URI","/URI":"https://example.com/a_b"}	-
@@ -187,9 +187,9 @@ destinations.pdf	rows	doc named_destinations	2	-
 destinations.pdf	i32	doc named_destinations 0 page	1	-
 destinations.pdf	u8	doc named_destinations 1 has_page	0	-
 destinations.pdf	i32	doc open_destination 0 page	3	-
-destinations.pdf	view	1 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","page":2}	-
-destinations.pdf	view	1 annotations	"/A":{"/S":"/GoTo"},"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","page":3}	-
-destinations.pdf	view	1 annotations	"/Subtype":"/Link","/Type":"/Annot"}]	-
+destinations.pdf	view	1 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":2}	-
+destinations.pdf	view	1 annotations	"/A":{"/S":"/GoTo"},"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":3}	-
+destinations.pdf	view	1 annotations	"/Subtype":"/Link","/Type":"/Annot","index":2}]	-
 destinations.pdf	view	do=add_link:1:10:10:50:50:3 1 annotations	"page":3}]	-
 # L118 (1): append's outline import follows L114: an integer is an index into the source's pages, then mapped to
 # where that page was copied (Index -> page 2, Action -> page 3; Negative, and a page not copied, are dropped)

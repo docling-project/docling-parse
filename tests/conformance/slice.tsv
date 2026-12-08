@@ -450,4 +450,52 @@ offset_crop.pdf	user_space	4 point round 10 20	10 20	1e-9
 # the destination point itself stays on the crop box (docinfo.tsv)
 offset_crop.pdf	user_space	page_boundary=media 2 point from 100 500	500 512	1e-9
 offset_crop.pdf	user_space	page_boundary=media 2 rect from 100 300 200 320	300 412 320 512	1e-9
+# 5c part 2 (L195 (4), L199): the annotation table, one row per dictionary of the page's /Annots, keyed by its
+# position. annotations page -> index:subtype of each row; the runner also checks that the editor view's table has
+# the same rows (index, subtype, raw rect), that the page-frame rect is from_user_space() of the raw /Rect (NaN
+# when it has a NaN), and that each widget and link row's `annotation` names a row of that subtype with its box
+content.pdf	annotations	1	0:/Link 1:/Widget	-
+content.pdf	annotations	2	-	-
+content.pdf	i32	1 hyperlinks 0 annotation	0	-
+content.pdf	i32	1 widgets 0 annotation	1	-
+content.pdf	text	1 annotations 1 subtype	/Widget	-
+content.pdf	f64	1 annotations 1 rect_y1	420	0
+# the raw /Rect stays as stored (L211, L212), the page-frame rect is ordered
+inverted_rect.pdf	annotations	1	0:/Link 1:/Widget	-
+inverted_rect.pdf	f64	1 annotations 0 rect_x0	200	0
+inverted_rect.pdf	f64	1 annotations 0 rect_y0	520	0
+inverted_rect.pdf	f64	1 annotations 0 x0	72	0
+inverted_rect.pdf	f64	1 annotations 0 y0	500	0
+rotated.pdf	annotations	1	0:/Link 1:/Widget	-
+rotated.pdf	annotations	2	0:/Link 1:/Widget	-
+rotated.pdf	annotations	3	0:/Link 1:/Widget	-
+# the /Rotate 90 page: the raw /Rect in user space, the page-frame rect its from_user_space() (master §4 row 5)
+offset_crop.pdf	annotations	2	0:/Link	-
+offset_crop.pdf	annotations	page_boundary=media 2	0:/Link	-
+offset_crop.pdf	annotations	1	-	-
+offset_crop.pdf	f64	2 annotations 0 rect_x0	100	0
+offset_crop.pdf	f64	2 annotations 0 rect_y1	320	0
+offset_crop.pdf	f64	2 annotations 0 x0	240	1e-9
+offset_crop.pdf	f64	2 annotations 0 y0	350	1e-9
+offset_crop.pdf	f64	2 annotations 0 x1	260	1e-9
+offset_crop.pdf	f64	2 annotations 0 y1	450	1e-9
+# annotations.pdf (make_fixtures.py annotations_pdf) page 1: a /Dest link (no /A: not in hyperlinks), an integer entry
+# (no row), a /Rect with a string, no /Subtype or /Rect, a URI link without /Type (its /Rect reversed), a /Widget with
+# /Type /Foo. The document has two pages, so the parser decodes a copy of page 1, whose /Annots qpdf rewrites
+# (dictionaries only, each /Rect ordered): the rows, their raw /Rect and the link's `annotation` are still the file's
+annotations.pdf	annotations	1	0:/Link 2:/Square 3: 4:/Link 5:/Widget	-
+annotations.pdf	annotations	2	-	-
+annotations.pdf	rows	1 annotations	5	-
+annotations.pdf	rows	1 hyperlinks	1	-
+annotations.pdf	rows	1 widgets	0	-
+annotations.pdf	i32	1 hyperlinks 0 annotation	4	-
+annotations.pdf	i32	1 annotations 1 index	2	-
+annotations.pdf	f64	1 annotations 1 rect_x0	60	0
+annotations.pdf	f64	1 annotations 1 rect_y0	nan	0
+annotations.pdf	f64	1 annotations 1 x0	nan	0
+annotations.pdf	text	1 annotations 2 subtype	-	-
+annotations.pdf	f64	1 annotations 2 rect_x0	nan	0
+annotations.pdf	f64	1 annotations 3 rect_x0	300	0
+annotations.pdf	f64	1 annotations 3 x0	100	0
+annotations.pdf	f64	1 annotations 3 y1	700	0
 offset_crop.pdf	f64	page_boundary=media 2 hyperlinks 0 x0	300	1e-9

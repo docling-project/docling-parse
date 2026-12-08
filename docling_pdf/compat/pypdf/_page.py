@@ -121,6 +121,12 @@ def zero_based_target(target: dict[str, Any]) -> dict[str, Any]:
     return {**target, "page": page - 1} if page is not None else target
 
 
+def compat_annotation(item: dict[str, Any]) -> dict[str, Any]:
+    """An editor annotation as the shim has always shown it: without the editor's "index" (5c part 2)."""
+    item.pop("index", None)
+    return zero_based_target(item)
+
+
 def transformation_matrix(ctm: Any) -> list[float]:
     """Six numbers, from a sequence or a pypdf `Transformation` (`.ctm`)."""
     matrix = [float(value) for value in getattr(ctm, "ctm", ctm)]
@@ -202,7 +208,7 @@ class PdfPage:
         ("/Subtype", "/Rect", "/Contents", ...). A link into the document
         also has "page", the zero-based index of its target."""
         return [
-            zero_based_target(item)
+            compat_annotation(item)
             for item in json.loads(self._compat_view.annotations)
         ]
 

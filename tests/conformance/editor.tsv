@@ -287,10 +287,15 @@ editor.pdf	read	do=flatten_annotations has_form_on_page 1	0	-
 editor.pdf	view	do=flatten_annotations 2 annotations	[{"/Rect":[20,20,80,40],"/Subtype":"/Link"	-
 editor.pdf	page_text	do=flatten_annotations 1 plain	E1\nValue	-
 # annotations; the second link's destination is [0 /Fit], the 0-based page index (L114)
-editor.pdf	view	2 annotations	"/Type":"/Annot","page":1}	-
-editor.pdf	view	2 annotations	"/Rect":[100,20,180,40],"/Subtype":"/Link","/Type":"/Annot","page":1}	-
+editor.pdf	view	2 annotations	"/Type":"/Annot","index":1,"page":1}	-
+editor.pdf	view	2 annotations	"/Rect":[100,20,180,40],"/Subtype":"/Link","/Type":"/Annot","index":2,"page":1}	-
 editor.pdf	view	do=add_link:1:10:10:50:50:2 1 annotations	"page":2	-
 content.pdf	view	1 annotations	"/URI":"https://example.com/a"	-
+# 5c part 2: "index", the position in /Annots (the annotation table's index); an integer entry has none
+content.pdf	view	1 annotations	"/V":"Value","index":1}	-
+annotations.pdf	view	1 annotations	"/Subtype":"/Square","/Type":"/Annot","index":2}	-
+# the annotation table on the editor's live page and its parsed page: the same rows after an edit
+editor.pdf	annotations	do=add_link:1:10:10:50:50:2 1	0:/Widget 1:/Widget 2:/Link	-
 # attachments, scripts
 docinfo.pdf	read	get_attachment notes.txt	hello notes	-
 docinfo.pdf	read	get_attachment nosuch	invalid_argument	-

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np  # noqa: E402
 
 import docling_pdf as dp  # noqa: E402
+from docling_pdf import _native as dp_native  # noqa: E402
 import parity  # noqa: E402
 from docling_parse.pdf_parser import (ContentConfig, DecodeConfig, DoclingThreadedPdfParser,  # noqa: E402
                                       RenderConfig, ThreadedPdfParserConfig)
@@ -34,6 +35,31 @@ with np_.run([dp.PageRequest.range(d, pn, pn, renderable=True, keep_image_bytes=
     assert parity.check_dest_points(page, pts, -7.0) == []
     pts[1] = pts[1][:4] + (pts[1][4] + 1e-12, pts[1][5])
     assert len(parity.check_dest_points(page, pts, -7.0)) == 1; checks += 1
+    # 5c part 2, the annotation table (L195 (4), L199): one perturbation per check
+    with dp_native.PdfEditor(source=dp.Source.from_file(pdf)) as ed:
+        a = parity.annotation_record(page, ed.get_page(pn))
+    assert parity.annotation_defects(page, a) is None, parity.annotation_defects(page, a)
+    if a["rows"]:
+        print("annotation rows", len(a["rows"]), "links", len(a["subsets"]["/Link"]))
+        a["json"].append(99)
+        assert parity.annotation_defects(page, a) == {"positions": 1}; checks += 1
+        a["json"].pop()
+        v = a["view"][0]; a["view"][0] = (v[0], v[1], v[2] + 1e-12, *v[3:])
+        assert parity.annotation_defects(page, a) == {"editor_rows": 1}; checks += 1
+        a["view"][0] = v
+        r = a["rows"][0]; a["rows"][0] = (*r[:6], r[6] + 1e-12, *r[7:])
+        defects = parity.annotation_defects(page, a)
+        assert defects["page_frame"] == 1 and set(defects) <= {"page_frame", "subset_link", "subset_widget",
+                                                               "subset_max_abs"}, defects
+        checks += 1
+        a["rows"][0] = r
+        for kind in ("/Link", "/Widget"):
+            if a["subsets"][kind]:
+                s = a["subsets"][kind][0]; a["subsets"][kind][0] = (s[0], s[1] - 1e-12, *s[2:])
+                defects = parity.annotation_defects(page, a)
+                assert 0 < defects.pop("subset_max_abs") < 1e-9, defects
+                assert defects == {"subset_" + kind[1:].lower(): 1}, defects; checks += 1
+                a["subsets"][kind][0] = s
 base = parity.compare_page(o, n)
 assert set(base) <= {"counts", "new_only", "render_rgb_equal", "geom_mapped", "rotation_vs_angle"}, base  # class 5
 print("page", pn, "crop origin", o["geom"]["crop"][:2], "mapped" if "geom_mapped" in base else "not mapped")

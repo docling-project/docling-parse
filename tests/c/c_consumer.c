@@ -264,6 +264,7 @@ static int32_t table_kind(const char* name)
     if (strcmp(name, "images") == 0) return DPDF_TABLE_IMAGES;
     if (strcmp(name, "widgets") == 0) return DPDF_TABLE_WIDGETS;
     if (strcmp(name, "hyperlinks") == 0) return DPDF_TABLE_HYPERLINKS;
+    if (strcmp(name, "annotations") == 0) return DPDF_TABLE_ANNOTATIONS;
     if (strcmp(name, "timings") == 0) return DPDF_TABLE_TIMINGS;
     if (strcmp(name, "outline") == 0) return DPDF_TABLE_OUTLINE;
     if (strcmp(name, "info") == 0) return DPDF_TABLE_INFO;
@@ -2830,6 +2831,110 @@ static void run_row(const row_t* r)
                 expect_near(r, in[b], r->expn[b], r->tol);
             }
         }
+    } else if (strcmp(v, "annotations") == 0) {
+        /* page -> index:subtype of each row of the annotation table (5c part 2, L195 (4), L199). Also checked: the
+           editor view's table has the same rows by index with the same raw rect; the page-frame rect is
+           from_user_space of the raw rect (NaN when it has a NaN); each widget and link row's `annotation` names a
+           row of that subtype with its box */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_source_t* vsource = NULL;
+        dpdf_editor_t* veditor = NULL;
+        dpdf_page_view_t* view = NULL;
+        dpdf_table_t *table = NULL, *vtable = NULL;
+        static const char* const raw[] = {"rect_x0", "rect_y0", "rect_x1", "rect_y1"};
+        static const char* const box[] = {"x0", "y0", "x1", "y1"};
+        static const char* const subsets[] = {"widgets", "/Widget", "hyperlinks", "/Link"};
+        dpdf_column_t index, vindex, subtype, vsubtype, rect[4], vrect[4], frame[4], probe;
+        char got[EXP_LEN] = "";
+        int64_t n = 0, vn = -1, i;
+        int b, s, ready = page &&
+            (d.editor || ok(r, open_editor(r, NULL, &vsource, &veditor, &err), &err, "editor_open")) &&
+            ok(r, dpdf_editor_get_page(d.editor ? d.editor : veditor, (int32_t)r->argn[0], &view, &err), &err,
+               "get_page") &&
+            ok(r, dpdf_page_table(page, DPDF_TABLE_ANNOTATIONS, &table, &err), &err, "page_table") &&
+            ok(r, dpdf_page_view_annotation_table(view, &vtable, &err), &err, "view_annotation_table") &&
+            dpdf_table_row_count(table, &n) == DPDF_OK && dpdf_table_row_count(vtable, &vn) == DPDF_OK &&
+            column_of(r, table, "index", &index) && column_of(r, vtable, "index", &vindex) &&
+            column_of(r, table, "subtype", &subtype) && column_of(r, vtable, "subtype", &vsubtype);
+        for (b = 0; b < 4 && ready; ++b) {
+            ready = column_of(r, table, raw[b], &rect[b]) && column_of(r, vtable, raw[b], &vrect[b]) &&
+                    column_of(r, table, box[b], &frame[b]);
+        }
+        if (ready && dpdf_table_column(vtable, "x0", &probe, &err) == DPDF_OK) {
+            row_fail(r, "the view's table has a page-frame box");
+        }
+        dpdf_error_release(err);
+        err = NULL;
+        if (ready && vn != n) {
+            row_fail(r, "the view's row count");
+            ready = 0;
+        }
+        for (i = 0; ready && i < n; ++i) {
+            const dpdf_span_t* st = (const dpdf_span_t*)row_at(&subtype, i);
+            const dpdf_span_t* vst = (const dpdf_span_t*)row_at(&vsubtype, i);
+            double in[4], want[4], out[4];
+            int nan = 0;
+            size_t len = strlen(got);
+            snprintf(got + len, sizeof got - len, "%s%d:%.*s", i ? " " : "", *(const int32_t*)row_at(&index, i),
+                     (int)st->length, (const char*)st->data);
+            if (*(const int32_t*)row_at(&vindex, i) != *(const int32_t*)row_at(&index, i) ||
+                vst->length != st->length || memcmp(vst->data, st->data, (size_t)st->length) != 0) {
+                row_fail(r, "the view's row differs");
+            }
+            for (b = 0; b < 4; ++b) {
+                in[b] = *(const double*)row_at(&rect[b], i);
+                nan |= isnan(in[b]);
+                expect_near(r, *(const double*)row_at(&vrect[b], i), in[b], 0);
+            }
+            if (nan) {
+                want[0] = want[1] = want[2] = want[3] = NAN;
+            } else if (!ok(r, dpdf_page_from_user_space(page, in[0], in[1], in[2], in[3], &want[0], &want[1],
+                                                        &want[2], &want[3], &err), &err, "from_user_space")) {
+                break;
+            }
+            for (b = 0; b < 4; ++b) {
+                out[b] = *(const double*)row_at(&frame[b], i);
+                expect_near(r, out[b], want[b], 0);
+            }
+        }
+        for (s = 0; ready && s < 4; s += 2) {
+            dpdf_table_t* part = NULL;
+            dpdf_column_t at, pbox[4];
+            int64_t pn = 0, k, j;
+            int fine = ok(r, dpdf_page_table(page, table_kind(subsets[s]), &part, &err), &err, "page_table") &&
+                       dpdf_table_row_count(part, &pn) == DPDF_OK && column_of(r, part, "annotation", &at);
+            for (b = 0; b < 4 && fine; ++b) {
+                fine = column_of(r, part, box[b], &pbox[b]);
+            }
+            for (k = 0; fine && k < pn; ++k) {
+                int32_t a = *(const int32_t*)row_at(&at, k);
+                for (j = 0; j < n && *(const int32_t*)row_at(&index, j) != a; ++j) {
+                }
+                if (a < 0) { /* the page's /Annot key, not its /Annots */
+                    continue;
+                } else if (j == n) {
+                    row_fail(r, "a subset row names no annotation row");
+                } else {
+                    const dpdf_span_t* st = (const dpdf_span_t*)row_at(&subtype, j);
+                    if (st->length != (int64_t)strlen(subsets[s + 1]) ||
+                        memcmp(st->data, subsets[s + 1], (size_t)st->length) != 0) {
+                        row_fail(r, "a subset row names a row of another subtype");
+                    }
+                    for (b = 0; b < 4; ++b) {
+                        expect_near(r, *(const double*)row_at(&pbox[b], k), *(const double*)row_at(&frame[b], j), 0);
+                    }
+                }
+            }
+            dpdf_table_release(part);
+        }
+        if (ready && strcmp(got, strcmp(r->exp_raw, "-") == 0 ? "" : r->exp_raw) != 0) {
+            row_fail(r, got);
+        }
+        dpdf_table_release(table);
+        dpdf_table_release(vtable);
+        dpdf_page_view_release(view);
+        dpdf_editor_release(veditor);
+        dpdf_source_release(vsource);
     } else if (strcmp(v, "f64") == 0 || strcmp(v, "i32") == 0 || strcmp(v, "u8") == 0 || strcmp(v, "i64") == 0) {
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;

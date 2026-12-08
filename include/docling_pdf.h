@@ -83,6 +83,10 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_OPEN_DESTINATION   12
 #define DPDF_TABLE_ATTACHMENTS        13
 #define DPDF_TABLE_SCRIPTS            14
+/* A page table (dpdf_page_table) and the editor page view's (dpdf_page_view_annotation_table; spec §8.13): one row
+ * per dictionary of the page's /Annots, keyed by its position (`index`); rect_* the /Rect in PDF user space as
+ * stored, x0 ... y1 (the page table's only) the same rect in the page frame, ordered. */
+#define DPDF_TABLE_ANNOTATIONS        15
 
 #define DPDF_BOX_MEDIA 1
 #define DPDF_BOX_CROP  2
@@ -913,8 +917,13 @@ DPDF_API dpdf_status dpdf_page_view_box(const dpdf_page_view_t* view, int32_t bo
 DPDF_API dpdf_status dpdf_page_view_rotation(const dpdf_page_view_t* view, int32_t* rotation, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_page_view_user_unit(const dpdf_page_view_t* view, double* user_unit, dpdf_error_t** err);
 /* The page's annotations as JSON text (dpdf_text_release), today's shape: one object per annotation keyed by
- * PDF name; a link into the document has "page", its 1-based target (L99 Q26). */
+ * PDF name; "index" is its position in /Annots (the annotation table's index); a link into the document has
+ * "page", its 1-based target (L99 Q26). */
 DPDF_API dpdf_status dpdf_page_view_annotations(const dpdf_page_view_t* view, char** json, dpdf_error_t** err);
+/* The page's DPDF_TABLE_ANNOTATIONS table, read now from the live page: index, subtype and the raw rect_* (PDF user
+ * space), the rows of dpdf_page_table's on the same file, without the page-frame x0 ... y1. Owns its rows. */
+DPDF_API dpdf_status dpdf_page_view_annotation_table(const dpdf_page_view_t* view, dpdf_table_t** out,
+                                                     dpdf_error_t** err);
 DPDF_API void dpdf_page_view_retain(dpdf_page_view_t* view);
 DPDF_API void dpdf_page_view_release(dpdf_page_view_t* view);
 

@@ -78,9 +78,12 @@ namespace pdflib
 
   private:
 
+    // `source_annotations`: the source page's annotation rows when the buffer holds a copy of the page,
+    // whose /Annots fixCopiedAnnotations rewrites (dictionaries only, each /Rect ordered)
     std::pair<int, std::shared_ptr<std::string> > get_thread_safe_page_buffer(
       int page_ind,
-      bool keep_qpdf_warnings);
+      bool keep_qpdf_warnings,
+      std::optional<std::vector<annotation_row> >& source_annotations);
 
     QPDFAcroFormDocumentHelper& source_acroform_helper();
 
@@ -363,7 +366,8 @@ namespace pdflib
 
   std::pair<int, std::shared_ptr<std::string> > pdf_decoder<DOCUMENT>::get_thread_safe_page_buffer(
     int page_ind,
-    bool keep_qpdf_warnings)
+    bool keep_qpdf_warnings,
+    std::optional<std::vector<annotation_row> >& source_annotations)
   {
     std::pair<int, std::shared_ptr<std::string> > result(-1, nullptr);
 
@@ -418,6 +422,9 @@ namespace pdflib
       QPDFObjectHandle qpdf_annots = qpdf_page.getKey("/Annots");
       if(qpdf_annots.isArray() and qpdf_annots.getArrayNItems()>0)
         {
+          // the annotation table reads the file's /Annots, not the copy's (L199 (2): the raw /Rect as stored)
+          source_annotations = read_annotation_rows(qpdf_page);
+
           QPDFAcroFormDocumentHelper out_afdh(out_pdf);
           out_afdh.fixCopiedAnnotations(out_page.getObjectHandle(),
                                         page_helper.getObjectHandle(),
@@ -493,19 +500,22 @@ namespace pdflib
   {
     ensure_page_content_present(page_number);
 
+    std::optional<std::vector<annotation_row> > source_annotations;
     std::pair<int, std::shared_ptr<std::string> > result =
-      get_thread_safe_page_buffer(page_number, keep_qpdf_warnings);
+      get_thread_safe_page_buffer(page_number, keep_qpdf_warnings, source_annotations);
 
     int orig_page_number = page_number;
     int curr_page_number = result.first;
 
     std::shared_ptr<std::string> page_buffer = result.second;
     
-    return std::make_shared<pdf_decoder<PAGE>>(page_buffer,
-                                               password,
-                                               orig_page_number,
-                                               curr_page_number,
-                                               keep_qpdf_warnings);
+    auto decoder = std::make_shared<pdf_decoder<PAGE>>(page_buffer,
+                                                       password,
+                                                       orig_page_number,
+                                                       curr_page_number,
+                                                       keep_qpdf_warnings);
+    if(source_annotations) { decoder->set_source_annotations(std::move(*source_annotations)); }
+    return decoder;
   }
   
 }

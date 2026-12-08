@@ -4,6 +4,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from docling_pdf._native import (
+        Annotation as Annotation,
+        AnnotationTable as AnnotationTable,
         Attachment as Attachment,
         AttachmentTable as AttachmentTable,
         BoxTable as BoxTable,
@@ -51,6 +53,8 @@ if TYPE_CHECKING:
         PageResult as PageResult,
         Parser as Parser,
         PasswordError as PasswordError,
+        PdfEditorAnnotation as PdfEditorAnnotation,
+        PdfEditorAnnotationTable as PdfEditorAnnotationTable,
         PdfEditorPage as PdfEditorPage,
         Picture as Picture,
         PixelFormat as PixelFormat,
@@ -128,6 +132,8 @@ _NATIVE_EXPORTS = (
     "WidgetTable",
     "Link",
     "LinkTable",
+    "Annotation",
+    "AnnotationTable",
     "Timing",
     "TimingTable",
     "BoxTable",
@@ -157,6 +163,8 @@ _NATIVE_EXPORTS = (
     "Parser",
     # The editor's own types (the editor is docling_pdf.pdf_editor.PdfEditor).
     "PdfEditorPage",
+    "PdfEditorAnnotation",
+    "PdfEditorAnnotationTable",
     "Picture",
 )
 

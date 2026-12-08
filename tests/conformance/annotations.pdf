@@ -1,0 +1,52 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [5 0 R 42 6 0 R 7 0 R 8 0 R 9 0 R] >>
+endobj
+4 0 obj
+<<  /Length 5 >>
+stream
+BT ET
+endstream
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /Dest [3 0 R /Fit] >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Square /Rect [60 (x) 100 40] >>
+endobj
+7 0 obj
+<< /Type /Annot /Contents (no subtype) >>
+endobj
+8 0 obj
+<< /Subtype /Link /Rect [300 700 100 650] /A << /S /URI /URI (https://example.com/b) >> >>
+endobj
+9 0 obj
+<< /Type /Foo /Subtype /Widget /FT /Tx /T (other) /Rect [72 100 172 120] >>
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000122 00000 n 
+0000000252 00000 n 
+0000000307 00000 n 
+0000000395 00000 n 
+0000000468 00000 n 
+0000000525 00000 n 
+0000000631 00000 n 
+0000000722 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+810
+%%EOF

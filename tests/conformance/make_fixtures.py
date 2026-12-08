@@ -2,7 +2,7 @@
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
-form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, not_a_pdf.bin).
+form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -553,6 +553,29 @@ def offset_crop_pdf() -> bytes:
     )
 
 
+def annotations_pdf() -> bytes:
+    """5c part 2 (L195 (4), L199): page 1's /Annots holds, by position, 0 a /Dest link (no /A: not a
+    HYPERLINKS row), 1 an integer (no row), 2 a /Square whose /Rect has a string, 3 a dictionary without
+    /Subtype or /Rect, 4 a URI link without /Type, its /Rect reversed, 5 a /Widget with /Type /Foo (the parser
+    skips it as a widget). Page 2 is empty: with two pages the parser decodes a copy of page 1, whose /Annots
+    qpdf rewrites (dictionaries only, each /Rect ordered)."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+            " /Annots [5 0 R 42 6 0 R 7 0 R 8 0 R 9 0 R] >>",
+            content_stream("BT ET"),
+            "<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /Dest [3 0 R /Fit] >>",
+            "<< /Type /Annot /Subtype /Square /Rect [60 (x) 100 40] >>",
+            "<< /Type /Annot /Contents (no subtype) >>",
+            "<< /Subtype /Link /Rect [300 700 100 650] /A << /S /URI /URI (https://example.com/b) >> >>",
+            "<< /Type /Foo /Subtype /Widget /FT /Tx /T (other) /Rect [72 100 172 120] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -583,4 +606,5 @@ if __name__ == "__main__":
     (HERE / "form_smask_deep.pdf").write_bytes(form_entry_pdf("smask"))
     (HERE / "inverted_rect.pdf").write_bytes(inverted_rect_pdf())
     (HERE / "offset_crop.pdf").write_bytes(offset_crop_pdf())
+    (HERE / "annotations.pdf").write_bytes(annotations_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

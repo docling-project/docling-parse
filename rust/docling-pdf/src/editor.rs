@@ -1,7 +1,7 @@
 use crate::error::{call, Error, ErrorKind, Result};
 use crate::handle::Handle;
 use crate::info::DocumentInfo;
-use crate::page::{Page, Rect};
+use crate::page::{table, table_len, Column, Element, Field, Page, Rect, SpanColumn, TextColumn};
 use crate::run::{DecodeOptions, DocumentId, PageRequest, Password, Source};
 use crate::{c_path, c_string, require_abi};
 use docling_pdf_sys as sys;
@@ -428,13 +428,32 @@ impl PdfEditorPage {
         Ok(u)
     }
 
-    /// JSON text: one object per annotation keyed by PDF name; a link into the document has
-    /// `"page"` (1-based).
+    /// JSON text: one object per annotation keyed by PDF name; `"index"` is its position in
+    /// `/Annots`; a link into the document has `"page"` (1-based).
     pub fn annotations(&self) -> Result<String> {
         json(|text, err| {
             // SAFETY: a live view; `text` and `err` are out-variables of `json`.
             unsafe { sys::dpdf_page_view_annotations(self.ptr(), text, err) }
         })
+    }
+
+    /// The page's annotation table, read now: the rows of [`Page::annotations`] on the same
+    /// file, without the page-frame `x0` … `y1`.
+    pub fn annotation_table(&self) -> Result<PdfEditorAnnotationTable> {
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_view_annotation_table(self.ptr(), out, err)
+        })
+        .map(PdfEditorAnnotationTable)
+    }
+}
+
+table! {
+    /// [`PdfEditorPage::annotation_table`]: one row per dictionary of the page's `/Annots`, `index`
+    /// its position, `rect_*` the `/Rect` in PDF user space as stored (NaN where missing or not a
+    /// number).
+    PdfEditorAnnotationTable {
+        index: Column<i32>, subtype: TextColumn,
+        rect_x0: Column<f64>, rect_y0: Column<f64>, rect_x1: Column<f64>, rect_y1: Column<f64>,
     }
 }
 

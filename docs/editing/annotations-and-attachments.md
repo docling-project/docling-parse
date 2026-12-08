@@ -17,7 +17,9 @@ with PdfEditor(source="document.pdf") as editor:
 An Editor view's `annotations` is JSON text of a list of objects (a Reader's or
 Writer's page gives the dictionaries directly), keyed by PDF names, such as `/Subtype`
 and `/Contents`. A resolved local link reports a one-based `page` number on
-an Editor view and a zero-based index on Reader and Writer pages.
+an Editor view and a zero-based index on Reader and Writer pages. An Editor view's
+objects also have `index`, their position in the page's `/Annots`, as in
+`annotation_table()` and the parser's `Page.annotations()` table.
 Appearance streams and back-references such as `/P` are omitted from this
 inspection view. Changing the dictionary does not change the document.
 

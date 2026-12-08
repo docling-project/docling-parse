@@ -16,12 +16,13 @@
 //! (`inexpressible`); the row must expect `invalid_argument`.
 
 use docling_pdf::{
-    page_count, set_log_callback, set_log_level, set_resources_dir, AttachmentTable, CellKind,
-    CellTable, ColorModel, Column, ContentMask, DecodeOptions, DocumentId, DocumentInfo, Element,
-    Error, ErrorKind, Image, ImageFormat, ImageTable, InfoTable, LinkTable, LogLevel,
-    NamedDestinationTable, OpenDestinationTable, OutlineTable, Page, PageBoundary, PageRequest,
-    Parser, ParserOptions, PixelFormat, Rect, RenderConfig, Run, ScriptTable, ShapeLineOptions,
-    ShapeTable, Source, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
+    page_count, set_log_callback, set_log_level, set_resources_dir, AnnotationTable,
+    AttachmentTable, CellKind, CellTable, ColorModel, Column, ContentMask, DecodeOptions,
+    DocumentId, DocumentInfo, Element, Error, ErrorKind, Image, ImageFormat, ImageTable, InfoTable,
+    LinkTable, LogLevel, NamedDestinationTable, OpenDestinationTable, OutlineTable, Page,
+    PageBoundary, PageRequest, Parser, ParserOptions, PixelFormat, Rect, RenderConfig, Run,
+    ScriptTable, ShapeLineOptions, ShapeTable, Source, SpanColumn, TextColumn, TextMode,
+    TimingTable, WidgetTable,
 };
 use docling_pdf::{AppendOptions, EditorOptions, OverlayOptions, PdfEditor, PdfEditorPage};
 use docling_pdf::{
@@ -484,6 +485,7 @@ enum Table {
     Images(ImageTable),
     Widgets(WidgetTable),
     Links(LinkTable),
+    Annotations(AnnotationTable),
     Timings(TimingTable),
     Outline(OutlineTable),
     Info(InfoTable),
@@ -501,6 +503,7 @@ macro_rules! each {
             Table::Images($t) => $e,
             Table::Widgets($t) => $e,
             Table::Links($t) => $e,
+            Table::Annotations($t) => $e,
             Table::Timings($t) => $e,
             Table::Outline($t) => $e,
             Table::Info($t) => $e,
@@ -561,6 +564,7 @@ fn table_of(row: &Row, d: &Doc) -> Result<Result<Table, Error>, Fail> {
         "images" => page.images().map(Table::Images),
         "widgets" => page.widgets().map(Table::Widgets),
         "hyperlinks" => page.hyperlinks().map(Table::Links),
+        "annotations" => page.annotations().map(Table::Annotations),
         "timings" => page.timings().map(Table::Timings),
         kind => page.cells(table_kind(kind)).map(Table::Cells),
     })
@@ -2100,6 +2104,96 @@ fn run_row(row: &Row) -> Check {
             for (i, x) in got.iter().enumerate() {
                 near(*x, row.expn(i), row.tol)?;
             }
+        }
+        "annotations" => {
+            // page -> index:subtype per row (5c part 2, L195 (4), L199); the editor view's rows are
+            // the same by index with the same raw rect; the page-frame rect is from_user_space of
+            // the raw rect (NaN with a NaN in it); each widget and link row's `annotation` names a
+            // row of that subtype with its box
+            let p = page(row, &d)?;
+            let t = p.annotations()?;
+            let own = match &d.editor {
+                Some(_) => None,
+                None => Some(open_editor(
+                    row,
+                    Some(&Source::from_file(path_of(row), None)?),
+                )?),
+            };
+            let editor = d.editor.as_ref().or(own.as_ref()).unwrap();
+            let v = editor.get_page(row.argi(0))?.annotation_table()?;
+            ensure!(
+                v.column::<f64>("x0").is_err(),
+                "the view's table has a page-frame box"
+            );
+            ensure!(v.len() == t.len(), "the view's row count");
+            let (index, subtype, vindex, vsubtype) =
+                (t.index()?, t.subtype()?, v.index()?, v.subtype()?);
+            let raw = [t.rect_x0()?, t.rect_y0()?, t.rect_x1()?, t.rect_y1()?];
+            let vraw = [v.rect_x0()?, v.rect_y0()?, v.rect_x1()?, v.rect_y1()?];
+            let frame = [t.x0()?, t.y0()?, t.x1()?, t.y1()?];
+            let mut got = Vec::new();
+            for i in 0..t.len() {
+                got.push(format!("{}:{}", index.get(i).unwrap(), subtype.get(i)?));
+                ensure!(
+                    vindex.get(i) == index.get(i) && vsubtype.get(i)? == subtype.get(i)?,
+                    "the view's row differs"
+                );
+                let r: Vec<f64> = raw.iter().map(|c| c.get(i).unwrap()).collect();
+                for (b, x) in r.iter().enumerate() {
+                    near(vraw[b].get(i).unwrap(), *x, 0.0)?;
+                }
+                let want = if r.iter().any(|x| x.is_nan()) {
+                    vec![f64::NAN; 4]
+                } else {
+                    let w = p.from_user_space(Rect {
+                        x0: r[0],
+                        y0: r[1],
+                        x1: r[2],
+                        y1: r[3],
+                    })?;
+                    vec![w.x0, w.y0, w.x1, w.y1]
+                };
+                for (b, x) in want.iter().enumerate() {
+                    near(frame[b].get(i).unwrap(), *x, 0.0)?;
+                }
+            }
+            let w = p.widgets()?;
+            let l = p.hyperlinks()?;
+            let parts = [
+                (
+                    "/Widget",
+                    w.annotation()?,
+                    [w.x0()?, w.y0()?, w.x1()?, w.y1()?],
+                ),
+                (
+                    "/Link",
+                    l.annotation()?,
+                    [l.x0()?, l.y0()?, l.x1()?, l.y1()?],
+                ),
+            ];
+            for (kind, at, part) in &parts {
+                for (k, a) in at.iter().enumerate() {
+                    if a < 0 {
+                        continue; // the page's /Annot key, not its /Annots
+                    }
+                    let j = (0..t.len())
+                        .find(|&j| index.get(j) == Some(a))
+                        .ok_or(Fail("a subset row names no annotation row".into()))?;
+                    ensure!(
+                        subtype.get(j)? == *kind,
+                        "a subset row names a row of another subtype"
+                    );
+                    for b in 0..4 {
+                        near(part[b].get(k).unwrap(), frame[b].get(j).unwrap(), 0.0)?;
+                    }
+                }
+            }
+            let want = if row.exp_raw == "-" {
+                ""
+            } else {
+                row.exp_raw.as_str()
+            };
+            ensure!(got.join(" ") == want, "annotations {}", got.join(" "));
         }
         "f64" => near(scalar::<f64>(row, &d)?, row.expn(0), row.tol)?,
         "i32" => near(scalar::<i32>(row, &d)?, row.expn(0), 0.0)?,

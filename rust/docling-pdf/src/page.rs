@@ -161,6 +161,12 @@ impl Page {
         self.table(sys::DPDF_TABLE_HYPERLINKS).map(LinkTable)
     }
 
+    /// Every dictionary of the page's `/Annots`, by position (spec §8.13); [`Page::widgets`] and
+    /// [`Page::hyperlinks`] are subsets of it (their `annotation` column).
+    pub fn annotations(&self) -> Result<AnnotationTable> {
+        self.table(sys::DPDF_TABLE_ANNOTATIONS).map(AnnotationTable)
+    }
+
     pub fn timings(&self) -> Result<TimingTable> {
         self.table(sys::DPDF_TABLE_TIMINGS).map(TimingTable)
     }
@@ -279,7 +285,12 @@ impl Page {
 
     /// A point of PDF user space in this page's page frame.
     pub fn from_user_space_point(&self, x: f64, y: f64) -> Result<(f64, f64)> {
-        let r = self.from_user_space(Rect { x0: x, y0: y, x1: x, y1: y })?;
+        let r = self.from_user_space(Rect {
+            x0: x,
+            y0: y,
+            x1: x,
+            y1: y,
+        })?;
         Ok((r.x0, r.y0))
     }
 
@@ -290,7 +301,12 @@ impl Page {
 
     /// A page frame point back in PDF user space.
     pub fn to_user_space_point(&self, x: f64, y: f64) -> Result<(f64, f64)> {
-        let r = self.to_user_space(Rect { x0: x, y0: y, x1: x, y1: y })?;
+        let r = self.to_user_space(Rect {
+            x0: x,
+            y0: y,
+            x1: x,
+            y1: y,
+        })?;
         Ok((r.x0, r.y0))
     }
 
@@ -669,6 +685,7 @@ table! {
         x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>,
         text: TextColumn, description: TextColumn, field_name: TextColumn,
         field_type: TextColumn, field_flags: Column<i32>, appearance_state: TextColumn,
+        annotation: Column<i32>,
     }
 }
 
@@ -676,6 +693,18 @@ table! {
     /// The URI links of a page (spec §8.5).
     LinkTable {
         x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>, uri: TextColumn,
+        annotation: Column<i32>,
+    }
+}
+
+table! {
+    /// One row per dictionary of the page's `/Annots` (spec §8.13): `index` its position, `rect_*`
+    /// the `/Rect` in PDF user space as stored (not ordered; NaN where missing or not a number),
+    /// `x0` … `y1` the same rect in the page frame, ordered (NaN with no rect).
+    AnnotationTable {
+        index: Column<i32>, subtype: TextColumn,
+        rect_x0: Column<f64>, rect_y0: Column<f64>, rect_x1: Column<f64>, rect_y1: Column<f64>,
+        x0: Column<f64>, y0: Column<f64>, x1: Column<f64>, y1: Column<f64>,
     }
 }
 

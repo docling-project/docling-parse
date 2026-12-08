@@ -220,7 +220,8 @@ def test_add_annotation_returns_the_annotation():
     ed = editor(THREE)
     note = {"/Subtype": "/Text", "/Rect": [50, 200, 70, 220], "/Contents": "Nöte ✓"}
     created = json.loads(ed.add_annotation(page_no=2, annotation=note))
-    assert created == {**note, "/Type": "/Annot"}
+    # "index": its position in /Annots (5c part 2)
+    assert created == {**note, "/Type": "/Annot", "index": 0}
     assert json.loads(ed.get_page(page_no=2).annotations) == [created]
     with editor(ed.to_bytes().tobytes()) as again:
         assert json.loads(again.get_page(page_no=2).annotations) == [created]

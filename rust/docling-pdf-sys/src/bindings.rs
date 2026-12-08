@@ -39,6 +39,7 @@ pub const DPDF_TABLE_NAMED_DESTINATIONS: i32 = 11;
 pub const DPDF_TABLE_OPEN_DESTINATION: i32 = 12;
 pub const DPDF_TABLE_ATTACHMENTS: i32 = 13;
 pub const DPDF_TABLE_SCRIPTS: i32 = 14;
+pub const DPDF_TABLE_ANNOTATIONS: i32 = 15;
 pub const DPDF_BOX_MEDIA: i32 = 1;
 pub const DPDF_BOX_CROP: i32 = 2;
 pub const DPDF_BOX_BLEED: i32 = 3;
@@ -2159,6 +2160,13 @@ extern "C" {
     pub fn dpdf_page_view_annotations(
         view: *const dpdf_page_view_t,
         json: *mut *mut ::std::os::raw::c_char,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_view_annotation_table(
+        view: *const dpdf_page_view_t,
+        out: *mut *mut dpdf_table_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }

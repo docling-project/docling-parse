@@ -19,6 +19,11 @@ compared with 7.28.0's minus its crop box origin (every mode decodes with the cr
 7.28.0's `destination.point` minus the target page's old crop box origin; and every outline, named and open
 destination point (7.28.0 has none for the last two) with `from_user_space()` of its raw `arguments` on the target
 page, decoded with the crop box ("dest_points", one line per document after its pages).
+
+5c part 2 (L195 (4), L199): the annotation table, new side only (7.28.0 has none), as the axis box: its rows are the
+page's /Annots dictionaries by position (the editor's own JSON walk), the editor view's table has the same rows and raw
+/Rect, each page-frame rect is from_user_space() of the raw /Rect, and each widget and link row's `annotation` names a
+row of that subtype with the same box ("annotation_table" per page; "annotation_rows" counts the rows).
 """
 
 from __future__ import annotations
@@ -558,6 +563,55 @@ def check_dest_points(page, items, media_left):
     return out
 
 
+# 5c part 2 (L195 (4), L199): the annotation table, new side only
+RAW_RECT = ["rect_x0", "rect_y0", "rect_x1", "rect_y1"]
+
+
+def nan_eq(a, b):
+    return a == b or (math.isnan(a) and math.isnan(b))
+
+
+def table_rows(t, frame):
+    cols = [list(t.index), t.subtype()] + [list(getattr(t, f)) for f in RAW_RECT + (AXIS_FIELDS if frame else [])]
+    return [tuple(c[i] for c in cols) for i in range(len(t))]
+
+
+def annotation_record(page, view):
+    """The parser's rows (index, subtype, raw rect, page-frame rect), the editor view's (index, subtype, raw rect), the
+    "index" of each entry of the view's JSON (the editor's own /Annots walk), and each widget and link row's
+    (annotation, box)."""
+    return {"rows": table_rows(page.annotations(), True), "view": table_rows(view.annotation_table(), False),
+            "json": [a["index"] for a in json.loads(view.annotations)],
+            "subsets": {kind: list(zip(t.annotation, *[list(getattr(t, f)) for f in AXIS_FIELDS]))
+                        for kind, t in (("/Widget", page.widgets()), ("/Link", page.hyperlinks()))}}
+
+
+def annotation_defects(page, a):
+    """Per check, the rows (pages for the first two) that fail it; None when there is none."""
+    out = Counter()
+    rows = a["rows"]
+    out["positions"] += [r[0] for r in rows] != a["json"]
+    out["editor_rows"] += len(a["view"]) != len(rows) or any(
+        v[:2] != r[:2] or not all(map(nan_eq, v[2:6], r[2:6])) for v, r in zip(a["view"], rows))
+    for r in rows:
+        raw = r[2:6]
+        want = (math.nan,) * 4 if any(map(math.isnan, raw)) else rect(page.from_user_space(dp.Rect(*raw)))
+        out["page_frame"] += not all(map(nan_eq, r[6:10], want))
+    by_index = {r[0]: r for r in rows}
+    worst = 0.0
+    for kind, parts in a["subsets"].items():
+        for at, *box in parts:
+            if at >= 0:  # -1: the page's non-standard /Annot key
+                r = by_index.get(at)
+                out["subset_" + kind[1:].lower()] += r is None or r[1] != kind or tuple(box) != r[6:10]
+                if r is not None and r[1] == kind:
+                    worst = max(worst, *(abs(u - v) for u, v in zip(box, r[6:10])))
+    out = {k: v for k, v in out.items() if v}
+    if worst:  # a box that differs only past qpdf's six decimals of a copied page's /Rect is that rewrite
+        out["subset_max_abs"] = worst
+    return out or None
+
+
 def compare_toc_points(old, new, crop_origin):
     """7.28.0's outline point minus the target page's old crop box origin equals the new point; page sizes equal."""
     c, ex = Counter(), []
@@ -664,6 +718,11 @@ def main():
                                   "load_err_old": old_err, "load_err_new": new_err, **drec}) + "\n")
             if old_err or new_err:
                 continue
+            try:  # the annotation table's editor view
+                ed = dp_native.PdfEditor(source=src, read_only=True)
+            except dp.Error as e:
+                ed = None
+                print(f"{name}: no editor for the annotation table: {e}", file=sys.stderr)
             last = n_old if not a.max_pages else min(n_old, a.max_pages)
             crop_origin, dest_bad, dest_n = {}, [], 0
             for first in range(1, last + 1, a.chunk):
@@ -692,6 +751,13 @@ def main():
                                     dest_bad += check_dest_points(r.page, pending.pop(pn), media_left.get(pn))
                                 rec = {"doc": name, "page": pn,
                                        **(compare_page(o, nrec) if o else {"old_missing": 1})}
+                                if ed is None:
+                                    rec["annotation_table"] = {"no_editor": 1}
+                                else:
+                                    arec = annotation_record(r.page, ed.get_page(pn))
+                                    rec["annotation_rows"] = len(arec["rows"])
+                                    if (bad := annotation_defects(r.page, arec)) is not None:
+                                        rec["annotation_table"] = bad
                             except Exception as e:
                                 rec = {"doc": name, "page": pn, "new_client_exception": f"{type(e).__name__}: {e}",
                                        "old_ok": None if o is None else o["ok"]}
@@ -703,6 +769,8 @@ def main():
                                   "n_defects": len(dest_bad),
                                   "toc_points": compare_toc_points(*toc_points, crop_origin)}, default=str) + "\n")
             new_parser.unload(doc)
+            if ed is not None:
+                ed.close()
             if di % 10 == 0:
                 print(f"[{time.time() - t0:7.1f}s] {di + 1}/{len(names)} {name}", file=sys.stderr, flush=True)
     print(f"done in {time.time() - t0:.1f}s", file=sys.stderr)

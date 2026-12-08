@@ -10,6 +10,7 @@ import copy
 import gc
 import hashlib
 import json
+import math
 import os
 import pickle
 import shutil
@@ -594,6 +595,7 @@ CONTENT_VERBS = {
     "text",
     "geometry",
     "user_space",
+    "annotations",
     "f64",
     "i32",
     "u8",
@@ -606,6 +608,39 @@ CONTENT_VERBS = {
     "shape_lines",
     "connected_bounds",
 }
+
+
+def _annotations_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
+    """page -> index:subtype per row (5c part 2, L195 (4), L199); the editor view's rows are the same by index
+    with the same raw rect; the page-frame rect is from_user_space of the raw rect (NaN with a NaN in it);
+    each widget and link row's `annotation` names a row of that subtype with its box."""
+    assert page is not None
+    table = page.annotations()
+    editor = d.editor if isinstance(d, EditorDoc) else _open_editor(row)
+    view = editor.get_page(int(row.args[0])).annotation_table()
+    assert not hasattr(view, "x0")  # the editor's rows have no page frame
+    raw = ("rect_x0", "rect_y0", "rect_x1", "rect_y1")
+    rows = list(table)
+    assert [(r.index, r.subtype) for r in view] == [(r.index, r.subtype) for r in rows]
+    for r, e in zip(rows, view):
+        rect = [getattr(r, f) for f in raw]
+        assert [getattr(e, f) for f in raw] == pytest.approx(rect, abs=0, nan_ok=True)
+        frame = [r.x0, r.y0, r.x1, r.y1]
+        if any(math.isnan(x) for x in rect):
+            assert all(math.isnan(x) for x in frame)
+        else:
+            want_box = page.from_user_space(dp.Rect(*rect))
+            assert frame == [want_box.x0, want_box.y0, want_box.x1, want_box.y1]
+    by_index = {r.index: r for r in rows}
+    for part, kind in ((page.widgets(), "/Widget"), (page.hyperlinks(), "/Link")):
+        for p in part:
+            if p.annotation < 0:  # the page's /Annot key, not its /Annots
+                continue
+            a = by_index[p.annotation]
+            assert a.subtype == kind
+            assert [p.x0, p.y0, p.x1, p.y1] == [a.x0, a.y0, a.x1, a.y1]
+    got = " ".join(f"{r.index}:{r.subtype}" for r in rows)
+    assert got == ("" if row.exp_raw == "-" else row.exp_raw)
 
 
 def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
@@ -656,6 +691,8 @@ def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
                 rect = page.from_user_space(rect)
             got = [rect.x0, rect.y0, rect.x1, rect.y1]
         assert got == pytest.approx(row.expn, abs=row.tol)
+    elif v == "annotations":
+        _annotations_row(row, d, page)
     elif v in ("f64", "i32", "u8", "i64"):
         table = _table_of(row, d, page)
         i, name = int(row.args[2]), row.args[3]
@@ -663,9 +700,13 @@ def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
         assert table.column(name).format == {"f64": "d", "i32": "i", "u8": "B"}.get(
             v, "q"
         )
-        assert got == pytest.approx(row.expn[0], abs=row.tol if v == "f64" else 0)
-        assert getattr(table, name)[i] == got  # the typed property
-        assert getattr(table[i], name) == got  # the row view reads the same value
+        # an expected nan matches a NaN (the annotation table's raw /Rect, 5c part 2)
+        same = pytest.approx(got, abs=0, nan_ok=True)
+        assert got == pytest.approx(
+            row.expn[0], abs=row.tol if v == "f64" else 0, nan_ok=True
+        )
+        assert getattr(table, name)[i] == same  # the typed property
+        assert getattr(table[i], name) == same  # the row view reads the same value
     elif v == "column":
         # a multi-row, non-unit-stride column: zero-copy, strided, read-only
         assert page is not None

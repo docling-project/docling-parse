@@ -32,7 +32,7 @@ from docling_pdf.compat.pypdf._page import (
     PdfEditablePage,
     PdfPage,
     PdfPages,
-    zero_based_target,
+    compat_annotation,
 )
 
 # pypdf's sentinel for "not given".
@@ -768,7 +768,7 @@ class _PdfWriterCompat(_PdfReaderCompat):
             text = self._pdf_editor.add_annotation(
                 self._compat_index(page_number) + 1, annotation=dict(annotation)
             )
-        return zero_based_target(json.loads(text))
+        return compat_annotation(json.loads(text))
 
     def add_uri(
         self,

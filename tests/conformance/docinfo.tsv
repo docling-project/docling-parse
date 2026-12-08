@@ -81,6 +81,7 @@ docinfo.pdf	u8	doc outline 7 has_point	0	-
 # (C++ cannot ask for the kind: its typed calls rule it out, so it checks the expectation only)
 docinfo.pdf	rows	doc char	invalid_argument	-
 docinfo.pdf	rows	1 outline	invalid_argument	-
+docinfo.pdf	rows	doc annotations	invalid_argument	-
 docinfo.pdf	bad_field	doc outline r_x0	invalid_argument	-
 docinfo.pdf	bad_field	1 word title	invalid_argument	-
 # document_info during a run (b2); its table outlives the info, the unload, the run, parser and source

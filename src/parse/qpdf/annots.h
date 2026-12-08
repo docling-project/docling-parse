@@ -7,6 +7,10 @@
 #include <iostream>
 #include <iomanip>
 #include <unordered_set>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 #include <qpdf/QPDF.hh>
@@ -14,6 +18,52 @@
 
 namespace pdflib
 {
+  // One row of a page's annotation table (L195 (4), L199): the dictionary at position `index` of the page's
+  // /Annots array, whatever its /Type and /Subtype; a non-dictionary entry has no row.
+  struct annotation_row
+  {
+    std::int32_t index = 0;
+    std::string subtype; // the /Subtype name as written ("/Link"); empty when missing
+
+    // the /Rect in PDF user space as stored, not ordered; NaN where missing or not a number
+    double rect_x0 = NAN, rect_y0 = NAN, rect_x1 = NAN, rect_y1 = NAN;
+
+    // the parser's only: the /Rect in the page frame, ordered; NaN when a raw number is NaN
+    double x0 = NAN, y0 = NAN, x1 = NAN, y1 = NAN;
+  };
+
+  // The one reader of a page's /Annots, for the parser and the editor's page view alike.
+  inline std::vector<annotation_row> read_annotation_rows(QPDFObjectHandle page)
+  {
+    std::vector<annotation_row> rows;
+    if(not page.isDictionary()) { return rows; }
+
+    QPDFObjectHandle annots = page.getKey("/Annots");
+    if(not annots.isArray()) { return rows; }
+
+    for(int i=0; i<annots.getArrayNItems(); i++)
+      {
+        QPDFObjectHandle annot = annots.getArrayItem(i);
+        if(not annot.isDictionary()) { continue; }
+
+        annotation_row row;
+        row.index = i;
+        row.subtype = to_string(annot, "/Subtype").second; // as the page decoder reads it
+
+        QPDFObjectHandle rect = annot.getKey("/Rect");
+        double* raw[4] = {&row.rect_x0, &row.rect_y0, &row.rect_x1, &row.rect_y1};
+        for(int d=0; rect.isArray() and d<rect.getArrayNItems() and d<4; d++)
+          {
+            QPDFObjectHandle num = rect.getArrayItem(d);
+            if(num.isNumber()) { *raw[d] = utils::numeric::locale_safe_numeric_value(num); }
+          }
+
+        rows.push_back(std::move(row));
+      }
+
+    return rows;
+  }
+
   nlohmann::json extract_annots_in_json(QPDFObjectHandle obj)
   {
     LOG_S(INFO) << __FUNCTION__;

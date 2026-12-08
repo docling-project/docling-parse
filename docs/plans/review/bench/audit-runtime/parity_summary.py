@@ -68,6 +68,15 @@ def main(path, n_examples=4):
         for t, v in p["axis_box"].items():
             axis_rows[t].update(v)
     print(f"axis box (new side): {len(axis)} pages with a defect; rows {dict((t, dict(c)) for t, c in axis_rows.items())}")
+    # 5c part 2 (L195 (4), L199): the annotation table, new side only
+    ann = [p for p in pages if p.get("annotation_table")]
+    ann_rows = Counter()
+    for p in ann:
+        ann_rows.update({k: v for k, v in p["annotation_table"].items() if k != "subset_max_abs"})
+    print(f"annotation table (new side): {sum(p.get('annotation_rows', 0) for p in pages)} rows on "
+          f"{sum(1 for p in pages if 'annotation_rows' in p)} pages; {len(ann)} pages with a defect {dict(ann_rows)}",
+          [(p["doc"], p["page"], p["annotation_table"]) for p in ann[:3]],
+          "subset box max abs:", max((p["annotation_table"].get("subset_max_abs", 0) for p in ann), default=0))
     rgb_only = [p for p in pages if "render" in p and p.get("render_rgb_equal")]
     print("render differs only in alpha (RGB equal):", len(rgb_only))
     extra = Counter()

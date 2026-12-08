@@ -719,6 +719,9 @@ class WidgetTable(Table):
     def appearance_state(self) -> list[str]:
         """Every row's value, copied into str."""
 
+    @property
+    def annotation(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
 class Widget:
     def __copy__(self) -> Widget: ...
 
@@ -754,6 +757,9 @@ class Widget:
     @property
     def appearance_state(self) -> str: ...
 
+    @property
+    def annotation(self) -> int: ...
+
 class LinkTable(Table):
     def __copy__(self) -> LinkTable: ...
 
@@ -783,6 +789,9 @@ class LinkTable(Table):
     def uri(self) -> list[str]:
         """Every row's value, copied into str."""
 
+    @property
+    def annotation(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
 class Link:
     def __copy__(self) -> Link: ...
 
@@ -802,6 +811,143 @@ class Link:
 
     @property
     def uri(self) -> str: ...
+
+    @property
+    def annotation(self) -> int: ...
+
+class AnnotationTable(Table):
+    def __copy__(self) -> AnnotationTable: ...
+
+    def __deepcopy__(self, memo: object) -> AnnotationTable: ...
+
+    def __getitem__(self, i: int) -> Annotation: ...
+
+    def __iter__(self) -> Iterator[Annotation]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    @property
+    def index(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    def subtype(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    @property
+    def rect_x0(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def rect_y0(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def rect_x1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def rect_y1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def x0(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def y0(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def x1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def y1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+class Annotation:
+    def __copy__(self) -> Annotation: ...
+
+    def __deepcopy__(self, memo: object) -> Annotation: ...
+
+    @property
+    def index(self) -> int: ...
+
+    @property
+    def subtype(self) -> str: ...
+
+    @property
+    def rect_x0(self) -> float: ...
+
+    @property
+    def rect_y0(self) -> float: ...
+
+    @property
+    def rect_x1(self) -> float: ...
+
+    @property
+    def rect_y1(self) -> float: ...
+
+    @property
+    def x0(self) -> float: ...
+
+    @property
+    def y0(self) -> float: ...
+
+    @property
+    def x1(self) -> float: ...
+
+    @property
+    def y1(self) -> float: ...
+
+class PdfEditorAnnotationTable(Table):
+    def __copy__(self) -> PdfEditorAnnotationTable: ...
+
+    def __deepcopy__(self, memo: object) -> PdfEditorAnnotationTable: ...
+
+    def __getitem__(self, i: int) -> PdfEditorAnnotation: ...
+
+    def __iter__(self) -> Iterator[PdfEditorAnnotation]: ...
+
+    def close(self) -> None:
+        """Releases this wrapper's reference; later calls raise Error(closed)."""
+
+    def __exit__(self, *args) -> None: ...
+
+    @property
+    def index(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
+    def subtype(self) -> list[str]:
+        """Every row's value, copied into str."""
+
+    @property
+    def rect_x0(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def rect_y0(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def rect_x1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+    @property
+    def rect_y1(self) -> Annotated[memoryview, dict(dtype='float64', shape=(None,), device='cpu', writable=False)]: ...
+
+class PdfEditorAnnotation:
+    def __copy__(self) -> PdfEditorAnnotation: ...
+
+    def __deepcopy__(self, memo: object) -> PdfEditorAnnotation: ...
+
+    @property
+    def index(self) -> int: ...
+
+    @property
+    def subtype(self) -> str: ...
+
+    @property
+    def rect_x0(self) -> float: ...
+
+    @property
+    def rect_y0(self) -> float: ...
+
+    @property
+    def rect_x1(self) -> float: ...
+
+    @property
+    def rect_y1(self) -> float: ...
 
 class TimingTable(Table):
     def __copy__(self) -> TimingTable: ...
@@ -1482,6 +1628,11 @@ class Page:
 
     def hyperlinks(self) -> LinkTable: ...
 
+    def annotations(self) -> AnnotationTable:
+        """
+        Every dictionary of the page's /Annots, by position; widgets() and hyperlinks() are subsets (`annotation`).
+        """
+
     def timings(self) -> TimingTable: ...
 
     @overload
@@ -1832,7 +1983,12 @@ class PdfEditorPage:
     @property
     def annotations(self) -> str:
         """
-        JSON text: one object per annotation; a link into the document has "page" (1-based).
+        JSON text: one object per annotation; "index" is its position in /Annots; a link into the document has "page" (1-based).
+        """
+
+    def annotation_table(self) -> PdfEditorAnnotationTable:
+        """
+        The page's annotation table, read now: index, subtype, the raw /Rect (PDF user space), as Page.annotations().
         """
 
     def close(self) -> None:

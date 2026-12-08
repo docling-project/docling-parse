@@ -36,6 +36,8 @@ namespace pdflib
     page_item<PAGE_IMAGES>& get_page_images() { return page_images; }
     page_item<PAGE_WIDGETS>& get_page_widgets() { return page_widgets; }
     page_item<PAGE_HYPERLINKS>& get_page_hyperlinks() { return page_hyperlinks; }
+    // every dictionary of the page's /Annots, by position (L195 (4), L199); widgets and links are subsets
+    std::vector<annotation_row>& get_page_annotations() { return page_annotations; }
 
     // page_cells, the base stream the queries read, is also the public char
     // output unless decode_config::keep_char_cells suppressed it.
@@ -112,6 +114,7 @@ namespace pdflib
 
     page_item<PAGE_WIDGETS>    page_widgets;
     page_item<PAGE_HYPERLINKS> page_hyperlinks;
+    std::vector<annotation_row> page_annotations;
 
     page_item<PAGE_CELLS> word_cells;
     page_item<PAGE_CELLS> line_cells;

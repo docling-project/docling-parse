@@ -375,6 +375,7 @@ struct dpdf_table : refcounted
   mutable std::once_flag bounds_once;
   mutable std::vector<double> bounds;
   std::vector<timing_row> timings; // TIMINGS: the rows, owned by the table
+  std::vector<pdflib::annotation_row> annotations; // an editor view's ANNOTATIONS: the rows, owned by the table
 };
 
 dpdf_table::~dpdf_table() { release(info); }
@@ -622,6 +623,7 @@ namespace
   using image_type = pdflib::page_item<pdflib::PAGE_IMAGE>;
   using widget_type = pdflib::page_item<pdflib::PAGE_WIDGET>;
   using link_type = pdflib::page_item<pdflib::PAGE_HYPERLINK>;
+  using annotation_type = pdflib::annotation_row;
 
   dpdf_span_t span_of(const std::string& s) { return {s.data(), static_cast<int64_t>(s.size())}; }
   dpdf_span_t span_of(const std::vector<double>& v) { return {v.data(), static_cast<int64_t>(v.size())}; }
@@ -698,12 +700,23 @@ namespace
     DPDF_SPAN(widget_type, "field_type", DPDF_DTYPE_SPAN_UTF8, r.field_type),
     DPDF_MEMBER(widget_type, DPDF_DTYPE_I32, field_flags), // a uint32_t; /Ff uses bits 1-28 (b5)
     DPDF_SPAN(widget_type, "appearance_state", DPDF_DTYPE_SPAN_UTF8, r.appearance_state),
+    DPDF_MEMBER(widget_type, DPDF_DTYPE_I32, annotation),
   };
 
   const field_def link_fields[] = {
     DPDF_BOX(link_type),
     DPDF_SPAN(link_type, "uri", DPDF_DTYPE_SPAN_UTF8, r.uri),
+    DPDF_MEMBER(link_type, DPDF_DTYPE_I32, annotation),
   };
+
+  // The editor view's ANNOTATIONS fields; the page table's add the page-frame box.
+#define DPDF_ANNOTATION_FIELDS                                                                               \
+    DPDF_MEMBER(annotation_type, DPDF_DTYPE_I32, index),                                                    \
+    DPDF_SPAN(annotation_type, "subtype", DPDF_DTYPE_SPAN_UTF8, r.subtype),                                 \
+    DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_x0), DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_y0), \
+    DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_x1), DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_y1)
+  const field_def view_annotation_fields[] = {DPDF_ANNOTATION_FIELDS};
+  const field_def annotation_fields[] = {DPDF_ANNOTATION_FIELDS, DPDF_BOX(annotation_type)};
 
   const field_def timing_fields[] = {
     DPDF_SPAN(timing_row, "step", DPDF_DTYPE_SPAN_UTF8, r.step),
@@ -755,6 +768,7 @@ namespace
   };
 
 #undef DPDF_DESTINATION
+#undef DPDF_ANNOTATION_FIELDS
 #undef DPDF_BOX
 #undef DPDF_MEMBER
 #undef DPDF_SPAN
@@ -2017,6 +2031,9 @@ DPDF_API dpdf_status dpdf_page_table(const dpdf_page_t* page, int32_t kind,
         break;
       case DPDF_TABLE_WIDGETS: bind_container(*table, storage.get_page_widgets(), widget_fields); break;
       case DPDF_TABLE_HYPERLINKS: bind_container(*table, storage.get_page_hyperlinks(), link_fields); break;
+      case DPDF_TABLE_ANNOTATIONS:
+        bind_container(*table, storage.get_page_annotations(), annotation_fields);
+        break;
       case DPDF_TABLE_TIMINGS:
         {
           const auto sums = storage.get_timings().to_sum_map();
@@ -3608,6 +3625,23 @@ DPDF_API dpdf_status dpdf_page_view_annotations(const dpdf_page_view_t* view, ch
     auto items = editor_call([&] { return v.editor->engine.page_annotations(v.index, v.generation); }, true);
     one_based_pages(items, "page"); // an integer destination page is the 0-based index (L114)
     *json = json_text(items);
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_page_view_annotation_table(const dpdf_page_view_t* view, dpdf_table_t** out,
+                                                     dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& v = view_of(view);
+    require_out(out, "out");
+    *out = nullptr;
+    auto table = std::make_unique<dpdf_table>();
+    table->kind = DPDF_TABLE_ANNOTATIONS;
+    table->annotations =
+      editor_call([&] { return v.editor->engine.page_annotation_rows(v.index, v.generation); }, true);
+    bind_container(*table, table->annotations, view_annotation_fields);
+    *out = table.release();
     return DPDF_OK;
   });
 }

@@ -466,6 +466,8 @@ namespace
   struct image_tag { static inline std::size_t fields = 0; };
   struct widget_tag { static inline std::size_t fields = 0; };
   struct link_tag { static inline std::size_t fields = 0; };
+  struct annotation_tag { static inline std::size_t fields = 0; };
+  struct editor_annotation_tag { static inline std::size_t fields = 0; };
   struct timing_tag { static inline std::size_t fields = 0; };
   struct box_tag { static inline std::size_t fields = 0; }; // no row views
   struct outline_tag { static inline std::size_t fields = 0; };
@@ -480,6 +482,8 @@ namespace
   using image_table = row_table<dp::ImageTable, image_tag>;
   using widget_table = row_table<dp::WidgetTable, widget_tag>;
   using link_table = row_table<dp::LinkTable, link_tag>;
+  using annotation_table = row_table<dp::AnnotationTable, annotation_tag>;
+  using editor_annotation_table = row_table<dp::PdfEditorAnnotationTable, editor_annotation_tag>;
   using timing_table = row_table<dp::TimingTable, timing_tag>;
   using outline_table = row_table<dp::OutlineTable, outline_tag>;
   using info_table = row_table<dp::InfoTable, info_tag>;
@@ -906,9 +910,21 @@ NB_MODULE(_native, m)
 
   bind_rows<widget_table, widget_tag>(m, "WidgetTable", "Widget", "WidgetIterator")
     .box().text("text").text("description").text("field_name").text("field_type").scalar<std::int32_t>("field_flags")
-    .text("appearance_state");
+    .text("appearance_state").scalar<std::int32_t>("annotation");
 
-  bind_rows<link_table, link_tag>(m, "LinkTable", "Link", "LinkIterator").box().text("uri");
+  bind_rows<link_table, link_tag>(m, "LinkTable", "Link", "LinkIterator").box().text("uri")
+    .scalar<std::int32_t>("annotation");
+
+  // One row per dictionary of the page's /Annots (spec §8.13): rect_* the /Rect in PDF user space as stored; the
+  // parser's table adds x0 ... y1, the same rect in the page frame, ordered.
+  bind_rows<annotation_table, annotation_tag>(m, "AnnotationTable", "Annotation", "AnnotationIterator")
+    .scalar<std::int32_t>("index").text("subtype").scalar<double>("rect_x0").scalar<double>("rect_y0")
+    .scalar<double>("rect_x1").scalar<double>("rect_y1").box();
+
+  bind_rows<editor_annotation_table, editor_annotation_tag>(m, "PdfEditorAnnotationTable", "PdfEditorAnnotation",
+                                                            "PdfEditorAnnotationIterator")
+    .scalar<std::int32_t>("index").text("subtype").scalar<double>("rect_x0").scalar<double>("rect_y0")
+    .scalar<double>("rect_x1").scalar<double>("rect_y1");
 
   bind_rows<timing_table, timing_tag>(m, "TimingTable", "Timing", "TimingIterator").text("step").scalar<double>("seconds");
 
@@ -1030,6 +1046,8 @@ NB_MODULE(_native, m)
     .def("images", [](const dp::Page& p) { return image_table(p.images()); })
     .def("widgets", [](const dp::Page& p) { return widget_table(p.widgets()); })
     .def("hyperlinks", [](const dp::Page& p) { return link_table(p.hyperlinks()); })
+    .def("annotations", [](const dp::Page& p) { return annotation_table(p.annotations()); },
+         "Every dictionary of the page's /Annots, by position; widgets() and hyperlinks() are subsets (`annotation`).")
     .def("timings", [](const dp::Page& p) { return timing_table(p.timings()); })
     .def(
       "render",
@@ -1338,7 +1356,11 @@ NB_MODULE(_native, m)
     .def_prop_ro("rotation", view_read([](const dp::PdfEditorPage& v) { return v.rotation(); }), "/Rotate: 0, 90, 180 or 270.")
     .def_prop_ro("user_unit", view_read([](const dp::PdfEditorPage& v) { return v.user_unit(); }))
     .def_prop_ro("annotations", view_read([](const dp::PdfEditorPage& v) { return v.annotations(); }),
-                 "JSON text: one object per annotation; a link into the document has \"page\" (1-based).");
+                 "JSON text: one object per annotation; \"index\" is its position in /Annots; a link into the "
+                 "document has \"page\" (1-based).")
+    .def("annotation_table",
+         view_read([](const dp::PdfEditorPage& v) { return editor_annotation_table(v.annotation_table()); }),
+         "The page's annotation table, read now: index, subtype, the raw /Rect (PDF user space), as Page.annotations().");
   handle_idioms(editor_page);
 
   // An image prepared for a page (4f.2, spec §11; today's _pdf_images.Picture): the caller decodes (Pillow).

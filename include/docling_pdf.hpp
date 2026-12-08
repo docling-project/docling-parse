@@ -530,6 +530,7 @@ namespace docling_pdf
     DOCLING_PDF_FIELD(TextColumn, field_type)
     DOCLING_PDF_FIELD(Column<std::int32_t>, field_flags)
     DOCLING_PDF_FIELD(TextColumn, appearance_state)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, annotation) // the index of its AnnotationTable row; -1: /Annot
   };
 
   class LinkTable : public Table
@@ -539,6 +540,31 @@ namespace docling_pdf
 
     DOCLING_PDF_BOX_FIELDS
     DOCLING_PDF_FIELD(TextColumn, uri)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, annotation) // the index of its AnnotationTable row; -1: /Annot
+  };
+
+  // PdfEditorPage::annotation_table(): one row per dictionary of the page's /Annots, `index` its position;
+  // rect_* the /Rect in PDF user space as stored (not ordered; NaN where missing or not a number).
+  class PdfEditorAnnotationTable : public Table
+  {
+  public:
+    using Table::Table;
+
+    DOCLING_PDF_FIELD(Column<std::int32_t>, index)
+    DOCLING_PDF_FIELD(TextColumn, subtype)
+    DOCLING_PDF_FIELD(Column<double>, rect_x0)
+    DOCLING_PDF_FIELD(Column<double>, rect_y0)
+    DOCLING_PDF_FIELD(Column<double>, rect_x1)
+    DOCLING_PDF_FIELD(Column<double>, rect_y1)
+  };
+
+  // Page::annotations(): the same rows, plus x0 ... y1, the /Rect in the page frame, ordered (NaN with no rect).
+  class AnnotationTable : public PdfEditorAnnotationTable
+  {
+  public:
+    using PdfEditorAnnotationTable::PdfEditorAnnotationTable;
+
+    DOCLING_PDF_BOX_FIELDS
   };
 
   class TimingTable : public Table
@@ -963,6 +989,7 @@ namespace docling_pdf
     ImageTable images() const { return ImageTable(table(DPDF_TABLE_IMAGES)); }
     WidgetTable widgets() const { return WidgetTable(table(DPDF_TABLE_WIDGETS)); }
     LinkTable hyperlinks() const { return LinkTable(table(DPDF_TABLE_HYPERLINKS)); }
+    AnnotationTable annotations() const { return AnnotationTable(table(DPDF_TABLE_ANNOTATIONS)); }
     TimingTable timings() const { return TimingTable(table(DPDF_TABLE_TIMINGS)); }
 
     // One per IMAGES row, bytes built on the call; needs DecodeOptions::keep_image_bytes.
@@ -1680,7 +1707,8 @@ namespace docling_pdf
       detail::check(dpdf_page_view_user_unit(get(), &u, &err), err);
       return u;
     }
-    // JSON text: one object per annotation keyed by PDF name; a link into the document has "page" (1-based).
+    // JSON text: one object per annotation keyed by PDF name; "index" is its position in /Annots (as in
+    // annotation_table()); a link into the document has "page" (1-based).
     std::string annotations() const
     {
       char* json = nullptr;
@@ -1688,6 +1716,14 @@ namespace docling_pdf
       detail::check(dpdf_page_view_annotations(get(), &json, &err), err);
       std::unique_ptr<char, void (*)(char*)> owned(json, &dpdf_text_release);
       return std::string(json);
+    }
+    // The page's annotation table, read now (the rows of Page::annotations() on the same file).
+    PdfEditorAnnotationTable annotation_table() const
+    {
+      dpdf_table_t* t = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_view_annotation_table(get(), &t, &err), err);
+      return PdfEditorAnnotationTable(t);
     }
 
   private:

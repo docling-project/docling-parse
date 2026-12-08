@@ -72,9 +72,9 @@ mod run;
 
 pub use editor::{
     AppendOptions, Bytes, EditorOptions, EncryptionAlgorithm, FieldChanges, OutlineChanges,
-    OutlineItem, OverlayOptions, PageSize, PdfEditor, PdfEditorPage, Picture, PERMIT_ACCESSIBILITY,
-    PERMIT_ALL, PERMIT_ANNOTATE, PERMIT_ASSEMBLE, PERMIT_EXTRACT, PERMIT_FILL_FORMS, PERMIT_MODIFY,
-    PERMIT_PRINT, PERMIT_PRINT_HIGH_QUALITY,
+    OutlineItem, OverlayOptions, PageSize, PdfEditor, PdfEditorAnnotationTable, PdfEditorPage,
+    Picture, PERMIT_ACCESSIBILITY, PERMIT_ALL, PERMIT_ANNOTATE, PERMIT_ASSEMBLE, PERMIT_EXTRACT,
+    PERMIT_FILL_FORMS, PERMIT_MODIFY, PERMIT_PRINT, PERMIT_PRINT_HIGH_QUALITY,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use info::{
@@ -82,9 +82,10 @@ pub use info::{
     NamedDestinationTable, OpenDestinationTable, OutlineTable, ScriptTable,
 };
 pub use page::{
-    BoxTable, CellKind, CellTable, ColorModel, Column, ContentMask, Element, EncodedImage,
-    Geometry, Image, ImageFormat, ImageTable, LinkTable, Page, PixelFormat, Rect, RenderConfig,
-    ShapeLineOptions, ShapeTable, SpanColumn, TextColumn, TextMode, TimingTable, WidgetTable,
+    AnnotationTable, BoxTable, CellKind, CellTable, ColorModel, Column, ContentMask, Element,
+    EncodedImage, Geometry, Image, ImageFormat, ImageTable, LinkTable, Page, PixelFormat, Rect,
+    RenderConfig, ShapeLineOptions, ShapeTable, SpanColumn, TextColumn, TextMode, TimingTable,
+    WidgetTable,
 };
 pub use run::{
     Canceller, DecodeOptions, DocumentId, PageBoundary, PageRequest, PageResult, Parser,

@@ -163,6 +163,8 @@ def test_editor_inspection_uses_one_based_targets():
             assert reader.open_destination["page"] == 0
             assert reader.get_fields()["agree"]["pages"] == [0]
             assert reader.pages[0].annotations[-1]["page"] == 0
+            # the shim keeps its dictionaries: no editor "index" (5c part 2)
+            assert all("index" not in a for a in reader.pages[0].annotations)
 
 
 @pytest.mark.parametrize("over, expected", [(True, BLUE), (False, RED)])

@@ -151,6 +151,8 @@ namespace docling
     std::pair<std::optional<std::vector<int> >, std::int64_t> field_pages(const std::string& name);
     bool has_form_on_page(int page);
     nlohmann::json page_annotations(int page, std::int64_t expected_generation);
+    // the page's annotation table rows, by the parser's reader (read_annotation_rows)
+    std::vector<pdflib::annotation_row> page_annotation_rows(int page, std::int64_t expected_generation);
     nlohmann::json attachments();         // pdf_attachment_ops::read
     std::string attachment_data(std::string name);
     nlohmann::json javascript();
@@ -1845,6 +1847,20 @@ namespace docling
 
       return with_document([this, page](QPDF& qpdf) {
         return pdflib::pdf_annotation_ops::read(qpdf, page_at(qpdf, page));
+      });
+    });
+  }
+
+  inline std::vector<pdflib::annotation_row> docling_editor::page_annotation_rows(int page,
+                                                                                std::int64_t expected_generation)
+  {
+    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
+
+    return guarded([this, page, expected_generation]() {
+      check_generation(expected_generation);
+
+      return with_document([this, page](QPDF& qpdf) {
+        return pdflib::read_annotation_rows(page_at(qpdf, page).getObjectHandle());
       });
     });
   }
