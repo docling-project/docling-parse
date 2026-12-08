@@ -7,7 +7,7 @@
 
 ---
 
-## Amendments after step 5b (2026-12-08; L184, L185)
+## Amendments after step 5b (2026-12-08; L184, L185, L187–L196)
 
 The user's answers after the post-5b audit (L184) override this text where they differ. The rest stands.
 
@@ -20,6 +20,22 @@ The user's answers after the post-5b audit (L184) override this text where they 
 - **No random-access parser** (L184 (4)). D-K10 and §12.2 stand; the editor keeps `page(n)`.
 - The word "key" leaves the user-facing API, the binding layer gives decoded images, and the API has one coordinate
   convention (L184 (5)–(7)). Each needs a decision first (D16, D20, D13).
+- **The owner's second answers (L187–L196)** settle all open audit decisions but D13 (the coordinate convention,
+  pending `review/audit-6f-coordinate-conventions-survey.md`) and the rest of D10 (CI, at 5c):
+  - Editor in ABI 1 (L187): the parser and the core edits are frozen; the long tail stays provisional; whatever a
+    pypdf shim user could expect to work must work, unless it is obscure niche stuff.
+  - Limits (L188): only the crash fixes before v1; no other limit docling-parse did not have (backlog B88–B93).
+    `max_num_lines` and `max_num_bitmaps` work now, default no cap; a page over a cap fails with an error.
+  - Cleanup (L189): §12.3's removal of the parser/renderer split goes ahead in D4's order: the memory option, then
+    `run_scaling` on the C++ SDK, then the old render engine and the other old paths. cxxopts stays. The private
+    render export (L158) stays shipped as an unsupported diagnostic. Decisions go by the existing
+    docling-parse consumers, including unknown ones.
+  - The fix list is approved (L190). Upstream is ported once, at the end, then docling-parse is archived (L191).
+  - The Docling integration (§11) is a separate effort; its first iteration fills `SegmentedPage` with
+    `model_construct` (L192).
+  - win_arm64 ships as untested (L193). `page.crop(rect, scale)` keeps one render per page in a cache slot (L194).
+  - API (L195): the memory option next to `threads`; `rotation` stays; `key` becomes `step`; one annotation table;
+    `decoded_image(i)` and `Image.to_pil()` in v1; the axis box fixed on rotated pages.
 - **Before 5c (§14):** the open decisions and the post-5b work order are in the
   [master audit report](review/audit-0-master-report.md) (§3 and §5).
 

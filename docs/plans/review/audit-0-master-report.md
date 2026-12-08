@@ -1,12 +1,13 @@
 # docling-pdf audit — master report and status board after step 5b
 
 **Scope:** docling-parse v7.28.0 (`2c1d106`) → docling-pdf `80969cf` (steps 1a–5b). **Date:** 2026-12-08.
-**Updated:** 2026-12-08 (L185) with the owner's answers (L184) and the re-investigation ([audit-6][A6]).
+**Updated:** 2026-12-08 (L185) with the owner's answers (L184) and the re-investigation ([audit-6][A6]); again
+2026-12-08 (L196) with the owner's answers to D2–D21 (L187–L196) and the reports [6c][6c], [6d][6d] and [6e][6e].
 **Platform:** every run was on Apple Silicon (macOS arm64). No audit changed a tracked file.
 
-**This is the one place to continue from.** §2 is settled; do not ask it again. §3 is the list of decisions that need
-the owner (ledger Q54). §4 lists the facts still to measure. §5 is the work order. §6 holds the findings and links to
-the evidence reports.
+**This is the one place to continue from.** §2 is settled; do not ask it again. §3 is what still needs the owner
+(ledger Q54). §4 lists the facts still to measure. §5 is the work order. §6 holds the findings and links to the
+evidence reports. The options as they were asked for D2–D21 are in this file at `935ffe2`.
 
 ## 1. Verdict
 
@@ -14,21 +15,40 @@ the evidence reports.
   checked. At 12 threads, Python is 1.6–2.3× faster than 7.28.0, matches C++, and uses 40–60 % less peak memory.
 - **It is not ready for the ABI freeze.** The second Python editor has real bugs (it goes, S2). The editor is 41 % of
   the ABI and has no known user. Hostile PDFs crash the process or exhaust memory, as in 7.28.0. The clean CI and
-  install paths fail. Nothing has run on x86-64.
+  install paths fail. Nothing has run on x86-64. On pages with `/Rotate 90` or `270` the new axis-box columns are
+  inverted ([6c §2.4][6c-24]).
 - **The gain reaches Docling only if Docling stops rebuilding per-cell pydantic pages,** and only if its OCR crops
-  render once per page and scale.
+  render once per page and scale (the page's crop cache, D12, does that).
 
 ## 2. Settled — do not ask again
 
 | # | Decision | Ledger | Effect on the work |
 |---|---|---|---|
 | D1 = S2 | (a) One Python editor: the v7-shaped `docling_pdf.PdfEditor` goes | L184 (2) | Step 3.1 is unblocked. `compat.pypdf` moves onto the native editor |
-| D8 = S1 | (a) Python ≥ 3.11 is final; Docling drops 3.10 too | L184 (1) | Step 5.1 is Docling's floor change only |
-| S3 | `release_native_memory_every_n_pages` stays a real, public option in all four languages | L184 (3); supersedes plan §6/§12.3, L60 A5, L163 (Q51) | Step 2.4 measures what it gains; it no longer decides whether it exists. Its shape is D14 |
+| D8 = S1 | (a) Python ≥ 3.11 is final; Docling drops 3.10 too | L184 (1) | Docling's floor change goes with the Docling effort (phase 5) |
+| S3 | `release_native_memory_every_n_pages` stays a real, public option in all four languages | L184 (3), restated L196; supersedes plan §6/§12.3, L60 A5, L163 (Q51) | Step 2.2 measures what it gains; its shape is D14 |
 | S4 | The non-threaded parser and every random-access page path in the parser stay gone; the editor keeps `page(n)` | L184 (4), L62 | Confirmed gone in all four bindings ([6b §9][6b-9]) |
-| S5 | The word "key" leaves the user-facing API | L184 (5) | The new name is D16 |
-| S6 | The binding layer gives convenient decoded images, the same way for embedded bitmaps and rendered pages | L184 (6) | Decoded images are a requirement; shape and v1 timing are D20 |
-| S7 | The user-facing API has one coordinate convention | L184 (7) | Which one is D13 |
+| S5 | The word "key" leaves the user-facing API | L184 (5), restated L196 | The new name is `step` (D16) |
+| S6 | The binding layer gives convenient decoded images, the same way for embedded bitmaps and rendered pages | L184 (6) | Shape and timing: D20 |
+| S7 | The user-facing API has one coordinate convention | L184 (7) | Which one is D13 (still open, §3) |
+| D2 | Core frozen (parser and core edits: open, page, rotate, insert, remove, append, write, encrypt), long tail provisional. Exception: "Whatever a pypdf shim consumer could expect to work should work, unless it is obscure niche stuff. Stuff that never worked with the pypdf reader/write shim in docling-parse can be deferred to after v1 ABI freeze." | L187 | Steps 3.1, 3.2: the host lists each editor function as core, shim-expected or provisional for the owner |
+| D3 (+ D19, D21) | "Definitely crash fixes. But no introduction of other limits that docling-parse didn't have. Track for follow up afterwards." Crash fixes before v1; render-pixel, decoded-pixel, decompressed-byte limits, attachment `max_bytes` (D19), object-JSON budget (D21), image-import budget after v1 | L188 | Step 2.1 only; backlog B88–B93. Old step 2.3 is gone |
+| D17 | `max_num_lines` (counts shape lines, the vector segments) and `max_num_bitmaps` work now, in all four languages, default no cap; a page over a cap fails with an error of its own category. "These two were already defined in the API" | L188; supersedes L74 D1; closes B32 | Steps 3.3, 3.5 |
+| D4 | Yes, in order: D14 option → port `run_scaling` onto the C++ SDK (drop its `do_sanitization` and `keep_qpdf_warnings` flags) → delete the old render engine, the engine's load-time page selection, uncalled engine and editor methods, `page_storage::get`, B26. **cxxopts stays as is.** "Nothing reaches it" holds for the old code, not for users: page ranges and lists per run moved to the request API ([6e §3][6e-3]) | L189 | Step 3.11. Principle: decisions go by the existing docling-parse consumers, including unknown ones |
+| D5 | The fix list is approved in full | L190 | Step 3.3 |
+| D6 | (b) The private render export stays shipped, documented as an unsupported diagnostic with an owner | L189 | Steps 3.11, 3.13 |
+| D7 | Port upstream exactly once, after every other open work point; lock new pull requests for the porting window; then archive docling-parse | L191 | Step 4.8 (was 2.2) |
+| D9 | The Docling integration is a separate effort, outside finalizing docling-pdf. First iteration: Docling maps into `SegmentedPage` and related pydantic models with `model_construct` (no validation, trusted source) | L192 | Phase 5 is a task and decision list for that effort |
+| D10 (remote) | Back up to the public fork after the history scrub | L186 | Step 0.1 |
+| D11 | win_arm64 ships, made available as untested, with no note in code or docs. The blend-mode issue was seen only in a VM; B2 stays, re-check on real hardware (B96) | L193 | Step 4.5 |
+| D12 | `page.crop(rect, scale)` is cheap at any scale, as in 7.28.0: at the eager scale it cuts the eager image; otherwise it renders once into one cache slot per page and cuts; a new scale replaces the slot; no interpolation; pixels equal to `render(crop=…)`; a lock; freed with the page and by `page.release_render_cache()` in all four languages. No batch `render_crops` | L194; supersedes host b8/b17 (L80) for this point | Step 3.6 |
+| D14 | The memory-release option is a parser option next to `threads`, default 0, validated ≥ 0 | L195 (1) | Step 3.4 |
+| D15 | `geometry.rotation` stays the applied `/Rotate`; a migration note. Cell rotation is in the four corners ([6c §2][6c-2]) | L195 (2) | Step 4.7 |
+| D16 | `key` → `step` in the public timings API, all four languages, spec and conformance files; the `/Info` table's `key` stays | L195 (3) | Step 3.4 |
+| D18 | One annotation table before v1: every `/Annots` entry per page, keyed by position, same frame and meaning in parser and editor; links and widgets are subsets; it replaces the dead `annotations()` chain | L195 (4); supersedes L182 (3); closes B59 when done | Step 3.8 |
+| D20 | v1: `decoded_image(i)` returns the RGBA `Image`, decoded on access, nothing new kept or cached; `Image.to_pil()` in Python; colour differences from 7.28.0's Pillow path accepted (L139). ICC, `/Lab`, colour-key masks, `/Matte`, 16-bit images after v1 | L195 (5); closes B35 when done | Step 3.7; backlog B94, B95 |
+| Axis box | Fix before v1: re-sort the cell box after `/Rotate` 90/270, a check row on a `/Rotate 90` page in all four runners; spec §8.1 documents corner order, baseline edge and how the box is derived ([6c §5][6c-5] A and B) | L195 (6); widens B74 | Step 3.9 |
+| L38, L66 (1) | Confirmed: qpdf 11's extra hyperlink is a test-only known difference; the Rust parser and run share one call lock that is not fair | L196 | None |
 
 Also settled earlier; no audit reopens them:
 - `write_path.h` with ACL and owner copying stays: your L112 (Q29).
@@ -39,151 +59,27 @@ Also settled earlier; no audit reopens them:
   `Image` is RGBA8 only (L80 A3).
 - B46 and B58 stay in the backlog: L42, L178. (Set B would have fixed B46 before the release.)
 - Host work with nothing for you to decide: run the line-cell cache only when asked (B73), the lazy-field table and the
-  text folds in the spec (step 3.7).
+  text folds in the spec (step 3.13).
 
 ## 3. Decisions needing your input (Q54)
 
-D-numbers are stable. D17, D19 and D21 are parts of D3 (hostile-input limits). D4 is extended by audit-6.
-Take **D2, D3, D7, D13 and D20 first**: they set the scope of phases 2–3.
-
-**D2. What of the editor does ABI 1 promise?**
-- (a) Freeze all ~81 editor functions. That commits forever to an API nobody has used.
-- (b) Freeze the parser and the core edits (open, page, rotate, insert, remove, append, write, encrypt). The long tail
-  (raw object reads, rare outline and form setters, attachments, scripts, TOC, image import) stays provisional until
-  a named client exists.
-- (c) A separate package. It adds a build and packaging matrix in four languages and fixes nothing. Possible later,
-  on demand.
-- **Recommendation: (b).** Blocks 3.2 and 4.8. [A4 §3.6][A4-36], [B3 editor][B3-editor]
-
-**D3. Hostile-input limits before the freeze?** (one decision with D17, D19, D21)
-- The proposal: a fixed recursion cap with no option; three decode limits with safe defaults (render pixels, decoded
-  image pixels, decompressed bytes); an "over limit" error category; defaults above the corpus maximum, so output
-  stays identical; one hostile test per guard that fails without the guard. Covers B1, B33, B34, B40. Also a frame
-  and pixel budget for the Python editor's image import ([B3 follow-up][B3-followup]).
-- Process-level limits stay documented as the deployment backstop: a page cannot be interrupted once started (B87).
-- What a client sees: a genuinely huge page gets an explicit error instead of 5 GB.
-- (a) Yes, before the freeze. (b) Only the crash fix (2.1) now; limits after v1.
-- **Recommendation: (a).** Blocks 2.3, the "over limit" category in 3.3, and 4.8. [A5 §3.5][A5-35]
-- **D17. `max_num_lines` / `max_num_bitmaps`.** No decoder has read them since they were added in upstream #208.
-  (a) Delete them and their `run_scaling` flags; give real limits under D3. (b) Implement them as named: they would
-  silently drop content and cover none of the measured cases. **Recommendation: (a).** Closes B32.
-  **Conflict:** your L70 A2 asked for these options by name. L74 D1 (host) did not expose them, and you never
-  answered. (a) serves your intent (limits), not the names. [6b §1][6b-1]
-- **D19. Attachment byte limit.** A 510 KiB file returned 512 MiB from `get_attachment`, with 1.5 GiB more peak
-  memory. Add `max_bytes` before the freeze; annotation-attached files after v1 (B75). **Recommendation: yes.**
-  [6b §3][6b-3]
-- **D21. Raw object JSON budget.** `get_object` on a 220 KB form produced 1.03 GB of JSON with a 10.3 GB peak (7.28.0
-  the same). Add a node budget in v1; per-widget records in `get_fields` after v1 (B76). **Recommendation: yes.**
-  [6b §7][6b-7]
-
-**D4. Remove the unreached engine paths** (extended by [6a §3.3][6a-33]).
-- Order: the D14 option exists → port `run_scaling` onto the C++ SDK (it stays: your L10 Q8) → delete the renderer
-  engine, the engine's load-time page selection, the uncalled engine and editor methods, the `page_storage::get`
-  serializer and B26.
-- cxxopts: keep it, or replace it with plain argument parsing (~50 lines of CMake). Your call.
-- No single-thread path comes back: `threads=1` is the same code with one worker ([6a §3][6a-3]).
-- Plan §12.3, which you approved, scheduled this removal. The host's "do not touch the split" widened L60 A5.
-- **Recommendation: yes.** Blocks 3.5.
-
-**D5. Approve the fix list (step 3.3)?**
-- Passwords: one preparation in `Source` for the parser, `page_count` and the editor. Text is normalised (SASLprep)
-  with a raw fallback for files from other writers; bytes stay exact. Gate it with a round-trip test and fixtures
-  from an external writer.
-- Page-error categories instead of "unknown" (L52, host). A library version accessor in every language.
-- `dpdf_run_next` returns OK together with an error object: change it or document it in the header.
-- A `sys.maxsize` range end raises `TypeError`. C++ `Source::from_file` truncates a path at an embedded NUL.
-- One source constructor per form. `CANCELLED` and Rust `Closed` are never produced. `dpdf_editor_open` takes three
-  bare booleans.
-- Consistent `source()` / `to_bytes()`, including the output password. Positional page numbers on Python editor calls.
-- The other idiom findings ([A4 §2][A4-2]: enum case, `to_bytes` types, C++ `at()`, Rust `&self` edits, signed
-  sizes) break callers after the freeze. No audit asks to change them. The additive ones are B80.
-- **Recommendation: yes.** Blocks 3.3. [A5 §2.1 F5–F9][A5-21], [B3 fix][B3-fix]
-
-**D6. The private render export (your L158)?**
-- (a) Dev and test builds only. The render references and `scripts/inspect_rendering.py` then need that build.
-- (b) Keep it shipped, documented as an unsupported diagnostic with an owner.
-- **Recommendation: (a)** if the script can use the dev build. Blocks 3.5.
-
-**D7. How do upstream changes reach docling-pdf?** Upstream has 11 commits since the fork, among them the
-`/ToUnicode` crash fix #505, inherited `/Rotate`/`/CropBox` #510, and a new reference dataset.
-- (a) Port them and the new references before 5c. Then engine work lands only in docling-pdf, agreed with the
-  docling-parse maintainers.
-- (b) Port periodically, with an owner: maintenance in two repos.
-- (c) Ignore upstream. Docling then loses upstream fixes when it switches.
-- **Recommendation: (a).** Blocks 2.2 and 5.4. [A5 §5][A5-5]
-
-**D9. The Docling route.**
-- (a) An eager, field-exact adapter: simplest, +33 % parse and +38 % render over 7.28.0, but it caps one consumer at
-  about 580 pages/s and adds 350–450 MiB.
-- (b) A lazy adapter: line cells first, word and char cells on demand, about 88 % fewer objects, no docling-core change.
-- (c) Native views for read-only consumers; mutable OCR and export structures built where they are mutated. This
-  touches docling-core and Docling's `isinstance` sites.
-- **Recommendation: (b) as the first PR, then (c).** Gate both on milestone 5.3. Blocks 5.2.
-  [A4 §4.4][A4-44], [B0 Docling][B0-docling]
-
-**D10. CI, x86-64 and the backup (Q16).**
-- Push to GitHub so CI runs. It is the only native x86-64 route, and it also backs up the 625 unpushed commits.
-- **Remote and visibility: settled by L186** (user): the owner's public fork `cau-git/docling-parse`, `main`, after
-  the unpushed history is scrubbed of local paths, machine names, private repo names, third-party personal data and
-  credentials. 0.1 no longer waits on this.
-- Still open: everything else in D10 (CI there as the x86-64 route, its jobs). Whether CI runs on the fork after the
-  push is reported, not decided. Blocks 4.1's CI jobs and 4.5.
-
-**D11. Windows ARM64 blend modes (B2).** Fix them before shipping win_arm64, or declare them unsupported there for v1.
-**Recommendation: declare and record it,** unless a client needs them. Blocks 4.5.
-
-**D12. Crop route.** Today every `RenderConfig(crop=…)` renders the whole page again (host b8/b17, L80). With Docling's
-real calls (1.49 OCR crops per page at scale 3) that is 2.2× slower than 7.28.0; render once and slice is 1.08×.
-- (a) Docling's adapter renders once per page and scale, then slices. No library change.
-- (b) Also a native "cut a held image" call, so every language shares the pixel mapping and rounding.
-- (c) A cache inside `Page`: hidden memory, a mutable shared page. Not recommended.
-- (d) A true region render: new capability, not pixel-equal at the edges. After v1, if ever.
-- **Recommendation: (a) now; add (b) if you want the mapping in the library.** Either way the docs say that a crop
-  renders the whole page. Blocks 5.2 ((a)) or 3.4 ((b)). [6a §1][6a-1]
-
-**D13. Which coordinate convention (S7)?** Everything is bottom-left with y up, but there are three frames: parser
-content (page frame, after `/Rotate`), `geometry` boxes (rotated, not shifted) and the editor (raw PDF user space).
-- (a) Bottom-left. Name one "page frame" and move `geometry` and the editor onto it. Moving the editor breaks the
-  PDF-native meaning that editing libraries and pypdf compat use.
+**D13. Which coordinate convention (S7)?** Open, **pending [audit-6f][6f]** (a survey of the conventions other PDF
+libraries use, being written). Everything is bottom-left with y up, but there are three frames: parser content
+(page frame P, after `/Rotate`), `geometry` boxes and outline points (stored frame S: turned, not shifted) and the
+editor (raw PDF user space U) ([6d §1][6d-1]).
+- (a) One bottom-left page frame P for everything. Moving the editor breaks the PDF-native meaning that editing
+  libraries and the pypdf shim use.
 - (b) Keep the three bottom-left frames, documented under one name, with the `Rect` docs fixed.
 - (c) Top-left everywhere, as Docling uses.
-- **Conflict:** 6a recommends (b). Your S7 asks for one convention, which points to (a). **Your call.**
-  Blocks 3.4 and the spec. [6a §2.4][6a-24]
+- (d) A per-request origin flag (bottom-left or top-left), as docling-core's `coord_origin`; the editor stays U.
+- (e) P for every parser value, plus two converters `page.to_user_space(rect)` / `page.from_user_space(rect)`; the
+  editor stays U. Fixes the outline-point flip (B97).
+- [6d §1.4][6d-14] gives no recommendation; 6a recommended (b); S7 asks for one convention. **Your call, after 6f.**
+  Blocks 3.10 and the frames section of the spec (3.13).
 
-**D14. Shape of the memory-release option (S3).**
-- (a) A parser option next to `threads`, default 0, validated ≥ 0. C needs a new create call with an options struct,
-  or a setter allowed before the first run.
-- (b) Per request.
-- **Recommendation: (a).** It is engine-wide and counts pages across runs. Blocks 3.4 and D4. [6a §5][6a-5]
-
-**D15. `rotation` is the applied `/Rotate`** (host b11, L71). The old `angle` was the leftover after rotation, 0 for
-every applied `/Rotate`, so nothing useful is lost. (a) Confirm; (b) restore the old `angle`.
-**Recommendation: (a).** Blocks only the migration note (4.7). [6a §6][6a-6]
-
-**D16. The name that replaces `key` (S5).** `step`, `name` or `stage`. The `INFO` table's `key` stays: it is the PDF
-`/Info` key. **Recommendation: `step`, before 5c.** Blocks 3.4. [6a §7][6a-7]
-
-**D18. The annotation model.** The parser's links are only `/Link` entries with an action: 71 % of links are missing,
-and 72 % of the rows have an empty URI (7.28.0 the same). Parser rows and editor JSON use different frames and cannot
-be matched.
-- (a) One page table of every `/Annots` entry, keyed by its position, the same in parser and editor; `WIDGETS` and
-  `HYPERLINKS` become subsets of it. After v1. Also delete the dead `annotations()` chain now.
-- (b) Keep only links and widgets.
-- **Recommendation: (a).** **Conflict:** your L182 chose to leave the dead chain (B59). Deleting it now needs your yes.
-  Blocks 3.5 (the deletion). The table gets a B-number when you choose it. [6b §2][6b-2]
-
-**D20. Decoded images (S6).**
-- (a) `decoded_image(i)` returns the same RGBA `Image` type as `render()`, using the renderer's decoders and a pixel
-  cap, plus `Image.to_pil()` in Python. About 1–2 weeks across four bindings.
-- (b) `to_pil()` only. This leaves embedded bitmaps as encoded bytes, which S6 rejects.
-- Colours of CMYK and ICC images follow the renderer and differ from 7.28.0's Pillow path: a documented difference
-  under L139.
-- **Recommendation: (a), in v1.** Docling needs decoded pixels when `generate_picture_images` is on. Closes B35.
-  Blocks 3.4 and 5.2. [6b §6][6b-6]
-
-**Two smaller host decisions to confirm** (no D-number; [A5 §1.3][A5-13]): L38 (qpdf 11's extra hyperlink on the RHEL
-system build is a test-only known difference) and L66 (1) (Rust parser and run share one call lock that is not fair).
-**Recommendation: confirm both.**
+**D10 (rest). CI and x86-64.** CI on the fork as the only native x86-64 route, and its jobs. **Decided at 5c**
+(L193). Whether CI runs on the fork after the push is reported, not decided. Blocks 4.1's CI jobs and 4.5's x86-64
+part.
 
 Other open ledger questions: Q15 (the v7 tags, at 5c), Q44 and Q45 (at dataset publication).
 
@@ -192,17 +88,17 @@ Other open ledger questions: Q15 (the v7 tags, at 5c), Q44 and Q45 (at dataset p
 | # | Open point | Why it matters | What settles it | Step |
 |---|---|---|---|---|
 | 1 | **Leaks:** ~41 KiB per load in the eager-render path, ~69 KiB per editor cycle. Set A measured growth; set B could not attach a leak checker on macOS | Long-running services | A leak checker on Linux (arm64 container) over open/run/cancel/close cycles; tell leaks from caches that never shrink ([A5 §3.4.1][A5-341]) | 4.6 |
-| 2 | **B57 on Linux:** what memory release gains with glibc on long documents. macOS showed no difference | Sets the default and the docs of the option (S3) | `run_scaling` or the SDK client in the arm64 container | 2.4 |
-| 3 | **Editor share of the binary** (the ABI share is 41 %) | Input to D2 | One editor-less build ([A4 §6][A4-6]) | before D2 |
-| 4 | **x86-64** (any OS), Windows and RHEL since 5b, the manylinux wheels | Docling's servers are x86-64; x86-64 GCC already broke 7 C rows once (L54) | CI (D10); one VM session and one RHEL replay | 4.5 |
-| 5 | **Rotated-page link boxes** against the editor's `/Rect` (read only, not probed) | Input to D13 and D18 | A probe like `bench/audit-6a/origin_probe.py` with links on `/Rotate 90` | before D13 |
+| 2 | **B57 on Linux:** what memory release gains with glibc on long documents. macOS showed no difference | Sets the default and the docs of the option (S3) | `run_scaling` or the SDK client in the arm64 container | 2.2 |
+| 3 | **Editor share of the binary** (the ABI share is 41 %) | Was an input to D2 (answered, L187); now only informative | One editor-less build ([A4 §6][A4-6]) | optional |
+| 4 | **x86-64** (any OS), Windows and RHEL since 5b, the manylinux wheels | Docling's servers are x86-64; x86-64 GCC already broke 7 C rows once (L54) | CI (D10, at 5c); one VM session and one RHEL replay | 4.5 |
+| 5 | ~~Rotated-page link boxes against the editor's `/Rect`~~ **Settled** ([6d §0][6d-0] item 2): a link at user `100 300 200 320` reads `240 350 260 450` on `/Rotate 90` (page frame), as in 7.28.0; the editor's `/Rect` is unchanged | Input to D13 | — | — |
 | 6 | **Full-page render at scale 2 is ~15 % slower** than 7.28.0 (17.9 against 15.6 ms per request) | Docling renders table pages at scale 2 | Profile one page, old against new ([6a §1.4][6a-14]); B70 | 4.6 or after v1 |
-| 7 | **A form value's text cell on a 90° page has `y0 > y1`;** 7.28.0's box had them in order | A wrong box for Docling's form model | Count such cells on the corpus; find the column derivation ([6a §2.4][6a-24]); B74 | 3.6 |
-| 8 | **CMYK and ICC colours** of decoded images (not checked) | D20 output | A probe against a reference viewer | with D20 |
-| 9 | **Decoded-image plumbing cost** (an estimate, not prototyped) | D20 size | A prototype on one binding | with D20 |
-| 10 | **Docling end to end:** model-stage cost and the full pipeline (OCR, layout, tables) | The only proof that Docling users gain | Milestone 5.3 | 5.3 |
-| 11 | **Parity outside both sets:** editor reads and other platforms (A1 compared image bytes; set B did not) | "Equal to 7.28.0" is proven only for the parser on macOS | Extend the A1 parity run ([B1][B1-refs]) | 4.5 |
-| 12 | **Output effect of the 11 upstream commits** | Each output change goes to you (L139) | Step 2.2 lists them | 2.2 |
+| 7 | ~~A form value's text cell on a 90° page has `y0 > y1`~~ **Cause found** ([6c §2.4][6c-24]): every char cell on `/Rotate 90`/`270` pages, plus some word and line cells; the engine turns the box without re-sorting | Wrong boxes for any client that reads `x0…y1` | The fix and its check row; also check images and widgets (B74) | 3.9 |
+| 8 | **CMYK and ICC colours** of decoded images (not checked against a reference viewer) | D20 output; the differences are accepted, the docs should say what they are | A probe against a reference viewer (B94) | with 3.7 or after v1 |
+| 9 | **Decoded-image cost:** 6d estimates 1–1.5 weeks ([6d §3.5][6d-35]); not prototyped | Step 3.7's size | The first binding | 3.7 |
+| 10 | **Docling end to end:** model-stage cost and the full pipeline (OCR, layout, tables) | The only proof that Docling users gain | The Docling effort's adoption milestone | phase 5 |
+| 11 | **Parity outside both sets:** editor reads and other platforms (A1 compared image bytes; set B did not). The axis-box columns were compared nowhere ([6c §4][6c-4]) | "Equal to 7.28.0" is proven only for the parser on macOS | Extend the A1 parity run ([B1][B1-refs]) | 4.5 |
+| 12 | **Output effect of the upstream commits** | Each output change goes to you (L139) | Step 4.8 lists them | 4.8 |
 
 ## 5. Work order
 
@@ -210,35 +106,41 @@ Rules that apply throughout:
 - **L42:** critical fixes (crash, memory exhaustion, security) need no output decision.
 - **L139/L143:** every output change goes to you, and the A1 parity run is the gate for "unchanged".
 - **U1:** every API change lands in all four languages.
+- **L189:** decisions go by the existing docling-parse consumers, including unknown ones: keep the capability.
+- **L188:** no new limits that docling-parse did not have, before v1.
 
 Sizes: **S** ≤ 1 day, **M** a few days, **L** a week or more. Steps that wait for nothing can start now.
 
 ### Phase 0 — safety net
 | Step | What | Why | Waits for | Size |
 |---|---|---|---|---|
-| 0.1 | Back up the 625 unpushed commits: push `main` to the public fork `origin` after the history scrub (L186) | One disk loss loses the whole port | Settled by L186 (D10's remote part) | S |
+| 0.1 | Back up the 625 unpushed commits: push `main` to the public fork `origin` after the history scrub (L186) | One disk loss loses the whole port | Settled by L186 | S |
 
-### Phase 1 — your answers (Q54)
-D2, D3 (with D17, D19, D21), D7, D13 and D20 first. The rest can follow. See §3.
+### Phase 1 — your answer
+D13 only, after [audit-6f][6f]. The rest of D10 waits for 5c. See §3.
 
-### Phase 2 — engine (sets the output baseline)
+### Phase 2 — engine: crash fixes and one measurement
 | Step | What | Why | Waits for | Source | Size |
 |---|---|---|---|---|---|
-| 2.1 | Recursion guard for form XObjects (self, cycle, depth), with the 640-byte hostile test; rerun A1 parity | One upload kills a Docling or docling-serve worker | Nothing (L42 critical) | [A5 §2.1 F0][A5-21] | S |
-| 2.2 | Port the 11 upstream commits and the new reference revision; list their output changes for you | "Equal to 7.28.0" is already behind upstream fixes (#505 crash; #510 is related to B31) | D7 | [A5 §5][A5-5] | M |
-| 2.3 | Hostile-input limits per D3: canvas pixels, decoded image pixels, decompressed bytes, attachment bytes (D19), object JSON nodes (D21); B1, B33, B34, B40; an "over limit" category; one failing-without-guard test per guard; delete `max_num_*` (D17). Defaults above the corpus maximum | A ≤ 1.2 MB file costs 1.5–5.5 GB per page | D3, D17, D19, D21 | [A5 §3.5][A5-35], [6b §3][6b-3], [6b §7][6b-7] | M |
-| 2.4 | B57: measure memory release on Linux (arm64 container) on long documents | The option stays (S3). This sets its default and documents what it gains | Nothing | [A5 §2.1 F10][A5-21], [6a §5][6a-5] | S |
+| 2.1 | Recursion guard for form XObjects (self, cycle, depth), with the 640-byte hostile test; rerun A1 parity | One upload kills a Docling or docling-serve worker | Nothing (L42 critical; D3) | [A5 §2.1 F0][A5-21] | S |
+| 2.2 | B57: measure memory release on Linux (arm64 container) on long documents | The option stays (S3). This sets its default and documents what it gains | Nothing | [A5 §2.1 F10][A5-21], [6a §5][6a-5] | S |
 
 ### Phase 3 — API surface before the ABI freeze
 | Step | What | Why | Waits for | Source | Size |
 |---|---|---|---|---|---|
-| 3.1 | One Python editor: native-shaped `docling_pdf.PdfEditor` with path, stream and Pillow conveniences; `compat.pypdf` moves onto it and is the only old-shape facade; one error family. Removes the 1→0→1 page translation and the dead bookmark branch, and fixes the `Source` and copy bugs. Document "serialize page-list edits with view use" | The shape every Python user codes against; three live bugs | Nothing (D1 settled) | [A3 §2.1][A3-21], [B3 fix][B3-fix], [6b §9][6b-9] | L (−~2.6k lines) |
-| 3.2 | Editor freeze scope. If frozen: int enums for the 8 string enums; a layout or size contract for the editor input structs; a schema for the JSON reads | A frozen shape cannot change | D2 | [A5 §2.1 F3][A5-21], [B3 v1][B3-v1] | M |
-| 3.3 | The fix list (D5) and the page-error categories, including "over limit" (D3) | Each item becomes permanent at the freeze | D5, D3 | [A5 §2.1 F5–F9][A5-21], [B3 fix][B3-fix] | M |
-| 3.4 | Your API directions: the "key" rename (S5, D16); the public memory-release option (S3, D14); decoded images and `Image.to_pil()` (S6, D20); one coordinate convention (S7, D13); the native crop cut if D12 (b) | Free before the freeze, breaking after | D16, D14, D20, D13, D12 | [6a §7][6a-7], [6a §5][6a-5], [6b §6][6b-6], [6a §2.4][6a-24] | L |
-| 3.5 | Dead code, in D4's order: port `run_scaling` onto the SDK (after 3.4's option), then the renderer engine, load-time page selection, uncalled engine and editor methods, the `page_storage::get` serializer, B26; the `annotations()` chain (D18); the private render export into a dev build (D6) | Less to freeze and maintain (~2k lines) | D4, D6, D18, 3.4 | [A2 §2][A2-2], [B1 cleanup][B1-cleanup], [6a §3.3][6a-33] | M |
-| 3.6 | Test gaps: `shape_lines` clipping and curve exclusion, the Windows render-worker exit guard (#357), `rendering_mode` and text direction in the comparator; the `y0 > y1` check (§4 row 7) | These protect behaviour Docling reads | Nothing | [A2 §3.3][A2-33] | S |
-| 3.7 | Spec fixes (host): one section on coordinate frames and the `Rect` docs; the stale spec line 560 (`do_thread_safe`); the text-fold table; the lazy-field table; "a crop renders the whole page" | Clients must know what each call costs and returns | Nothing (frames text after D13) | [6a §8][6a-8], [6b §4][6b-4], [6b §5][6b-5] | S |
+| 3.1 | One Python editor: native-shaped `docling_pdf.PdfEditor` with path, stream and Pillow conveniences; `compat.pypdf` moves onto it and is the only old-shape facade; one error family. **D2's rule:** whatever a pypdf shim user could expect to work works, with tests, unless it is obscure niche stuff. Removes the 1→0→1 page translation and the dead bookmark branch, and fixes the `Source` and copy bugs. Document "serialize page-list edits with view use" | The shape every Python user codes against; three live bugs | Nothing (D1, D2) | [A3 §2.1][A3-21], [B3 fix][B3-fix], [6b §9][6b-9] | L (−~2.6k lines) |
+| 3.2 | Editor freeze scope (D2): list each editor function as core, shim-expected or provisional, and show the list to you. For the frozen part: int enums for the 8 string enums, a layout or size contract for the editor input structs, a schema for the JSON reads | A frozen shape cannot change | 3.1 | [A5 §2.1 F3][A5-21], [B3 v1][B3-v1] | M |
+| 3.3 | The fix list (D5) and the page-error categories, with one for a page over a `max_num_*` cap (D17) | Each item becomes permanent at the freeze | Nothing | [A5 §2.1 F5–F9][A5-21], [B3 fix][B3-fix] | M |
+| 3.4 | `key` → `step` in the timings API, spec and conformance files (D16); the memory-release option next to `threads`, default 0, ≥ 0 (D14) | Free before the freeze, breaking after | Nothing | [6a §7][6a-7], [6a §5][6a-5] | S–M |
+| 3.5 | `max_num_lines` (shape lines) and `max_num_bitmaps` as per-request options, default no cap; a page over a cap fails with its own error; a test that fails without the check (D17) | Already in the API; they must work | 3.3 | [6b §1][6b-1] | M |
+| 3.6 | `page.crop(rect, scale)`: cut from the eager image at the eager scale; otherwise one render per scale into one slot per page, reused, replaced at a new scale; a lock; freed with the page and by `page.release_render_cache()`; pixels checked equal to `render(crop=…)`; a two-thread test (D12) | Docling's OCR crops at 7.28.0's speed | Nothing | [6d §2][6d-2], [6a §1][6a-1] | M |
+| 3.7 | `decoded_image(i)` → RGBA `Image`, decoded on access, no cache; `Image.to_pil()`; one conformance verb in four runners; a side-by-side run against 7.28.0, its colour differences documented (D20) | S6 | Nothing | [6d §3][6d-3], [6b §6][6b-6] | L (1–1.5 weeks) |
+| 3.8 | One annotation table: every `/Annots` entry per page, keyed by position, same frame and meaning in parser and editor; links and widgets as subsets; delete the old `annotations()` chain (D18, B59) | 71 % of links are missing today; parser and editor rows cannot be matched | Nothing (its frame follows D13 if D13 changes frames) | [6b §2][6b-2] | M–L |
+| 3.9 | The axis box: re-sort after `/Rotate` 90/270; a check row on a `/Rotate 90` page in four runners; check images and widgets; spec §8.1 corner order, baseline edge, box derivation (B74) | Every char cell on such pages is inverted | Nothing | [6c §2.4][6c-24], [6c §5][6c-5] | S |
+| 3.10 | The one coordinate convention, as chosen (S7, D13) | Free before the freeze, breaking after | D13 | [6d §1.4][6d-14], [6a §2.4][6a-24] | S–L (by option) |
+| 3.11 | Dead code, in D4's order: port `run_scaling` onto the SDK (after 3.4's option; drop its `do_sanitization` and `keep_qpdf_warnings` flags), then the old render engine, load-time page selection, uncalled engine and editor methods, the `page_storage::get` serializer (new test snapshot), B26. cxxopts stays. Document the private render export as an unsupported diagnostic and name its owner (D6) | Less to freeze and maintain | 3.4 | [A2 §2][A2-2], [6a §3.3][6a-33], [6e][6e] | M |
+| 3.12 | Test gaps: `shape_lines` clipping and curve exclusion, the Windows render-worker exit guard (#357), `rendering_mode` and text direction in the comparator | These protect behaviour Docling reads | Nothing | [A2 §3.3][A2-33] | S |
+| 3.13 | Spec fixes (host): one section on coordinate frames and the `Rect` docs; the stale spec line 560 (`do_thread_safe`); the text-fold table; the lazy-field table; what a crop costs and holds (D12) | Clients must know what each call costs and returns | Nothing (frames text after D13) | [6a §8][6a-8], [6b §4][6b-4], [6b §5][6b-5] | S |
 
 ### Phase 4 — 5c release
 | Step | What | Why | Waits for | Source | Size |
@@ -247,30 +149,49 @@ D2, D3 (with D17, D19, D21), D7, D13 and D20 first. The rest can follow. See §3
 | 4.2 | The native CI job builds the default targets | `pdf_syntax` and `write_path` are run but not built | Nothing | [B1 blockers][B1-blockers] | S |
 | 4.3 | Third-party licence notices in the wheel and sdist; fix the `LICENSE` placeholder | Binary redistribution terms (qpdf Apache-2.0 and others) | Nothing | [A5 §5][A5-5] | S |
 | 4.4 | Installed layout with `pdf_resources`; clean sdist (no in-tree binaries); C, C++, Python and Rust from a clean staging prefix | An installed C client fails today | Nothing | [B0 release][B0-release] | M |
-| 4.5 | x86-64 through CI; one Windows VM session and one RHEL replay after the 5b build changes; Windows ARM64 blend modes fixed or declared; parity on other platforms | Docling's servers are x86-64; nothing has run there | D10, D11 | [A5 §2.1 F11][A5-21], [B1 core][B1-core] | M |
+| 4.5 | x86-64 through CI (D10 at 5c); one Windows VM session and one RHEL replay after the 5b build changes; win_arm64 ships as untested (D11: no note in code or docs); parity on other platforms | Docling's servers are x86-64; nothing has run there | D10 | [A5 §2.1 F11][A5-21], [B1 core][B1-core] | M |
 | 4.6 | Release safety: a sanitizer matrix with leak detection over open/run/cancel/close cycles; settle the 41/69 KiB growth; a coverage-guided fuzz smoke run through the parse, render and editor entry points | Long-running services; untrusted uploads | Nothing | [A5 §3.5][A5-35], [B2 hardening][B2-hardening] | M |
-| 4.7 | A short docling-pdf `AGENTS.md`; the v7→v8 migration notes (crop route b17, `rotation` b11, the "key" rename, `DOCLING_PARSE_*_FONT` → `DOCLING_PDF_*`); the README's stale CLI flag and module names | The rules this audit applied; what a migrating user must change | D15, D16 | [A5 §4][A5-4], [A5 §2.2][A5-22], [A3 §5][A3-5] | S |
-| 4.8 | Freeze ABI 1, with an ABI baseline dump in CI | — | Phases 2–4 | [A5 §5][A5-5] | S |
+| 4.7 | A short docling-pdf `AGENTS.md`; the v7→v8 migration notes (`page.crop` and its cache, `rotation`, `key` → `step`, `DOCLING_PARSE_*_FONT` → `DOCLING_PDF_*`); the README's stale CLI flag and module names | The rules this audit applied; what a migrating user must change | Nothing | [A5 §4][A5-4], [A5 §2.2][A5-22], [A3 §5][A3-5] | S |
+| 4.8 | **The upstream port, once** (D7): lock new pull requests on docling-parse for the window; port the upstream commits since the fork and the new reference revision; list their output changes for you (L139); then archive docling-parse | Upstream fixes (#505 crash; #510 near B31) reach docling-pdf once | Every other open work point | [A5 §5][A5-5] | M |
+| 4.9 | Freeze ABI 1, with an ABI baseline dump in CI; the 8.0.0 version story and the v7 tags (Q15); owners for the four bindings; release | — | 4.1–4.8 | [A5 §5][A5-5] | S |
 
-### Phase 5 — Docling integration (Docling's code)
-| Step | What | Why | Waits for | Source | Size |
-|---|---|---|---|---|---|
-| 5.1 | Docling raises its Python floor to 3.11 | docling-pdf requires ≥ 3.11 (S1) | Nothing | [A4 §4.3][A4-43] | S |
-| 5.2 | The backend on the chosen route; one render per page and scale for crops; decoded pictures; cancellation and lifetimes under the deployment queue limits; one `Parser` for several documents is 8–12 % faster | Keep the gain; avoid the crop and range traps | D9, D12, D20, 3.3 | [A4 §4.4][A4-44], [6a §1][6a-1], [A1 §5][A1-5] | M–L |
-| 5.3 | Adoption milestone: the real Docling pipeline on a text PDF, a scan or embedded-image PDF and a form PDF; output, wall time, and peak and retained memory, against the docling-parse backend | The only proof that Docling users gain | 5.2 | [B0 release][B0-release] | M |
-| 5.4 | docling-parse end of life, the 8.0.0 version story and the v7 tags (Q15), and owners for the four bindings and the Docling change | Someone must own the result | D7 | [A5 §5][A5-5] | S |
+### Phase 5 — separate Docling effort (not part of finalizing docling-pdf)
+The owner (L192): "How we need to put this in docling can be outlined but isn't part of finalizing docling-pdf
+alone." First iteration: Docling maps docling-pdf output into `SegmentedPage` and the related pydantic models with
+`model_construct`, which skips validation for a trusted source.
+
+Open tasks:
+- Docling raises its Python floor to 3.11 (S1; [A4 §4.3][A4-43]).
+- A backend that fills `SegmentedPage` with `model_construct`; the cell `BoundingRectangle` from the eight corner
+  columns ([6c §3][6c-3]; audit-1's adapter matched 7.28.0).
+- OCR crops through `page.crop(rect, scale)` (D12); tables at scale 2 as a full render; picture images through
+  `decoded_image(i)` and `Image.to_pil()` (D20).
+- Page ranges: Docling's backend passes `sys.maxsize` as the range end; D5 fixes the `TypeError` in docling-pdf
+  ([6e §2][6e-2]); until then the backend clips.
+- The outline-point flip: Docling's `pdf_outline.py:166` flips with the page height; that is wrong when the crop box
+  does not start at 0 (B97, [6d §0][6d-0] item 1). Its fix depends on D13.
+- `rotation` replaces `angle` (D15); the "key" rename (D16).
+- Cancellation and lifetimes under the deployment queue limits; one `Parser` for several documents is 8–12 % faster
+  ([A1 §5][A1-5]).
+- An adoption milestone: the real Docling pipeline on a text PDF, a scan or embedded-image PDF and a form PDF;
+  output, wall time, and peak and retained memory, against the docling-parse backend ([B0 release][B0-release]).
+
+Open decisions of that effort: whether to go on to a lazy adapter (line cells first, about 88 % fewer objects) or
+native views for read-only consumers (old D9 (b), (c); [A4 §4.4][A4-44], [B0 Docling][B0-docling]).
 
 ### Phase 6 — after v1
-The ledger's Post-v1 backlog holds every deferred item. Those found by the audits are B60–B87 (fuzzing, memory
-retention, per-call copies, the scale-2 render gap, the `do_thread_safe` copy lock, the annotation and form follow-ups,
-the additive Python idioms and others), next to the earlier B1–B59.
+The ledger's Post-v1 backlog holds every deferred item. Those found by the audits are B60–B98 (fuzzing, memory
+retention, per-call copies, the scale-2 render gap, the deferred input limits B88–B93, the decoded-image colour gaps
+and 16-bit images B94–B95, the win_arm64 re-check B96, the outline-point frame B97 and others), next to the earlier
+B1–B59.
 
 ## 6. Findings and evidence
 
 ### 6.1 Reports
 
 Set A ran in the host conversation as five agents. Set B ("through-5b") ran in a separate session. Audit-6 answered
-the owner's follow-up questions.
+the owner's follow-up questions: 6a and 6b the first round, 6c–6e the second. [6f][6f] (a survey of coordinate
+conventions in other PDF libraries, for D13) is being written.
 
 | Report | What it ran | What it only read |
 |---|---|---|
@@ -286,6 +207,9 @@ the owner's follow-up questions.
 | **6-0** [Answers to the owner][A6] | — | Summary of 6a and 6b |
 | **6a** [Render, geometry, options][6a] | Docling's real image calls on 332 bo767 pages, replayed old and new; a coordinate probe; a thread-safe-copy cost probe | Crop route, frames, renderer engine, options, rotation, timings |
 | **6b** [Content model][6b] | Probes on 486 files: annotations, attachments, sanitization, laziness, images, forms | Both commits, for each field's history |
+| **6c** [Rotated text cells][6c] | Old and new wheels side by side on rotated cells; the axis box over all 466 regression documents by `/Rotate`. Scripts and output: `bench/audit-6c/` | Corner and box code in the engine; where `BoundingRectangle` went |
+| **6d** [Crops, coordinates, images][6d] | A frame probe on shifted crop boxes, a 16-bit image probe, held bytes per render. Scripts and output: `bench/audit-6d/` | 7.28.0's crop cache; docling-core's origin flags; the image decoders (D12, D13, D20) |
+| **6e** [D4 explained][6e] | Page ranges and lists per run in Python and C. Scripts and output: `bench/audit-6e/` | cxxopts in the build; what each D4 deletion covered for 7.28.0 consumers |
 
 ### 6.2 Findings of both sets (high confidence)
 
@@ -296,8 +220,8 @@ the owner's follow-up questions.
 | The reference conversion is lossless and nothing was regenerated | [A2 §3.4][A2-34]: 65 pages | [B1][B1-refs]: 8,111 pairs, 1,021 pages |
 | The inherited comparators (whitespace, URI normalisation, 1 % geometry, PNG tolerance) are looser than exact, so a green suite alone does not prove letter- or pixel-identity | [A1 §2.1][A1-21] | [B1][B1-refs] |
 | L114 (integer bookmark destinations) is the one approved output change both would have deferred; the corpus has 0 cases | [A2 §4.1][A2-41] | [B0 engine][B0-engine] |
-| The one shipped private render export (L158) should leave the installed API (D6) | [A3 §1.2][A3-12] | [B1 cleanup][B1-cleanup] |
-| Dead code remains: the `annotations()` chain (B59), the fake `max_num_*` caps (B32), the unreached renderer engine, B26 | [A2 §2][A2-2] | [B1 cleanup][B1-cleanup] |
+| The one shipped private render export (L158) should leave the installed API (D6; the owner kept it shipped, documented as unsupported, L189) | [A3 §1.2][A3-12] | [B1 cleanup][B1-cleanup] |
+| Dead code remains: the `annotations()` chain (B59; replaced by D18's table), the fake `max_num_*` caps (B32; made to work, D17), the unreached renderer engine, B26 | [A2 §2][A2-2] | [B1 cleanup][B1-cleanup] |
 | New Python runs as fast as C++; 7.28.0's Python consumer was the bottleneck | [A1 §3.6][A1-36] | [B2 fresh][B2-fresh] |
 | A per-crop render is slower than 7.28.0; render once per scale and slice (numbers: D12) | [A1 §3.7][A1-37] | [B2 crops][B2-crops] |
 | A backend-only swap still builds mutable `SegmentedPdfPage`, so the cost moves into Docling | [A1 §4][A1-4], [A4 §4.2][A4-42] | [B0 Docling][B0-docling] |
@@ -321,7 +245,7 @@ the owner's follow-up questions.
 - **Upstream has moved on** (D7), **licences** are missing from the wheel (4.3), **no backup** (0.1). [A5 §5][A5-5]
 - **Host decisions that were the user's:** L116 b13/b14 with L65 D1 (the second editor; settled by S2), L74 D1 (D17),
   L52 (D5), L60/L80 host parts (D4), b11 (D15), L38 and L66 (1) (§3, end). [A5 §1.3][A5-13]
-- **Coverage gaps:** `shape_lines` clipping and curve exclusion, and the #357 guard (3.6). [A2 §3.3][A2-33]
+- **Coverage gaps:** `shape_lines` clipping and curve exclusion, and the #357 guard (3.12). [A2 §3.3][A2-33]
 - **Memory release every 128 pages (B57)** made no measurable difference on macOS. [A1 §3][A1-3]
 
 **Only set B:**
@@ -339,7 +263,7 @@ the owner's follow-up questions.
   the same 769 text items in 50 ms. [B0 Docling][B0-docling]
 - **One retained column pins the whole page storage,** render instructions included (B61). [B2 optimise][B2-optim]
 - **Process:** the first stable surface should have been asked separately, and a step's definition of done should
-  require one direct client and one downstream pipeline (5.3). [B0 decisions][B0-decisions]
+  require one direct client and one downstream pipeline (the Docling adoption milestone, phase 5). [B0 decisions][B0-decisions]
 
 ### 6.4 Numbers
 
@@ -364,16 +288,16 @@ the owner's follow-up questions.
 
 | # | Topic | Resolution |
 |---|---|---|
-| 1 | Where the editor lives (A: split it out; B: one native implementation here) | One native implementation here; no freeze of the long tail without a named client → D2 |
+| 1 | Where the editor lives (A: split it out; B: one native implementation here) | One native implementation here; core frozen, long tail provisional, pypdf-shim expectations work (D2, L187) |
 | 2 | `write_path.h` (A: over-engineering; B: keep) | Kept: your own L112 |
 | 3 | Python floor (A: keep 3.11; B: Docling needs 3.10) | Settled: S1 |
-| 4 | Crop route (A: 1.4× slower; B: 3.5× faster) | Each was right only for its input; with Docling's real calls: 2.2× per crop, 1.08× slicing ([6a §1.5][6a-15]) → D12 |
-| 5 | Renderer engine and `run_scaling` (A: delete; B: keep the trim probe while B57 is open) | Option first (D14), then port `run_scaling`, then delete → D4 |
-| 6 | Outline blow-up B1 (A: fix soon; B: hardening) | Inside the hostile-input limits (2.3, D3) |
-| 7 | Docling route (A: lazy adapter; B: native views) | Not a conflict of facts → D9 |
+| 4 | Crop route (A: 1.4× slower; B: 3.5× faster) | Each was right only for its input; with Docling's real calls: 2.2× per crop, 1.08× slicing ([6a §1.5][6a-15]). The owner chose one cache slot per page (D12, L194) |
+| 5 | Renderer engine and `run_scaling` (A: delete; B: keep the trim probe while B57 is open) | Option first (D14), then port `run_scaling`, then delete (D4, L189) |
+| 6 | Outline blow-up B1 (A: fix soon; B: hardening) | No new limits before v1 (D3, L188); B1 stays in the backlog with B88–B90 |
+| 7 | Docling route (A: lazy adapter; B: native views) | Not a conflict of facts. The Docling integration is a separate effort (D9, L192) |
 | 8 | Counts (800 → 783 test functions against −96 collected tests) | Different units, consistent |
 | 9 | Editor share of the ABI (74 against 82 of 198) | About 41 %; immaterial |
-| 10 | `rendering_mode` and text direction | Equal to 7.28.0 (A1); the comparator does not check them (3.6) |
+| 10 | `rendering_mode` and text direction | Equal to 7.28.0 (A1); the comparator does not check them (3.12) |
 | 11 | Leaks (A: linear growth; B: no leak checker on macOS) | Open: §4 row 1 |
 
 ### 6.6 Corrections applied from audit-6
@@ -390,6 +314,28 @@ the owner's follow-up questions.
 - The dead `annotations()` chain is larger than B59 states (D18).
 
 Each corrected report carries a dated note at the top.
+
+### 6.7 Corrections applied from audit-6c, 6d and 6e
+
+- The axis-box defect is wider than B74 said: every char cell on every `/Rotate 90` or `270` page, plus some word
+  and line cells. The box is the engine's old value, turned without re-sorting and made public in 4b.1; it is not a
+  new derivation. Rotation itself is not lost: the four corners equal 7.28.0's on every compared cell
+  ([6c §2.4][6c-24]). Corrects 6a §2.4 and B74.
+- Outline points are in the stored frame S (turned, not shifted), not the page frame ([6d §0][6d-0] item 1).
+  Corrects 6a §2.2.
+- With an eager scale, JPEG and JPX images are decoded down to it; a finer render decodes them again
+  ([6d §0][6d-0] item 3). Corrects 6a §1.1. The parser path has a downscale hint ([6e §3][6e-3]); corrects 6a §3.1.
+- lcms2 converts only `/Indexed` palettes with an ICC base; `/ICCBased` images ignore their profile
+  ([6d §0][6d-0] item 4). Corrects 6b §6.
+- "`Rect` is the only box type" holds for the native API; the v7-shaped editor's `PdfBox` goes with D1
+  ([6c §5][6c-5]). Corrects 6a §2.3.
+- `page_storage::get` had no Python caller; the pybind11 `get` returned the page object and timings
+  ([6e §3][6e-3]). Corrects audit-2 §2.1.
+- "Unreached" describes the old code, not the capability: page ranges and lists per run, render during the parse
+  and loading are all in the request API ([6e §3][6e-3]). Qualifies audit-2 §2 and the old D4 wording.
+- Parity and the reference conversion compared the eight corners, never the axis-box columns ([6c §4][6c-4]).
+  Qualifies audit-1 §2.
+- §4 row 5 (rotated-page link boxes) is settled ([6d §0][6d-0] item 2).
 
 [A1]: audit-1-runtime-evidence.md
 [A1-21]: audit-1-runtime-evidence.md#21-method
@@ -489,3 +435,20 @@ Each corrected report carries a dated note at the top.
 [6b-8]: audit-6b-content-model.md#8-xmp-and-document-metadata
 [6b-9]: audit-6b-content-model.md#9-non-threaded-parser-and-random-page-access-confirmed-gone
 [6b-10]: audit-6b-content-model.md#10-corrections-to-earlier-reports
+[6c]: audit-6c-rotated-text-cells.md
+[6c-2]: audit-6c-rotated-text-cells.md#2-head
+[6c-24]: audit-6c-rotated-text-cells.md#24-the-axis-box-defect-correction-to-audit-6a-24-and-b74
+[6c-3]: audit-6c-rotated-text-cells.md#3-where-boundingrectangle-went
+[6c-4]: audit-6c-rotated-text-cells.md#4-what-parity-and-the-reference-conversion-compared
+[6c-5]: audit-6c-rotated-text-cells.md#5-options
+[6d]: audit-6d-crops-coords-images-explained.md
+[6d-0]: audit-6d-crops-coords-images-explained.md#0-corrections-found-on-the-way
+[6d-1]: audit-6d-crops-coords-images-explained.md#1-d13-coordinates-in-7280-now-and-the-options
+[6d-14]: audit-6d-crops-coords-images-explained.md#14-the-options-and-what-each-changes
+[6d-2]: audit-6d-crops-coords-images-explained.md#2-d12-a-memory-bounded-simple-crop-route
+[6d-3]: audit-6d-crops-coords-images-explained.md#3-d20-decoded_imagei-lazily
+[6d-35]: audit-6d-crops-coords-images-explained.md#35-smallest-sensible-v1
+[6e]: audit-6e-d4-dead-paths-explained.md
+[6e-2]: audit-6e-d4-dead-paths-explained.md#2-load-time-page-selection
+[6e-3]: audit-6e-d4-dead-paths-explained.md#3-nothing-in-the-product-reaches-it-what-7280-consumers-had-and-what-head-gives-them
+[6f]: audit-6f-coordinate-conventions-survey.md

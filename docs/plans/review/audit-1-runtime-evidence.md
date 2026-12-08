@@ -6,6 +6,9 @@
 > - §3.1, §3.7, §5 (2), §7 (2): only Docling's OCR crops (scale 3) reach the crop route; tables take a full page at scale 2, and picture crops come from Docling's own cache. With Docling's real calls, per-crop rendering is 2.2× slower than 7.28.0 and render once and slice 1.08× ([6a §1.5](audit-6a-render-geometry-options.md#15-why-per-crop-rendering-is-slow-now-and-why-the-two-earlier-audits-disagreed)). The "fresh renderer and caches" reason in §3.7 is wrong: 7.28.0 also built a fresh renderer per call.
 > - §2.3: the per-page scaled-image cache moved to the client (host b8/b17, L80). 7.28.0's bitmaps were Pillow-decoded and stored as PNG data URIs. The raw form stays reachable through the editor's object JSON, which can explode ([6b §10](audit-6b-content-model.md#10-corrections-to-earlier-reports)).
 > - §2.3 and §5 (7) on B57: the owner made `release_native_memory_every_n_pages` a public option (L184 (3)).
+>
+> **Note (2026-12-08, L196).** Audit-6c adds:
+> - §2 parity compared the eight corners of each cell, never the new axis-box columns `x0…y1`. Those are inverted on every char cell of `/Rotate 90` and `270` pages ([6c §2.4, §4](audit-6c-rotated-text-cells.md#4-what-parity-and-the-reference-conversion-compared)). The corners match.
 
 Status: COMPLETE (2026-12-08, 07:10). Summary in §7.
 

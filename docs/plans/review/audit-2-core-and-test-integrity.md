@@ -6,6 +6,10 @@
 > - §2.1 B59 row: the dead chain also includes `load_annots`/`json_annots` and three `annots.h` extractors ([6b §2.1](audit-6b-content-model.md#21-why-docling_editorannotations-is-dead-b59)).
 > - §2.1 and §4.2 (1) on `release_native_memory_every_n_pages` (B57): the owner made it a public option (L184 (3)). The Linux measurement now sets its default.
 > - §4.1 and §4.2 on `max_num_*`: no decoder has read them since upstream #208 ([6b §1](audit-6b-content-model.md#1-the-fake-max_num_-caps)). L74 D1 is still open as D17.
+>
+> **Note (2026-12-08, L196).** Audit-6e adds:
+> - §2.1 `page_storage::get` row: "pybind11 `get`" is wrong. That `get` returned the page object and timings; `page_storage::get` had no Python caller ([6e §3](audit-6e-d4-dead-paths-explained.md#3-nothing-in-the-product-reaches-it-what-7280-consumers-had-and-what-head-gives-them)).
+> - §2 "unreached" describes the old code, not the capability. Page ranges and lists per run, render during the parse and loading are in the request API in all four languages ([6e §3](audit-6e-d4-dead-paths-explained.md#3-nothing-in-the-product-reaches-it-what-7280-consumers-had-and-what-head-gives-them)).
 
 Auditor: independent read-only audit (2026-12-08), HEAD `80969cf`, baseline `2c1d106` (docling-parse v7.28.0).
 Scope: `src/parse/`, `src/render/`, `src/edit/`, `src/engine/` (ex `src/pybind/`), `src/resources.h`,

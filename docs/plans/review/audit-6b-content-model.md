@@ -5,6 +5,10 @@
 > - §2.4 and §11 (6b-2) call deleting the B59 chain in-plan cleanup. The owner's L182 chose to leave it, so it needs the owner (D18).
 > - §6 says B35 is post-v1. The owner's S6 makes decoded images a requirement; shape and timing are D20.
 > - §11: merged into the master list (6b-1 → D17, 6b-2 → D18, 6b-3 → D19, 6b-6 → D20, 6b-7 → D21; 6b-4 and 6b-5 are host work, B73 and step 3.7).
+>
+> **Note (2026-12-08, L196).** Audit-6d adds; the owner answered D17–D21 (L188, L195):
+> - §6 "ICC (lcms2)" over-states it. lcms2 converts only `/Indexed` palettes with an ICC base; an `/ICCBased` image is read by its component count, its profile ignored ([6d §0](audit-6d-crops-coords-images-explained.md#0-corrections-found-on-the-way) item 4).
+> - §1 recommends deleting `max_num_*`; the owner chose to make them work now (D17, L188). §2 puts the annotation table after v1; the owner wants it before v1 (D18, L195).
 
 Re-investigation of nine questions the owner raised after the post-5b audit (L184). HEAD `80969cf`, fork base
 `2c1d106` (docling-parse 7.28.0). Builds on audit-1 §2.3, audit-2 §2, audit-4 §1/§4.1 and audit-5 R5; where they

@@ -4,6 +4,14 @@
 > unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
 > - §2.4 recommends keeping three documented frames. The owner's S7 (L184 (7)) asks for one convention. The conflict is D13.
 > - §9: merged into the master list (6a-1 → D12, 6a-2 → D13, 6a-3 → D4, 6a-4 → D14, 6a-5 → D15, 6a-6 → D16).
+>
+> **Note (2026-12-08, L196).** Audit-6c, 6d and 6e add; the owner answered D12–D16 (L194, L195; D13 still open):
+> - §1.1 "samples decoded at full resolution": with an eager scale, JPEG and JPX images are decoded down to it; a finer render decodes them again ([6d §0](audit-6d-crops-coords-images-explained.md#0-corrections-found-on-the-way) item 3).
+> - §2.2: outline points are in the stored frame S (turned, not shifted), not the page frame ([6d §0](audit-6d-crops-coords-images-explained.md#0-corrections-found-on-the-way) item 1).
+> - §2.3 "`Rect` is the only box type" holds for the native API; the v7-shaped editor's `PdfBox` goes with D1 ([6c §5](audit-6c-rotated-text-cells.md#5-options)).
+> - §2.4 and B74: every char cell on every `/Rotate 90` or `270` page has an inverted axis box. The box is the engine's old value, made public in 4b.1; not a new derivation ([6c §2.4](audit-6c-rotated-text-cells.md#24-the-axis-box-defect-correction-to-audit-6a-24-and-b74)).
+> - §3.1 "no downscale hint": the parser path has one, `docling_pdf.cpp:1737-1739` ([6e §3](audit-6e-d4-dead-paths-explained.md#3-nothing-in-the-product-reaches-it-what-7280-consumers-had-and-what-head-gives-them)).
+> - §1 recommends render once and slice in the client; the owner chose one cache slot per page behind `page.crop(rect, scale)` (D12, L194).
 
 Re-investigation of seven owner questions after the post-5b audit (L184). Read first: audit-1 §2.3, §3.7;
 `through-5b-performance-audit.md` "Repeated OCR crops"; audit-2 §2; audit-3 §3.4. Old = docling-parse 7.28.0 at
