@@ -244,7 +244,8 @@ DPDF_API void dpdf_source_release(dpdf_source_t* source);
 /* ---- parser ------------------------------------------------------------- */
 
 /* release_native_memory_every_n_pages: 0 off; n > 0 returns freed heap memory to the system
- * (process-wide) after every n-th page the parser decodes, counted across its runs. */
+ * (process-wide) after every n-th page the parser decodes, counted within each run
+ * (the count restarts with every run). */
 DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_results,
                                         int32_t release_native_memory_every_n_pages,
                                         dpdf_parser_t** out, dpdf_error_t** err);

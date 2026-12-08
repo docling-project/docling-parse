@@ -3221,6 +3221,39 @@ static void release_case(void)
         ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
         ok(&r, dpdf_set_log_level(DPDF_LOG_FATAL, &err), &err, "set_log_level");
     }
+    /* the count restarts with every run (L213 (1)): one parser, two runs, n = 3 releases 1 + 1 times;
+       counting across the runs would give floor(10 / 3) = 3 */
+    {
+        row_t r;
+        doc_t d;
+        int32_t pages[MAX_RESULTS];
+        int n = 0;
+        memset(&r, 0, sizeof r);
+        snprintf(r.verb, sizeof r.verb, "release count per run");
+        snprintf(r.file, sizeof r.file, "pages.pdf");
+        snprintf(r.opts[0], sizeof r.opts[0], RELEASE_OPTION "=3");
+        r.nopts = 1;
+        release_records = 0;
+        if (!ok(&r, dpdf_set_log_level(DPDF_LOG_INFO, &err), &err, "set_log_level") ||
+            !ok(&r, dpdf_set_log_callback(count_release, NULL, &err), &err, "set_log_callback")) {
+            return;
+        }
+        if (open_doc(&r, 2, false, NULL, &d)) {
+            dpdf_run_release(d.run);
+            d.run = NULL;
+            if (start_all(&r, d.parser, d.doc, false, NULL, &d.run)) {
+                expect_state(&r, drain(&r, d.run, d.doc, pages, &n), "done");
+            }
+            close_doc(&d);
+            if (release_records != 2) {
+                char what[64];
+                snprintf(what, sizeof what, "%d release records", release_records);
+                row_fail(&r, what);
+            }
+        }
+        ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
+        ok(&r, dpdf_set_log_level(DPDF_LOG_FATAL, &err), &err, "set_log_level");
+    }
 }
 
 /* 4f.2 (b): what the C++ types cannot express, so no row: an outline item without DPDF_OUTLINE_TITLE, a NULL

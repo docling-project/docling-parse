@@ -198,10 +198,11 @@ last of them.
 
 **Returning freed memory to the system** (5c part 1, L184 (3), L195 (1)). The parser option
 `release_native_memory_every_n_pages` (§5; default 0, off) asks the allocator to return freed heap pages to the
-system after every n-th page the parser decodes, counted across its runs: glibc `malloc_trim(0)`, macOS
-`malloc_zone_pressure_relief`, Windows `HeapCompact` on the process heap; elsewhere nothing. It is **process-wide**:
-it trims the whole process's heap, not only this library's, and it runs on the worker that finished the page. It
-changes no output. What it gains (measured on Linux, glibc, the four longest bo767 documents): on a long, heavy
+system after every n-th page the parser decodes, counted within each run (the count restarts with every run):
+glibc `malloc_trim(0)`, macOS `malloc_zone_pressure_relief`, Windows `HeapCompact` on the process heap; elsewhere
+nothing. It is **process-wide**: it trims the whole process's heap, not only this library's, and it runs on the
+worker that finished the page. It changes no output.
+What it gains (measured on Linux, glibc, the four longest bo767 documents): on a long, heavy
 document it lowered the peak resident size by 7–16 % and the memory still held at the end of the run by a third to
 nine tenths (n = 128 to 16); on the other documents the peak changed by less than 10 %. It cost at most a few
 percent of wall time. The default stays 0.
