@@ -104,7 +104,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L204**, next question **Q57**, next backlog **B99**.
+   its date, reasoning, and source. Continue the numbering: next decision **L204**, next question **Q68**, next backlog **B99**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -238,9 +238,9 @@ that carries the privacy rule. "Done" means the files are committed and pushed a
 - _Done: the plan gate for 5c and 5d (Q56 → L202, the fix-up, the fix-up check APPROVE in round 2; L203)._
 
 1. **Next: 5c part 1, engine fixes and small API**, on the owner's go. Plan: "Post-audit sequence", "Part 1".
-   - First a short read-only scoping by one subagent, written to `docs/plans/review/step5c-part1-scoping.md`. It
-     lists the files and tests each change touches, the parity run as the gate, and the native differences to
-     collect for the owner. Its open points become Q-numbers for the owner.
+   - _Done: the read-only scoping, `docs/plans/review/step5c-part1-scoping.md`: 13 commits in two serial agents
+     (agent 1 engine and options, commits 1–7; agent 2 API clean-ups, B57, the full parity run, commits 8–13)._
+   - **Open: Q57–Q67** (the scoping's §9), asked of the owner. Record the answers in the ledger, then brief agent 1.
    - Then the implementation on one go, with chained agents and checkpoint commits. Report:
      `docs/plans/review/step5c-part1-implementation-report.md`.
    - Baseline after 5b (L181, L183): whole `uv run pytest tests` 2,377 passed / 2 failed / 13 skipped of 2,392 at
@@ -277,4 +277,4 @@ that carries the privacy rule. "Done" means the files are committed and pushed a
 
 ### Next free numbers
 
-Decision **L204**, question **Q57**, backlog **B99**.
+Decision **L204**, question **Q68**, backlog **B99**.

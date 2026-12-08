@@ -266,7 +266,7 @@ originating conversation.
 | 5b — Remove the old Python path | **approved** (2026-12-07, L183): scoping `134795c` (L158–L166); 5b.1 `593adda..78f0841` (L169); 5b.2 `70bf0ed..def3ed3` (L172–L174); Part A `1782135..056e273` (L177–L180); Part B `c27c51a..004c900` (L181, L182); review `70a3287`, fix-up `d130a5b..cad839e`, check APPROVE (L183). Dataset publication at release prep (L175). |
 | 5a — docling-pdf-owned groundtruth | **approved except publication** (2026-12-07): scoping `b9733ab` (Q36–Q42 → L137–L144, L144 superseded by L147; host tightenings L143); 5a.1 `3f54f78..8477c18` + L147 amendment `0bc17ad` (host-checked: 87 unit tests rerun, no `docling_core` in the new module). 5a.2 `5275526..2297d4a` (L150: 0 differences, 1,021 converted, 0 refused). 5a.3 `3ee186c..0d20d13` (L152: 0 differences; full suite 2,467/2/18). Review: Codex REQUEST CHANGES (2 P2), validated, fix-up `6b01b79..ba1898d`, Codex check APPROVE WITH CHANGES (P3 wording, applied) (L153–L156). **Approved except publication + pin (L156).** | New docling-core-free record, writer from the public `Page`, line-for-line comparator port (uri via pydantic, L141), converter with placeholder checks (L140), legacy adapter, QPDF11 exception copied. Not yet: corpus conversion, equivalence run (5a.2); switch, missing-reference rule, deletions (5a.3); own dataset publication (L138, L142). | `review/step5a-scoping.md`, `review/step5a1-implementation-report.md` |
 | Post-5b audit | **reports done; owner's answers in** (2026-12-08): L184, L185, L187–L197 | Audit sets A (`audit-1`…`audit-5`) and B (`through-5b-*`), the owner's questions answered in `audit-6-0` with `audit-6a`/`audit-6b`, then `audit-6c`/`6d`/`6e`, and the coordinate survey `audit-6f`. Settled: D1, D8, S1–S7 (L184); D2–D21 (L187–L197; D13 by L197). Master step 0.1 (backup) done (L198 (3)). Open: Q54 (the rest of D10, at 5d). Q55 answered (L199). Next: step 5c (L198). | `review/audit-0-master-report.md` (status board) |
-| 5c — API completion | **plan approved** (2026-12-08, L203): three parts from master §5 phases 2–3 (L198); plan review APPROVE WITH CHANGES, validated; Q56 answered and the fix-up applied (L202); fix-up check APPROVE in round 2 (`review/step5c-plan-fixup2-review-codex.md`). Next: part 1 scoping, on the owner's go | Plan "Amendments after step 5b", part "Post-audit sequence". Not the old "5c" (L198 (2)). | plan amendment |
+| 5c — API completion | **plan approved** (2026-12-08, L203): three parts from master §5 phases 2–3 (L198); plan review APPROVE WITH CHANGES, validated; Q56 answered and the fix-up applied (L202); fix-up check APPROVE in round 2 (`review/step5c-plan-fixup2-review-codex.md`). Part 1 scoping done (`review/step5c-part1-scoping.md`: 13 commits for 2 serial agents); its questions are Q57–Q67. Next: the owner's answers, then part 1's implementation | Plan "Amendments after step 5b", part "Post-audit sequence". Not the old "5c" (L198 (2)). | plan amendment |
 | 5d — Release | **not started** (was "5c" before L197, L198 (2)) | Plan §14 "5c" scope plus master phase 4 (4.1–4.9): dataset, CI and x86-64 (D10), licences, installed layout, leak and fuzz checks, `AGENTS.md`, the one upstream port (L191), ABI 1 freeze, release. | — |
 
 ### Step 0 synthesis (host, 2026-11-25)
@@ -420,6 +420,17 @@ evidence. Add new entries here, not to the step sequence.
 ## Open questions for the user
 
 Open:
+- **Q57–Q67** (2026-12-08, step 5c part 1 scoping; `review/step5c-part1-scoping.md` §9 Q-1 to Q-11, facts and
+  options there; recommendation in brackets). Q57 the over-cap category [`OVER_LIMIT` = 6, also for later limits].
+  Q58 the form recursion guard [depth cap 32; self and cycle `DAMAGED`, too deep `OVER_LIMIT`]. Q59 what
+  `max_num_lines` counts [SHAPES rows, one per subpath]. Q60 `/Rotate 180` boxes [fix them too, widen the allowed
+  change to 180]. Q61 the C shape of the memory option [a third parameter of `dpdf_parser_create`]. Q62
+  `dpdf_run_next`'s OK-with-error [document it in the header]. Q63 source constructors [one per form, an optional
+  typed password]. Q64 `CANCELLED` and Rust `Closed` [remove both; code 23 stays unused]. Q65 `dpdf_editor_open`'s
+  booleans [one `uint32_t` flags word]. Q66 `source()` / `to_bytes()` [`source()` bytes and output password,
+  `to_bytes()` bytes only]. Q67 the native differences of §6 [accept 3 (a non-UTF-8 text password refused at
+  `Source` in C and C++) and 4 (editor out-of-memory page error `INTERNAL`, not `UNKNOWN`) under L190; 1 and 2
+  follow Q60 and Q58].
 - **Q54** (2026-12-08, post-5b audit; narrowed by L196 and L197) Still open: the rest of **D10** (CI on the fork as
   the x86-64 route, its jobs), decided at the release step 5d (was "5c", L193, L198 (2)). Options:
   `review/audit-0-master-report.md` §3. Answered: D1, D8 (L184); D2 (L187); D3, D17, D19, D21 (L188); D4, D6 (L189);
