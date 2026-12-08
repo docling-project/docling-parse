@@ -753,7 +753,7 @@ and colour model of row `i` are encoded image `i` (§9, 4c.2); a rendered image 
 
 | Field | dtype | C++ (`WidgetTable`) | Python (`WidgetTable`; row view `Widget`) | Rust (`WidgetTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | `x0()` … `y1() -> Result<Column<f64>>` | the widget's `/Rect`, in the page frame | 4b.1 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | `x0()` … `y1() -> Result<Column<f64>>` | the widget's `/Rect`, in the page frame, ordered (`x0 ≤ x1`, `y0 ≤ y1`) whatever corner order the file stores (L211) | 4b.1 |
 | `text` | SPAN_UTF8 | `TextColumn text()` | `text() -> list[str]`; row `str` | `text() -> Result<TextColumn>` | the field value (`/V`) | 4b.1 |
 | `description` | SPAN_UTF8 | `TextColumn description()` | `description() -> list[str]`; row `str` | `description() -> Result<TextColumn>` | `/TU` | 4b.1 |
 | `field_name` | SPAN_UTF8 | `TextColumn field_name()` | `field_name() -> list[str]`; row `str` | `field_name() -> Result<TextColumn>` | the fully qualified field name | 4b.1 |
@@ -765,7 +765,7 @@ and colour model of row `i` are encoded image `i` (§9, 4c.2); a rendered image 
 
 | Field | dtype | C++ (`LinkTable`) | Python (`LinkTable`; row view `Link`) | Rust (`LinkTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | `x0()` … `y1() -> Result<Column<f64>>` | the link's `/Rect`, in the page frame | 4b.1 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` | `memoryview` (`d`); row `float` | `x0()` … `y1() -> Result<Column<f64>>` | the link's `/Rect`, in the page frame, ordered (`x0 ≤ x1`, `y0 ≤ y1`) whatever corner order the file stores (L212) | 4b.1 |
 | `uri` | SPAN_UTF8 | `TextColumn uri()` | `uri() -> list[str]`; row `str` | `uri() -> Result<TextColumn>` | the `/URI` of its URI action | 4b.1 |
 
 ### 8.6 Timings (`TIMINGS`)
@@ -1089,11 +1089,11 @@ An editor (4e.1; plan §7.1, §9) opens one document to read it as it is and, fr
 editor's lock and detached from the editor (§1.4). Python: `docling_pdf._native.PdfEditor` (4e.3, §1.9; not
 re-exported from `docling_pdf`, whose legacy `PdfEditor` and `PdfEditorPage` are unchanged until 4f). For an
 unedited document, `page(n)` equals the `Parser`'s page n in every public value, including a render and the
-encoded images (the corpus once, 4e.3: 4,686 pages), with two differences of the routes, which read the document's
-own page where the parser reads a one-page copy: a link whose `/Rect` is stored reversed keeps that order here
-(`y0 > y1`), where the copy (qpdf's `fixCopiedAnnotations`) normalizes it (78 links on 25 pages); and a page of a
-document with an AcroForm `/DR` font dictionary decodes those fonts here also when it has no annotations, so its
-`TIMINGS` has their steps (8 pages). Rust (4e.4): `docling_pdf::PdfEditor` and `PdfEditorPage` with the C++ names;
+encoded images (the corpus once, 4e.3: 4,686 pages), with one difference of the routes, which read the document's
+own page where the parser reads a one-page copy: a page of a document with an AcroForm `/DR` font dictionary
+decodes those fonts here also when it has no annotations, so its `TIMINGS` has their steps (8 pages). (A link
+whose `/Rect` is stored reversed was the other one, 78 links on 25 pages, until both routes ordered the reported
+box, L211, L212.) Rust (4e.4): `docling_pdf::PdfEditor` and `PdfEditorPage` with the C++ names;
 every call takes `&self` (the editor is `Send + Sync`, serialised by its lock), C++'s defaulted parameters are
 explicit, `std::optional` is `Option`, a JSON text is a `String`, a `Result` carries every error; 4f.5 adds the
 4f calls with the input shapes of §1.10.

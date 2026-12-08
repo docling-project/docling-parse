@@ -193,6 +193,8 @@ def test_fillable_form_widget_field_identity():
 
     assert widgets["Invoice date.0"].field_flags == 8388608
     assert widgets["Ult Consignee Type"].field_flags == 131072
+    # every reported box is ordered, also the one whose /Rect stores y0 > y1 (L211)
+    assert all(w.x0 <= w.x1 and w.y0 <= w.y1 for w in page.widgets())
 
 
 TOC_PDF = "tests/data/regression/table_of_contents_01.pdf"

@@ -2,7 +2,7 @@
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
-form_appearance_deep.pdf, form_smask_deep.pdf, not_a_pdf.bin).
+form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -158,6 +158,21 @@ def form_entry_pdf(via: str) -> bytes:
                 )
             )
     return build_pdf([*objects, *per_page, *forms])
+
+
+def inverted_rect_pdf() -> bytes:
+    """One page (/Rotate 0) with a link and a widget whose /Rect store their corners reversed (5c part 1
+    fix-up, L211, L212): the reported boxes are ordered, x0 <= x1 and y0 <= y1."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Annots [5 0 R 6 0 R] >>",
+            content_stream("BT ET"),
+            "<< /Type /Annot /Subtype /Link /Rect [200 520 72 500] /A << /S /URI /URI (https://example.com/a) >> >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Value) /Rect [272 420 72 400] >>",
+        ]
+    )
 
 
 def encrypted_pdf() -> bytes:
@@ -539,4 +554,5 @@ if __name__ == "__main__":
     # the same cap from an annotation appearance and from a soft-mask group: page 1 32 forms, page 2 33
     (HERE / "form_appearance_deep.pdf").write_bytes(form_entry_pdf("appearance"))
     (HERE / "form_smask_deep.pdf").write_bytes(form_entry_pdf("smask"))
+    (HERE / "inverted_rect.pdf").write_bytes(inverted_rect_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

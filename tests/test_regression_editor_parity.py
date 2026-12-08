@@ -8,8 +8,8 @@ common engine (L62 (3)), so the whole suite does not repeat it.
 unedited editor against the Parser's page n, both renderable with the image bytes kept: every
 public value of §8 (the same fields as 4b), the text in both modes, the encoded images (format,
 colour model, size, box, a hash of the bytes) and a hash of render(1). No legacy side. Counted,
-not hidden: a link's reversed /Rect, which the parser's one-page copy normalizes, and the AcroForm
-/DR font timing keys, which only the editor's page has on a page without its own fonts.
+not hidden: the AcroForm /DR font timing keys, which only the editor's page has on a page without
+its own fonts. (A link's reversed /Rect no longer differs: both routes order the box, L211, L212.)
 """
 
 import glob
@@ -163,20 +163,10 @@ DR_FONT_KEYS = {
 
 
 def _known_route_differences(t: Tally, new: dict, old: dict) -> None:
-    """The editor decodes the document's own page, the parser a one-page copy: two counted
-    differences, compared after this (4e.3 report §5)."""
-    # 1. qpdf's fixCopiedAnnotations writes a copied link's /Rect normalized; the editor keeps
-    #    the file's order, so a reversed /Rect gives y0 > y1 (or x0 > x1) on the editor's side
-    for lo, hi in (("x0", "x1"), ("y0", "y1")):
-        a, b = new[f"hyperlinks.{lo}"], new[f"hyperlinks.{hi}"]
-        reversed_ = sum(x > y for x, y in zip(a, b))
-        if reversed_:
-            t.counts[f"links with a reversed /Rect, {lo} > {hi} (editor: raw)"] += (
-                reversed_
-            )
-            new[f"hyperlinks.{lo}"] = list(map(min, a, b))
-            new[f"hyperlinks.{hi}"] = list(map(max, a, b))
-    # 2. the /DR fonts' timing keys on a page that decodes no font of its own
+    """The editor decodes the document's own page, the parser a one-page copy: one counted
+    difference, compared after this (4e.3 report §5). A link's reversed /Rect, the other one
+    until the 5c part 1 fix-up, is gone: both routes order the reported box (L211, L212)."""
+    # the /DR fonts' timing keys on a page that decodes no font of its own
     extra = set(new["timings.step"]) - set(old["timings.step"])
     if (
         extra
@@ -190,7 +180,7 @@ def _known_route_differences(t: Tally, new: dict, old: dict) -> None:
 def test_editor_page_matches_parser_page_on_the_corpus() -> None:
     """4e.3 (step4e-scoping.md §5, b13; spec §11): for an unedited document, PdfEditor.page(n)
     equals the Parser's page n, every public value on every page of the corpus, including a
-    render at scale 1 and the encoded images, except two differences of the two routes that
+    render at scale 1 and the encoded images, except one difference of the two routes that
     _known_route_differences counts by name. The non-public colour-space description that names
     object numbers (scoping F2, probe 3) is not part of a page's public tables. DOCLING_PDF_TEST_NATIVE_PARITY_LIMIT=n takes the first n documents (the bite's
     sample)."""

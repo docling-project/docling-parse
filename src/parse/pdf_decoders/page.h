@@ -971,10 +971,11 @@ namespace pdflib
 
     page_item<PAGE_HYPERLINK> hyperlink;
     {
-      hyperlink.x0 = bbox[0];
-      hyperlink.y0 = bbox[1];
-      hyperlink.x1 = bbox[2];
-      hyperlink.y1 = bbox[3];
+      // the reported box is ordered whatever corner order /Rect stores (L211, L212); `bbox` stays raw
+      hyperlink.x0 = std::min(bbox[0], bbox[2]);
+      hyperlink.y0 = std::min(bbox[1], bbox[3]);
+      hyperlink.x1 = std::max(bbox[0], bbox[2]);
+      hyperlink.y1 = std::max(bbox[1], bbox[3]);
 
       hyperlink.uri = uri;
     }
@@ -1026,10 +1027,11 @@ namespace pdflib
     {
       widget.name = name;
 
-      widget.x0 = bbox[0];
-      widget.y0 = bbox[1];
-      widget.x1 = bbox[2];
-      widget.y1 = bbox[3];
+      // the reported box is ordered whatever corner order /Rect stores (L211, L212); `bbox` stays raw
+      widget.x0 = std::min(bbox[0], bbox[2]);
+      widget.y0 = std::min(bbox[1], bbox[3]);
+      widget.x1 = std::max(bbox[0], bbox[2]);
+      widget.y1 = std::max(bbox[1], bbox[3]);
 
       widget.text             = text;
       widget.description      = description;

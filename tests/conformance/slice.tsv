@@ -270,6 +270,18 @@ rotated.pdf	axis_box	1 line	5	-
 rotated.pdf	axis_box	1 images	2	-
 rotated.pdf	axis_box	1 widgets	1	-
 rotated.pdf	axis_box	1 hyperlinks	1	-
+# 5c part 1 fix-up (L211, L212): a widget and a link whose /Rect store the corners reversed, on an unrotated
+# page (make_fixtures.py inverted_rect_pdf): the reported boxes are ordered
+inverted_rect.pdf	axis_box	1 widgets	1	-
+inverted_rect.pdf	axis_box	1 hyperlinks	1	-
+inverted_rect.pdf	f64	1 widgets 0 x0	72	0.01
+inverted_rect.pdf	f64	1 widgets 0 y0	400	0.01
+inverted_rect.pdf	f64	1 widgets 0 x1	272	0.01
+inverted_rect.pdf	f64	1 widgets 0 y1	420	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 x0	72	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 y0	500	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 x1	200	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 y1	520	0.01
 rotated.pdf	axis_box	2 char	33	-
 rotated.pdf	axis_box	2 word	6	-
 rotated.pdf	axis_box	2 line	5	-

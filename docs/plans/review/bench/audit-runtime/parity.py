@@ -204,8 +204,14 @@ def new_images(page, t, with_bytes):
     return rows, digests, invisible
 
 
+def ordered(r):
+    """7.28.0's box with its corners ordered: the accepted change of L211 (widgets) and L212 (links), where the new
+    side orders a /Rect stored reversed. The axis-box check still catches an unordered box on the new side."""
+    return min(r.r_x0, r.r_x2), min(r.r_y0, r.r_y2), max(r.r_x0, r.r_x2), max(r.r_y0, r.r_y2)
+
+
 def old_widgets(ws):
-    return [(w.rect.r_x0, w.rect.r_y0, w.rect.r_x2, w.rect.r_y2, w.widget_text, w.widget_description,
+    return [(*ordered(w.rect), w.widget_text, w.widget_description,
              w.widget_field_name, w.widget_field_type, w.widget_field_flags, w.widget_appearance_state) for w in ws]
 
 
@@ -218,7 +224,7 @@ def new_widgets(t):
 
 
 def old_links(ls):
-    return [(h.rect.r_x0, h.rect.r_y0, h.rect.r_x2, h.rect.r_y2, None if h.uri is None else str(h.uri)) for h in ls]
+    return [(*ordered(h.rect), None if h.uri is None else str(h.uri)) for h in ls]
 
 
 def new_links(t):

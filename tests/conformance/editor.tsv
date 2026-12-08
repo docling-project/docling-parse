@@ -44,6 +44,11 @@ form_appearance_deep.pdf	editor_page	1	ok	-
 form_appearance_deep.pdf	editor_page	2	over_limit	-
 form_smask_deep.pdf	editor_page	1	ok	-
 form_smask_deep.pdf	editor_page	2	over_limit	-
+# 5c part 1 fix-up (L211, L212): the editor's page(n) orders a reversed /Rect too (slice.tsv inverted_rect.pdf)
+inverted_rect.pdf	axis_box	1 widgets	1	-
+inverted_rect.pdf	axis_box	1 hyperlinks	1	-
+inverted_rect.pdf	f64	1 widgets 0 y0	400	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 y0	500	0.01
 content.pdf	editor_page	max_num_lines=0 1	over_limit	-
 content.pdf	editor_page	max_num_bitmaps=2 1	ok	-
 # set_output_options, the one edit of 4e.1: the status, then is_modified; a refused edit changes nothing
