@@ -2,6 +2,54 @@
 
 Plan: `review/step5c-part1-scoping.md` §7, with the owner's answers L204 and L205 (they win over the scoping).
 
+## Part 1 summary
+
+**Range** `c1ed750..115dfeb` (plus this report's commit). Part 1 commits:
+
+| Commit | What it does |
+|---|---|
+| `bd21652` (1) | page errors carry their category (`DAMAGED`, `IO`, `INTERNAL`, …), one classifier for parser and editor |
+| `f7b9c24` (2) | the never-produced `CANCELLED` and Rust `Closed` removed |
+| `459e6d0` (3) | form XObject guard (self, cycle → `DAMAGED`; deeper than 32 → new `DPDF_ERR_OVER_LIMIT` = 6) |
+| `d7c8d2c` (4) | `max_num_lines` / `max_num_bitmaps` per-request caps (over → `OVER_LIMIT`); closes B32 |
+| `eaf4a99` (5) | the cell axis box on `/Rotate` 90/180/270 pages is the bounds of its corners; closes B74 |
+| `29c8cd0` (6) | `release_native_memory_every_n_pages` as a public parser option (default 0) |
+| `d24d1bf` (7) | parity: the axis-box check |
+| `8d41028` (8) | one password preparation in `Source` (SASLprep, Latin-1, raw UTF-8 candidates) |
+| `801cc81` (9) | one source constructor per form (the `_with_password` pair gone) |
+| `2f0ba93` (10) | editor-open flags word; `to_bytes()` bytes only |
+| `a02fb15` (11) | `dpdf_version` / `__version__`; the `sys.maxsize` range end |
+| `72bf8b6` (12) | timings `key` → `step` |
+| `9b2fe6d` | B57 memory measurement on Linux |
+| `68f7f2c`, `115dfeb` | the spec sentence on the memory option; the README's page-error comment (L209) |
+
+The report commits `60ef95e`, `cf7e571`, `2f779e3`, `e7daf05` and the host's plan commits sit in the same range.
+
+**ABI:** 198 public `dpdf_*` + 1 private before, **199 + 1 now** (+2 caps, −2 `_with_password`, +1 `dpdf_version`;
+four signatures changed); status `+DPDF_ERR_OVER_LIMIT 6`, `−DPDF_ERR_CANCELLED`; `DPDF_ABI_VERSION` stays 0.
+
+**B57:** on Linux (glibc) the option lowered the peak by 7–16 % and the memory held at the end by a third to nine
+tenths on the one heavy document (n = 128 to 16), under 10 % peak change on the other three, at most a few percent
+of wall time, same pages.
+
+**Gate:** parity on 6,465 pages shows only audit-1's classes 1–5 with audit-1's counts; bindgen byte-identical;
+pytest 2,451 / 2 / 4 of 2,457 (the 2 known launcher-cache failures), ctest 14/14, C and C++ 1,080 rows 0 failures,
+`cargo test` 27 (1.100.1 and 1.75), pre-commit clean.
+
+**All backlog candidates (L42):**
+1. Rotated-page boundary filter reads the turned box (pre-existing, upstream; agent 1).
+2. Legacy `pdf_errors` categories lack `internal` / `over_limit` (introduced; part 2's editor work; agent 1).
+3. Type 3 and tiling guards skip quietly while the form guard fails the page (introduced by the plan's choice; agent 1).
+4. No `UNSUPPORTED` page error can come from a content stream: qpdf only warns (upstream, informational; agent 1).
+5. The legacy `pdf_compat` path passes passwords to the engine directly, outside `Source`, so it gets no
+   candidates (pre-existing, not checked; agent 2a).
+6. The two launcher-cache tests in `test_unit_performance_report.py` fail locally (pre-existing, environment;
+   agent 2b, gate).
+7. CentOS Stream 10's `libutf8proc.pc` says 2.5.0 for package 2.7.0, so the system-library build fails at configure
+   (pre-existing, packaging; B57).
+8. A widget whose `/Rect` is stored inverted keeps the inverted box, as in 7.28.0 (pre-existing, upstream; gate;
+   normalising it is an output change, the owner's call).
+
 ## Agent 1 (commits 1–5; 6 and 7 handed over)
 
 The host capped each agent's context, so agent 1 stopped after commit 5. Commits 6 and 7 are for the next agent
@@ -395,3 +443,98 @@ as the host directs.
 
 **Numbers to carry.** 199 public `dpdf_*` + 1 private; conformance 1,080 rows (C, C++); Python conformance 1,104;
 `cargo test` 27; ctest 14.
+
+## Gate (the exit of part 1)
+
+macOS arm64, Apple clang, the in-tree `.venv` (CPython 3.15), Rust 1.100.1 and 1.75, `/tmp/step5c1/build` built at
+the tip (no source change after commit 12). Scratch under `/tmp/step5c1/gate/`.
+
+### Commits
+
+| Hash | What it does |
+|---|---|
+| `68f7f2c` | `docs(spec)`: spec §1.4 says what `release_native_memory_every_n_pages` gains, from the B57 report (Linux, glibc: on a long, heavy document the peak 7–16 % lower and the memory held at the end a third to nine tenths lower, n = 128 to 16; on the other documents the peak changes by less than 10 %; a few percent of wall time; the default stays 0). The README's parser paragraph already lists `threads` and `max_pending_results`, so it names the option in one sentence |
+| `115dfeb` | `docs(readme)` (L209): the README example's comment said a failed page's error is `dp.UnknownError`; since commit 1 it carries its category (now "e.g. a `dp.DamagedError`"). The README was searched for every other part 1 change (timings `key`, `CancelledError`/cancelled, the editor-open booleans, `to_bytes()`/`source()`, the `_with_password` constructors, the memory option, the version): nothing else there is wrong. The Python `PdfEditor(..., strict=, read_only=, preserve_page_labels=)` keywords and its `source()` did not change |
+
+Both: `pre-commit run --files` clean, privacy scan of the staged diff clean.
+
+### Parity with 7.28.0 (audit-1 §2.1, on the tip)
+
+`parity.py` with docling-parse 7.28.0 (PyPI) and the tip's module (`/tmp/step5c1/pkg-tip`: the tracked
+`docling_pdf/` plus the fresh binaries) in one CPython 3.15 venv. The self-check first: passed, **11 perturbations
+caught**. Then audit-1's runs: (A) render, regression corpus `--threads 8`; (B) defaults, regression `--threads 4`;
+(A) render, the bo767 sample (`bo767-parity.txt`) `--threads 4`; the two class-4 pages again with
+`DOCLINGCORE_MAX_IMAGE_DECODED_SIZE=400000000`; `link_check.py` on the documents with a link difference.
+
+| | Regression render (A) | Regression defaults (B) | bo767 sample (A) |
+|---|---|---|---|
+| documents / pages | 466 / 4,686 | 466 / 4,686 | 39 / 1,779 |
+| load failures, page errors (new), page counts | none, none, equal | none, none, equal | none, none, equal |
+| char / word / line rows | 8,988,360 / 1,604,971 / 305,404: identical | the same: identical | 2,252,957 / 370,612 / 99,228: identical |
+| shapes, images, widgets | 596,313 / 18,740 / 316: identical | identical | 59,774 / 3,440 / 1: identical |
+| shape lines, connected bounds, marked, intersects, geometry, outline (2,602 / 118 entries), language, structure | identical | identical | identical |
+| render scale 1, crop, scale-2 every 7th | 4,685 pages identical (the 4,686th: class 4) | not run (parse only) | 1,778 identical (+1: class 4) |
+| axis box (new side) | 1 page, 1 widget (below) | the same page | 0 |
+
+Every difference, each with its decision (the same counts as audit-1):
+
+1. **Class 1, raw XMP** (L87): 156 regression documents, 32 bo767.
+2. **Class 2, raw link URIs** (L141): 38 rows in 11 regression documents, 70 in 4 bo767 documents.
+   `link_check.py`: **1,650 of 1,650** and **165 of 165** equal after the old model's URL type.
+3. **Class 3, image pixels, no data difference** (audit-1 §2.2): 4 regression pages, 99 placements the old model left
+   as placeholders (`old_none_new_px`); render mode only, as in audit-1.
+4. **Class 4** (L3): `ga-drivers-manual-2023-2024.pdf` p. 4 and bo767 `1165395.pdf` p. 178, refused by docling-core's
+   20 MB limit; with the limit raised both documents are identical in every table and pixel (16 and 326 pages; the
+   only differences there are classes 1 and 2).
+5. **Class 5, `geometry.rotation`** (L195 (2)): 43 regression pages (29 at 90, 8 at 270, 1 at 180, 5 at 360 → 0).
+
+None of part 1's allowed changes shows against 7.28.0 on these corpora: no page fails (no form recursion, no cap set,
+so no category), the axis-box columns have no 7.28.0 counterpart, and parity reads no timings. The axis-box check
+(commit 7) finds **0 cell defects** on all 6,465 pages (the rotated pages' boxes are the corner bounds, L195 (6),
+L205 (6)).
+
+**One new-side finding, not a difference against 7.28.0:** the axis-box check flags one widget on
+`fillable_form.pdf` p. 1 (`/Rotate 0`) as inverted (`y0 > y1`). The file's own `/Rect` for that field is
+`[449.441 77.0959 559.899 63.058]` (pypdf), and the widget is passed through as stored; 7.28.0 gives the same box
+(the widgets table is identical). Not caused by part 1 (unrotated page; commit 5 touches cells on rotated pages only).
+Listed as a backlog candidate; the owner decides whether widget and link boxes should be normalised.
+
+### Bindgen drift
+
+bindgen 0.66.1 in an arm64 `ubuntu:noble` container (`--memory 2g`), on the tip's header: the output is
+**byte-identical** to `rust/docling-pdf-sys/src/bindings.rs` (2,148 lines). Container removed.
+
+### Full results (once, at the tip, fresh binaries swapped in)
+
+| Check | Result | Against the baseline |
+|---|---|---|
+| `uv run --no-sync pytest tests -p no:cacheprovider -rfE` | **2,451 passed / 2 failed / 4 skipped of 2,457**, 8 min 31 s | 5b expected 2,386 / 2 / 4 of 2,392 (after `cb5b2b6`). +65: 64 from part 1 (59 conformance rows: `slice.tsv` 281 → 330, `editor.tsv` 342 → 348, `editor4f.tsv` 269 → 273; the 2 version/range tests; the 3 form-recursion tests) and 1 from the 5b review fix-up between `76e4736` and `c1ed750` (`test_analysis_replay_raises_refused_options_and_keeps_load_failures`) |
+| the 2 failures | `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]` and `[after-sync-…]` | **the same two** as the 5b baseline and agent 2b ("Incompatible CMake cache: Python_EXECUTABLE is …"); pre-existing, environment |
+| ctest | **14/14** | 14 |
+| C runner (and comma-locale run), C++ runner | **1,080 rows, 0 failures** each | 1,021 at the start of part 1 |
+| `cargo test` 1.100.1 / 1.75 | **27 passed** / **27 passed** | 27 |
+| `pre-commit run --all-files` (`UV_NO_SYNC=1`) | all hooks pass, no file changed | — |
+| exported `_dpdf_` symbols | **200** (199 public + 1 private) | 198 + 1 at the start |
+
+`uv run pytest` without `--no-sync` would rebuild and reinstall the package (`uv sync --dry-run` lists
+docling-pdf), overwriting the swapped binaries, so every run here used `--no-sync`; the same holds for the
+pre-commit hooks, whose entries are `uv run …` (hence `UV_NO_SYNC=1`).
+
+### Binaries restored, the in-tree `build/`
+
+- `docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are back to the originals (sha1
+  `da3f5aba…`, `8cfd01fb…`, equal to `/tmp/step5c1/orig/`); `_native.pyi` is unchanged; the tree is clean.
+- The git-ignored `build/`: its libraries and its install manifest are from 2026-12-07 (the originals). The stray
+  run on 2026-12-08 (a pre-commit hook's `uv run` sync) re-ran CMake (`CMakeCache.txt`, `Makefile`) and compiled part
+  of the externals, then stopped inside qpdf (`make -n` lists 638 compile/link steps left, qpdf first). It is
+  incomplete, not broken: `make` would continue from there. No test reads it (the suite above ran with it as is,
+  and the launcher tests use their own temp folders), so it affects no result. A later `uv sync` will finish it and
+  install fresh binaries into `docling_pdf/`; deleting `build/` only costs a full rebuild.
+
+### Backlog candidates (L42)
+
+- **Widget box as stored** (pre-existing, upstream: 7.28.0 the same): a widget whose `/Rect` is stored with
+  `y0 > y1` keeps the inverted box (`fillable_form.pdf` p. 1). Normalising it would be an output change against
+  7.28.0, so it is the owner's call.
+- The system-library build fails on current CentOS Stream 10 because `utf8proc-devel` 2.7.0 ships a `libutf8proc.pc`
+  saying 2.5.0 (pre-existing, packaging; from the B57 report).
