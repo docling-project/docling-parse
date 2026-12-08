@@ -538,3 +538,78 @@ pre-commit hooks, whose entries are `uv run …` (hence `UV_NO_SYNC=1`).
   7.28.0, so it is the owner's call.
 - The system-library build fails on current CentOS Stream 10 because `utf8proc-devel` 2.7.0 ships a `libutf8proc.pc`
   saying 2.5.0 (pre-existing, packaging; from the B57 report).
+
+## Fix-up (L214)
+
+From `review/step5c-part1-external-review-validation.md` with the owner's answers L213 and the host's decisions
+L214. macOS arm64, the same build dir and venvs as the gate (`/tmp/step5c1/build`, `/tmp/step5c1/venv-parity`).
+
+### Commits
+
+| Hash | What it does |
+|---|---|
+| `591feb4` | `fix(engine)` (finding 1): the form depth stack moves out of `do_form` into a shared scope `form_level` (`stream.h`); `do_form` keeps its cycle check and uses it, and the annotation appearance (`page.h`) and the soft-mask group (`stream.h`) enter it for their root form, depth only (no cycle check, as the validation scopes). Fixtures `form_appearance_deep.pdf` and `form_smask_deep.pdf` (page 1: 32 forms, page 2: 33; `make_fixtures.py form_entry_pdf`); one `page_error 2 over_limit` row each in `slice.tsv`, `editor_page` 1 `ok` / 2 `over_limit` each in `editor.tsv` |
+| `e502c7d` | `docs` (finding 2, L213 (1)): the spec and the C header say the count is "within each run (the count restarts with every run)"; `c_consumer.c release_case` gets the two-run case (one parser, two runs over `pages.pdf`, n = 3 → 2 records) |
+| `28595de` | `docs(review)` (finding 3): "a third to four fifths" at run end, "up to nine tenths" after `unload`, in the spec, the B57 report's spec sentence, this report's summary and the gate's `68f7f2c` row. The README has no numbers; L210 stays as history |
+| `d55793b` | `fix(engine)` (L211, L212): `add_page_hyperlink_from_annot` and `add_page_widget_from_annot` report the bounds of the two `/Rect` corners; the raw `bbox` that feeds drawing is untouched (L213 (2)). Fixture `inverted_rect.pdf` (a link `[200 520 72 500]`, a widget `[272 420 72 400]`, `/Rotate 0`): `axis_box` and eight `f64` rows in `slice.tsv`, `axis_box` and two `f64` rows in `editor.tsv`; `test_fillable_form_widget_field_identity` asserts ordered boxes; spec (§8 widget and link `x0…y1`, §11 route differences: the reversed-link one is gone); `test_regression_editor_parity.py` drops the dead normalising branch; `parity.py` orders 7.28.0's box before comparing (`ordered()`, naming L211/L212) |
+
+Each: incremental build, ctest, C and C++ rows, `cargo test` (1.100.1), the touched Python tests,
+`pre-commit run --files` clean, privacy scan of the staged diff clean.
+
+Deviation: the validation asked for one four-page fixture; the `page_error` verb checks one failing page with all
+earlier pages healthy, so a file with two failing pages cannot be one row. Two two-page files, one per entry, in
+the pattern of `form_deep.pdf`. `test_unit_form_recursion.py` is not extended (optional in the validation).
+
+### Each new test fails without its fix
+
+- **Form entries:** the source change reverted in the build dir, rebuilt: C and C++ 1,086 rows, **6 failures**
+  each (both `page_error` rows: "expected one page error", "a healthy page is missing"; both page 2 `editor_page`
+  rows: "status ok, expected over_limit"); Python 4 rows fail (`[102-page_error]`, `[103-page_error]`,
+  `[editor44-editor_page]`, `[editor46-editor_page]`); Rust `conformance_rows` fails on the same 4. Fix restored,
+  rebuilt: 0.
+- **Per-run count:** a text fix, nothing fails without it. The new case pins the engine: with its expectation set to
+  3 (counting across runs) it fails with "2 release records"; with 2 it passes.
+- **Boxes:** the 14 new rows on the build without the fix: C and C++ **14 failures** each (2 + 2 `axis_box` "an
+  inverted box", 10 `f64` with the stored order), Python 14 failed, Rust the same 14. With the fix: 0. Before the
+  refresh, the stored reference of `fillable_form.pdf` p. 1 holds widget 58 as `y0 = 77.096 > y1 = 63.058`, the
+  output the new assertion refuses.
+
+### The reference changed (L213 (3))
+
+`tests/update_groundtruth.py tests/test_regression_parse.py::test_reference_documents_from_filenames`, with the
+fixed binaries, over the local dataset; a copy of the parser references was taken first and every file compared
+after (bytes, then JSON). **One file changed:**
+`.references/docling-pdf-dataset/groundtruth/parser/fillable_form.pdf.page_no_1.page.json.gz`, one record, two fields:
+`widgets.y0[58]` 77.096 → 63.058 and `widgets.y1[58]` 63.058 → 77.096. No other of the 4,084 files changed, not even in
+bytes (the `.txt` exports of that page included). Then `test_regression_parse.py`: 9 passed.
+
+### What ran at the end (fresh binaries swapped in)
+
+| Check | Result |
+|---|---|
+| `uv run --no-sync pytest tests -p no:cacheprovider -q -rfE` | **2,471 passed / 2 failed / 4 skipped of 2,477**, 8 min 21 s; +20 against the gate: the 20 new conformance rows (6 form, 14 box). The 2 failures are the known launcher-cache tests |
+| ctest | 14/14 |
+| C runner, C++ runner | **1,100 rows, 0 failures** each (1,080 at the gate) |
+| Python conformance | 1,124 rows (1,104) |
+| `cargo test` 1.100.1 | 27 passed |
+| `DOCLING_PDF_TEST_NATIVE_PARITY=1 test_regression_editor_parity.py` | passed, 466 documents / 4,686 pages; the one counted difference left is the 8 `/DR` timing pages; the 78 reversed links now read ordered on both routes |
+
+Not rerun: bindgen (the header change is a plain `/* */` comment, which `bindings.rs` does not carry), `cargo test`
+1.75 (no Rust change), the bo767 parity sample (no inverted box there, gate: 0).
+
+### Parity with 7.28.0 (regression corpus, render mode, `--threads 8`)
+
+Self-check passed, 11 perturbations caught. 466 documents / 4,686 pages; against the gate's run the summary differs
+in one line only: **axis box (new side) 1 page → 0**. Widgets 316 rows: no difference (7.28.0's box ordered before
+the compare, L211; the `fillable_form.pdf` p. 1 row is the one whose raw 7.28.0 order differs). Links 3,197 rows: only
+class 2 (38 rows in 11 documents, L141), as at the gate. Render: 4,685 pages identical, crop and scale 2 identical
+(the 4,686th: class 4). Classes 1, 3, 4, 5 with the gate's counts. Nothing outside L205, L207, L211, L212.
+
+### Binaries restored
+
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` back to the originals (sha1 `da3f5aba…`,
+`8cfd01fb…`); `_native.pyi` unchanged; the tree clean apart from this report.
+
+### Backlog candidates (L42)
+
+None new. The ones the validation names are filed (B99–B103, L214).
