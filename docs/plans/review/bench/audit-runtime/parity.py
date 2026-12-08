@@ -82,6 +82,35 @@ def new_cells(t):
     return rows, clip
 
 
+# the axis box (5c part 1, L195 (6)): new side only, 7.28.0 has no such columns
+AXIS_FIELDS = ["x0", "y0", "x1", "y1"]
+
+
+def new_axis(t):
+    c = [list(getattr(t, f)) for f in AXIS_FIELDS]
+    return [(c[0][i], c[1][i], c[2][i], c[3][i]) for i in range(len(t))]
+
+
+def axis_box_defects(n):
+    """Per table, the rows whose box is inverted (x0 > x1 or y0 > y1) and, for cells, the rows whose box is not
+    exactly the bounds of their four corners; the images, widgets and links boxes are checked for order. Only the
+    tables with a defect are listed; None when there is none."""
+    out = {}
+    for kind in ("char", "word", "line"):
+        inverted = not_bounds = 0
+        for cell, box in zip(n[kind], n[kind + "_axis"]):
+            xs, ys = cell[0:8:2], cell[1:8:2]
+            inverted += box[0] > box[2] or box[1] > box[3]
+            not_bounds += box != (min(xs), min(ys), max(xs), max(ys))
+        if inverted or not_bounds:
+            out[kind] = {"inverted": inverted, "not_corner_bounds": not_bounds}
+    for kind in ("images", "widgets", "links"):
+        inverted = sum(r[0] > r[2] or r[1] > r[3] for r in n[kind])
+        if inverted:
+            out[kind] = {"inverted": inverted}
+    return out or None
+
+
 SHAPE_FIELDS = ["points", "has_graphics_state", "line_width", "miter_limit", "line_cap", "line_join", "dash_phase",
                 "dash_array", "flatness", "rgb_stroking", "rgb_filling"]
 
@@ -341,6 +370,7 @@ def new_page_record(page, render, scale2, with_bytes):
                      ("line", dp.CellKind.line_cells)):
         t = page.cells(ck)
         rec[kind], clips[kind] = new_cells(t)
+        rec[kind + "_axis"] = new_axis(t)
         if kind == "char":
             mc, at, st, tx = list(t.mcid), t.artifact_type(), t.artifact_subtype(), t.text()
             rec["marked"] = [(i, tx[i], mc[i], at[i] or None, st[i] or None) for i in range(len(t))
@@ -378,6 +408,7 @@ def compare_page(o, n):
     for kind in ("char", "word", "line"):
         out[kind] = compare_rows(kind, o[kind], n[kind], CELL_FIELDS)
     out["counts"] = {k: len(o[k]) for k in ("char", "word", "line", "shapes", "images", "widgets", "links")}
+    out["axis_box"] = axis_box_defects(n)
     out["shapes"] = compare_rows("shapes", o["shapes"], n["shapes"], SHAPE_FIELDS)
     out["images"] = compare_rows("images", o["images"], n["images"], ["x0", "y0", "x1", "y1"])
     if n["image_px"]:

@@ -32,6 +32,12 @@ for kind in ("char", "word", "line"):
         r = list(n[kind][-1]); r[0] = r[0] + 1e-12; n[kind][-1] = tuple(r)
         assert parity.compare_page(o, n)[kind]["per_field"] == {"r_x0": 1}; checks += 1
         n[kind][-1] = o[kind][-1]
+for kind in ("char", "word", "line"):
+    box = n[kind + "_axis"][0] if n[kind + "_axis"] else None
+    if box and box[0] != box[2]:
+        n[kind + "_axis"][0] = (box[2], box[1], box[0], box[3])  # x0 and x1 swapped
+        assert parity.compare_page(o, n)["axis_box"][kind] == {"inverted": 1, "not_corner_bounds": 1}; checks += 1
+        n[kind + "_axis"][0] = box
 if n["shapes"]:
     n["shapes"].pop(); assert "shapes" in parity.compare_page(o, n); checks += 1
 img = n["img"].copy(); img[3, 5, 1] ^= 1; n["img"] = img

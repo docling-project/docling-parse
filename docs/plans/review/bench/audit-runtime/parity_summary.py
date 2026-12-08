@@ -62,6 +62,12 @@ def main(path, n_examples=4):
             print("    px_differ max/median:", px[-1], px[len(px) // 2])
             shape = [p for p in bad if "shape_old" in p[t]]
             print("    shape differs:", len(shape))
+    axis = [p for p in pages if p.get("axis_box")]
+    axis_rows = defaultdict(Counter)
+    for p in axis:
+        for t, v in p["axis_box"].items():
+            axis_rows[t].update(v)
+    print(f"axis box (new side): {len(axis)} pages with a defect; rows {dict((t, dict(c)) for t, c in axis_rows.items())}")
     rgb_only = [p for p in pages if "render" in p and p.get("render_rgb_equal")]
     print("render differs only in alpha (RGB equal):", len(rgb_only))
     extra = Counter()
