@@ -50,7 +50,7 @@ run = parser.run([
 ])
 for result in run:
     if not result:
-        print(result.page_number, result.error)  # a dp.UnknownError; result.page raises it
+        print(result.page_number, result.error)  # e.g. a dp.DamagedError; result.page raises it
         continue
     if result.page.is_renderable:
         pixels = result.page.render(2.0).pixels  # (height, width, 4) RGBA memoryview
