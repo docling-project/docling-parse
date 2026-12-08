@@ -1,5 +1,11 @@
 # Audit 6b — content model: caps, annotations, attachments, sanitization, laziness, images, forms, metadata
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - §2.4 and §11 (6b-2) call deleting the B59 chain in-plan cleanup. The owner's L182 chose to leave it, so it needs the owner (D18).
+> - §6 says B35 is post-v1. The owner's S6 makes decoded images a requirement; shape and timing are D20.
+> - §11: merged into the master list (6b-1 → D17, 6b-2 → D18, 6b-3 → D19, 6b-6 → D20, 6b-7 → D21; 6b-4 and 6b-5 are host work, B73 and step 3.7).
+
 Re-investigation of nine questions the owner raised after the post-5b audit (L184). HEAD `f8ff92f`, fork base
 `2c1d106` (docling-parse 7.28.0). Builds on audit-1 §2.3, audit-2 §2, audit-4 §1/§4.1 and audit-5 R5; where they
 are wrong, this report says so (§10).

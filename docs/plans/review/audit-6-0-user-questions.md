@@ -142,6 +142,8 @@ Each answer here is short. The linked section has the evidence (file:line, probe
 
 ## 3. New decisions
 
+> **Note (2026-12-08, L185).** This table is merged into the [master report §3](audit-0-master-report.md#3-decisions-needing-your-input-q54), which is the current list.
+
 These continue the master report's D-list. D1 and D8 are settled; the rest stay open.
 
 | # | Question | Options | Recommendation |

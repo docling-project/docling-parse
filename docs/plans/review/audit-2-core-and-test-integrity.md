@@ -1,5 +1,12 @@
 # Audit 2 — core engine delta, dead code, test integrity, discoveries
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - §2.1 `do_sanitization`: a line-cell cache switch, not a debug switch; output is identical either way ([6b §4](audit-6b-content-model.md#4-do_sanitization-and-orig)).
+> - §2.1 B59 row: the dead chain also includes `load_annots`/`json_annots` and three `annots.h` extractors ([6b §2.1](audit-6b-content-model.md#21-why-docling_editorannotations-is-dead-b59)).
+> - §2.1 and §4.2 (1) on `release_native_memory_every_n_pages` (B57): the owner made it a public option (L184 (3)). The Linux measurement now sets its default.
+> - §4.1 and §4.2 on `max_num_*`: no decoder has read them since upstream #208 ([6b §1](audit-6b-content-model.md#1-the-fake-max_num_-caps)). L74 D1 is still open as D17.
+
 Auditor: independent read-only audit (2026-12-08), HEAD `f8ff92f`, baseline `2c1d106` (docling-parse v7.28.0).
 Scope: `src/parse/`, `src/render/`, `src/edit/`, `src/engine/` (ex `src/pybind/`), `src/resources.h`,
 `src/parse.h`, `src/render.h`; `tests/` and reference data; ledger backlog B1–B59.

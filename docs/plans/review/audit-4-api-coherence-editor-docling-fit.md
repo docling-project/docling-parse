@@ -1,5 +1,10 @@
 # Audit 4 — API coherence across languages, PdfEditor fit, Docling fit
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - §4.3 and §5 (5): Python ≥ 3.11 is settled, and Docling drops 3.10 (L184 (1)).
+> - §5 (1): one Python editor is settled (L184 (2)). The other §5 questions are in the [master report §3](audit-0-master-report.md#3-decisions-needing-your-input-q54).
+
 Auditor: independent read-only audit (2026-12-08), HEAD `f8ff92f`. Scope: `docs/api/spec.md`,
 `include/docling_pdf.h`, `include/docling_pdf.hpp`, `src/python/native.cpp`, `docling_pdf/` (stub and Python
 package), `rust/docling-pdf`; Docling at `<dev>/docling_release` (`0814d649`, read-only).

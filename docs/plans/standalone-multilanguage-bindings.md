@@ -7,6 +7,24 @@
 
 ---
 
+## Amendments after step 5b (2026-12-08; L184, L185)
+
+The user's answers after the post-5b audit (L184) override this text where they differ. The rest stands.
+
+- **Python ≥ 3.11 is final** (L184 (1)). Docling drops 3.10 too. §13.2 and T28 stand.
+- **One Python editor** (L184 (2)). The v7-shaped `docling_pdf.PdfEditor` goes. The native-shaped editor is the
+  Python editor, and `compat.pypdf` (§7.3) moves onto it.
+- **`release_native_memory_every_n_pages` is a public option** in all four languages (L184 (3)). It is not deleted.
+  §6's last bullet says so; §12.3's first row no longer applies to it or to `native_memory.h` (L60 A5, L170).
+  `do_thread_safe` went in 5b (L170, L181).
+- **No random-access parser** (L184 (4)). D-K10 and §12.2 stand; the editor keeps `page(n)`.
+- The word "key" leaves the user-facing API, the binding layer gives decoded images, and the API has one coordinate
+  convention (L184 (5)–(7)). Each needs a decision first (D16, D20, D13).
+- **Before 5c (§14):** the open decisions and the post-5b work order are in the
+  [master audit report](review/audit-0-master-report.md) (§3 and §5).
+
+---
+
 ## 1. What docling-pdf is
 
 docling-pdf is a standalone native PDF library (fork of docling-parse) with **one public API** that every language exposes with the same names, semantics, numbering and lifetimes (U1). It has two front doors over one core:
@@ -347,7 +365,7 @@ Delete `DoclingPdfParser`, `PdfDocument` (`pdf_parser.py:979-1433`), the native 
 
 | Item | Goes in | Replacement |
 |---|---|---|
-| `has_tasks`/`get_task`, the `_threaded_pdf_parser`/`_threaded_pdf_renderer` split, `release_native_memory_every_n_pages`, `native_memory.h`, `do_thread_safe` | 4a | `Run`, per-request options |
+| `has_tasks`/`get_task`, the `_threaded_pdf_parser`/`_threaded_pdf_renderer` split, `release_native_memory_every_n_pages`, `native_memory.h`, `do_thread_safe` _(amended: the memory option and `native_memory.h` stay, L184 (3); `do_thread_safe` went in 5b, L170; the split waits for D4; see "Amendments after step 5b")_ | 4a | `Run`, per-request options |
 | `setlocale` in `__init__.py` | 2d, after the native gate | §13.3 |
 | Python import in `docling_resources.h:40` | 2b | library-relative assets (D-N14) |
 | pybind11 module, raw `PdfPageDecoder` and getter bindings, `_to_*_from_decoder`, `segmented_page_from_decoder`, `ContentLevel`/`ContentConfig`, pydantic models, deprecated `decode_config` fields (`config.h:40-47`), `pybind11_json.h`, `pdf_reader.h`/`pdf_writer.h` | 5b | the nanobind API |

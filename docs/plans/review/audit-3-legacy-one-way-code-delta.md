@@ -1,5 +1,11 @@
 # Audit 3 — legacy removal, one way of doing things, code delta, over-engineering
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - D1 (two Python editors): settled, one editor (L184 (2)).
+> - §3.4 rank 2: `run_scaling` is ported onto the SDK, not deleted (the owner's L10 Q8; [6a §3.3](audit-6a-render-geometry-options.md#33-run_scaling-and-cxxopts)).
+> - §4 "Knobs with no effect": `release_native_memory_every_n_pages` becomes a public option (L184 (3)).
+
 Scope: HEAD `f8ff92f` against the fork point `2c1d106` (docling-parse v7.28.0). Read-only; no build, no
 test run. Engine dead code (`src/parse`, `src/render`, `src/edit`, `src/engine`) is in
 `audit-2-core-and-test-integrity.md` §2 and is only referenced here. Origin tags: **port** (introduced by

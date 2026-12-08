@@ -1,5 +1,10 @@
 # Audit 6a: crop rendering, coordinates, threading, options, rotation, timings
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - §2.4 recommends keeping three documented frames. The owner's S7 (L184 (7)) asks for one convention. The conflict is D13.
+> - §9: merged into the master list (6a-1 → D12, 6a-2 → D13, 6a-3 → D4, 6a-4 → D14, 6a-5 → D15, 6a-6 → D16).
+
 Re-investigation of seven owner questions after the post-5b audit (L184). Read first: audit-1 §2.3, §3.7;
 `through-5b-performance-audit.md` "Repeated OCR crops"; audit-2 §2; audit-3 §3.4. Old = docling-parse 7.28.0 at
 `2c1d106` (`git show 2c1d106:<path>`); HEAD = `f8ff92f`. **[M]** = measured here, **[R]** = read in code only.

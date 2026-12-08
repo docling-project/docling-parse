@@ -1,5 +1,9 @@
 # Parser, renderer and output audit through 5b
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - "Cleanup and decisions": L74 D1 (not exposing `max_num_*`) was a host decision that the owner never answered; it is open as D17. The memory-release option becomes public (L184 (3)), so it is no longer "deliberately unreachable".
+
 Audited `f8ff92f` against its fork point `2c1d106` (docling-parse 7.28.0). The parser's normal crop-frame output is checked below with upstream and fork Python clients. This audit also follows the development and release paths that those clients leave outside the measurement.
 
 ## Release blockers

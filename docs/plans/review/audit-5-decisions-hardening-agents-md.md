@@ -1,5 +1,12 @@
 # Audit 5 — decisions, open points, hardening, Docling's AGENTS.md, forgotten questions
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - R5, §1.3 and §2.2 on `max_num_*`: no decoder has read them since upstream #208, not "since #278" ([6b §1](audit-6b-content-model.md#1-the-fake-max_num_-caps)).
+> - §4 table, "attachments are reported as file specs, not read": true for the parser only. The editor returns the bytes in all four languages, without a limit ([6b §3](audit-6b-content-model.md#3-attachments-embedded-files)).
+> - R6 and F10 ("add the option only if RSS grows, else delete the field"): overruled. The option stays public (L184 (3)); the measurement sets its default ([6a §5](audit-6a-render-geometry-options.md#5-release_native_memory_every_n_pages)).
+> - R1 and R8: settled by L184 (2) and (1).
+
 Status: DONE (the leak bisection in §3.4.1 was added after the hand-back). Auditor: independent read-only sub-agent, 2026-12-08, HEAD `f8ff92f`.
 Inputs: audits 1–4 in this folder (audit 1 still in progress), `docs/plans/LEDGER.md` (decisions L1–L183,
 backlog B1–B59, open questions), the plan, the code, `docling_release/AGENTS.md`. Probes in `/tmp/audit-final/`

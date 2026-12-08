@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L183; L2 superseded by L6, L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments), the step log, the open
+   (L1–L186; L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62; the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L185**, next question **Q55**, next backlog **B60**.
+   its date, reasoning, and source. Continue the numbering: next decision **L187**, next question **Q55**, next backlog **B88**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -200,39 +200,43 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to **5b are approved** (5a except publication, L156; 5b L183). Next: **5c — Release** (plan §14 "5c"), on the
-user's go. Next numbers: decision **L185**, question **Q55**, backlog **B60**.
+Steps 0 to **5b are approved** (5a except publication, L156; 5b L183). A post-5b audit is in place (L184, L185):
+`docs/plans/review/audit-0-master-report.md` is the status board. Read its §2–§5 yourself (an exception to the
+rule above): §2 is settled, §3 the open decisions, §4 the facts still to measure, §5 the work order.
+Next numbers: decision **L187**, question **Q55**, backlog **B88**.
+
+**Next work, in order:**
+1. The user's answers to the open D-list (Q54, master §3). Ask them batched, each with its options and the
+   recommendation; flag the conflicts the list names. Record each answer in the ledger before acting on it.
+2. The phased work in master §5 (phases 0–4), each step on the user's go. Steps marked "Waits for: Nothing" can
+   start before all answers are in (2.1, 2.4, 3.1, 3.6, 3.7, 4.2–4.4, 4.6).
+3. Then **5c — Release** (plan §14 "5c").
 
 **Release prep, owned by the user (L175):** publish the converted dataset (git-ignored
 `.references/docling-pdf-dataset/`, `manifest.json`; check B53 first); the user names and places it (Q41 → L142) and
-decides Q44 (which old-dataset extras to carry) and Q45 (CI until publication); then the host pins its revision in
-`tests/constants.py`. 5a counts as done only after that pin (L156). CI exit parts pending Q16 (never run; nothing pushed).
+decides Q44 and Q45; then the host pins its revision in `tests/constants.py`. 5a counts as done only after that pin
+(L156). CI exit parts wait for Q16 (D10; never run, nothing pushed).
 
-**5c inputs from 5b:** plan §14 "5c" scope (clean sdist → wheel, binary repair, search paths, exported symbols incl.
-the bundled Linux module's library symbols (§13.2), installed C/C++ consumer, Rust installed/vendored, the RHEL 10
-system-library variant, the L46 throughput investigation report-only, one Windows VM session for win_arm64/win_amd64
-(builds the 4a+ ABI and `local_build.py`'s cibuildwheel path without pybind11) and one RHEL replay (L62)). Notes from
-5b: `MANIFEST.in` packs in-tree binaries into the sdist (Part B report §9, for 5c's clean sdist); native driver and
-replay benchmarks are not like-for-like (L182, B57); `run_memory_on_lines.py --baseline` refuses pre-`0039f5b`
-baselines. Backlog after v1: B57 (memory-release route), B58 (per-occurrence and per-page timings), B59
-(`docling_editor::annotations()`).
+**5c inputs from 5b:** plan §14 "5c" scope; one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs
+in-tree binaries into the sdist (B13); native driver and replay benchmarks are not like-for-like until the memory
+option is public (L182, S3); `run_memory_on_lines.py --baseline` refuses pre-`0039f5b` baselines.
 
-**5b process lessons:** the user found the per-sub-step cycle "painstakingly slow" and had sub-steps merged (L176):
-plan larger parts, chain agents yourself when one runs out of context, collect native differences and ask them
-together (each still its own question, with facts and a recommendation), and ask open items while agents keep
-working. Check each "accept native" against earlier user answers (L140, L70 covered D1/D2).
+**Process (L176):** plan larger parts, chain agents yourself when one runs out of context, batch the user's questions
+(each still its own question, with facts and a recommendation), and ask open items while agents keep working. Check
+each "accept native" against earlier user answers.
 
 Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
 need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
-not really relevant to docling-pdf porting from docling-parse."); L60's no-unrelated-deletions (do not touch
-`release_native_memory_every_n_pages`, `native_memory.h` (L170; `do_thread_safe` was deleted in 5b), the renderer engine or the parser/renderer
-split; delete only what the new API replaces, and give the reason for each proposed deletion; L168: there is **no** "ask deletions one by one" rule); L139's fidelity rule; the parser has **no
-random-access page reader**, the editor keeps `ed.page(n)` (L62); no Windows VM unless MSVC-specific code or packaging
-changes, no RHEL replay (L62 (3)); the corpus once through the common engine per slice. Resume dead agents on their
-failure notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
+not really relevant to docling-pdf porting from docling-parse."); L60's no-unrelated-deletions: the renderer engine,
+the parser/renderer split and `run_scaling` stay until the user answers D4; `release_native_memory_every_n_pages`
+and `native_memory.h` stay (L170, L184 (3)); give the reason for each proposed deletion; there is **no** "ask
+deletions one by one" rule (L168). L139's fidelity rule; the parser has **no random-access page reader**, the editor
+keeps `ed.page(n)` (L62, L184 (4)); L42 for bugs found along the way (Post-v1 backlog). No Windows VM unless
+MSVC-specific code or packaging changes, no RHEL replay (L62 (3)). Resume dead agents on their failure
+notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
 
 Baseline after 5b (L181, L183): whole `uv run pytest tests` 2,377 passed / 2 failed / 13 skipped of 2,392 at
-`e01c6fb` (the 2 environment-dependent `test_unit_performance_report` launcher-cache failures; the 9 jsonschema skips
-fixed by `fada198`); clean build without pybind11, ctest 14/14, C and C++ conformance 0 failures, `cargo test` 27 on
-1.100.1, bindgen output byte-identical; wheel needs only Pillow; pre-commit green. 198 public `dpdf_*` functions + 1
-private. The full suite takes ~35–40 min. Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.
+`e01c6fb` (the 2 environment-dependent `test_unit_performance_report` launcher-cache failures); clean build without
+pybind11, ctest 14/14, C and C++ conformance 0 failures, `cargo test` 27 on 1.100.1, bindgen output byte-identical;
+wheel needs only Pillow; pre-commit green. 198 public `dpdf_*` functions + 1 private. The full suite takes ~35–40 min.
+Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.

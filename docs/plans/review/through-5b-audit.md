@@ -1,5 +1,11 @@
 # docling-pdf through Step 5b
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - "Docling fit", crop numbers: the 72 ms for 7.28.0 includes its ~50 ms first render of a process. With Docling's real calls, per-crop rendering is 2.2× slower than 7.28.0, and render once and slice 1.08× ([6a §1.5](audit-6a-render-geometry-options.md#15-why-per-crop-rendering-is-slow-now-and-why-the-two-earlier-audits-disagreed)).
+> - "Types and Python versions": the owner settled Python ≥ 3.11; Docling drops 3.10 too (L184 (1)).
+> - "Release checks", RSS trimming (B57) "queued for a measured client need": the owner made it a public option (L184 (3)).
+
 ## Release judgment
 
 Keep the native architecture. Hold the ABI freeze until clean installation and CI work and the editor's public contract is settled. The migration removed docling-core and Pydantic from the runtime, and the measured parallel Python workload is close to native C++.

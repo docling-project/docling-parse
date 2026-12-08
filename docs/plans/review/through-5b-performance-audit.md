@@ -1,5 +1,10 @@
 # Through Step 5b — performance and memory
 
+> **Note (2026-12-08, L185).** Later reports corrected or overruled parts of this report. The evidence below is
+> unchanged; the current status and the open decisions are in the [master report](audit-0-master-report.md).
+> - "Repeated OCR crops": the 72.4 ms for 7.28.0 includes its ~50 ms first render of a process, so the probe did not measure the crop route. With Docling's real calls, per-crop rendering is 2.2× slower than 7.28.0, and render once and slice 1.08× ([6a §1.5](audit-6a-render-geometry-options.md#15-why-per-crop-rendering-is-slow-now-and-why-the-two-earlier-audits-disagreed)).
+> - "What remains worth optimizing", last bullet: the owner made the memory-release option public (L184 (3)).
+
 ## What had been measured
 
 Step 3a measured the old Python model-building path at 67.6% of the then-current native driver's page throughput on all of bo767. Step 3c measured boundary access patterns in isolation. Ledger L45/L46 removed the numeric release gates and scheduled the completed-path comparison at 5c. The native driver still calls the internal renderer with allocator release every 128 pages. The public replay uses the parser with no periodic release. This difference confounds estimates of the binding cost. [Ledger decisions](../LEDGER.md), [historical methodology](../../performance_benchmarks/python-binding-gate.md), [native driver](../../../app/run_scaling.cpp#L295).
