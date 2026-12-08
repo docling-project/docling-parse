@@ -4,7 +4,7 @@
 **Updated:** 2026-12-08 (L185) with the owner's answers (L184) and the re-investigation ([audit-6][A6]); again
 2026-12-08 (L196) with the owner's answers to D2–D21 (L187–L196) and the reports [6c][6c], [6d][6d] and [6e][6e]; again
 2026-12-08 (L197, L198) with D13 after the survey [6f][6f], step 0.1 done, and the work order mapped onto steps 5c and 5d; again 2026-12-08 (L199, L200) with Q55 answered and the
-work moved to the branch `docling-pdf`.
+work moved to the branch `docling-pdf`; again 2026-12-08 (L202) with Q56 answered.
 **Platform:** every run was on Apple Silicon (macOS arm64). No audit changed a tracked file.
 
 **This is the one place to continue from.** §2 is settled; do not ask it again. §3 is what still needs the owner
@@ -44,7 +44,7 @@ evidence reports. The options as they were asked for D2–D21 are in this file a
 | D10 (remote) | Back up to the public fork after the history scrub | L186 | Step 0.1, done (L198 (3)) |
 | D11 | win_arm64 ships, made available as untested, with no note in code or docs. The blend-mode issue was seen only in a VM; B2 stays, re-check on real hardware (B96) | L193 | Step 4.5 |
 | D12 | `page.crop(rect, scale)` is cheap at any scale, as in 7.28.0: at the eager scale it cuts the eager image; otherwise it renders once into one cache slot per page and cuts; a new scale replaces the slot; no interpolation; pixels equal to `render(crop=…)`; a lock; freed with the page and by `page.release_render_cache()` in all four languages. No batch `render_crops` | L194; supersedes host b8/b17 (L80) for this point | Step 3.6 |
-| D13 | (e) Every parser value in the page frame P (after `/Rotate`, bottom-left at the visible box), the `geometry` boxes and the outline and destination points included; the editor and the pypdf shim stay in raw PDF user space U; converters `page.to_user_space()` / `page.from_user_space()` take rects and points, or expose the 6-number matrix, in all four languages; every docstring names its frame | L197, after [6f][6f]; fixes B97 | Step 3.10 (5c part 2). The annotation table's frames: L199 (D18) |
+| D13 | (e) Every parser value in the page frame P (after `/Rotate`, bottom-left at the visible box), the `geometry` boxes and the outline and destination points included; the editor and the pypdf shim stay in raw PDF user space U; converters `page.to_user_space()` / `page.from_user_space()` take rects and points, or expose the 6-number matrix, in all four languages; every docstring names its frame. Document-level destination points always use the crop box; other boxes through the raw `arguments` and the page's `from_user_space()`, no new API | L197, after [6f][6f]; fixes B97; the box of document-level points: L202 (Q56) | Step 3.10 (5c part 2). The annotation table's frames: L199 (D18) |
 | D14 | The memory-release option is a parser option next to `threads`, default 0, validated ≥ 0 | L195 (1) | Step 3.4 |
 | D15 | `geometry.rotation` stays the applied `/Rotate`; a migration note. Cell rotation is in the four corners ([6c §2][6c-2]) | L195 (2) | Step 4.7 |
 | D16 | `key` → `step` in the public timings API, all four languages, spec and conformance files; the `/Info` table's `key` stays | L195 (3) | Step 3.4 |
@@ -71,10 +71,8 @@ _D13 was answered on 2026-12-08: option (e) (L197, §2). The options as asked ar
 _Q55 (the frame of the editor's annotation table, L198 (4)) was answered on 2026-12-08: the raw `/Rect` on every row
 plus a page-frame rect on the parser's rows (L199, §2 D18). The options as asked are in this file at `7d00a26`._
 
-**Q56. The box for document-level destination points** (new, from the 5c plan review, finding 1 of
-`step5c-plan-review-validation.md`). `document_info` has no request, so no `page_boundary` reaches it. (a) Always the
-crop box, named in the docstrings; other boxes via the raw `arguments` and the page's `from_user_space()`
-[recommended]; (b) a box argument on `document_info`. Blocks only step 3.10's destination points.
+_Q56 (the box for document-level destination points, from the 5c plan review) was answered on 2026-12-08: always the
+crop box (L202, §2 D13). The options as asked are in this file at `8b64762`._
 
 **D10 (rest). CI and x86-64.** CI on the fork as the only native x86-64 route, and its jobs. **Decided at 5d**, the
 release step (was "5c": L193, L198 (2)). Whether CI runs on the fork after the push is reported, not decided. Blocks 4.1's CI jobs and 4.5's x86-64
@@ -121,7 +119,7 @@ part "Post-audit sequence". Part 1: 2.1, 2.2, 3.3, 3.4, 3.5, 3.9. Part 2: 3.1, 3
 | 0.1 | ~~Back up the 625 unpushed commits: push `main` to the public fork `origin` after the history scrub (L186)~~ **Done** (L198 (3)): fast-forward of `main` to `origin` after the scrub; latest push `3732f50`. Since L200 the work is on the branch `docling-pdf`; the fork's `main` stays as it is | One disk loss loses the whole port | Settled by L186 | S |
 
 ### Phase 1 — your answer
-Nothing open. D13 is answered (L197). The rest of D10 waits for 5d. Q55 is answered (L199). See §3.
+Nothing open. D13 is answered (L197). The rest of D10 waits for 5d. Q55 is answered (L199), Q56 too (L202). See §3.
 
 ### Phase 2 — engine: crash fixes and one measurement
 | Step | What | Why | Waits for | Source | Size |
@@ -141,7 +139,7 @@ Nothing open. D13 is answered (L197). The rest of D10 waits for 5d. Q55 is answe
 | 3.7 | `decoded_image(i)` → RGBA `Image`, decoded on access, no cache; `Image.to_pil()`; one conformance verb in four runners; a side-by-side run against 7.28.0, its colour differences documented (D20) | S6 | Nothing | [6d §3][6d-3], [6b §6][6b-6] | L (1–1.5 weeks) |
 | 3.8 | One annotation table: every `/Annots` entry per page, keyed by position, the same rows in parser and editor; the raw `/Rect` in PDF user space on every row, a page-frame rect on the parser's rows (L199); links and widgets as subsets; delete the old `annotations()` chain (D18, B59) | 71 % of links are missing today; parser and editor rows cannot be matched | 3.1, 3.10 | [6b §2][6b-2] | M–L |
 | 3.9 | The axis box: re-sort after `/Rotate` 90/270; a check row on a `/Rotate 90` page in four runners; check images and widgets; spec §8.1 corner order, baseline edge, box derivation (B74) | Every char cell on such pages is inverted | Nothing | [6c §2.4][6c-24], [6c §5][6c-5] | S |
-| 3.10 | The page frame and the converters (D13 (e), L197): `geometry` boxes and the outline, named and open destination points move to P (fixes B97); `page.to_user_space()` / `page.from_user_space()` for rects and points, or the 6-number matrix, in four languages; every docstring names its frame; the editor and the pypdf shim stay in U | Free before the freeze, breaking after | Nothing (D13 answered) | [6f §4][6f], [6d §1.4][6d-14] | M |
+| 3.10 | The page frame and the converters (D13 (e), L197): `geometry` boxes and the outline, named and open destination points move to P, always on the crop box (L202) (fixes B97); `page.to_user_space()` / `page.from_user_space()` for rects and points, or the 6-number matrix, in four languages; every docstring names its frame; the editor and the pypdf shim stay in U | Free before the freeze, breaking after | Nothing (D13 answered) | [6f §4][6f], [6d §1.4][6d-14] | M |
 | 3.11 | Dead code, in D4's order: port `run_scaling` onto the SDK (after 3.4's option; drop its `do_sanitization` and `keep_qpdf_warnings` flags), then the old render engine, load-time page selection, uncalled engine and editor methods, the `page_storage::get` serializer (new test snapshot), B26. cxxopts stays. Document the private render export as an unsupported diagnostic and name its owner (D6) | Less to freeze and maintain | 3.4 | [A2 §2][A2-2], [6a §3.3][6a-33], [6e][6e] | M |
 | 3.12 | Test gaps: `shape_lines` clipping and curve exclusion, the Windows render-worker exit guard (#357), `rendering_mode` and text direction in the comparator | These protect behaviour Docling reads | Nothing | [A2 §3.3][A2-33] | S |
 | 3.13 | Spec fixes (host): one section on coordinate frames and the `Rect` docs; the stale spec line 560 (`do_thread_safe`); the text-fold table; the lazy-field table; what a crop costs and holds (D12) | Clients must know what each call costs and returns | 3.10 (the frames text follows L197) | [6a §8][6a-8], [6b §4][6b-4], [6b §5][6b-5] | S |

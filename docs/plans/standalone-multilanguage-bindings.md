@@ -44,10 +44,11 @@ The user's answers after the post-5b audit (L184) override this text where they 
   Every parser value is in the page frame: after `/Rotate`, bottom-left at the visible box. That now includes the
   five `geometry` boxes and the outline and destination points, which fixes B97. The editor and the pypdf shim stay
   in raw PDF user space. `page.to_user_space()` and `page.from_user_space()` bridge the two; they take rects and
-  points, or expose the 6-number matrix, in all four bindings. Every docstring names its frame. §4's "Coordinates"
-  line widens to the page boxes and destination points; spec line 781 follows.
+  points, or expose the 6-number matrix, in all four bindings. Every docstring names its frame. Document-level
+  destination points have no request, so they always use the crop box (L202, Q56). §4's "Coordinates" line widens
+  to the page boxes and destination points; spec line 781 follows.
 
-### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; L199 and L200 the same day; pending the external review)
+### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; L199, L200 and L202 the same day; reviewed, fix-up L202, pending the fix-up check)
 
 The old step "5c — Release" (§14) does not start yet. The audit decisions change the API, and the API must be
 complete before the ABI 1 freeze. So a new step **5c — API completion** comes first, and the release step is
@@ -67,10 +68,16 @@ proportional to the claim; the full suite runs once, at the end of the step (L40
   four runners where it is visible. Build, ctest, C and C++ conformance, `cargo test` and the Python tests the part
   touches are green.
 - **Parity with 7.28.0 (L139, L143).** The audit-1 parity run (`review/bench/audit-runtime/parity.py`; the regression
-  corpus and the bo767 sample, `review/audit-1-runtime-evidence.md` §2.1) shows no difference, except the changes
-  listed for the part, each with the decision that allows it. A changed value is compared after its documented
-  mapping, so the rest is still proven equal. Any other difference goes to the owner. If an allowed change touches
-  stored reference data, the part report lists every changed file, and the owner sees the list before the commit.
+  corpus and the bo767 sample, `review/audit-1-runtime-evidence.md` §2.1) shows no difference, except the allowed
+  ones, each with the decision that allows it. The allowed differences are cumulative: audit-1's accepted classes,
+  plus the changes listed for this part and every earlier part. Audit-1's classes: 1, raw XMP packet (L87); 2, raw
+  link URIs, compared through pydantic's URL type (L141); 4, the one page per corpus the old docling-core model
+  refuses at its decoded-image size limit, an old-model artefact (L3; equal when the limit is raised); 5,
+  `geometry.rotation` is the applied `/Rotate` (L195 (2)). A changed value is compared after its documented mapping,
+  so the rest is still proven equal. The script keeps every existing comparison; parts 1 and 2 extend it for the
+  axis box and the destination points (their rows below). Any other difference goes to the owner. If an allowed
+  change touches stored reference data, the part report lists every changed file, and the owner sees the list before
+  the commit.
 - **A part report** `review/step5c-partN-implementation-report.md`: commits, what ran, the differences found.
 
 #### Part 1 — engine fixes and small API (master 2.1, 2.2, 3.3, 3.4, 3.5, 3.9; about 2 weeks)
@@ -81,12 +88,12 @@ before the caps (3.5); the rest has no order.
 | Change | Decision | Tests that prove it |
 |---|---|---|
 | Form XObject recursion guard: self, cycle, depth | L188 (1); L42 (crash) | The 640-byte hostile file (`review/audit-5-decisions-hardening-agents-md.md` §2.1 F0) plus a self, a cycle and a deep-chain case. Each fails without the guard; with it, the page fails with an error and the process lives. In the C++ tests and once through Python |
-| Axis box on `/Rotate 90` and `270` pages: re-sort after turning; check images and widgets too | L195 (6); B74 | A check row on a `/Rotate 90` page in all four runners (`x0 ≤ x1`, `y0 ≤ y1`, the box equals the corner bounds); one C++ case at 270 |
+| Axis box on `/Rotate 90` and `270` pages: re-sort after turning; check images and widgets too | L195 (6); B74 | A check row on a `/Rotate 90` page in all four runners (`x0 ≤ x1`, `y0 ≤ y1`, the box equals the corner bounds); one C++ case at 270. The parity run gains an axis-box check: on every new cell, the box equals the bounds of its four corners (7.28.0 has no such columns, so this checks the new side) |
 | `max_num_lines` (shape lines) and `max_num_bitmaps` as per-request options, default no cap; a page over a cap fails with an error category of its own | L188 (3) (D17); closes B32 | Per language: a page over each cap fails with that category, a page at the cap passes. The test fails when the check is removed. Default output unchanged (parity) |
-| `release_native_memory_every_n_pages` as a public parser option next to `threads`, default 0, ≥ 0 | L184 (3), L195 (1) (D14) | Per language: a negative value is refused; a positive value gives the same pages as 0 |
+| `release_native_memory_every_n_pages` as a public parser option next to `threads`, default 0, ≥ 0 | L184 (3), L195 (1) (D14) | Per language: a negative value is refused; a positive value gives the same pages as 0. One native test through the public API counts the release calls: none at 0, one every n pages at n, so a value that is checked and then dropped fails it |
 | `key` → `step` in the public timings API, the spec and the conformance files; the `/Info` table's `key` stays | L195 (3) (D16) | The conformance files and runners use `step`; a search finds no timings `key` in the four bindings |
 | The D5 fix list: password preparation in `Source`; page-error categories instead of "unknown"; a version accessor; `dpdf_run_next`'s OK-with-error; the `sys.maxsize` range end; `Source::from_file` and an embedded NUL; one source constructor per form; the never-produced `CANCELLED` and Rust `Closed`; `dpdf_editor_open`'s three booleans; `source()` / `to_bytes()` with the output password | L190 | One test per item, in the languages it touches: the password round trip with fixtures from an external writer; one page per error category; the version accessor in four languages; a NUL path refused; a `sys.maxsize` range end accepted in Python. D5's positional page numbers on Python editor calls land with the one Python editor in part 2 |
-| B57: memory release measured on Linux (arm64 container) on long documents | L184 (3); B57 | A measurement report, no test. The default stays 0 (L195 (1)); the docs say what the option gains |
+| B57: memory release measured on Linux (arm64 container) on long documents | L184 (3); B57 | A measurement report, no test; it runs through the public option, not the old `run_scaling` flag. The default stays 0 (L195 (1)); the docs say what the option gains |
 
 Allowed output changes: the axis-box columns on `/Rotate 90` and `270` pages (L195 (6)); pages that crashed on form
 recursion now fail with an error (L188 (1), L42); error categories in place of "unknown" (L190); the timings name
@@ -101,7 +108,7 @@ the page frame (3.10) before the annotation table (3.8); the crop cache (3.6) an
 | Change | Decision | Tests that prove it |
 |---|---|---|
 | One Python editor: the native-shaped `docling_pdf.PdfEditor` with path, stream and Pillow conveniences; `compat.pypdf` moves onto it and is the only old-shape facade; one error family; D5's positional page numbers; the live bugs (`Source`, copy, the 1→0→1 page translation). **D2's rule:** whatever a pypdf shim user could expect to work works, unless it is obscure niche stuff | L184 (2) (D1), L187 (D2), L190 | The kept editor tests run on the one editor; one regression test per live bug. For D2: a list of the shim calls a pypdf user could expect, each with a test through `compat.pypdf`; the list goes into the part report as input to the freeze list |
-| Page frame plus converters: the `geometry` boxes and the outline, named and open destination points in the page frame; `to_user_space()` / `from_user_space()` for rects and points, or the 6-number matrix; every docstring names its frame; editor and shim unchanged | L197 (D13); closes B97 | A page with crop box `50 60 550 700` at `/Rotate` 0, 90, 180 and 270: `geometry.crop` reads `0 0 w h`, the other boxes move by the same shift, and the B97 outline point, flipped to top-left with the page height, gives y 50, not −12. Round trip `from_user_space(to_user_space(v)) == v` for a rect and a point. The editor `/Rect` of a link at user `100 300 200 320`, mapped by `from_user_space`, equals the parser's link box `240 350 260 450` on `/Rotate 90` (master §4 row 5). One check row in all four runners |
+| Page frame plus converters: the `geometry` boxes and the outline, named and open destination points in the page frame; destination points always relative to the crop box, which their docstrings name (L202); `to_user_space()` / `from_user_space()` for rects and points, or the 6-number matrix; every docstring names its frame; editor and shim unchanged | L197 (D13); closes B97 | A page with crop box `50 60 550 700` at `/Rotate` 0, 90, 180 and 270: `geometry.crop` reads `0 0 w h`, the other boxes move by the same shift, and the B97 outline point, flipped to top-left with the page height, gives y 50, not −12. Round trip `from_user_space(to_user_space(v)) == v` for a rect and a point. The editor `/Rect` of a link at user `100 300 200 320`, mapped by `from_user_space`, equals the parser's link box `240 350 260 450` on `/Rotate 90` (master §4 row 5). The same offset page decoded with the media box: the page values move, the destination point does not, and `from_user_space()` of its raw `arguments` on that page gives the point in that page's frame (L202). The parity run compares the outline, named and open destination points with 7.28.0 after the documented mapping; where 7.28.0 has no such value, it checks the new point against `from_user_space()` of its raw `arguments` on the crop box. One check row in all four runners |
 | One annotation table: every `/Annots` entry per page, keyed by position, the same rows in parser and editor; every row carries the raw `/Rect` in PDF user space (what the editor reads and writes), and the parser's rows also a page-frame rect, for matching against text; links and widgets are subsets; the dead `annotations()` chain is deleted | L195 (4) (D18), refined by L199 (Q55); closes B59 | On the corpus: rows equal the `/Annots` entries by position; link and widget rows are the same rows; parser and editor rows match by position and carry the same raw `/Rect`; on the `/Rotate 90` page the parser's page-frame rect equals `from_user_space()` of the raw `/Rect`; four runners; the old chain is gone (build, search) |
 | `page.crop(rect, scale)` with one cache slot per page, a lock, and `page.release_render_cache()` | L194 (D12) | Pixels byte-equal to `render(crop=…)` at the eager scale and at another scale; a second crop at that scale reuses the slot and a new scale replaces it (render count); a two-thread test; release frees it; four languages |
 | `decoded_image(i)` returns the RGBA `Image`, decoded on access, nothing cached; `Image.to_pil()` in Python | L195 (5) (D20); closes B35 | One conformance verb in four runners; a side-by-side run against 7.28.0's Pillow path, with its colour differences listed and documented; a `to_pil()` check |
@@ -110,7 +117,8 @@ Two host readings, for the review. (1) Destination `arguments` are the raw PDF a
 points read from them move to the page frame. (2) The converters' form (rect and point calls, the matrix, or both)
 is proposed in the part's scoping within L197; a form outside it goes to the owner.
 
-Allowed output changes: the `geometry` boxes and destination points in the page frame (L197); the shape of the
+Allowed output changes (added to part 1's): the `geometry` boxes and destination points in the page frame (L197; the
+destination points on the crop box, L202); the shape of the
 Python editor (L184 (2), L187); the new annotation table (L195 (4), L199); decoded-image colours that differ from
 7.28.0's Pillow path (L195 (5), L139). Crops: none (the pixels of `render(crop=…)`, as in 7.28.0, L194).
 
@@ -126,8 +134,8 @@ and the freeze list need the final API. Order: D4 as listed; the freeze list las
 | Spec: one section on frames (the page frame, PDF user space, the converters) and the `Rect` docs; §8.1 corner order, baseline edge and the axis box; the lazy-field table; the text folds; what a crop costs and holds; the stale line 560 (`do_thread_safe`) | L197, L195 (6), L194 | Review of the text |
 | The ABI 1 freeze list: each editor function as core, shim-expected or provisional. For the frozen part, the master's proposals (int enums for the eight string enums, a size contract for the editor input structs, a schema for the JSON reads) | L187 (D2) | The list goes to the owner before the freeze; no proposal lands without the owner's go |
 
-Allowed output changes: none in page output; `run_scaling` loses two flags (L189 (2)). Then the full suite once, and
-the external review of 5c.
+Allowed output changes: those of parts 1 and 2; no further page-output changes; `run_scaling` loses two flags
+(L189 (2)). Then the full suite once, and the external review of 5c.
 
 #### 5d — Release (was "5c")
 
