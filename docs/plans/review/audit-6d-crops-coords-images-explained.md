@@ -4,6 +4,8 @@
 > - §2.4 recommends A (the caller holds the render). The owner chose one cache slot per page behind `page.crop(rect, scale)`, close to option B, with `page.release_render_cache()` (L194).
 > - §3: `decoded_image(i)` is in v1. ICC, `/Lab`, colour-key masks, `/Matte` and 16-bit images go to the backlog (B94, B95); no pixel cap (L188, B89).
 > - §0 items 1 and 5 are backlog B97 and B95.
+>
+> **Note (2026-12-08, L197).** The owner chose §1.4 option (e) for D13, after [audit-6f](audit-6f-coordinate-conventions-survey.md): the converters also take points, or expose the 6-number matrix, and every docstring names its frame. This fixes §0 item 1 (B97) before v1.
 
 Read-only, 2026-12-08, HEAD `935ffe2`, fork base `2c1d106` (= 7.28.0, `git show 2c1d106:<path>`). It builds on
 audit-6a §1–§2, audit-6b §5–§6 and audit-6c; their measurements are not repeated. **[M]** = probed here,

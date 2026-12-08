@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L196; L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195; the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L198; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195; the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -91,7 +91,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L197**, next question **Q55**, next backlog **B99**.
+   its date, reasoning, and source. Continue the numbering: next decision **L199**, next question **Q56**, next backlog **B99**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -201,26 +201,31 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 ## Current task
 
 Steps 0 to **5b are approved** (5a except publication, L156; 5b L183). A post-5b audit is in place (L184, L185),
-and the owner has answered all its decisions but two (L187–L196):
+and the owner has answered all its decisions (L187–L197; D13 = (e), the page frame plus converters, L197) but the
+rest of D10, decided at 5d (Q54). Master step 0.1 (backup to the public fork) is done (L198 (3)).
 `docs/plans/review/audit-0-master-report.md` is the status board. Read its §2–§5 yourself (an exception to the
 rule above): §2 is settled, §3 the open decisions, §4 the facts still to measure, §5 the work order.
-Next numbers: decision **L197**, question **Q55**, backlog **B99**.
+Next numbers: decision **L199**, question **Q56**, backlog **B99**.
+
+**The plan was revised for the post-audit work (L198, pending review):** a new step **5c — API completion** in three
+parts (part 1 engine fixes and small API; part 2 larger API; part 3 cleanup and the freeze list), then **5d —
+Release** (the old "5c" plus master phase 4, the one upstream port and the ABI 1 freeze). Plan "Amendments after step
+5b", part "Post-audit sequence". In ledger rows before L197, "5c" means the release step.
 
 **Next work, in order:**
-1. The owner's answer to **D13** (the one coordinate convention, S7) once `review/audit-6f-coordinate-conventions-survey.md`
-   is done. The rest of D10 (CI, x86-64) is decided at 5c. Both are Q54.
-2. The phased work in master §5, each step on the user's go: phase 2 (the form recursion fix, the B57 Linux
-   measurement), phase 3 (the API surface before the freeze), phase 4 (5c release prep, with the one upstream port and
-   the docling-parse archive last, L191). Steps that wait for nothing can start now (2.1, 2.2, 3.1, 3.3, 3.4,
-   3.6–3.9, 3.12, 3.13, 4.2–4.4, 4.6, 4.7). Phase 5 (Docling) is a separate effort, not part of this one (L192).
-3. Then **5c — Release** (plan §14 "5c").
+1. The external review of the 5c plan: `docs/plans/review/step5c-plan-review-prompt.md` (read-only Codex), then its
+   validation and any plan fix-up, as for every step (rule 4).
+2. Ask the owner **Q55** (the frame of the editor's annotation table; it blocks only that item in part 2). Batch it
+   with any question the review raises.
+3. **5c part 1** on the owner's go; then parts 2 and 3, each on one go (L176); one external review for 5c.
+4. Then **5d — Release**, with its own scoping. Phase 5 (Docling) is a separate effort, not part of this one (L192).
 
 **Release prep, owned by the user (L175):** publish the converted dataset (git-ignored
 `.references/docling-pdf-dataset/`, `manifest.json`; check B53 first); the user names and places it (Q41 → L142) and
 decides Q44 and Q45; then the host pins its revision in `tests/constants.py`. 5a counts as done only after that pin
-(L156). CI exit parts wait for the rest of D10 (decided at 5c, L193; CI has never run).
+(L156). CI exit parts wait for the rest of D10 (decided at 5d, L193, L198; CI has never run).
 
-**5c inputs from 5b:** plan §14 "5c" scope; one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs
+**5d (release) inputs from 5b:** plan §14 "5c" scope; one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs
 in-tree binaries into the sdist (B13); native driver and replay benchmarks are not like-for-like until the memory
 option is public (L182, S3); `run_memory_on_lines.py --baseline` refuses pre-`81049d4` baselines.
 

@@ -12,6 +12,8 @@
 > - §2.4 and B74: every char cell on every `/Rotate 90` or `270` page has an inverted axis box. The box is the engine's old value, made public in 4b.1; not a new derivation ([6c §2.4](audit-6c-rotated-text-cells.md#24-the-axis-box-defect-correction-to-audit-6a-24-and-b74)).
 > - §3.1 "no downscale hint": the parser path has one, `docling_pdf.cpp:1737-1739` ([6e §3](audit-6e-d4-dead-paths-explained.md#3-nothing-in-the-product-reaches-it-what-7280-consumers-had-and-what-head-gives-them)).
 > - §1 recommends render once and slice in the client; the owner chose one cache slot per page behind `page.crop(rect, scale)` (D12, L194).
+>
+> **Note (2026-12-08, L197).** D13 is answered with option (e), not this report's §2.4 recommendation: every parser value moves to the page frame P, the `geometry` boxes (§2.1's frame S) and the outline points included; the editor stays in U; `page.to_user_space()` / `page.from_user_space()` bridge them ([audit-6f](audit-6f-coordinate-conventions-survey.md)).
 
 Re-investigation of seven owner questions after the post-5b audit (L184). Read first: audit-1 §2.3, §3.7;
 `through-5b-performance-audit.md` "Repeated OCR crops"; audit-2 §2; audit-3 §3.4. Old = docling-parse 7.28.0 at
