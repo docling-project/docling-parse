@@ -3,7 +3,8 @@
 **Scope:** docling-parse v7.28.0 (`2c1d106`) → docling-pdf `80969cf` (steps 1a–5b). **Date:** 2026-12-08.
 **Updated:** 2026-12-08 (L185) with the owner's answers (L184) and the re-investigation ([audit-6][A6]); again
 2026-12-08 (L196) with the owner's answers to D2–D21 (L187–L196) and the reports [6c][6c], [6d][6d] and [6e][6e]; again
-2026-12-08 (L197, L198) with D13 after the survey [6f][6f], step 0.1 done, and the work order mapped onto steps 5c and 5d.
+2026-12-08 (L197, L198) with D13 after the survey [6f][6f], step 0.1 done, and the work order mapped onto steps 5c and 5d; again 2026-12-08 (L199, L200) with Q55 answered and the
+work moved to the branch `docling-pdf`.
 **Platform:** every run was on Apple Silicon (macOS arm64). No audit changed a tracked file.
 
 **This is the one place to continue from.** §2 is settled; do not ask it again. §3 is what still needs the owner
@@ -43,11 +44,11 @@ evidence reports. The options as they were asked for D2–D21 are in this file a
 | D10 (remote) | Back up to the public fork after the history scrub | L186 | Step 0.1, done (L198 (3)) |
 | D11 | win_arm64 ships, made available as untested, with no note in code or docs. The blend-mode issue was seen only in a VM; B2 stays, re-check on real hardware (B96) | L193 | Step 4.5 |
 | D12 | `page.crop(rect, scale)` is cheap at any scale, as in 7.28.0: at the eager scale it cuts the eager image; otherwise it renders once into one cache slot per page and cuts; a new scale replaces the slot; no interpolation; pixels equal to `render(crop=…)`; a lock; freed with the page and by `page.release_render_cache()` in all four languages. No batch `render_crops` | L194; supersedes host b8/b17 (L80) for this point | Step 3.6 |
-| D13 | (e) Every parser value in the page frame P (after `/Rotate`, bottom-left at the visible box), the `geometry` boxes and the outline and destination points included; the editor and the pypdf shim stay in raw PDF user space U; converters `page.to_user_space()` / `page.from_user_space()` take rects and points, or expose the 6-number matrix, in all four languages; every docstring names its frame | L197, after [6f][6f]; fixes B97 | Step 3.10 (5c part 2). The editor annotation table's frame is Q55 |
+| D13 | (e) Every parser value in the page frame P (after `/Rotate`, bottom-left at the visible box), the `geometry` boxes and the outline and destination points included; the editor and the pypdf shim stay in raw PDF user space U; converters `page.to_user_space()` / `page.from_user_space()` take rects and points, or expose the 6-number matrix, in all four languages; every docstring names its frame | L197, after [6f][6f]; fixes B97 | Step 3.10 (5c part 2). The annotation table's frames: L199 (D18) |
 | D14 | The memory-release option is a parser option next to `threads`, default 0, validated ≥ 0 | L195 (1) | Step 3.4 |
 | D15 | `geometry.rotation` stays the applied `/Rotate`; a migration note. Cell rotation is in the four corners ([6c §2][6c-2]) | L195 (2) | Step 4.7 |
 | D16 | `key` → `step` in the public timings API, all four languages, spec and conformance files; the `/Info` table's `key` stays | L195 (3) | Step 3.4 |
-| D18 | One annotation table before v1: every `/Annots` entry per page, keyed by position, same frame and meaning in parser and editor; links and widgets are subsets; it replaces the dead `annotations()` chain | L195 (4); supersedes L182 (3); closes B59 when done | Step 3.8 |
+| D18 | One annotation table before v1: every `/Annots` entry per page, keyed by position, the same rows in parser and editor; every row carries the raw `/Rect` in PDF user space (the common standard, [6f][6f]; what the editor reads and writes), the parser's rows also a page-frame rect for matching against text; links and widgets are subsets; it replaces the dead `annotations()` chain | L195 (4), refined by L199 (Q55); supersedes L182 (3); closes B59 when done | Step 3.8 |
 | D20 | v1: `decoded_image(i)` returns the RGBA `Image`, decoded on access, nothing new kept or cached; `Image.to_pil()` in Python; colour differences from 7.28.0's Pillow path accepted (L139). ICC, `/Lab`, colour-key masks, `/Matte`, 16-bit images after v1 | L195 (5); closes B35 when done | Step 3.7; backlog B94, B95 |
 | Axis box | Fix before v1: re-sort the cell box after `/Rotate` 90/270, a check row on a `/Rotate 90` page in all four runners; spec §8.1 documents corner order, baseline edge and how the box is derived ([6c §5][6c-5] A and B) | L195 (6); widens B74 | Step 3.9 |
 | L38, L66 (1) | Confirmed: qpdf 11's extra hyperlink is a test-only known difference; the Rust parser and run share one call lock that is not fair | L196 | None |
@@ -67,9 +68,8 @@ Also settled earlier; no audit reopens them:
 
 _D13 was answered on 2026-12-08: option (e) (L197, §2). The options as asked are in this file at `3732f50`._
 
-**Q55. The frame of the editor's annotation table** (new, L198 (4)). D18 asks for one frame in parser and editor;
-D13 keeps the editor in PDF user space. (a) Parser table in P, editor table in U, matched by position and bridged by
-`from_user_space()` [recommended]; (b) the editor's table also reads P. Blocks only step 3.8 (5c part 2).
+_Q55 (the frame of the editor's annotation table, L198 (4)) was answered on 2026-12-08: the raw `/Rect` on every row
+plus a page-frame rect on the parser's rows (L199, §2 D18). The options as asked are in this file at `7d00a26`._
 
 **D10 (rest). CI and x86-64.** CI on the fork as the only native x86-64 route, and its jobs. **Decided at 5d**, the
 release step (was "5c": L193, L198 (2)). Whether CI runs on the fork after the push is reported, not decided. Blocks 4.1's CI jobs and 4.5's x86-64
@@ -113,10 +113,10 @@ part "Post-audit sequence". Part 1: 2.1, 2.2, 3.3, 3.4, 3.5, 3.9. Part 2: 3.1, 3
 ### Phase 0 — safety net
 | Step | What | Why | Waits for | Size |
 |---|---|---|---|---|
-| 0.1 | ~~Back up the 625 unpushed commits: push `main` to the public fork `origin` after the history scrub (L186)~~ **Done** (L198 (3)): fast-forward of `main` to `origin` after the scrub; latest push `3732f50` | One disk loss loses the whole port | Settled by L186 | S |
+| 0.1 | ~~Back up the 625 unpushed commits: push `main` to the public fork `origin` after the history scrub (L186)~~ **Done** (L198 (3)): fast-forward of `main` to `origin` after the scrub; latest push `3732f50`. Since L200 the work is on the branch `docling-pdf`; the fork's `main` stays as it is | One disk loss loses the whole port | Settled by L186 | S |
 
 ### Phase 1 — your answer
-Nothing open. D13 is answered (L197). The rest of D10 waits for 5d; Q55 blocks only 3.8. See §3.
+Nothing open. D13 is answered (L197). The rest of D10 waits for 5d. Q55 is answered (L199). See §3.
 
 ### Phase 2 — engine: crash fixes and one measurement
 | Step | What | Why | Waits for | Source | Size |
@@ -134,7 +134,7 @@ Nothing open. D13 is answered (L197). The rest of D10 waits for 5d; Q55 blocks o
 | 3.5 | `max_num_lines` (shape lines) and `max_num_bitmaps` as per-request options, default no cap; a page over a cap fails with its own error; a test that fails without the check (D17) | Already in the API; they must work | 3.3 | [6b §1][6b-1] | M |
 | 3.6 | `page.crop(rect, scale)`: cut from the eager image at the eager scale; otherwise one render per scale into one slot per page, reused, replaced at a new scale; a lock; freed with the page and by `page.release_render_cache()`; pixels checked equal to `render(crop=…)`; a two-thread test (D12) | Docling's OCR crops at 7.28.0's speed | Nothing | [6d §2][6d-2], [6a §1][6a-1] | M |
 | 3.7 | `decoded_image(i)` → RGBA `Image`, decoded on access, no cache; `Image.to_pil()`; one conformance verb in four runners; a side-by-side run against 7.28.0, its colour differences documented (D20) | S6 | Nothing | [6d §3][6d-3], [6b §6][6b-6] | L (1–1.5 weeks) |
-| 3.8 | One annotation table: every `/Annots` entry per page, keyed by position, same frame and meaning in parser and editor; links and widgets as subsets; delete the old `annotations()` chain (D18, B59) | 71 % of links are missing today; parser and editor rows cannot be matched | 3.1, 3.10; Q55 (the editor table's frame) | [6b §2][6b-2] | M–L |
+| 3.8 | One annotation table: every `/Annots` entry per page, keyed by position, the same rows in parser and editor; the raw `/Rect` in PDF user space on every row, a page-frame rect on the parser's rows (L199); links and widgets as subsets; delete the old `annotations()` chain (D18, B59) | 71 % of links are missing today; parser and editor rows cannot be matched | 3.1, 3.10 | [6b §2][6b-2] | M–L |
 | 3.9 | The axis box: re-sort after `/Rotate` 90/270; a check row on a `/Rotate 90` page in four runners; check images and widgets; spec §8.1 corner order, baseline edge, box derivation (B74) | Every char cell on such pages is inverted | Nothing | [6c §2.4][6c-24], [6c §5][6c-5] | S |
 | 3.10 | The page frame and the converters (D13 (e), L197): `geometry` boxes and the outline, named and open destination points move to P (fixes B97); `page.to_user_space()` / `page.from_user_space()` for rects and points, or the 6-number matrix, in four languages; every docstring names its frame; the editor and the pypdf shim stay in U | Free before the freeze, breaking after | Nothing (D13 answered) | [6f §4][6f], [6d §1.4][6d-14] | M |
 | 3.11 | Dead code, in D4's order: port `run_scaling` onto the SDK (after 3.4's option; drop its `do_sanitization` and `keep_qpdf_warnings` flags), then the old render engine, load-time page selection, uncalled engine and editor methods, the `page_storage::get` serializer (new test snapshot), B26. cxxopts stays. Document the private render export as an unsupported diagnostic and name its owner (D6) | Less to freeze and maintain | 3.4 | [A2 §2][A2-2], [6a §3.3][6a-33], [6e][6e] | M |

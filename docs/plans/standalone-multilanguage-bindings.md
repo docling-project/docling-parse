@@ -47,7 +47,7 @@ The user's answers after the post-5b audit (L184) override this text where they 
   points, or expose the 6-number matrix, in all four bindings. Every docstring names its frame. §4's "Coordinates"
   line widens to the page boxes and destination points; spec line 781 follows.
 
-### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; pending the external review)
+### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; L199 and L200 the same day; pending the external review)
 
 The old step "5c — Release" (§14) does not start yet. The audit decisions change the API, and the API must be
 complete before the ABI 1 freeze. So a new step **5c — API completion** comes first, and the release step is
@@ -55,7 +55,8 @@ renamed **5d — Release**. §14's "5c" text stays as written; read it as 5d. In
 the release step (L198 (2)). The parts come from the master report's §5 phases 2 and 3; the step numbers there
 (2.1, 3.1, …) are cited below.
 
-**Process (unchanged).** Serial commits on `main`, at most two subagents (U7). The owner wants few stops: each part
+**Process (unchanged but for the branch).** Serial commits on the branch `docling-pdf` (L200; was `main`), at most two
+subagents (U7). Every push to the public fork first passes the scan for local paths and personal data (L186). The owner wants few stops: each part
 runs on one go, with chained agents (L176), and the host checks it before the next part. One external review gate
 for the step, after part 3, as for 5b (L183). User decisions stay the user's: an open point gets a Q-number and
 waits for the owner. L42, L70, L188 (no new limits) and L189 (keep the consumers' capabilities) apply. Tests are
@@ -93,7 +94,7 @@ recursion now fail with an error (L188 (1), L42); error categories in place of "
 
 #### Part 2 — larger API (master 3.1, 3.10, 3.8, 3.6, 3.7; about 5–6 weeks, the largest part)
 
-Ledger: L184 (2), L187, L190, L194, L195 (4), (5), L197; B35, B59, B97; Q55. Depends on part 1 (error categories,
+Ledger: L184 (2), L187, L190, L194, L195 (4), (5), L197, L199; B35, B59, B97. Depends on part 1 (error categories,
 `Source`). Order: the one Python editor (3.1) first, since the annotation table and D5's editor item build on it;
 the page frame (3.10) before the annotation table (3.8); the crop cache (3.6) and decoded images (3.7) have no order.
 
@@ -101,7 +102,7 @@ the page frame (3.10) before the annotation table (3.8); the crop cache (3.6) an
 |---|---|---|
 | One Python editor: the native-shaped `docling_pdf.PdfEditor` with path, stream and Pillow conveniences; `compat.pypdf` moves onto it and is the only old-shape facade; one error family; D5's positional page numbers; the live bugs (`Source`, copy, the 1→0→1 page translation). **D2's rule:** whatever a pypdf shim user could expect to work works, unless it is obscure niche stuff | L184 (2) (D1), L187 (D2), L190 | The kept editor tests run on the one editor; one regression test per live bug. For D2: a list of the shim calls a pypdf user could expect, each with a test through `compat.pypdf`; the list goes into the part report as input to the freeze list |
 | Page frame plus converters: the `geometry` boxes and the outline, named and open destination points in the page frame; `to_user_space()` / `from_user_space()` for rects and points, or the 6-number matrix; every docstring names its frame; editor and shim unchanged | L197 (D13); closes B97 | A page with crop box `50 60 550 700` at `/Rotate` 0, 90, 180 and 270: `geometry.crop` reads `0 0 w h`, the other boxes move by the same shift, and the B97 outline point, flipped to top-left with the page height, gives y 50, not −12. Round trip `from_user_space(to_user_space(v)) == v` for a rect and a point. The editor `/Rect` of a link at user `100 300 200 320`, mapped by `from_user_space`, equals the parser's link box `240 350 260 450` on `/Rotate 90` (master §4 row 5). One check row in all four runners |
-| One annotation table: every `/Annots` entry per page, keyed by position; links and widgets are subsets; the dead `annotations()` chain is deleted | L195 (4) (D18); closes B59; **waits for Q55** | On the corpus: rows equal the `/Annots` entries by position; link and widget rows are the same rows; parser and editor rows match by position; four runners; the old chain is gone (build, search) |
+| One annotation table: every `/Annots` entry per page, keyed by position, the same rows in parser and editor; every row carries the raw `/Rect` in PDF user space (what the editor reads and writes), and the parser's rows also a page-frame rect, for matching against text; links and widgets are subsets; the dead `annotations()` chain is deleted | L195 (4) (D18), refined by L199 (Q55); closes B59 | On the corpus: rows equal the `/Annots` entries by position; link and widget rows are the same rows; parser and editor rows match by position and carry the same raw `/Rect`; on the `/Rotate 90` page the parser's page-frame rect equals `from_user_space()` of the raw `/Rect`; four runners; the old chain is gone (build, search) |
 | `page.crop(rect, scale)` with one cache slot per page, a lock, and `page.release_render_cache()` | L194 (D12) | Pixels byte-equal to `render(crop=…)` at the eager scale and at another scale; a second crop at that scale reuses the slot and a new scale replaces it (render count); a two-thread test; release frees it; four languages |
 | `decoded_image(i)` returns the RGBA `Image`, decoded on access, nothing cached; `Image.to_pil()` in Python | L195 (5) (D20); closes B35 | One conformance verb in four runners; a side-by-side run against 7.28.0's Pillow path, with its colour differences listed and documented; a `to_pil()` check |
 
@@ -110,7 +111,7 @@ points read from them move to the page frame. (2) The converters' form (rect and
 is proposed in the part's scoping within L197; a form outside it goes to the owner.
 
 Allowed output changes: the `geometry` boxes and destination points in the page frame (L197); the shape of the
-Python editor (L184 (2), L187); the new annotation table (L195 (4)); decoded-image colours that differ from
+Python editor (L184 (2), L187); the new annotation table (L195 (4), L199); decoded-image colours that differ from
 7.28.0's Pillow path (L195 (5), L139). Crops: none (the pixels of `render(crop=…)`, as in 7.28.0, L194).
 
 #### Part 3 — cleanup and the freeze list (master 3.11, 3.12, 3.13, 3.2; about 2 weeks)

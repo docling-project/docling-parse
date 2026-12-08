@@ -14,14 +14,14 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L198; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195; the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L200; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
    the serial step sequence (1a → 5c). §12.3 lists what goes in later steps. Appendix A maps each plan element
    to its source. Some IDs it cites (D-N*, D-K*, D-R*) are defined in
    `docs/plans/standalone-multilanguage-bindings.rev2-2026-11-20.md` §1–§2.
-3. `git log --oneline -25` and `git status`, to see where `main` stands.
+3. `git log --oneline -25` and `git status`, to see where the work branch `docling-pdf` stands (L200).
 
 Do **not** read the review reports in `docs/plans/review/` yourself. Point subagents at them when needed: the
 `step<N>-implementation-report.md` files hold the build and test commands and baselines; the
@@ -48,7 +48,11 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 1. **At most two subagents running at a time.** Check before you launch one.
 2. **No branches and no worktrees for parallel work.** They cost tokens later on conflict and merge
-   management. All work lands on `main` as **serial commits**. Never push unless the user asks.
+   management. All work lands on the branch **`docling-pdf`** as **serial commits** (L200; it was `main`
+   before). Do not touch `main` (the fork's `main` stays as it is) and never push to `upstream`. Push only when
+   the user asks, only `git push origin docling-pdf`, fast-forward only, never force, and only after the commits
+   not yet on `origin/docling-pdf` pass the scan for local paths and personal data (L186, L200). The upstream
+   draft PR docling-project/docling-parse#513 shows the diff; it is for inspection, not for merge.
 3. **Commit identity.** Always commit as the user's own git identity (Christoph Auer, as configured in git),
    with Signed-off-by for the user only, and end every commit message with
    `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Use
@@ -91,7 +95,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L199**, next question **Q56**, next backlog **B99**.
+   its date, reasoning, and source. Continue the numbering: next decision **L201**, next question **Q56**, next backlog **B99**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -126,7 +130,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 - **Concurrency tests need a load loop, sized to the claim.** In 2b the validator found a race in `threaded_cancellation` that serial
   runs never showed (8/1000 aborts at 48 parallel runs, 0/300 serial). Briefs for threaded code ask for a parallel loop of the
   relevant test and a bite check, **once**, with only as many runs as the bug's rate needs. Never at every checkpoint (L40).
-- **Committing while an agent works on `main`:** commit only your own paths (`git commit … -- <paths>`), so you
+- **Committing while an agent works on the branch (`docling-pdf`, L200):** commit only your own paths (`git commit … -- <paths>`), so you
   never sweep up files the agent has staged.
 - **Never print config files that may hold secrets** (e.g. `~/.config/opencode/opencode.jsonc` has an API key).
   Grep for the one key you need, with secrets filtered out.
@@ -202,10 +206,11 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 Steps 0 to **5b are approved** (5a except publication, L156; 5b L183). A post-5b audit is in place (L184, L185),
 and the owner has answered all its decisions (L187–L197; D13 = (e), the page frame plus converters, L197) but the
-rest of D10, decided at 5d (Q54). Master step 0.1 (backup to the public fork) is done (L198 (3)).
+rest of D10, decided at 5d (Q54). Q55 is answered (L199). Master step 0.1 (backup to the public fork) is done (L198 (3)).
+Since L200 the work is on the branch `docling-pdf` of the public fork; the upstream draft PR #513 shows the diff.
 `docs/plans/review/audit-0-master-report.md` is the status board. Read its §2–§5 yourself (an exception to the
 rule above): §2 is settled, §3 the open decisions, §4 the facts still to measure, §5 the work order.
-Next numbers: decision **L199**, question **Q56**, backlog **B99**.
+Next numbers: decision **L201**, question **Q56**, backlog **B99**.
 
 **The plan was revised for the post-audit work (L198, pending review):** a new step **5c — API completion** in three
 parts (part 1 engine fixes and small API; part 2 larger API; part 3 cleanup and the freeze list), then **5d —
@@ -215,8 +220,9 @@ Release** (the old "5c" plus master phase 4, the one upstream port and the ABI 1
 **Next work, in order:**
 1. The external review of the 5c plan: `docs/plans/review/step5c-plan-review-prompt.md` (read-only Codex), then its
    validation and any plan fix-up, as for every step (rule 4).
-2. Ask the owner **Q55** (the frame of the editor's annotation table; it blocks only that item in part 2). Batch it
-   with any question the review raises.
+2. Q55 is answered (L199): one annotation table, the same rows in parser and editor keyed by position, the raw
+   `/Rect` in PDF user space on every row, a page-frame rect on the parser's rows. Batch any question the review
+   raises.
 3. **5c part 1** on the owner's go; then parts 2 and 3, each on one go (L176); one external review for 5c.
 4. Then **5d — Release**, with its own scoping. Phase 5 (Docling) is a separate effort, not part of this one (L192).
 
