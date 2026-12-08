@@ -154,3 +154,70 @@ struct near `:180`). The `parser_create` rows in `slice.tsv` take two arguments 
 by all four runners. L205 (5): the value is a third parameter of `dpdf_parser_create`; default 0, negative refused.
 
 **Numbers to carry.** 200 public `dpdf_*` + 1 private; conformance 1,059 rows; `cargo test` 27; ctest 14.
+
+## Agent 1b (commits 6–7)
+
+Same build dir and scripts as agent 1 (`/tmp/step5c1/`), macOS arm64, the in-tree `.venv` (CPython 3.15), Rust 1.100.1.
+
+### Commits
+
+| # | Hash | What it does |
+|---|---|---|
+| 6 | `29c8cd0` | `feat(api)`: `release_native_memory_every_n_pages` as a parser option (L184 (3), L195 (1), L205 (5)). C: a third parameter of `dpdf_parser_create(threads, max_pending_results, release_native_memory_every_n_pages, out, err)`, below 0 `INVALID_ARGUMENT`; `dpdf_parser` puts it into the engine's construction config. C++ `ParserOptions::release_native_memory_every_n_pages = 0`; Python `Parser(..., release_native_memory_every_n_pages=0)`; Rust `ParserOptions` field, `Default` 0. `maybe_release_native_memory` logs one INFO record per release ("released native memory after N pages"). Bindings regenerated (bindgen 0.66.1, container, equal to the hand edit), stub regenerated (one line). Spec §1.4 (what it does per platform, process-wide), §5 row, §6.1 (out of the "not exposed" list), §10 |
+| 7 | `d24d1bf` | `test(parity)`: agent 1's `commit7-parity.patch` applied unchanged to `parity.py`, `parity_summary.py`, `parity_selfcheck.py` |
+
+### What ran (at `29c8cd0`; commit 7 touches only the bench scripts)
+
+- ctest 14/14 (no new target).
+- C runner (and its comma-locale run) and C++ runner: **1,064 rows, 0 failures** (1,059 + 5: two `parser_create`
+  rows, `1 1 -1` refused and `1 1 2` accepted, the three existing ones now take the third argument; three
+  `pages.pdf` run rows: `run_order` and `text` with `release_native_memory_every_n_pages=2` / `=1`, and the same
+  `text` row without it). The option is a `name=value` arg of a run row that the four runners give to the parser.
+- `c_consumer`'s new `release_case` (the counting test, through the public API): a fresh parser over `pages.pdf`
+  (5 pages, 2 threads) at 0, 1, 2 and 5, the log callback at INFO counting records with the prefix
+  "released native memory"; expects 0, 5, 2 and 1 records, counted after the last release joins the workers.
+- `cargo test`: 27 passed; rustfmt clean on the changed files. MSRV not rerun (only a struct field and
+  `..ParserOptions::default()`).
+- Python: `test_unit_native_conformance.py` 1,086 passed (fresh binaries swapped in). No other Python test touched.
+- `pre-commit run --files` clean for both commits; privacy scan of both staged diffs clean.
+- Commit 7: `parity_selfcheck.py` on `tests/conformance/slice.pdf` with the `pkg-post5` module: passed,
+  **11 perturbations caught**. The before/after runs on the rotated documents are agent 1's (above).
+
+### The counting test fails without the change
+
+With `dpdf_parser`'s config line replaced by `(void)release_every_n;` (the value checked, then dropped), in the
+build dir and restored: `c_consumer` 3 failures, "pages.pdf release count 1/2/5: 0 release records"
+(1,064 rows, 3 failures). The validation rows still pass then, so only this test catches a dropped value.
+
+### ABI
+
+- Public `dpdf_*` functions: **200** (unchanged; one signature changed, allowed while `DPDF_ABI_VERSION` is 0),
+  plus 1 private: 201 exported `_dpdf_` symbols. `check_exports` passes.
+- C++ `ParserOptions`, Rust `ParserOptions` gain the field (Rust struct literals need it or `..Default::default()`;
+  the two in `tests/threads.rs` and one in `tests/conformance.rs` were updated).
+
+### Output differences
+
+None. The option defaults to 0; the rows with it set read the same pages and text as without.
+
+### Notes
+
+- The engine logs the INFO record on every release, also through `app/run_scaling.cpp` (which sets 128); it shows
+  only at INFO level.
+- README not updated (the spec is the reference); one line could be added in the docs step.
+
+### Backlog candidates (L42)
+
+None new.
+
+## Hand-over (for the agent doing commits 8–10)
+
+**State.** Branch `docling-pdf` at the commit of this report, tree clean. Nothing pushed. The in-tree
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals** (stale
+against the source; copies in `/tmp/step5c1/orig/`): `check.sh swap` before any Python test, copy the originals back
+at the end. `/tmp/step5c1/build` is current at commit 6. The bindgen container was removed again (recreate as in
+agent 1's hand-over; about two minutes).
+
+**Rows.** `parser_create` rows now take three args in all four runners; a run row may carry
+`release_native_memory_every_n_pages=n`. **Numbers to carry.** 200 public `dpdf_*` + 1 private; conformance 1,064
+rows; `cargo test` 27; ctest 14; Python conformance 1,086.
