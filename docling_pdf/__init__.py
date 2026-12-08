@@ -18,6 +18,7 @@ if TYPE_CHECKING:
         DocumentInfo as DocumentInfo,
         EncodedImage as EncodedImage,
         Encryption as Encryption,
+        EncryptionAlgorithm as EncryptionAlgorithm,
         EncryptionMethod as EncryptionMethod,
         Error as Error,
         ErrorCategory as ErrorCategory,
@@ -50,6 +51,8 @@ if TYPE_CHECKING:
         PageResult as PageResult,
         Parser as Parser,
         PasswordError as PasswordError,
+        PdfEditorPage as PdfEditorPage,
+        Picture as Picture,
         PixelFormat as PixelFormat,
         Rect as Rect,
         RenderConfig as RenderConfig,
@@ -75,10 +78,7 @@ if TYPE_CHECKING:
         set_log_level as set_log_level,
         set_resources_dir as set_resources_dir,
     )
-    from docling_pdf.pdf_editor import (
-        PdfEditor as PdfEditor,
-        PdfExtractionMode as PdfExtractionMode,
-    )
+    from docling_pdf.pdf_editor import PdfEditor as PdfEditor
 
     __version__: str
 
@@ -95,6 +95,7 @@ _NATIVE_EXPORTS = (
     "ColorModel",
     "DestinationKind",
     "EncryptionMethod",
+    "EncryptionAlgorithm",
     "Error",
     "PasswordError",
     "DamagedError",
@@ -154,12 +155,14 @@ _NATIVE_EXPORTS = (
     "PageResult",
     "Run",
     "Parser",
+    # The editor's own types (the editor is docling_pdf.pdf_editor.PdfEditor).
+    "PdfEditorPage",
+    "Picture",
 )
 
 # Load each API only when it is first used.
 _LAZY_EXPORTS = {
     "PdfEditor": "docling_pdf.pdf_editor",
-    "PdfExtractionMode": "docling_pdf.pdf_editor",
     **dict.fromkeys(_NATIVE_EXPORTS, "docling_pdf._native"),
 }
 

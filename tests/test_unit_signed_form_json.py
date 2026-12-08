@@ -15,7 +15,7 @@ import json
 import threading
 
 import docling_pdf as dp
-from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf._editor import PdfEditor
 from tests.pdf_builder import build_pdf, content_stream, parse_results
 
 

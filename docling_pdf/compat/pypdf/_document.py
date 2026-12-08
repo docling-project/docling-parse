@@ -24,8 +24,7 @@ from contextlib import contextmanager
 from typing import Any, BinaryIO, NamedTuple, Union
 
 from docling_pdf import _native, _pdf_images
-from docling_pdf._pdf_output import write_all
-from docling_pdf.pdf_errors import (
+from docling_pdf.compat.pypdf._errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,
@@ -35,6 +34,7 @@ from docling_pdf.pdf_errors import (
     PdfUnsupportedError,
     PdfWriteError,
 )
+from docling_pdf.compat.pypdf._output import write_all
 
 PdfSource = Union[str, "os.PathLike[str]", bytes, bytearray, memoryview, BinaryIO]
 
@@ -524,6 +524,13 @@ class _PdfDocument:
         if isinstance(document, _PdfDocument):
             with _native_errors():
                 return document._native.source(), repr(source)
+        if isinstance(document, _native.PdfEditor):
+            with _native_errors():
+                return document.source(), repr(source)
+        if isinstance(source, _native.Source):
+            if password is not None:
+                raise ValueError("a Source carries its own password")
+            return source, "<source>"
         if isinstance(source, (str, os.PathLike)):
             key = os.fspath(source)
             with _load_errors(key, password):

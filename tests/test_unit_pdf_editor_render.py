@@ -2,8 +2,8 @@
 
 import pytest
 
-from docling_pdf.pdf_editor import PdfEditor
-from docling_pdf.pdf_errors import PdfEditError
+from docling_pdf.compat.pypdf._editor import PdfEditor
+from docling_pdf.compat.pypdf._errors import PdfEditError
 from tests.pdf_builder import simple_page_pdf, stream_object
 from tests.test_unit_pdf_editor import BLUE, RED, THREE, WHITE, color_at, rendered
 

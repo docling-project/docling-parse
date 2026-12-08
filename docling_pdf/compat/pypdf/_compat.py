@@ -14,18 +14,18 @@ from dataclasses import dataclass
 from io import FileIO
 from typing import Any
 
+from docling_pdf.compat.pypdf._editor import PdfEditor, PdfEditorPage
+from docling_pdf.compat.pypdf._errors import (
+    PdfEditError,
+    PdfEditErrorCategory,
+    PdfStaleHandleError,
+    PdfUnsupportedError,
+)
 from docling_pdf.compat.pypdf._page import (
     PdfEditablePage,
     PdfPage,
     PdfPages,
     zero_based_target,
-)
-from docling_pdf.pdf_editor import PdfEditor, PdfEditorPage
-from docling_pdf.pdf_errors import (
-    PdfEditError,
-    PdfEditErrorCategory,
-    PdfStaleHandleError,
-    PdfUnsupportedError,
 )
 
 # pypdf's sentinel for "not given".

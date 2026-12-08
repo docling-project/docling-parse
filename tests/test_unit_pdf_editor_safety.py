@@ -11,9 +11,10 @@ from threading import Event
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor, _pdf_images
+from docling_pdf import _pdf_images
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
-from docling_pdf.pdf_errors import PdfEditError, PdfStaleHandleError
+from docling_pdf.compat.pypdf._editor import PdfEditor
+from docling_pdf.compat.pypdf._errors import PdfEditError, PdfStaleHandleError
 from tests.pdf_builder import build_pdf, content_stream, stream_object
 from tests.test_unit_pdf_editor import (
     BLUE,
@@ -341,7 +342,7 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
         """
         import sys
         import docling_pdf as dp
-        from docling_pdf import PdfEditor
+        from docling_pdf.compat.pypdf._editor import PdfEditor
 
         dp.set_log_level(dp.LogLevel.info)
         with PdfEditor(loglevel="fatal") as editor:
@@ -373,8 +374,8 @@ def test_blocked_editor_open_releases_the_gil(tmp_path, getter):
         from threading import Event, Thread
         from time import sleep
 
-        from docling_pdf import PdfEditor
-        from docling_pdf.pdf_errors import PdfLoadError
+        from docling_pdf.compat.pypdf._editor import PdfEditor
+        from docling_pdf.compat.pypdf._errors import PdfLoadError
 
         editor = PdfEditor()
         loading, querying, queried, heartbeat = Event(), Event(), Event(), Event()

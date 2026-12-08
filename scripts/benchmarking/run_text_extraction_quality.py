@@ -13,6 +13,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from urllib.parse import quote
 
@@ -28,7 +29,7 @@ from pypdf import PdfReader
 from run_quality_benchmarking import resolve_quality_pdf_inputs, scheduled_pages
 
 import docling_pdf as dp
-from docling_pdf import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, TextMode
 from tests.constants import (
     HF_DATASET_REPO_ID,
     HF_DATASET_REVISION,
@@ -36,22 +37,39 @@ from tests.constants import (
     REGRESSION_DIR,
 )
 
-MODES = (PdfExtractionMode.LAYOUT, PdfExtractionMode.PLAIN)
+
+class ExtractionMode(Enum):
+    """Reading-order text or fixed-width layout text (pypdf's names)."""
+
+    PLAIN = "plain"
+    LAYOUT = "layout"
+
+
+MODES = (ExtractionMode.LAYOUT, ExtractionMode.PLAIN)
 SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 @dataclass(frozen=True)
 class OpenDocument:
     page_count: int
-    extract: Callable[[int, PdfExtractionMode], str]
+    extract: Callable[[int, ExtractionMode], str]
+
+
+def editor_text(editor: PdfEditor, page_no: int, mode: ExtractionMode) -> str:
+    """The page's text, decoded without shapes and bitmaps (word cells only for layout)."""
+    layout = mode is ExtractionMode.LAYOUT
+    with editor.page(
+        page_no, keep_shapes=False, keep_bitmaps=False, create_word_cells=layout
+    ) as page:
+        return page.text(TextMode.layout if layout else TextMode.plain)
 
 
 @contextmanager
 def open_editor(path: Path) -> Iterator[OpenDocument]:
-    with PdfEditor(source=path) as editor:
+    with PdfEditor(path) as editor:
         yield OpenDocument(
             editor.page_count(),
-            lambda page, mode: editor.extract_text(page_no=page, extraction_mode=mode),
+            lambda page, mode: editor_text(editor, page, mode),
         )
 
 
@@ -81,7 +99,7 @@ def exception_message(error: Exception) -> str:
 
 def extract_pages(
     path: Path, pages: list[int] | None
-) -> Iterator[tuple[int | None, PdfExtractionMode, dict[str, Extraction]]]:
+) -> Iterator[tuple[int | None, ExtractionMode, dict[str, Extraction]]]:
     with ExitStack() as stack:
         opened = {}
         errors = {}
@@ -157,7 +175,7 @@ def link_pdf(output: Path, path: Path, page: int | None) -> str:
     return f"[Open PDF]({target})"
 
 
-def write_histogram(path: Path, mode: PdfExtractionMode, scores: list[float]) -> None:
+def write_histogram(path: Path, mode: ExtractionMode, scores: list[float]) -> None:
     figure = Figure(figsize=(7, 3.5), layout="constrained")
     FigureCanvasAgg(figure)
     axes = figure.subplots()
@@ -171,7 +189,7 @@ def write_histogram(path: Path, mode: PdfExtractionMode, scores: list[float]) ->
     figure.savefig(path, dpi=150)
 
 
-def write_report(output: Path, results: dict[PdfExtractionMode, list[Row]]) -> Path:
+def write_report(output: Path, results: dict[ExtractionMode, list[Row]]) -> Path:
     report = ["# Text extraction agreement"]
     for mode in MODES:
         rows = results[mode]
@@ -244,8 +262,8 @@ def run(
     paths, root = resolve_input(input_name, pinned, recursive)
     output.mkdir(parents=True, exist_ok=histograms_only)
     dp.set_log_level(dp.LogLevel.fatal)
-    results: dict[PdfExtractionMode, list[Row]] = {mode: [] for mode in MODES}
-    scores: dict[PdfExtractionMode, list[float]] = {mode: [] for mode in MODES}
+    results: dict[ExtractionMode, list[Row]] = {mode: [] for mode in MODES}
+    scores: dict[ExtractionMode, list[float]] = {mode: [] for mode in MODES}
     for path in ProgressBar(paths, desc="Comparing PDFs", unit="doc"):
         name = path.absolute().relative_to(root.absolute())
         schedule = PARSER_PAGE_RESTRICTIONS.get(name.as_posix()) if pinned else None

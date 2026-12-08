@@ -1865,33 +1865,33 @@ class PdfEditor:
     def root_object(self) -> str:
         """JSON text of the catalog, 3 levels."""
 
-    def remove_page(self, *, page_no: int, clean: bool = False, detach_references: bool = True) -> None: ...
+    def remove_page(self, page_no: int, *, clean: bool = False, detach_references: bool = True) -> None: ...
 
-    def move_page(self, *, page_no: int, to_page_no: int) -> None: ...
+    def move_page(self, page_no: int, to_page_no: int) -> None: ...
 
-    def rotate_page(self, *, page_no: int, angle: int) -> None: ...
+    def rotate_page(self, page_no: int, *, angle: int) -> None: ...
 
-    def set_page_rotation(self, *, page_no: int, angle: int) -> None: ...
+    def set_page_rotation(self, page_no: int, *, angle: int) -> None: ...
 
-    def set_page_box(self, *, page_no: int, box: str, bounds: Sequence[float]) -> None:
+    def set_page_box(self, page_no: int, *, box: str, bounds: Sequence[float]) -> None:
         """
         box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.
         """
 
-    def scale_page(self, *, page_no: int, sx: float, sy: float) -> None: ...
+    def scale_page(self, page_no: int, *, sx: float, sy: float) -> None: ...
 
-    def scale_page_to(self, *, page_no: int, width: float, height: float) -> None: ...
+    def scale_page_to(self, page_no: int, *, width: float, height: float) -> None: ...
 
-    def transform_page(self, *, page_no: int, ctm: Sequence[float]) -> None: ...
+    def transform_page(self, page_no: int, *, ctm: Sequence[float]) -> None: ...
 
-    def transfer_page_rotation_to_content(self, *, page_no: int) -> None: ...
+    def transfer_page_rotation_to_content(self, page_no: int) -> None: ...
 
-    def duplicate_page(self, *, page_no: int, before_page_no: int | None = None) -> PdfEditorPage:
+    def duplicate_page(self, page_no: int, *, before_page_no: int | None = None) -> PdfEditorPage:
         """
         A copy before before_page_no (None: after the last page); returns its view.
         """
 
-    def insert_blank_page(self, *, before_page_no: int, width: float, height: float) -> PdfEditorPage: ...
+    def insert_blank_page(self, before_page_no: int, *, width: float, height: float) -> PdfEditorPage: ...
 
     def insert_page(self, *, page: PdfEditorPage, before_page_no: int = 1) -> PdfEditorPage:
         """
@@ -1900,7 +1900,7 @@ class PdfEditor:
 
     def add_page(self, *, page: PdfEditorPage) -> PdfEditorPage: ...
 
-    def draw_text(self, *, page_no: int, text: str, x: float, y: float, size: float = 12.0, font: str = 'Helvetica', color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
+    def draw_text(self, page_no: int, *, text: str, x: float, y: float, size: float = 12.0, font: str = 'Helvetica', color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
         """
         Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.
         """
@@ -1910,7 +1910,7 @@ class PdfEditor:
         Copies pages (1-based in the source; None: every page) before before_page_no (None: after the last).
         """
 
-    def overlay_page(self, *, page_no: int, source_page: PdfEditorPage, over: bool = True, fit: bool = False, ctm: Sequence[float] | None = None, crop: bool = False, expand: bool = False) -> None:
+    def overlay_page(self, page_no: int, *, source_page: PdfEditorPage, over: bool = True, fit: bool = False, ctm: Sequence[float] | None = None, crop: bool = False, expand: bool = False) -> None:
         """
         Draws a view's page on page page_no as vector content; fit or ctm places it.
         """
@@ -1928,10 +1928,10 @@ class PdfEditor:
 
     def set_page_mode(self, *, mode: str | None) -> None: ...
 
-    def set_open_destination(self, *, page_no: int | None) -> None:
+    def set_open_destination(self, page_no: int | None) -> None:
         """None removes the open action."""
 
-    def set_page_label(self, *, first_page_no: int, last_page_no: int, style: str | None = None, prefix: str | None = None, start: int | None = None) -> None: ...
+    def set_page_label(self, first_page_no: int, last_page_no: int, *, style: str | None = None, prefix: str | None = None, start: int | None = None) -> None: ...
 
     def add_named_destination(self, *, title: str, page_no: int) -> None: ...
 
@@ -1953,7 +1953,7 @@ class PdfEditor:
 
     def remove_form_field(self, *, name: str) -> None: ...
 
-    def add_link(self, *, page_no: int, rect: Sequence[float], target_page_no: int) -> None: ...
+    def add_link(self, page_no: int, *, rect: Sequence[float], target_page_no: int) -> None: ...
 
     def remove_annotations(self, *, subtypes: str | Sequence[str] | None = None) -> int:
         """
@@ -1990,7 +1990,7 @@ class PdfEditor:
     def set_viewer_preferences(self, *, preferences: dict | None) -> None:
         """Replaces /ViewerPreferences; None removes it."""
 
-    def add_annotation(self, *, page_no: int, annotation: dict) -> str:
+    def add_annotation(self, page_no: int, *, annotation: dict) -> str:
         """
         Adds the annotation ("/Subtype" and "/Rect" required); returns it as JSON text, as a view's annotations.
         """
@@ -2006,17 +2006,17 @@ class PdfEditor:
         removes it.
         """
 
-    def add_text_field(self, *, page_no: int, name: str, rect: Sequence[float], value: str | None = None, multiline: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+    def add_text_field(self, page_no: int, *, name: str, rect: Sequence[float], value: str | None = None, multiline: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
         """rect: left, bottom, right, top."""
 
-    def add_checkbox(self, *, page_no: int, name: str, rect: Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_checkbox(self, page_no: int, *, name: str, rect: Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
 
-    def add_choice_field(self, *, page_no: int, name: str, rect: Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_choice_field(self, page_no: int, *, name: str, rect: Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
 
     def add_radio_group(self, *, page_no: int, name: str, buttons: dict[str, Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
         """buttons: each state's rect, in order."""
 
-    def add_signature_field(self, *, page_no: int, name: str, rect: Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_signature_field(self, page_no: int, *, name: str, rect: Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...
 
     def update_form_field(self, *, name: str, new_name: str = ..., rect: Sequence[float] = ..., read_only: bool = ..., required: bool = ..., tooltip: str | None = ..., options: Sequence[str] = ...) -> None:
         """
@@ -2038,9 +2038,9 @@ class PdfEditor:
 
     def has_xfa(self) -> bool: ...
 
-    def has_form_on_page(self, *, page_no: int) -> bool: ...
+    def has_form_on_page(self, page_no: int) -> bool: ...
 
-    def get_page(self, *, page_no: int) -> PdfEditorPage:
+    def get_page(self, page_no: int) -> PdfEditorPage:
         """A view of page page_no as it is now."""
 
     def get_page_no(self, *, page: PdfEditorPage) -> int:

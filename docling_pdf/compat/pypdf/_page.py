@@ -15,13 +15,13 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any, overload
 
-from docling_pdf.pdf_editor import (
+from docling_pdf.compat.pypdf._editor import (
     PdfBox,
     PdfEditorPage,
     PdfExtractionMode,
     PdfImage,
 )
-from docling_pdf.pdf_errors import (
+from docling_pdf.compat.pypdf._errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfUnsupportedError,

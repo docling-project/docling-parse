@@ -794,6 +794,7 @@ NB_MODULE(_native, m)
       [](nb::handle self) { return nb::cast<dp::ErrorCategory>(self.attr("_category")); }, nb::is_method()));
     tp.attr("page_number") = property(nb::cpp_function(
       [](nb::handle self) { return nb::cast<std::optional<int>>(self.attr("_page_number")); }, nb::is_method()));
+    tp.attr("_page_number") = nb::none(); // class defaults: an error raised from Python reads them
     m.attr("Error") = tp;
   }
   {
@@ -821,6 +822,7 @@ NB_MODULE(_native, m)
                                                 nullptr);
         if(t == nullptr) { throw nb::python_error(); }
         category_type[std::size_t(category)] = t;
+        nb::handle(t).attr("_category") = nb::cast(category);
         m.attr(name) = nb::handle(t);
       }
     nb::object property = nb::module_::import_("builtins").attr("property");
@@ -1404,57 +1406,57 @@ NB_MODULE(_native, m)
       [](py_editor& e, int page_no, bool clean, bool detach_references) {
         e.call([&](dp::PdfEditor& o) { o.remove_page(page_no, clean, detach_references); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("clean") = false, nb::arg("detach_references") = true)
+      nb::arg("page_no"), nb::kw_only(), nb::arg("clean") = false, nb::arg("detach_references") = true)
     .def(
       "move_page", [](py_editor& e, int page_no, int to_page_no) { e.call([&](dp::PdfEditor& o) { o.move_page(page_no, to_page_no); }); },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("to_page_no"))
+      nb::arg("page_no"), nb::arg("to_page_no"))
     .def(
       "rotate_page", [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.rotate_page(page_no, angle); }); },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("angle"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("angle"))
     .def(
       "set_page_rotation",
       [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.set_page_rotation(page_no, angle); }); },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("angle"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("angle"))
     .def(
       "set_page_box",
       [](py_editor& e, int page_no, const std::string& box, const std::array<double, 4>& bounds) {
         e.call([&](dp::PdfEditor& o) { o.set_page_box(page_no, box, {bounds[0], bounds[1], bounds[2], bounds[3]}); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("box"), nb::arg("bounds"),
+      nb::arg("page_no"), nb::kw_only(), nb::arg("box"), nb::arg("bounds"),
       "box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.")
     .def(
       "scale_page",
       [](py_editor& e, int page_no, double sx, double sy) { e.call([&](dp::PdfEditor& o) { o.scale_page(page_no, sx, sy); }); },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("sx"), nb::arg("sy"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("sx"), nb::arg("sy"))
     .def(
       "scale_page_to",
       [](py_editor& e, int page_no, double width, double height) {
         e.call([&](dp::PdfEditor& o) { o.scale_page_to(page_no, width, height); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("width"), nb::arg("height"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("width"), nb::arg("height"))
     .def(
       "transform_page",
       [](py_editor& e, int page_no, const std::array<double, 6>& ctm) {
         e.call([&](dp::PdfEditor& o) { o.transform_page(page_no, ctm); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("ctm"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("ctm"))
     .def(
       "transfer_page_rotation_to_content",
       [](py_editor& e, int page_no) { e.call([&](dp::PdfEditor& o) { o.transfer_page_rotation_to_content(page_no); }); },
-      nb::kw_only(), nb::arg("page_no"))
+      nb::arg("page_no"))
     .def(
       "duplicate_page",
       [](py_editor& e, int page_no, std::optional<int> before_page_no) {
         return e.call([&](dp::PdfEditor& o) { return o.duplicate_page(page_no, before_page_no); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("before_page_no").none() = nb::none(),
+      nb::arg("page_no"), nb::kw_only(), nb::arg("before_page_no").none() = nb::none(),
       "A copy before before_page_no (None: after the last page); returns its view.")
     .def(
       "insert_blank_page",
       [](py_editor& e, int before_page_no, double width, double height) {
         return e.call([&](dp::PdfEditor& o) { return o.insert_blank_page(before_page_no, width, height); });
       },
-      nb::kw_only(), nb::arg("before_page_no"), nb::arg("width"), nb::arg("height"))
+      nb::arg("before_page_no"), nb::kw_only(), nb::arg("width"), nb::arg("height"))
     .def(
       "insert_page",
       [](py_editor& e, const dp::PdfEditorPage& page, int before_page_no) {
@@ -1476,7 +1478,7 @@ NB_MODULE(_native, m)
          const std::array<double, 3>& color) {
         e.call([&](dp::PdfEditor& o) { o.draw_text(page_no, text, x, y, size, font, color); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("text"), nb::arg("x"), nb::arg("y"), nb::arg("size") = 12.0,
+      nb::arg("page_no"), nb::kw_only(), nb::arg("text"), nb::arg("x"), nb::arg("y"), nb::arg("size") = 12.0,
       nb::arg("font") = "Helvetica", nb::arg("color") = std::array<double, 3>{0, 0, 0},
       "Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.")
     .def(
@@ -1499,7 +1501,7 @@ NB_MODULE(_native, m)
         const dp::OverlayOptions options{over, fit, ctm, crop, expand};
         e.call([&](dp::PdfEditor& o) { o.overlay_page(page_no, local, options); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("source_page"), nb::arg("over") = true, nb::arg("fit") = false,
+      nb::arg("page_no"), nb::kw_only(), nb::arg("source_page"), nb::arg("over") = true, nb::arg("fit") = false,
       nb::arg("ctm").none() = nb::none(), nb::arg("crop") = false, nb::arg("expand") = false,
       "Draws a view's page on page page_no as vector content; fit or ctm places it.");
 
@@ -1542,14 +1544,14 @@ NB_MODULE(_native, m)
     .def(
       "set_open_destination",
       [](py_editor& e, std::optional<int> page_no) { e.call([&](dp::PdfEditor& o) { o.set_open_destination(page_no); }); },
-      nb::kw_only(), nb::arg("page_no").none(), "None removes the open action.")
+      nb::arg("page_no").none(), "None removes the open action.")
     .def(
       "set_page_label",
       [](py_editor& e, int first_page_no, int last_page_no, std::optional<std::string> style,
          std::optional<std::string> prefix, std::optional<int> start) {
         e.call([&](dp::PdfEditor& o) { o.set_page_label(first_page_no, last_page_no, style, prefix, start); });
       },
-      nb::kw_only(), nb::arg("first_page_no"), nb::arg("last_page_no"), nb::arg("style").none() = nb::none(),
+      nb::arg("first_page_no"), nb::arg("last_page_no"), nb::kw_only(), nb::arg("style").none() = nb::none(),
       nb::arg("prefix").none() = nb::none(), nb::arg("start").none() = nb::none())
     .def(
       "add_named_destination",
@@ -1593,7 +1595,7 @@ NB_MODULE(_native, m)
       [](py_editor& e, int page_no, const std::array<double, 4>& rect, int target_page_no) {
         e.call([&](dp::PdfEditor& o) { o.add_link(page_no, {rect[0], rect[1], rect[2], rect[3]}, target_page_no); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("rect"), nb::arg("target_page_no"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("rect"), nb::arg("target_page_no"))
     .def(
       "remove_annotations",
       [](py_editor& e, std::optional<std::variant<std::string, std::vector<std::string>>> subtypes) {
@@ -1676,7 +1678,7 @@ NB_MODULE(_native, m)
         const std::string json = json_text(annotation);
         return e.call([&](dp::PdfEditor& o) { return o.add_annotation(page_no, json); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("annotation"),
+      nb::arg("page_no"), nb::kw_only(), nb::arg("annotation"),
       "Adds the annotation (\"/Subtype\" and \"/Rect\" required); returns it as JSON text, as a view's annotations.");
 
   // Typed outline items and form fields (4f.2, L111): today's Python parameters and defaults.
@@ -1730,7 +1732,7 @@ NB_MODULE(_native, m)
           o.add_text_field(page_no, name, rect_of(rect), value, multiline, font_size, read_only, required, tooltip);
         });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("value").none() = nb::none(),
+      nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("value").none() = nb::none(),
       nb::arg("multiline") = false, nb::arg("font_size") = 12.0, nb::arg("read_only") = false,
       nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(), "rect: left, bottom, right, top.")
     .def(
@@ -1739,7 +1741,7 @@ NB_MODULE(_native, m)
          bool read_only, bool required, std::optional<std::string> tooltip) {
         e.call([&](dp::PdfEditor& o) { o.add_checkbox(page_no, name, rect_of(rect), checked, read_only, required, tooltip); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("checked") = false,
+      nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("checked") = false,
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
     .def(
       "add_choice_field",
@@ -1751,7 +1753,7 @@ NB_MODULE(_native, m)
                              tooltip);
         });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("options"),
+      nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("options"),
       nb::arg("value").none() = nb::none(), nb::arg("editable") = false, nb::arg("font_size") = 12.0,
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
     .def(
@@ -1765,7 +1767,7 @@ NB_MODULE(_native, m)
           }
         e.call([&](dp::PdfEditor& o) { o.add_radio_group(page_no, name, b, selected, read_only, required, tooltip); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("buttons"), nb::arg("selected").none() = nb::none(),
+      nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("buttons"), nb::arg("selected").none() = nb::none(),
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
       nb::sig("def add_radio_group(self, *, page_no: int, name: str, buttons: dict[str, collections.abc.Sequence[float]], "
               "selected: str | None = None, read_only: bool = False, required: bool = False, "
@@ -1777,7 +1779,7 @@ NB_MODULE(_native, m)
          std::optional<std::string> tooltip) {
         e.call([&](dp::PdfEditor& o) { o.add_signature_field(page_no, name, rect_of(rect), required, tooltip); });
       },
-      nb::kw_only(), nb::arg("page_no"), nb::arg("name"), nb::arg("rect"), nb::arg("required") = false,
+      nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("required") = false,
       nb::arg("tooltip").none() = nb::none())
     .def(
       "update_form_field",
@@ -1833,10 +1835,10 @@ NB_MODULE(_native, m)
     .def(
       "has_form_on_page",
       [](py_editor& e, int page_no) { return e.call([&](dp::PdfEditor& o) { return o.has_form_on_page(page_no); }); },
-      nb::kw_only(), nb::arg("page_no"))
+      nb::arg("page_no"))
     .def(
       "get_page", [](py_editor& e, int page_no) { return e.call([&](dp::PdfEditor& o) { return o.get_page(page_no); }); },
-      nb::kw_only(), nb::arg("page_no"), "A view of page page_no as it is now.")
+      nb::arg("page_no"), "A view of page page_no as it is now.")
     .def(
       "get_page_no",
       [](py_editor& e, const dp::PdfEditorPage& page) {

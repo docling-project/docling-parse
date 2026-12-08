@@ -9,9 +9,9 @@ from pathlib import Path
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor, PdfExtractionMode
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
-from docling_pdf.pdf_errors import PdfLoadError, PdfUnsupportedError
+from docling_pdf.compat.pypdf._editor import PdfEditor, PdfExtractionMode
+from docling_pdf.compat.pypdf._errors import PdfLoadError, PdfUnsupportedError
 from tests.pdf_builder import simple_page_pdf
 from tests.test_unit_pdf_editor import (
     BLUE,
@@ -409,14 +409,18 @@ def test_compat_uses_only_the_public_api():
     # Plan §14 "4f" exit: the compat module is built on public docling_pdf
     # names only, and reaches into no editor object's private attributes.
     import docling_pdf
-    import docling_pdf.pdf_editor
-    import docling_pdf.pdf_errors
+    import docling_pdf.compat.pypdf._editor
+    import docling_pdf.compat.pypdf._errors
 
     public = {
         "docling_pdf": {name for name in dir(docling_pdf) if not name.startswith("_")},
-        "docling_pdf.pdf_editor": set(docling_pdf.pdf_editor.__all__),
-        "docling_pdf.pdf_errors": {
-            name for name in dir(docling_pdf.pdf_errors) if not name.startswith("_")
+        "docling_pdf.compat.pypdf._editor": set(
+            docling_pdf.compat.pypdf._editor.__all__
+        ),
+        "docling_pdf.compat.pypdf._errors": {
+            name
+            for name in dir(docling_pdf.compat.pypdf._errors)
+            if not name.startswith("_")
         },
     }
     hooks = {"_pdf_editor", "_pdf_editor_page"}  # what the editor accepts compat by
@@ -429,7 +433,13 @@ def test_compat_uses_only_the_public_api():
         }
     assert not hooks & private
 
-    files = sorted((Path(docling_pdf.__file__).parent / "compat").rglob("*.py"))
+    # The moved v7 editor layer is the shim's private base until it collapses.
+    base = {"_editor", "_document", "_errors", "_output"}
+    files = sorted(
+        path
+        for path in (Path(docling_pdf.__file__).parent / "compat").rglob("*.py")
+        if path.stem not in base
+    )
     assert len(files) == 6
     for path in files:
         text = path.read_text(encoding="utf-8")

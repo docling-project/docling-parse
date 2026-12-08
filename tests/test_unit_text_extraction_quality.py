@@ -45,7 +45,7 @@ def test_report_links_raw_files_and_sorts_scores(tmp_path, monkeypatch):
         opened.append(("docling", path))
 
         def extract(page, mode):
-            if page == 1 and mode is quality.PdfExtractionMode.LAYOUT:
+            if page == 1 and mode is quality.ExtractionMode.LAYOUT:
                 return "  alpha   beta\r\ntext\udb62\n"
             return ("one two", "same", "only docling")[page - 1]
 

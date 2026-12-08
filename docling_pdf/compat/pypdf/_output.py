@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import BinaryIO
 
-from docling_pdf.pdf_errors import PdfEditErrorCategory, PdfWriteError
+from docling_pdf.compat.pypdf._errors import PdfEditErrorCategory, PdfWriteError
 
 
 def write_all(stream: BinaryIO, data: bytes) -> None:

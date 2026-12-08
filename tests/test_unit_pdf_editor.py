@@ -19,9 +19,9 @@ from types import ModuleType
 
 import pytest
 
-from docling_pdf import PdfEditor, PdfExtractionMode
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
-from docling_pdf.pdf_errors import (
+from docling_pdf.compat.pypdf._editor import PdfEditor, PdfExtractionMode
+from docling_pdf.compat.pypdf._errors import (
     PdfEditError,
     PdfEditErrorCategory,
     PdfLoadError,

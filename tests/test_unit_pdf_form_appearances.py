@@ -11,9 +11,8 @@ from pypdf.generic import (
     RectangleObject,
 )
 
-from docling_pdf import PdfEditor
-from docling_pdf.pdf_editor import PdfBox
-from docling_pdf.pdf_errors import PdfEditError, PdfUnsupportedError
+from docling_pdf.compat.pypdf._editor import PdfBox, PdfEditor
+from docling_pdf.compat.pypdf._errors import PdfEditError, PdfUnsupportedError
 from tests.pdf_builder import build_pdf, stream_object
 from tests.test_unit_pdf_editor import BLUE, FORM, THREE, color_at, rendered
 from tests.test_unit_pdf_editor_safety import nested_form_pdf

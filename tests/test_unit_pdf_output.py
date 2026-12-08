@@ -12,9 +12,9 @@ from io import BytesIO
 import pypdf
 import pytest
 
-from docling_pdf import PdfEditor
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
-from docling_pdf.pdf_errors import PdfWriteError
+from docling_pdf.compat.pypdf._editor import PdfEditor
+from docling_pdf.compat.pypdf._errors import PdfWriteError
 from tests.test_unit_pdf_compat import writer_bytes
 from tests.test_unit_pdf_editor import THREE
 

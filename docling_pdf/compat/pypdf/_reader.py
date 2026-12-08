@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 from docling_pdf.compat.pypdf._compat import _PdfReaderCompat
+from docling_pdf.compat.pypdf._editor import PdfBox, PdfImage
 from docling_pdf.compat.pypdf._page import PdfPage, PdfPages
-from docling_pdf.pdf_editor import PdfBox, PdfImage
 
 __all__ = ["PdfBox", "PdfImage", "PdfPage", "PdfPages", "PdfReader"]
 

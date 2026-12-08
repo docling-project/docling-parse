@@ -20,8 +20,8 @@ from __future__ import annotations
 from typing import Any
 
 from docling_pdf.compat.pypdf._compat import _PdfWriterCompat
+from docling_pdf.compat.pypdf._editor import STANDARD_FONTS, PdfBox, PdfImage
 from docling_pdf.compat.pypdf._page import PdfEditablePage, PdfPages
-from docling_pdf.pdf_editor import STANDARD_FONTS, PdfBox, PdfImage
 
 __all__ = [
     "STANDARD_FONTS",

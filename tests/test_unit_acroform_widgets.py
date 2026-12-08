@@ -4,7 +4,7 @@
 import pytest
 
 import docling_pdf as dp
-from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf._editor import PdfEditor
 from tests.pdf_builder import (
     Box,
     build_pdf,

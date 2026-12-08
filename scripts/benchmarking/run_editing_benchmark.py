@@ -34,7 +34,7 @@ WORKLOADS = (
 def make_fixture(path: Path, pages: int) -> int:
     with PdfEditor() as editor:
         for page in range(1, pages + 1):
-            editor.add_blank_page(width=300, height=400)
+            editor.insert_blank_page(page, width=300, height=400)
             editor.draw_text(page_no=page, text=f"Page {page}", x=20, y=350)
             editor.add_outline_item(title=f"Page {page}", page_no=page)
             editor.add_text_field(
@@ -44,16 +44,16 @@ def make_fixture(path: Path, pages: int) -> int:
                 value=str(page),
             )
             editor.add_link(page_no=page, rect=(20, 65, 80, 80), target_page_no=1)
-        editor.write(target=path)
-    with PdfEditor(source=path) as fixture:
-        return int(fixture.trailer["/Size"]) - 1
+        editor.write(path)
+    with PdfEditor(path) as fixture:
+        return int(json.loads(fixture.trailer)["/Size"]) - 1
 
 
 def run_workload(
     kind: str, path: Path, pages: int, iterations: int
 ) -> dict[str, float]:
     start = time.perf_counter()
-    with PdfEditor(source=path) as source:
+    with PdfEditor(path) as source:
         with (
             PdfEditor() if kind.startswith("append") else nullcontext(source) as editor
         ):
@@ -62,7 +62,7 @@ def run_workload(
                 for _ in range(min(iterations, pages - 1)):
                     editor.remove_page(page_no=1)
             elif kind in {"append", "append_outline"}:
-                editor.append(source=source, import_outline=kind == "append_outline")
+                editor.append(source, import_outline=kind == "append_outline")
             elif kind == "form":
                 for _ in range(iterations):
                     editor.has_form()
@@ -71,17 +71,20 @@ def run_workload(
             elif kind == "rotate_extract":
                 for _ in range(iterations):
                     editor.rotate_page(page_no=1, angle=90)
-                    assert editor.extract_text(page_no=1)
+                    assert editor.page(1).text()
             elif kind == "metadata":
                 editor.encrypt(user_password="benchmark")
                 for iteration in range(iterations):
                     editor.add_metadata(infos={"Title": str(iteration)})
-                    assert editor.metadata["Title"] == str(iteration)
+                    with editor.info() as info:
+                        assert {e.key: e.value for e in info.info()}["Title"] == str(
+                            iteration
+                        )
             elif kind == "empty_append":
                 for _ in range(iterations):
-                    editor.append(source=path, page_nos=[])
+                    editor.append(path, [])
             edited = time.perf_counter()
-            editor.write(target=path.with_name(f"output-{os.getpid()}.pdf"))
+            editor.write(path.with_name(f"output-{os.getpid()}.pdf"))
             written = time.perf_counter()
     return {
         "open_ms": (opened - start) * 1000,
@@ -110,7 +113,7 @@ def main() -> None:
     # first editor of a process loads the font resources, so build one before
     # any workload is timed.
     dp.set_log_level(dp.LogLevel.fatal)
-    with PdfEditor(loglevel="fatal"):
+    with PdfEditor():
         pass
     if args.worker:
         if args.fixture is None:
