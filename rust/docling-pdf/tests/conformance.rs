@@ -1730,7 +1730,12 @@ fn reopen_row(row: &Row) -> Check {
     let token = (row.args[1] != "-").then_some(row.args[1].as_str());
     let got = (|| -> Result<String, Error> {
         let again = token_bytes(written.bytes(), token)?;
-        if row.args[0] == "open" {
+        if row.args[0] == "parse" {
+            // 5c: the page count and a parser load
+            let pages = page_count(&again)?;
+            Parser::new(one_thread())?.load(&again)?;
+            Ok(format!("ok {pages}"))
+        } else if row.args[0] == "open" {
             let other = PdfEditor::open(&again, EditorOptions::default())?;
             let e = other.info()?.encryption();
             Ok(format!(
@@ -1916,7 +1921,7 @@ fn run_row(row: &Row) -> Check {
             return expect_status(row, &Parser::new(options));
         }
         "load_error" => {
-            let source = Source::from_file(path_of(row), row.args.first().map(String::as_str))?;
+            let source = token_file(&path_of(row), row.args.first().map(String::as_str))?;
             let result = Parser::new(one_thread())?.load(&source);
             expect_status(row, &result)?;
             if let Err(e) = &result {
@@ -1930,8 +1935,8 @@ fn run_row(row: &Row) -> Check {
             return Ok(());
         }
         "page_count_source" => {
-            let source = Source::from_file(path_of(row), row.args.first().map(String::as_str))?;
-            let result = page_count(&source);
+            let result = token_file(&path_of(row), row.args.first().map(String::as_str))
+                .and_then(|source| page_count(&source));
             if row.want().parse::<i32>().is_ok() {
                 near(f64::from(result?), row.expn(0), 0.0)?;
             } else {

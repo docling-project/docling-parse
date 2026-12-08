@@ -121,12 +121,14 @@ namespace docling
                                     std::optional<std::vector<int>> page_numbers = std::nullopt,
                                     std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
 
-    // Shares `buffer` with the decoder, no copy; nobody may modify it afterwards.
+    // Shares `buffer` with the decoder, no copy; nobody may modify it afterwards. After a wrong `password`,
+    // the `alternatives` in order (as docling_editor::open_buffer).
     bool load_document_from_buffer(std::string key,
                                    std::shared_ptr<std::string> buffer,
                                    std::optional<std::string> password,
                                    std::optional<std::vector<int>> page_numbers = std::nullopt,
-                                   std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
+                                   std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt,
+                                   const std::vector<std::string>& alternatives = {});
 
     int number_of_pages(std::string key) const;
     int scheduled_number_of_pages(std::string key) const;
@@ -433,7 +435,8 @@ namespace docling
       std::shared_ptr<std::string> data_buffer,
       std::optional<std::string> password,
       std::optional<std::vector<int>> page_numbers,
-      std::optional<std::pair<std::int64_t, std::int64_t>> page_range)
+      std::optional<std::pair<std::int64_t, std::int64_t>> page_range,
+      const std::vector<std::string>& alternatives)
   {
     std::lock_guard<std::mutex> lock(queue_mutex);
     if(not validate_load_state(key))
@@ -453,6 +456,14 @@ namespace docling
                                                                       password,
                                                                       description,
                                                                       config.keep_qpdf_warnings);
+        for(const auto& next : alternatives)
+          {
+            if(success or key2doc.at(key)->get_load_error_category() != pdflib::load_error::PASSWORD) { break; }
+            key2doc[key] = std::make_shared<doc_decoder_type>();
+            password = next;
+            success = key2doc.at(key)->process_document_from_bytesio(data_buffer, password, description,
+                                                                     config.keep_qpdf_warnings);
+          }
         if(not success)
           {
             // do not keep a decoder that never parsed the document: it would

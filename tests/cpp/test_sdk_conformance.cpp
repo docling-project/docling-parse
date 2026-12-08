@@ -1280,7 +1280,13 @@ namespace
             const auto again = password ? dp::Source::from_bytes(data, *password)
                                         : dp::Source::from_bytes(data, token == "-" ? std::nullopt
                                                                                     : std::optional<std::string>(token));
-            if(r.args[0] == "open")
+            if(r.args[0] == "parse") // 5c: the page count and a parser load
+              {
+                const int pages = dp::page_count(again);
+                dp::Parser({.threads = 1, .max_pending_results = 1}).load(again);
+                got += " " + std::to_string(pages);
+              }
+            else if(r.args[0] == "open")
               {
                 const dp::PdfEditor other(again);
                 const auto e = other.info().encryption();
@@ -1427,7 +1433,7 @@ namespace
       {
         std::optional<std::string> password;
         if(not r.args.empty()) { password = r.args[0]; }
-        auto source = dp::Source::from_file(path_of(r), password);
+        auto source = token_source(path_of(r), password);
         dp::Parser parser({.threads = 1, .max_pending_results = 1});
         expect_status(r, want, [&] { parser.load(source); }, password.has_value());
         return;
@@ -1436,9 +1442,11 @@ namespace
       {
         std::optional<std::string> password;
         if(not r.args.empty()) { password = r.args[0]; }
-        auto source = dp::Source::from_file(path_of(r), password);
-        if(std::isdigit(static_cast<unsigned char>(want[0]))) { expect_near(r, dp::page_count(source), r.expn[0], 0); }
-        else { expect_status(r, want, [&] { (void)dp::page_count(source); }, password.has_value()); }
+        if(std::isdigit(static_cast<unsigned char>(want[0])))
+          {
+            expect_near(r, dp::page_count(token_source(path_of(r), password)), r.expn[0], 0);
+          }
+        else { expect_status(r, want, [&] { (void)dp::page_count(token_source(path_of(r), password)); }, password.has_value()); }
         return;
       }
     if(v == "log_callback")

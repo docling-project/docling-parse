@@ -1611,7 +1611,11 @@ def _editor_4f_row(row: Row) -> None:
 
         def reopen() -> None:
             again = _passing(dp.Source.from_bytes, data, token)
-            if row.args[0] == "open":
+            if row.args[0] == "parse":  # 5c: the page count and a parser load
+                pages = dp.page_count(again)
+                dp.Parser(threads=1, max_pending_results=1).load(again)
+                got.append(str(pages))
+            elif row.args[0] == "open":
                 other = dp.PdfEditor(source=again)
                 e = other.info().encryption
                 got.extend(
@@ -1730,16 +1734,26 @@ def test_conformance_row(row: Row) -> None:
         )
         return
     if v == "load_error":
-        source = dp.Source.from_file(str(path), row.args[0] if row.args else None)
+        source = dp.Source.from_file(
+            str(path), _token(row.args[0]) if row.args else None
+        )
         parser = dp.Parser(threads=1, max_pending_results=1)
         assert _status(lambda: parser.load(source), bool(row.args)) == want
         return
     if v == "page_count_source":
-        source = dp.Source.from_file(path, row.args[0] if row.args else None)
+        password = _token(row.args[0]) if row.args else None
         if want.isdigit():
-            assert dp.page_count(source) == int(want)
+            assert dp.page_count(dp.Source.from_file(path, password)) == int(want)
         else:
-            assert _status(lambda: dp.page_count(source), bool(row.args)) == want
+            assert (
+                _status(
+                    lambda: dp.page_count(
+                        _passing(dp.Source.from_file, path, password)
+                    ),
+                    bool(row.args),
+                )
+                == want
+            )
         return
     if v == "log_callback":
         # deferred delivery (A3): records at the level reach the callable when the call returns

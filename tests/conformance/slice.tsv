@@ -103,6 +103,20 @@ encrypted.pdf	page_count_source	wrong	password	-
 encrypted.pdf	page_count_source	secret	1	-
 encrypted.pdf	load_error	-	password	-
 encrypted.pdf	load_error	wrong	password	-
+# one password preparation (5c part 1): files pypdf wrote (make_fixtures.py); a text password is tried as SASLprep,
+# then Latin-1, then raw UTF-8 (U+FB01 x: SASLprep "fix"; U+00E9: Latin-1 E9), bytes as given; text that is not
+# UTF-8 is refused when the source is made
+password_aes256.pdf	page_count_source	t+efac8178	1	-
+password_aes256.pdf	page_count_source	x+666978	1	-
+password_aes256.pdf	page_count_source	x+efac8178	password	-
+password_aes256.pdf	load_error	t+efac8178	ok	-
+password_aes256.pdf	load_error	x+666978	ok	-
+password_aes256.pdf	load_error	x+efac8178	password	-
+password_rc4.pdf	page_count_source	t+c3a9	1	-
+password_rc4.pdf	load_error	t+c3a9	ok	-
+password_raw.pdf	page_count_source	t+efac8178	1	-
+password_raw.pdf	load_error	t+efac8178	ok	-
+encrypted.pdf	page_count_source	t+73656372c3	invalid_argument	-
 not_a_pdf.bin	log_callback	-	error	-
 # 4b.1: page content tables and geometry. content.pdf page 1 (make_fixtures.py CONTENT_1):
 # words Range, 1-2 (the en dash, normalized), Clipped (under a clip), Tagged (/MCID 0),

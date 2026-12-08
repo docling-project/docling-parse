@@ -40,6 +40,12 @@ slice.pdf	reopen	open wrong do=encrypt:AES-256:user:owner:-	password	-
 slice.pdf	reopen	open - do=encrypt:AES-256:user:owner:-	password	-
 slice.pdf	reopen	append user do=encrypt:AES-256:user:owner:-	ok 2	-
 slice.pdf	reopen	append - do=encrypt:AES-256:user:owner:-	password	-
+# 5c: the round trip through the parser and the page count, one password preparation for every consumer: the
+# writer prepares U+FB01 x with SASLprep ("fix") under AES-256; the text, or the bytes "fix", open it
+slice.pdf	reopen	parse t+efac8178 do=encrypt:AES-256:t+efac8178:-:-	ok 2	-
+slice.pdf	reopen	parse x+666978 do=encrypt:AES-256:t+efac8178:-:-	ok 2	-
+slice.pdf	reopen	parse x+efac8178 do=encrypt:AES-256:t+efac8178:-:-	password	-
+slice.pdf	reopen	parse t+c3a9 do=encrypt:RC4-128:t+c3a9:-:-	ok 2	-
 # without an owner password, the user password opens it; permissions (DPDF_PERMIT_*) as /P
 slice.pdf	reopen	open user do=encrypt:AES-256:user:-:-	ok 2 6 -4	-
 slice.pdf	reopen	open user do=encrypt:AES-256:user:owner:4	ok 2 6 -3388	-

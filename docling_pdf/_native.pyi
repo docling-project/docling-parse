@@ -1618,8 +1618,9 @@ class Source:
     @staticmethod
     def from_file(utf8_path: str | os.PathLike, password: bytes | str | None = None) -> Source:
         """
-        The file is read once, now. password: str (text; an editor prepares it, a parser passes it on) or bytes
-        (used as given, 4f.4).
+        The file is read once, now. password: str (text, prepared now: SASLprep, then Latin-1, then the raw
+        UTF-8, each tried by the parser, page_count and an editor only after a wrong password) or bytes (used as
+        given, 4f.4).
         """
 
     @staticmethod

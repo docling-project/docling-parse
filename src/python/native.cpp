@@ -657,7 +657,7 @@ namespace
 
   // ---- 4f.4 argument shapes ----------------------------------------------------
 
-  // A password (4f.1, spec §4): a str is text, which an editor prepares; bytes are used as given. Bytes are
+  // A password (4f.1, spec §4): a str is text, prepared when the source is made; bytes are used as given. Bytes are
   // immutable, so the copy may be taken now and used without the GIL.
   using password_arg = std::variant<nb::bytes, std::string>;
   dp::Password password_of(const password_arg& p)
@@ -1153,8 +1153,9 @@ NB_MODULE(_native, m)
         return local ? dp::Source::from_file(utf8, *local) : dp::Source::from_file(utf8);
       },
       nb::arg("utf8_path"), nb::arg("password") = nb::none(),
-      "The file is read once, now. password: str (text; an editor prepares it, a parser passes it on) or bytes\n"
-      "(used as given, 4f.4).")
+      "The file is read once, now. password: str (text, prepared now: SASLprep, then Latin-1, then the raw\n"
+      "UTF-8, each tried by the parser, page_count and an editor only after a wrong password) or bytes (used as\n"
+      "given, 4f.4).")
     .def_static(
       "from_bytes",
       [](nb::bytes data, const std::optional<password_arg>& password) {

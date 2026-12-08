@@ -1349,7 +1349,7 @@ static dpdf_status count_pages(const row_t* r, const char* password, int32_t* co
     dpdf_source_t* source = NULL;
     dpdf_status s;
     fixture_path(r, path, sizeof path);
-    s = dpdf_source_from_file(path, password, &source, err);
+    s = token_source(path, NULL, 0, password, &source, err);
     if (s == DPDF_OK) {
         s = dpdf_page_count(source, count, err);
     }
@@ -2324,23 +2324,42 @@ static int editor_row(const row_t* r)
         const uint8_t* data = NULL;
         size_t size = 0;
         int open = strcmp(r->args[0], "open") == 0;
+        int parse = strcmp(r->args[0], "parse") == 0; /* 5c: the page count and a parser load (ok, pages) */
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
             ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
             ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes")) {
             dpdf_status s = token_source(NULL, data, size, r->args[1], &other, &err);
-            if (s == DPDF_OK) {
+            int32_t pages = 0;
+            if (s == DPDF_OK && parse) {
+                dpdf_parser_t* parser = NULL;
+                uint64_t doc = 0;
+                s = dpdf_page_count(other, &pages, &err);
+                if (s == DPDF_OK) {
+                    s = dpdf_parser_create(1, 1, 0, &parser, &err);
+                }
+                if (s == DPDF_OK) {
+                    s = dpdf_parser_load(parser, other, &doc, &err);
+                }
+                dpdf_parser_release(parser);
+            } else if (s == DPDF_OK) {
                 s = open ? dpdf_editor_open(other, false, false, true, &again, &err)
                          : dpdf_editor_create_empty(true, &again, &err);
             }
-            if (s == DPDF_OK && !open) {
+            if (s == DPDF_OK && !open && !parse) {
                 s = dpdf_editor_append(again, other, NULL, 0, 0, true, NULL, &err);
             }
             if (s != DPDF_OK || is_status_name(r->exp_raw)) {
                 expect_status(r, s, &err);
+            } else if (parse) {
+                char got[TOKEN_LEN];
+                snprintf(got, sizeof got, "ok %d", (int)pages);
+                if (strcmp(got, r->exp_raw) != 0) {
+                    row_fail(r, got);
+                }
             } else {
                 char got[TOKEN_LEN];
                 bool encrypted = false;
-                int32_t pages = 0, v[6] = {0};
+                int32_t v[6] = {0};
                 if (ok(r, dpdf_editor_page_count(again, &pages, &err), &err, "page_count") &&
                     ok(r, dpdf_editor_info(again, &info, &err), &err, "info") &&
                     ok(r, dpdf_document_info_encryption(info, &encrypted, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]),
@@ -2514,7 +2533,7 @@ static void run_row(const row_t* r)
         dpdf_parser_t* parser = NULL;
         uint64_t doc = 0;
         fixture_path(r, path, sizeof path);
-        if (ok(r, dpdf_source_from_file(path, r->nargs ? r->args[0] : NULL, &source, &err), &err,
+        if (ok(r, token_source(path, NULL, 0, r->nargs ? r->args[0] : NULL, &source, &err), &err,
                "source_from_file") &&
             ok(r, dpdf_parser_create(1, 1, 0, &parser, &err), &err, "parser_create")) {
             expect_status(r, dpdf_parser_load(parser, source, &doc, &err), &err);

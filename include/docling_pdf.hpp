@@ -1199,8 +1199,9 @@ namespace docling_pdf
     aes_256 = DPDF_ENCRYPT_AES_256,       // R6
   };
 
-  // A password (4f.1, spec §4): UTF-8 text, which an editor prepares for the document's security revision,
-  // or bytes, used as given.
+  // A password (4f.1, spec §4): UTF-8 text, prepared when the source is made (SASLprep, then Latin-1, then the
+  // raw UTF-8, each tried by every consumer only after a wrong password; not UTF-8: InvalidArgumentError), or
+  // bytes, used as given.
   class Password
   {
   public:

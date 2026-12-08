@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
+encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
@@ -108,12 +108,23 @@ def form_pdf(draws: list[int | None], page_1_form: int | None = None) -> bytes:
 
 def encrypted_pdf() -> bytes:
     """One page, user password "secret" (RC4, so pypdf needs no crypto package)."""
+    return pypdf_encrypted("secret", "RC4-128", owner_password="owner")
+
+
+def pypdf_encrypted(
+    user_password: str | bytes, algorithm: str, owner_password: str | None = None
+) -> bytes:
+    """One page encrypted by pypdf, the external writer (AES needs the `cryptography` package, dev only)."""
     from io import BytesIO
 
     from pypdf import PdfReader, PdfWriter  # dev only
 
     writer = PdfWriter(clone_from=PdfReader(BytesIO(pages_pdf(1))))
-    writer.encrypt(user_password="secret", owner_password="owner", algorithm="RC4-128")
+    writer.encrypt(
+        user_password=user_password,  # type: ignore[arg-type]  # pypdf takes bytes, writes them unprepared
+        owner_password=owner_password,
+        algorithm=algorithm,
+    )
     out = BytesIO()
     writer.write(out)
     return out.getvalue()
@@ -451,6 +462,13 @@ if __name__ == "__main__":
     (HERE / "pages.pdf").write_bytes(pages_pdf())
     (HERE / "damaged_page.pdf").write_bytes(damaged_page_pdf())
     (HERE / "encrypted.pdf").write_bytes(encrypted_pdf())
+    # one password preparation (5c part 1): pypdf prepares "\ufb01x" with SASLprep ("fix") under AES-256 and
+    # writes "\u00e9" as Latin-1 under RC4; given the UTF-8 bytes of "\ufb01x" it writes them unprepared
+    (HERE / "password_aes256.pdf").write_bytes(pypdf_encrypted("\ufb01x", "AES-256"))
+    (HERE / "password_rc4.pdf").write_bytes(pypdf_encrypted("\u00e9", "RC4-128"))
+    (HERE / "password_raw.pdf").write_bytes(
+        pypdf_encrypted("\ufb01x".encode(), "AES-256")
+    )
     (HERE / "content.pdf").write_bytes(content_pdf())
     (HERE / "images.pdf").write_bytes(images_pdf())
     (HERE / "rotated.pdf").write_bytes(rotated_pdf())

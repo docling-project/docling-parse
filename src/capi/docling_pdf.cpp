@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -149,8 +150,10 @@ struct dpdf_source : refcounted
 {
   // Shared read-only with every decoder that loads it (input is copied once).
   std::shared_ptr<std::string> bytes;
+  // The passwords every consumer opens it with, in order, the next only after a PASSWORD error (4f.1): prepared
+  // once when the source is made (text: SASLprep, then Latin-1, then raw UTF-8; bytes: as given).
   std::optional<std::string> password;
-  bool text_password = true; // DPDF_PASSWORD_TEXT: an editor prepares it (4f.1); else used as given
+  std::vector<std::string> alternatives;
 };
 
 struct dpdf_run;
@@ -1161,13 +1164,21 @@ DPDF_API dpdf_status dpdf_page_count(const dpdf_source_t* source, int32_t* count
     const auto& s = require(source, "source");
     require_out(count, "count");
     // The load's own QPDF calls and error categories, without a parser.
-    pdflib::pdf_decoder<pdflib::DOCUMENT> decoder;
+    auto decoder = std::make_unique<pdflib::pdf_decoder<pdflib::DOCUMENT>>();
     auto password = s.password;
-    if(not decoder.process_document_from_bytesio(s.bytes, password, "page count", false))
+    bool opened = decoder->process_document_from_bytesio(s.bytes, password, "page count", false);
+    for(const auto& next : s.alternatives)
       {
-        fail(status_of_load_category(decoder.get_load_error_category()), decoder.get_load_error_message());
+        if(opened or decoder->get_load_error_category() != pdflib::load_error::PASSWORD) { break; }
+        decoder = std::make_unique<pdflib::pdf_decoder<pdflib::DOCUMENT>>();
+        password = next;
+        opened = decoder->process_document_from_bytesio(s.bytes, password, "page count", false);
       }
-    *count = decoder.get_number_of_pages();
+    if(not opened)
+      {
+        fail(status_of_load_category(decoder->get_load_error_category()), decoder->get_load_error_message());
+      }
+    *count = decoder->get_number_of_pages();
     return DPDF_OK;
   });
 }
@@ -1231,7 +1242,8 @@ namespace
     return source;
   }
 
-  // A password of a DPDF_PASSWORD_* kind (4f.1); the reader takes a C string, so no NUL byte.
+  // A password of a DPDF_PASSWORD_* kind (4f.1), prepared now (_pdf_password.input_passwords): the reader takes
+  // a C string, so no NUL byte; text that is not UTF-8 is refused.
   void set_password(dpdf_source& source, int32_t kind, const uint8_t* password, size_t size)
   {
     if(kind != DPDF_PASSWORD_TEXT and kind != DPDF_PASSWORD_BYTES)
@@ -1239,26 +1251,27 @@ namespace
         fail(DPDF_ERR_INVALID_ARGUMENT, "password_kind is DPDF_PASSWORD_TEXT or DPDF_PASSWORD_BYTES");
       }
     require_out(password, "password");
-    source.password.emplace(reinterpret_cast<const char*>(password), size);
-    if(source.password->find('\0') != std::string::npos)
+    const std::string_view given(reinterpret_cast<const char*>(password), size);
+    if(given.find('\0') != std::string_view::npos)
       {
         fail(DPDF_ERR_INVALID_ARGUMENT, "the PDF password API cannot represent a NUL byte");
       }
-    source.text_password = kind == DPDF_PASSWORD_TEXT;
-  }
-
-  // The passwords an editor opens `source` with, in order (4f.1, _pdf_password.input_passwords): text
-  // prepared, bytes as given.
-  std::pair<std::optional<std::string>, std::vector<std::string>> password_candidates(const dpdf_source& source)
-  {
-    if(not source.password) { return {std::nullopt, {}}; }
     try
       {
-        return dpdf_password::input_passwords(*source.password, source.text_password);
+        std::tie(source.password, source.alternatives) = dpdf_password::input_passwords(given, kind == DPDF_PASSWORD_TEXT);
       }
     catch(const dpdf_password::refused& exc)
       {
         fail(DPDF_ERR_INVALID_ARGUMENT, exc.what());
+      }
+  }
+
+  void set_text_password(dpdf_source& source, const char* password_or_null)
+  {
+    if(password_or_null)
+      {
+        set_password(source, DPDF_PASSWORD_TEXT, reinterpret_cast<const uint8_t*>(password_or_null),
+                     std::strlen(password_or_null));
       }
   }
 }
@@ -1272,7 +1285,7 @@ DPDF_API dpdf_status dpdf_source_from_file(const char* utf8_path, const char* pa
     require_out(out, "out");
     *out = nullptr;
     auto source = file_source(utf8_path);
-    if(password_or_null) { source->password = password_or_null; }
+    set_text_password(*source, password_or_null);
     *out = source.release();
     return DPDF_OK;
   });
@@ -1286,7 +1299,7 @@ DPDF_API dpdf_status dpdf_source_from_bytes(const void* data, size_t size,
     require_out(out, "out");
     *out = nullptr;
     auto source = bytes_source(data, size);
-    if(password_or_null) { source->password = password_or_null; }
+    set_text_password(*source, password_or_null);
     *out = source.release();
     return DPDF_OK;
   });
@@ -1377,7 +1390,7 @@ DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t
     }
     // Outside the bookkeeping lock: the load logs. No run can start meanwhile (one thread at a time).
     const std::string key = doc_key(id);
-    if(not p.engine.load_document_from_buffer(key, s.bytes, s.password))
+    if(not p.engine.load_document_from_buffer(key, s.bytes, s.password, std::nullopt, std::nullopt, s.alternatives))
       {
         const auto reason = p.engine.take_load_error(key);
         const auto category = reason.find("category");
@@ -2534,7 +2547,7 @@ namespace
     auto source = std::make_unique<dpdf_source>();
     source->bytes = std::move(bytes);
     source->password = std::move(password);
-    source->text_password = false; // the bytes the document was opened or written with
+    // the bytes the document was opened or written with: one exact candidate
     return source.release();
   }
 }
@@ -2549,9 +2562,8 @@ DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, 
     *out = nullptr;
     require_assets();
     auto editor = std::make_unique<dpdf_editor>(preserve_page_labels);
-    const auto [password, alternatives] = password_candidates(s);
     // the editor shares the source's bytes, as a parser does
-    if(not editor->engine.open_buffer(s.bytes, password, alternatives))
+    if(not editor->engine.open_buffer(s.bytes, s.password, s.alternatives))
       {
         const auto reason = editor->engine.take_open_error();
         const auto category = reason.find("category");
@@ -2773,8 +2785,8 @@ namespace
   pdflib::pdf_source source_arg(const dpdf_source_t* source)
   {
     const auto& s = require(source, "source");
-    auto [password, alternatives] = password_candidates(s);
-    for(const auto& next : alternatives)
+    auto password = s.password;
+    for(const auto& next : s.alternatives)
       {
         pdflib::pdf_decoder<pdflib::DOCUMENT> decoder;
         auto tried = password;

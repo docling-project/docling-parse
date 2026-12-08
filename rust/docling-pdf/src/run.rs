@@ -17,9 +17,9 @@ unsafe impl Send for Source {}
 unsafe impl Sync for Source {}
 
 /// A password of a [`Source`] or of [`PdfEditor::encrypt`](crate::PdfEditor::encrypt) (spec §4,
-/// 4f.1): text, which an editor prepares for the document's security revision (SASLprep, then
-/// Latin-1, then the raw UTF-8, as today's Python), or bytes, used as given. A NUL byte in either
-/// is `InvalidArgument`.
+/// 4f.1): text, prepared when the source is made (SASLprep, then Latin-1, then the raw UTF-8, each
+/// tried by the parser, `page_count` and an editor only after a wrong password), or bytes, used as
+/// given. A NUL byte in either is `InvalidArgument`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Password<'a> {
     Text(&'a str),
