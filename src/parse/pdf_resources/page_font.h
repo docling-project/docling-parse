@@ -210,6 +210,7 @@ namespace pdflib
     void init_ws();
 
     void init_cmap(pdf_timings& timings);
+    cmap_value decode_cmap_sections(QPDFObjectHandle& qpdf_obj, pdf_timings& timings);
     void fold_symbol_font_private_use();
     void init_cmap_resource();
 
@@ -2738,6 +2739,11 @@ namespace pdflib
 	      cmap_numb_to_char = parser.get();
 	    }
 
+	    if(cmap_numb_to_char.empty())
+	      {
+	        cmap_numb_to_char = decode_cmap_sections(qpdf_obj, timings);
+	      }
+
 	    fold_symbol_font_private_use();
 	  }
 	else if(qpdf_obj.isName())
@@ -2770,6 +2776,75 @@ namespace pdflib
     else
       {
 	cmap_initialized = false;
+      }
+  }
+
+  // QPDF reads an unclosed `<<` in a CMap header (`/CIDSystemInfo << ...` with no
+  // `>>`) as a dictionary running to the end of the stream and drops it with the
+  // mappings, so decode the CMap again from the count of its first mapping section.
+  // The header before it holds nothing cmap_parser uses (CMapName, CMapType, ...).
+  cmap_value pdf_resource<PAGE_FONT>::decode_cmap_sections(QPDFObjectHandle& qpdf_obj,
+                                                           pdf_timings& timings)
+  {
+    std::string data;
+    try
+      {
+        auto buffer = to_shared_ptr(qpdf_obj.getStreamData());
+        data.assign(reinterpret_cast<const char*>(buffer->getBuffer()), buffer->getSize());
+      }
+    catch(const std::bad_alloc&)
+      {
+        throw;
+      }
+    catch(std::exception& e)
+      {
+        LOG_S(WARNING) << "could not read the /ToUnicode stream: " << e.what();
+        return cmap_value();
+      }
+
+    std::size_t pos = std::string::npos;
+    for(const char* section : {"begincodespacerange", "beginbfchar", "beginbfrange"})
+      {
+        pos = std::min(pos, data.find(section));
+      }
+
+    if(pos == std::string::npos)
+      {
+        return cmap_value();
+      }
+
+    std::size_t start = pos;
+    while(start > 0 and std::isspace(static_cast<unsigned char>(data[start-1]))) { start--; }
+    while(start > 0 and std::isdigit(static_cast<unsigned char>(data[start-1]))) { start--; }
+
+    LOG_S(INFO) << "no mapping in the /ToUnicode cmap: decoding it again from byte " << start;
+    data.erase(0, start);
+
+    try
+      {
+        // a scratch document keeps the stream off the document being parsed
+        QPDF scratch;
+        scratch.emptyPDF();
+        QPDFObjectHandle sections = QPDFObjectHandle::newStream(&scratch, data);
+
+        std::vector<qpdf_stream_instruction> stream;
+        qpdf_stream_decoder decoder(stream);
+        decoder.decode(sections);
+
+        cmap_parser parser;
+        parser.parse(stream, timings, "");
+
+        return parser.get();
+      }
+    catch(const std::bad_alloc&)
+      {
+        throw;
+      }
+    catch(std::exception& e)
+      {
+        // a section the parser rejects leaves the empty map, as before this second pass
+        LOG_S(WARNING) << "could not decode the /ToUnicode cmap sections: " << e.what();
+        return cmap_value();
       }
   }
 
