@@ -1837,11 +1837,15 @@ class PdfEditor:
         """A DocumentInfo snapshot of the current document."""
 
     def source(self) -> Source:
-        """The opened source while unmodified, else the written current state."""
+        """
+        The opened source while unmodified, else the written current state, with the password that opens it
+        (the output user password): it loads as it is.
+        """
 
     def to_bytes(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None,), device='cpu', writable=False)]:
         """
-        The document as a complete PDF: a read-only, contiguous memoryview (B).
+        The document as a complete PDF: a read-only, contiguous memoryview (B), bytes only (an encrypted one
+        needs its password, or source()).
         """
 
     def set_output_options(self, *, compress_streams: bool = True, object_streams: str = 'preserve', linearize: bool = False) -> None:

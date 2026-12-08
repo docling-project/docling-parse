@@ -1520,7 +1520,7 @@ fn editor_empty_row(row: &Row) -> Check {
     let written = editor.to_bytes()?;
     near(f64::from(editor.page_count()?), row.expn(0), 0.0)?;
     near(f64::from(u8::from(editor.is_modified())), row.expn(1), 0.0)?;
-    let reread = page_count(&Source::from_bytes(written.bytes(), None)?)?;
+    let reread = page_count(&Source::from_bytes(&written, None)?)?;
     near(f64::from(reread), row.expn(2), 0.0)?;
     for refused in [
         EditorOptions {
@@ -1553,7 +1553,7 @@ fn edit_row(row: &Row) -> Check {
             let fresh = open_editor(row, source.as_ref())?;
             // without /ID, which differs once a second passes between the writes (4f.5 F1)
             ensure!(
-                without_id(editor.to_bytes()?.bytes()) == without_id(fresh.to_bytes()?.bytes())
+                without_id(&editor.to_bytes()?) == without_id(&fresh.to_bytes()?)
                     && editor.page_count()? == fresh.page_count()?,
                 "a refused edit changed the document"
             );
@@ -1680,23 +1680,25 @@ fn output_row(row: &Row) -> Check {
     let got = if row.args[0] == "to_bytes" {
         let written = editor.to_bytes()?;
         // 4f.1: encrypted bytes need the output password, which the editor's source() has
-        let (n, needs_password) = match page_count(&Source::from_bytes(written.bytes(), None)?) {
+        let (n, needs_password) = match page_count(&Source::from_bytes(&written, None)?) {
             Err(e) if e.kind == ErrorKind::Password => (page_count(&editor.source()?)?, 1),
             n => (n?, 0),
         };
-        format!("{n} {needs_password} {}", origin(written.bytes()))
+        format!("{n} {needs_password} {}", origin(&written))
     } else {
         let out = editor.source()?;
         let bytes = out.bytes();
         // does the output need a password? (the source's password is not public)
         let needs_password = status(&page_count(&Source::from_bytes(bytes, None)?)) == "password";
+        let written;
         let shared = if editor.is_modified() {
-            editor.to_bytes()?
+            written = editor.to_bytes()?;
+            &written[..]
         } else {
-            input.clone().unwrap()
+            input.as_ref().unwrap().bytes()
         };
         ensure!(
-            shared.bytes().as_ptr() == bytes.as_ptr() && shared.bytes().len() == bytes.len(),
+            shared.as_ptr() == bytes.as_ptr() && shared.len() == bytes.len(),
             "source() copies the bytes"
         );
         format!(
@@ -1729,7 +1731,7 @@ fn reopen_row(row: &Row) -> Check {
     let written = editor.to_bytes()?;
     let token = (row.args[1] != "-").then_some(row.args[1].as_str());
     let got = (|| -> Result<String, Error> {
-        let again = token_bytes(written.bytes(), token)?;
+        let again = token_bytes(&written, token)?;
         if row.args[0] == "parse" {
             // 5c: the page count and a parser load
             let pages = page_count(&again)?;
@@ -1808,12 +1810,12 @@ fn digest_row(row: &Row) -> Check {
     let editor = open_editor(row, editor_source(row)?.as_ref())?;
     editor.set_output_options(false, "disable", false)?;
     let written = editor.to_bytes()?;
-    let h = without_id(written.bytes())
+    let h = without_id(&written)
         .iter()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
             (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
         });
-    let pages = page_count(&Source::from_bytes(written.bytes(), None)?)?;
+    let pages = page_count(&Source::from_bytes(&written, None)?)?;
     let got = format!("{pages} {h:016x}");
     ensure!(got == row.exp_raw, "{got}");
     Ok(())

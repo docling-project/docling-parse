@@ -97,6 +97,9 @@ pub const DPDF_PERMIT_ACCESSIBILITY: i32 = 512;
 pub const DPDF_PERMIT_ASSEMBLE: i32 = 1024;
 pub const DPDF_PERMIT_PRINT_HIGH_QUALITY: i32 = 2048;
 pub const DPDF_PERMIT_ALL: i32 = 3900;
+pub const DPDF_EDITOR_STRICT: i32 = 1;
+pub const DPDF_EDITOR_READ_ONLY: i32 = 2;
+pub const DPDF_EDITOR_PRESERVE_PAGE_LABELS: i32 = 4;
 pub const DPDF_OUTLINE_TITLE: i32 = 1;
 pub const DPDF_OUTLINE_PAGE: i32 = 2;
 pub const DPDF_OUTLINE_URL: i32 = 4;
@@ -1051,16 +1054,14 @@ extern "C" {
 extern "C" {
     pub fn dpdf_editor_open(
         source: *const dpdf_source_t,
-        strict: bool,
-        read_only: bool,
-        preserve_page_labels: bool,
+        flags: u32,
         out: *mut *mut dpdf_editor_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
 extern "C" {
     pub fn dpdf_editor_create_empty(
-        preserve_page_labels: bool,
+        flags: u32,
         out: *mut *mut dpdf_editor_t,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;

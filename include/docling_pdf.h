@@ -529,14 +529,20 @@ DPDF_API void dpdf_document_info_release(dpdf_document_info_t* info);
 
 /* ---- editor (spec §11) ----------------------------------------------------- */
 
-/* Opens `source` (its bytes are shared, not copied). strict: a file that needed repairs is
- * DPDF_ERR_DAMAGED; read_only: every edit is DPDF_ERR_INVALID_EDIT. Load errors as dpdf_parser_load,
+/* The flags of dpdf_editor_open (5c): STRICT: a file that needed repairs is DPDF_ERR_DAMAGED; READ_ONLY: every
+ * edit is DPDF_ERR_INVALID_EDIT; PRESERVE_PAGE_LABELS: an edit keeps /PageLabels. The usual set is
+ * DPDF_EDITOR_PRESERVE_PAGE_LABELS; an unknown bit is DPDF_ERR_INVALID_ARGUMENT. */
+#define DPDF_EDITOR_STRICT               0x1u
+#define DPDF_EDITOR_READ_ONLY            0x2u
+#define DPDF_EDITOR_PRESERVE_PAGE_LABELS 0x4u
+
+/* Opens `source` (its bytes are shared, not copied) with DPDF_EDITOR_* flags. Load errors as dpdf_parser_load,
  * which tries the source's password candidates as the open does (DPDF_PASSWORD_TEXT). */
-DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, bool read_only,
-                                      bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err);
-/* An empty document (no pages). */
-DPDF_API dpdf_status dpdf_editor_create_empty(bool preserve_page_labels, dpdf_editor_t** out,
-                                              dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, uint32_t flags, dpdf_editor_t** out,
+                                      dpdf_error_t** err);
+/* An empty document (no pages); flags: 0 or DPDF_EDITOR_PRESERVE_PAGE_LABELS, any other bit
+ * DPDF_ERR_INVALID_ARGUMENT. */
+DPDF_API dpdf_status dpdf_editor_create_empty(uint32_t flags, dpdf_editor_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_page_count(const dpdf_editor_t* editor, int32_t* count, dpdf_error_t** err);
 /* True once the editor works on its own copy of the document (also after a refused first edit, B43). */
 DPDF_API dpdf_status dpdf_editor_is_modified(const dpdf_editor_t* editor, bool* modified);
@@ -549,11 +555,13 @@ DPDF_API dpdf_status dpdf_editor_page(const dpdf_editor_t* editor, int32_t page_
 /* The DocumentInfo of the current document (spec §5.1); an edited one reports the output encryption. */
 DPDF_API dpdf_status dpdf_editor_info(const dpdf_editor_t* editor, dpdf_document_info_t** out,
                                       dpdf_error_t** err);
-/* The bytes the document can be parsed from: the opened source while unmodified, else the written
- * current state (shared, not copied). */
+/* The interchange value (L204 (5)): the bytes the document can be parsed from, the opened source while unmodified,
+ * else the written current state (shared, not copied), with the password that opens them (the output user
+ * password; none when it is empty or the output is unencrypted). */
 DPDF_API dpdf_status dpdf_editor_source(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
-/* The current state written as a complete PDF (always a rewrite), as a source with the output user password
- * (none when it is empty or the output is unencrypted). */
+/* The current state written as a complete PDF (always a rewrite): the serialization, bytes only (L204 (5)). The
+ * handle carries no password (read it with dpdf_source_bytes); an encrypted output loads from dpdf_editor_source,
+ * or from a new source with the password. */
 DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_source_t** out, dpdf_error_t** err);
 /* to_bytes's document written to the file `utf8_path` (UTF-8; wide on Windows), atomically (4f.3, spec §11): links
  * followed; a target that is not a regular file or has several hard links is refused; the bytes go to a temporary

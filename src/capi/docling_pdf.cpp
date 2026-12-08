@@ -2514,18 +2514,24 @@ namespace
     // the bytes the document was opened or written with: one exact candidate
     return source.release();
   }
+
+  void editor_flags(uint32_t flags, uint32_t known)
+  {
+    if(flags & ~known) { fail(DPDF_ERR_INVALID_ARGUMENT, "flags holds a bit that is no DPDF_EDITOR_* flag here"); }
+  }
 }
 extern "C" {
 
-DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, bool read_only,
-                                      bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err)
+DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, uint32_t flags, dpdf_editor_t** out,
+                                      dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     const auto& s = require(source, "source");
     require_out(out, "out");
     *out = nullptr;
+    editor_flags(flags, DPDF_EDITOR_STRICT | DPDF_EDITOR_READ_ONLY | DPDF_EDITOR_PRESERVE_PAGE_LABELS);
     require_assets();
-    auto editor = std::make_unique<dpdf_editor>(preserve_page_labels);
+    auto editor = std::make_unique<dpdf_editor>((flags & DPDF_EDITOR_PRESERVE_PAGE_LABELS) != 0);
     // the editor shares the source's bytes, as a parser does
     if(not editor->engine.open_buffer(s.bytes, s.password, s.alternatives))
       {
@@ -2535,20 +2541,21 @@ DPDF_API dpdf_status dpdf_editor_open(const dpdf_source_t* source, bool strict, 
         fail(category == reason.end() ? DPDF_ERR_UNKNOWN : status_of_load_category(category->second),
              message == reason.end() ? std::string("open failed") : message->second);
       }
-    if(strict) { editor_call([&] { editor->engine.validate_strict(); }); } // F1: DAMAGED after repairs
-    editor->read_only = read_only;
+    if(flags & DPDF_EDITOR_STRICT) { editor_call([&] { editor->engine.validate_strict(); }); } // F1: DAMAGED after repairs
+    editor->read_only = (flags & DPDF_EDITOR_READ_ONLY) != 0;
     *out = editor.release();
     return DPDF_OK;
   });
 }
 
-DPDF_API dpdf_status dpdf_editor_create_empty(bool preserve_page_labels, dpdf_editor_t** out, dpdf_error_t** err)
+DPDF_API dpdf_status dpdf_editor_create_empty(uint32_t flags, dpdf_editor_t** out, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     require_out(out, "out");
     *out = nullptr;
+    editor_flags(flags, DPDF_EDITOR_PRESERVE_PAGE_LABELS);
     require_assets();
-    auto editor = std::make_unique<dpdf_editor>(preserve_page_labels);
+    auto editor = std::make_unique<dpdf_editor>((flags & DPDF_EDITOR_PRESERVE_PAGE_LABELS) != 0);
     editor_call([&] { editor->engine.create_empty(); });
     *out = editor.release();
     return DPDF_OK;
@@ -2643,8 +2650,8 @@ DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_sour
     const auto& ed = require(editor, "editor");
     require_out(out, "out");
     *out = nullptr;
-    const auto written = editor_call([&] { return ed.engine.write_source(); }); // with the output password (L101)
-    *out = source_of(written.get_buffer(), written.get_password());
+    const auto written = editor_call([&] { return ed.engine.write_source(); });
+    *out = source_of(written.get_buffer(), std::nullopt); // bytes only (L204 (5)): source() has the password
     return DPDF_OK;
   });
 }

@@ -88,7 +88,7 @@ impl Source {
     ///
     /// ```compile_fail,E0716
     /// # fn f(editor: &docling_pdf::PdfEditor) -> docling_pdf::Result<()> {
-    /// let bytes = editor.to_bytes()?.bytes(); // borrowed from a temporary source
+    /// let bytes = editor.source()?.bytes(); // borrowed from a temporary source
     /// println!("{}", bytes.len());
     /// # Ok(()) }
     /// ```

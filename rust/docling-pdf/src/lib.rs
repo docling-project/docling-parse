@@ -55,7 +55,8 @@
 //! and cannot be taken from a temporary (see [`Column::as_slice`], [`TextColumn::get`],
 //! [`Image::pixels`], [`EncodedImage::bytes`], [`DocumentInfo::xmp`], [`Source::bytes`]). The
 //! editor's JSON texts, attachment bytes and view lists are owned copies (`String`, `Vec`);
-//! [`PdfEditor::to_bytes`] returns the [`Source`] that holds the written bytes.
+//! [`PdfEditor::to_bytes`] returns [`Bytes`], which retains the written bytes (no password;
+//! [`PdfEditor::source`] is the [`Source`] with the output password, L204 (5)).
 //!
 //! # Process state (spec §1.7)
 //!
@@ -70,9 +71,9 @@ mod page;
 mod run;
 
 pub use editor::{
-    AppendOptions, EditorOptions, EncryptionAlgorithm, FieldChanges, OutlineChanges, OutlineItem,
-    OverlayOptions, PageSize, PdfEditor, PdfEditorPage, Picture, PERMIT_ACCESSIBILITY, PERMIT_ALL,
-    PERMIT_ANNOTATE, PERMIT_ASSEMBLE, PERMIT_EXTRACT, PERMIT_FILL_FORMS, PERMIT_MODIFY,
+    AppendOptions, Bytes, EditorOptions, EncryptionAlgorithm, FieldChanges, OutlineChanges,
+    OutlineItem, OverlayOptions, PageSize, PdfEditor, PdfEditorPage, Picture, PERMIT_ACCESSIBILITY,
+    PERMIT_ALL, PERMIT_ANNOTATE, PERMIT_ASSEMBLE, PERMIT_EXTRACT, PERMIT_FILL_FORMS, PERMIT_MODIFY,
     PERMIT_PRINT, PERMIT_PRINT_HIGH_QUALITY,
 };
 pub use error::{Error, ErrorKind, Result};

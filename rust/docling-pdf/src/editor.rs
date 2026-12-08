@@ -30,6 +30,40 @@ impl Default for EditorOptions {
     }
 }
 
+/// [`PdfEditor::to_bytes`]'s document: the written bytes, retained (no copy); derefs to `[u8]`.
+#[derive(Clone)]
+pub struct Bytes(Source);
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        self.0.bytes()
+    }
+}
+
+impl AsRef<[u8]> for Bytes {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl EditorOptions {
+    /// The C `DPDF_EDITOR_*` flags word.
+    fn flags(&self) -> u32 {
+        [
+            (self.strict, sys::DPDF_EDITOR_STRICT),
+            (self.read_only, sys::DPDF_EDITOR_READ_ONLY),
+            (
+                self.preserve_page_labels,
+                sys::DPDF_EDITOR_PRESERVE_PAGE_LABELS,
+            ),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |flags, (_, bit)| flags | *bit as u32)
+    }
+}
+
 /// [`PdfEditor::append`]'s options, Python's keyword arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppendOptions {
@@ -417,7 +451,7 @@ impl PdfEditor {
         }
         Handle::create(|out, err| {
             // SAFETY: `out` and `err` are out-variables of `Handle::create`.
-            unsafe { sys::dpdf_editor_create_empty(options.preserve_page_labels, out, err) }
+            unsafe { sys::dpdf_editor_create_empty(options.flags(), out, err) }
         })
         .map(PdfEditor)
     }
@@ -427,16 +461,7 @@ impl PdfEditor {
         require_abi()?;
         Handle::create(|out, err| {
             // SAFETY: `source` retains its handle for the call; `out` and `err` are out-variables.
-            unsafe {
-                sys::dpdf_editor_open(
-                    source.0.as_ptr(),
-                    options.strict,
-                    options.read_only,
-                    options.preserve_page_labels,
-                    out,
-                    err,
-                )
-            }
+            unsafe { sys::dpdf_editor_open(source.0.as_ptr(), options.flags(), out, err) }
         })
         .map(PdfEditor)
         .map_err(|e| source.load_error(e))
@@ -480,8 +505,9 @@ impl PdfEditor {
         .map(DocumentInfo)
     }
 
-    /// The opened source while unmodified, else the written current state (shared, not copied;
-    /// with the output user password, 4f.1).
+    /// The interchange value: the opened source while unmodified, else the written current state
+    /// (shared, not copied), with the password that opens it (the output user password, 4f.1,
+    /// L204 (5)); it loads as it is.
     pub fn source(&self) -> Result<Source> {
         Handle::create(|out, err| {
             // SAFETY: a live editor; out-variables.
@@ -491,14 +517,15 @@ impl PdfEditor {
     }
 
     /// The current state written as one complete PDF (a rewrite; encrypted as
-    /// [`encrypt`](Self::encrypt) set), as the [`Source`] that holds the bytes and the output user
-    /// password (4f.1): [`Source::bytes`] borrows them (no copy), and it can be loaded as it is.
-    pub fn to_bytes(&self) -> Result<Source> {
+    /// [`encrypt`](Self::encrypt) set): the serialization, bytes only (L204 (5)), borrowed from the
+    /// library's buffer (no copy). An encrypted one loads with its password, or from
+    /// [`source`](Self::source).
+    pub fn to_bytes(&self) -> Result<Bytes> {
         Handle::create(|out, err| {
             // SAFETY: a live editor; out-variables.
             unsafe { sys::dpdf_editor_to_bytes(self.ptr(), out, err) }
         })
-        .map(Source)
+        .map(|h| Bytes(Source(h)))
     }
 
     /// `object_streams`: `"preserve"`, `"generate"` or `"disable"`. An edit.

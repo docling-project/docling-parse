@@ -1367,11 +1367,14 @@ NB_MODULE(_native, m)
     .def("info", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.info(); }); },
          "A DocumentInfo snapshot of the current document.")
     .def("source", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.source(); }); },
-         "The opened source while unmodified, else the written current state.")
+         "The opened source while unmodified, else the written current state, with the password that opens it\n"
+         "(the output user password): it loads as it is.")
     .def(
       "to_bytes",
       [](py_editor& e) { return column_view(e.call([](dp::PdfEditor& o) { return o.to_bytes(); })); },
-      nb::rv_policy::automatic, "The document as a complete PDF: a read-only, contiguous memoryview (B).")
+      nb::rv_policy::automatic,
+      "The document as a complete PDF: a read-only, contiguous memoryview (B), bytes only (an encrypted one\n"
+      "needs its password, or source()).")
     .def(
       "set_output_options",
       [](py_editor& e, bool compress_streams, const std::string& object_streams, bool linearize) {

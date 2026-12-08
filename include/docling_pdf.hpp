@@ -1721,7 +1721,8 @@ namespace docling_pdf
       return DocumentInfo(info);
     }
 
-    // The opened source while unmodified, else the written current state.
+    // The opened source while unmodified, else the written current state, with the password that opens it (the
+    // output user password, L204 (5)): it loads as it is.
     Source source() const
     {
       dpdf_source_t* s = nullptr;
@@ -1730,7 +1731,8 @@ namespace docling_pdf
       return Source(s);
     }
 
-    // The document written as a complete PDF, contiguous; the column retains the bytes.
+    // The document written as a complete PDF, contiguous, bytes only (L204 (5); an encrypted one needs its
+    // password, or source()); the column retains the bytes.
     Column<std::uint8_t> to_bytes() const
     {
       dpdf_source_t* s = nullptr;
@@ -2359,7 +2361,10 @@ namespace docling_pdf
       dpdf_editor_t* e = nullptr;
       dpdf_error_t* err = nullptr;
       const dpdf_status status =
-        dpdf_editor_open(source.c_handle(), o.strict, o.read_only, o.preserve_page_labels, &e, &err);
+        dpdf_editor_open(source.c_handle(),
+                         (o.strict ? DPDF_EDITOR_STRICT : 0u) | (o.read_only ? DPDF_EDITOR_READ_ONLY : 0u)
+                           | (o.preserve_page_labels ? DPDF_EDITOR_PRESERVE_PAGE_LABELS : 0u),
+                         &e, &err);
       if(status != DPDF_OK) { source.throw_load_error(status, err); }
       return e;
     }
@@ -2370,7 +2375,7 @@ namespace docling_pdf
       if(o.strict or o.read_only) { throw InvalidArgumentError("an empty document is neither strict nor read-only"); }
       dpdf_editor_t* e = nullptr;
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_editor_create_empty(o.preserve_page_labels, &e, &err), err);
+      detail::check(dpdf_editor_create_empty(o.preserve_page_labels ? DPDF_EDITOR_PRESERVE_PAGE_LABELS : 0u, &e, &err), err);
       return e;
     }
   };

@@ -360,6 +360,14 @@ static bool editor_flag(const row_t* r, const char* name, bool fallback)
     return value ? strcmp(value, "0") != 0 : fallback;
 }
 
+/* The row's DPDF_EDITOR_* flags (strict=, read_only=, preserve_page_labels=). */
+static uint32_t editor_flags(const row_t* r)
+{
+    return (editor_flag(r, "strict", false) ? DPDF_EDITOR_STRICT : 0u) |
+           (editor_flag(r, "read_only", false) ? DPDF_EDITOR_READ_ONLY : 0u) |
+           (editor_flag(r, "preserve_page_labels", true) ? DPDF_EDITOR_PRESERVE_PAGE_LABELS : 0u);
+}
+
 /* A render config of the row's render options, scale args[scale_arg] unless it is "-" (or
    scale_arg < 0); the first failing status (*out NULL then). */
 static dpdf_status make_render_config(const row_t* r, int scale_arg, dpdf_render_config_t** out,
@@ -548,7 +556,7 @@ static dpdf_status source_view(dpdf_editor_t* ed, const char* file, int32_t page
     snprintf(path, sizeof path, "%s/%s", conformance_dir, file + stale);
     s = dpdf_source_from_file(path, 0, NULL, 0, &source, err);
     if (s == DPDF_OK) {
-        s = dpdf_editor_open(source, false, false, true, &other, err);
+        s = dpdf_editor_open(source, DPDF_EDITOR_PRESERVE_PAGE_LABELS, &other, err);
     }
     if (s == DPDF_OK) {
         s = dpdf_editor_get_page(other, page_no, view, err);
@@ -1043,13 +1051,12 @@ static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source
     int i;
     fixture_path(r, path, sizeof path);
     if (strcmp(r->file, "-") == 0) { /* 4e.2: an empty document, to assemble */
-        s = dpdf_editor_create_empty(editor_flag(r, "preserve_page_labels", true), editor, err);
+        s = dpdf_editor_create_empty(editor_flags(r), editor, err);
     } else {
         s = token_source(path, NULL, 0, password ? password : editor_option(r, "password"), source, err);
     }
     if (s == DPDF_OK && *source != NULL) {
-        s = dpdf_editor_open(*source, editor_flag(r, "strict", false), editor_flag(r, "read_only", false),
-                             editor_flag(r, "preserve_page_labels", true), editor, err);
+        s = dpdf_editor_open(*source, editor_flags(r), editor, err);
     }
     if (s == DPDF_OK && editor_flag(r, "edited", false)) {
         s = dpdf_editor_set_output_options(*editor, true, "preserve", false, err);
@@ -2061,7 +2068,7 @@ static int editor_row(const row_t* r)
     } else if (strcmp(v, "editor_empty") == 0) {
         int32_t count = -1, written = -1;
         bool modified = false;
-        if (ok(r, dpdf_editor_create_empty(editor_flag(r, "preserve_page_labels", true), &editor, &err), &err,
+        if (ok(r, dpdf_editor_create_empty(editor_flags(r), &editor, &err), &err,
                "create_empty") &&
             ok(r, dpdf_editor_page_count(editor, &count, &err), &err, "page_count") &&
             ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified") &&
@@ -2248,11 +2255,31 @@ static int editor_row(const row_t* r)
         const uint8_t *data = NULL, *shared = NULL;
         size_t size = 0, shared_size = 0;
         int32_t pages = -1;
+        dpdf_status counted = DPDF_OK;
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
             ok(r, (to_bytes ? dpdf_editor_to_bytes : dpdf_editor_source)(editor, &out, &err), &err, r->args[0]) &&
             ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes") &&
-            ok(r, dpdf_source_has_password(out, &has_password), NULL, "has_password") &&
-            ok(r, dpdf_page_count(out, &pages, &err), &err, "page_count") &&
+            ok(r, dpdf_source_has_password(out, &has_password), NULL, "has_password")) {
+            counted = dpdf_page_count(out, &pages, &err);
+            if (to_bytes) {
+                /* L204 (5): bytes only; an encrypted output needs the password, which source() has */
+                if (has_password) {
+                    row_fail(r, "to_bytes carries a password");
+                }
+                has_password = counted == DPDF_ERR_PASSWORD;
+                if (has_password) {
+                    dpdf_error_release(err);
+                    err = NULL;
+                    dpdf_source_release(other);
+                    other = NULL;
+                    counted = dpdf_editor_source(editor, &other, &err);
+                    if (counted == DPDF_OK) {
+                        counted = dpdf_page_count(other, &pages, &err);
+                    }
+                }
+            }
+        }
+        if (out != NULL && ok(r, counted, &err, "page_count") &&
             ok(r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified")) {
             char got[TOKEN_LEN];
             int same_file = file_size > 0 && size == file_size && memcmp(data, file, size) == 0;
@@ -2343,8 +2370,8 @@ static int editor_row(const row_t* r)
                 }
                 dpdf_parser_release(parser);
             } else if (s == DPDF_OK) {
-                s = open ? dpdf_editor_open(other, false, false, true, &again, &err)
-                         : dpdf_editor_create_empty(true, &again, &err);
+                s = open ? dpdf_editor_open(other, DPDF_EDITOR_PRESERVE_PAGE_LABELS, &again, &err)
+                         : dpdf_editor_create_empty(DPDF_EDITOR_PRESERVE_PAGE_LABELS, &again, &err);
             }
             if (s == DPDF_OK && !open && !parse) {
                 s = dpdf_editor_append(again, other, NULL, 0, 0, true, NULL, &err);
@@ -3210,7 +3237,17 @@ static void typed_spec_case(void)
     snprintf(r.exp[0], sizeof r.exp[0], "invalid_argument");
     snprintf(path, sizeof path, "%s/editor.pdf", conformance_dir);
     if (ok(&r, dpdf_source_from_file(path, 0, NULL, 0, &source, &err), &err, "source") &&
-        ok(&r, dpdf_editor_open(source, false, false, true, &editor, &err), &err, "editor_open")) {
+        ok(&r, dpdf_editor_open(source, DPDF_EDITOR_PRESERVE_PAGE_LABELS, &editor, &err), &err, "editor_open")) {
+        dpdf_editor_t* other = NULL;
+        /* 5c: an unknown bit of the editor flags, and STRICT for an empty document */
+        expect_status(&r, dpdf_editor_open(source, DPDF_EDITOR_PRESERVE_PAGE_LABELS | 0x8u, &other, &err), &err);
+        err = NULL;
+        expect_status(&r, dpdf_editor_create_empty(DPDF_EDITOR_STRICT, &other, &err), &err);
+        err = NULL;
+        if (other != NULL) {
+            row_fail(&r, "a refused editor flags word gave an editor");
+            dpdf_editor_release(other);
+        }
         item.title = "X"; /* given, but DPDF_OUTLINE_TITLE is not set */
         expect_status(&r, dpdf_editor_add_outline_item(editor, &item, 0, &id, &err), &err);
         err = NULL;
