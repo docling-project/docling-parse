@@ -221,3 +221,97 @@ agent 1's hand-over; about two minutes).
 **Rows.** `parser_create` rows now take three args in all four runners; a run row may carry
 `release_native_memory_every_n_pages=n`. **Numbers to carry.** 200 public `dpdf_*` + 1 private; conformance 1,064
 rows; `cargo test` 27; ctest 14; Python conformance 1,086.
+
+## Agent 2a (commits 8–10)
+
+Same build dir and scripts (`/tmp/step5c1/`), macOS arm64, the in-tree `.venv` (CPython 3.15), Rust 1.100.1,
+bindgen 0.66.1 in the recreated container (removed again at the end).
+
+### Commits
+
+| # | Hash | What it does |
+|---|---|---|
+| 8 | `8d41028` | `fix(api)`: one password preparation in `Source` (§3.6 (1), L190, L205 (6)). `set_password` computes the candidates once (`input_passwords`: SASLprep, Latin-1, raw UTF-8; ASCII one candidate; bytes and editor-returned sources one exact candidate) and keeps them in `dpdf_source` (`password` + `alternatives`, the `text_password` flag gone); text that is not UTF-8 is `INVALID_ARGUMENT` when the source is made (also through the C-string pair until commit 9). `dpdf_parser_load` (the engine's `load_document_from_buffer` takes `alternatives` and loops, as `docling_editor::open_buffer`), `dpdf_page_count`, `dpdf_editor_open` and `append` try them in order, the next only after a `PASSWORD` error. Fixtures by pypdf 6.21.1 via `make_fixtures.py` (`pypdf_encrypted`): `password_aes256.pdf` ("ﬁx", AES-256, SASLprep), `password_rc4.pdf` ("é", RC4-128, Latin-1), `password_raw.pdf` (the UTF-8 bytes of "ﬁx", AES-256); `encrypted.pdf` regenerates byte-identical. Docs: header, C++/Rust/Python password comments, spec §4 |
+| 9 | `801cc81` | `refactor(api)`: one source constructor per form (§3.6 (6), (7), L204 (2)). C `dpdf_source_from_file(path, kind, password_or_null, size, …)` and `_from_bytes(data, size, kind, password_or_null, size, …)` (kind and size ignored for NULL); the C-string pair goes, the `_with_password` pair takes the names. C++ `from_file`/`from_bytes(…, const std::optional<Password>& = {})`, the `std::string` overloads and `refuse_nul` go; `from_file` refuses a path with a NUL. Rust `from_file`/`from_bytes(…, Option<Password<'_>>)`, the `_with_password` names go. Python unchanged (its binding passes the optional through). Every caller moved: `c_consumer.c` (`token_source` now one call; plain text as `DPDF_PASSWORD_TEXT`), the C++ runner (`token_password`), `conformance.rs` (`token_file`/`token_bytes`), spec §4 |
+| 10 | `2f0ba93` | `refactor(api)`: editor flags and `source()`/`to_bytes()` (§3.6 (9), (10), L204 (4), (5)). `DPDF_EDITOR_STRICT 0x1u`, `_READ_ONLY 0x2u`, `_PRESERVE_PAGE_LABELS 0x4u`; `dpdf_editor_open(src, uint32_t flags, out, err)`, `dpdf_editor_create_empty(uint32_t flags, out, err)`; an unknown bit `INVALID_ARGUMENT` (create_empty: any bit but the page-label one, as the C++ and Rust SDKs already refuse `strict`/`read_only` there). C `dpdf_editor_to_bytes` returns a source handle without a password (bytes only); Rust `to_bytes() -> Result<Bytes>` (new `docling_pdf::Bytes`: retains the written source, `Deref<Target = [u8]>`, `AsRef<[u8]>`, no copy, so the runners' shared-bytes checks stay); C++ and Python were already bytes-only, docs only. Bindings and stub regenerated; spec §11 rows, the `output` and `reopen` verb rows |
+
+### What ran
+
+- Each commit: incremental build, ctest **14/14**, C runner (and its comma-locale run) and C++ runner, `cargo test`
+  **27 passed** (2 + 1 + 6 + 5 unit/integration, 13 doctests; rustfmt clean), the touched Python tests with fresh
+  binaries swapped in, `pre-commit run --files` clean (the first run of commit 8 reformatted two Python files and
+  then failed mypy on a moved `type: ignore`; fixed and re-run clean before committing), privacy scan of each staged
+  diff clean.
+- Conformance rows: **1,079, 0 failures** in C and C++ from commit 8 on (1,064 + 15: `slice.tsv` 11 —
+  `page_count_source` and `load_error` on the three pypdf files with `t+`/`x+` tokens, a bytes "ﬁx" row that must
+  fail, and a non-UTF-8 text password → `invalid_argument` at the source; `editor4f.tsv` 4 — `reopen parse` (our
+  own writer's AES-256 "ﬁx" and RC4 "é" output, counted by `page_count` and loaded by a parser, with the text, with
+  `b"fix"`, and the raw UTF-8 bytes refused). The `reopen parse` mode and the token passwords on `load_error` and
+  `page_count_source` were added to all four runners. Python conformance **1,101 passed** (1,086 + 15).
+- Other Python files (the touched API): commit 8 `test_unit_load_failure_reason`, `_native_editor`, `_page_count`,
+  `_pdf_compat`, `_pdf_editor`, `_pdf_output` 251 passed, 1 skipped; commit 9 conformance + `_page_count` +
+  `_load_failure_reason` 1,125 passed; commit 10 conformance + `_native_editor` + `_pdf_editor` + `_pdf_output`
+  1,293 passed, 1 skipped.
+- The round trip is a conformance row in all four languages (`reopen parse`), not a separate test per language.
+
+### Each new test fails without its change (build dir, then restored)
+
+- Commit 8: `docling_pdf.cpp` and `docling_threaded_base.h` at `cf7e571`, the new rows kept: C 7 failures, C++ 5
+  (C++ ran before the `reopen parse` rows existed): `password_aes256.pdf`/`password_rc4.pdf` `page_count_source` and
+  `load_error` "invalid password", the non-UTF-8 row "status password, expected invalid_argument", and the two
+  `reopen parse` text rows "status password, expected ok". The bytes and raw rows pass either way, as they should.
+- Commit 9: the C++ NUL-path check removed from `Source::from_file`: `sdk_conformance` 1 failure, "nul password:
+  status ok, expected invalid_argument".
+- Commit 10: `editor_flags` made a no-op and `to_bytes` given its password back: `c_consumer` 5 failures ("to_bytes
+  carries a password", its row then "2 0 rewritten", the unknown bit and STRICT-for-empty "status ok, expected
+  invalid_argument", "a refused editor flags word gave an editor").
+
+### ABI
+
+- Public `dpdf_*` functions: **198** (200 before: commit 9 removes the two `_with_password` functions; the two
+  remaining source constructors and `dpdf_editor_open`/`_create_empty` change signature, allowed while
+  `DPDF_ABI_VERSION` is 0), plus 1 private: 199 exported `_dpdf_` symbols. `check_exports` passes.
+- New macros `DPDF_EDITOR_*` (bindgen gives them as `i32`, as every other bit macro; Rust casts to `u32`).
+- Rust: `Source::from_file`/`from_bytes` take `Option<Password>` (a `&str` caller writes `Some(Password::Text(s))`);
+  `PdfEditor::to_bytes` returns `Bytes`; new public `docling_pdf::Bytes`. C++: `Source::from_file`/`from_bytes` take
+  `std::optional<Password>` (a string caller writes `Password::text(s)`).
+
+### Output differences
+
+None. No page output changed; every row that held before holds (the only behaviour changes are the accepted ones:
+more passwords open, a non-UTF-8 text password is refused at the source, to_bytes carries no password).
+
+### Notes and small deviations
+
+- The scoping's "one row with an unknown bit" is a C case (`typed_spec_case`), not a TSV row: the C++, Rust and
+  Python options cannot express an unknown bit, so a row would apply to C only.
+- The scoping's round-trip test per language is the `reopen parse` row in four runners (it covers the C path too).
+- The `output` row's middle column for `to_bytes` is now "do the bytes need a password" in C too (it was
+  `has_password` of the returned handle); the expected values did not change.
+- `set_password` keeps its `require_out(password, …)`, now unreachable (callers pass NULL only for "none").
+- The docs plans and old bench probe (`docs/plans/review/bench/audit-6e/probe_pages.c`) still call the old
+  constructors; they are history, not built, and were left as they are.
+
+### Backlog candidates (L42)
+
+None new. Not checked: the legacy docling-parse-compatible Python path (`pdf_compat`) passes passwords to the engine
+directly, outside `Source`, so it does not get the candidates (pre-existing; only its tests were run, they pass).
+
+## Hand-over (for the agent doing commits 11–13)
+
+**State.** Branch `docling-pdf` at the commit of this report, tree clean, nothing pushed. The in-tree
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals** (sha1
+`da3f5aba…` and `8cfd01fb…`, copies in `/tmp/step5c1/orig/`; stale against the source): `check.sh swap` before any
+Python test, copy the originals back at the end. `/tmp/step5c1/build` is current at commit 10. The bindgen container
+was removed; recreate as in agent 1's hand-over (`/tmp/step5c1/bindgen.sh` then regenerates and diffs).
+
+**Your commits** (scoping §7): 11 `dpdf_version` / `__version__` (§3.6 (3)) and the `sys.maxsize` range end (§3.6
+(5)); 12 `key` → `step` (§3.5); 13 the B57 measurement (§3.7), the full parity run on the tip (§4), the bindgen
+drift check, the full checks, this report's final section and the ledger closures as the host directs.
+
+**Things to know.** Source constructors now take a typed password only (C: kind + bytes + size; C++:
+`std::optional<Password>`; Rust: `Option<Password>`); a runner's plain-text password goes as text. Editor opens take a
+`DPDF_EDITOR_*` flags word. Rust `to_bytes()` is `Bytes` (deref to `[u8]`), not a `Source`.
+
+**Numbers to carry.** 198 public `dpdf_*` + 1 private; conformance 1,079 rows (C, C++); Python conformance 1,101;
+`cargo test` 27; ctest 14.
