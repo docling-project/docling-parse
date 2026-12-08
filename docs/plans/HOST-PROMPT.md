@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L201; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L203; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -104,7 +104,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L202**, next question **Q57**, next backlog **B99**.
+   its date, reasoning, and source. Continue the numbering: next decision **L204**, next question **Q57**, next backlog **B99**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -221,7 +221,9 @@ You start cold. Read the ledger and the plan amendment first (above), then do th
 - The post-5b audit is done. Its status board is `docs/plans/review/audit-0-master-report.md`; read its §2–§5
   yourself (an exception to the rule above): §2 settled, §3 open, §4 facts still to measure, §5 the work order.
 - Every audit decision is answered (L184–L200), except the rest of **D10** (CI on the fork, x86-64), decided at 5d
-  (Q54). D13 is the page frame plus converters (L197); Q55 is answered (L199).
+  (Q54). D13 is the page frame plus converters (L197); Q55 is answered (L199); Q56 is answered (L202: document-level
+  destination points always use the crop box).
+- **The 5c plan is approved** through the external gate (L203; fix-up check APPROVE in round 2).
 - The plan was revised (L198): step **5c — API completion** in three parts, then **5d — Release** (the old "5c").
   Plan: "Amendments after step 5b", part "Post-audit sequence". In ledger rows before L197, "5c" means 5d.
 - Work is on the branch **`docling-pdf`** of the public fork (L200). Upstream draft PR
@@ -233,23 +235,9 @@ You start cold. Read the ledger and the plan amendment first (above), then do th
 The host only orchestrates. Each action goes to a subagent (at most two at a time), with a self-contained brief
 that carries the privacy rule. "Done" means the files are committed and pushed as rule 2 says.
 
-1. **Finish the plan gate for 5c and 5d.**
-   - Read: `docs/plans/review/step5c-plan-review-codex.md` (Codex: APPROVE WITH CHANGES, four P2 and one P3) and
-     `docs/plans/review/step5c-plan-review-validation.md` (no blocker, no wrong finding).
-   - Findings: (1) the box for document-level destination points: MAJOR and USER DECISION, **Q56**;
-     (2) cumulative allowed differences with audit-1's baseline classes: MINOR; (3) the parity run must check the
-     axis box and the destination points: MAJOR (no deliberate-breakage run, over-cautious); (4) a release-count
-     test for the memory option: MINOR; (5) mark L198's "commits on `main`" with L200: MINOR.
-   - First, you ask the owner **Q56** (ledger, open questions), one question with its facts and the
-     recommendation, batched with any other open question. Record the answer in the ledger before anything acts on
-     it.
-   - Then one subagent applies the fix-up for the LEGITIMATE findings (and Q56's answer) to the plan amendment, the
-     ledger and the master report. It does not touch plan §14 or the rev 1 and rev 2 files.
-   - Then a read-only fix-up check: write `docs/plans/review/step5c-plan-fixup-review-prompt.md` and run
-     `/external-review` on it. The output is `docs/plans/review/step5c-plan-fixup-review-codex.md`. Validate any
-     finding the same way, fix and check again, until it returns APPROVE.
-   - Done: a ledger row records "5c plan approved", and the step log row "5c — API completion" says so.
-2. **5c part 1, engine fixes and small API**, on the owner's go. Plan: "Post-audit sequence", "Part 1".
+- _Done: the plan gate for 5c and 5d (Q56 → L202, the fix-up, the fix-up check APPROVE in round 2; L203)._
+
+1. **Next: 5c part 1, engine fixes and small API**, on the owner's go. Plan: "Post-audit sequence", "Part 1".
    - First a short read-only scoping by one subagent, written to `docs/plans/review/step5c-part1-scoping.md`. It
      lists the files and tests each change touches, the parity run as the gate, and the native differences to
      collect for the owner. Its open points become Q-numbers for the owner.
@@ -260,13 +248,13 @@ that carries the privacy rule. "Done" means the files are committed and pushed a
      failures; `cargo test` 27 on 1.100.1; pre-commit green; 198 public `dpdf_*` functions plus 1 private. The full
      suite takes ~35–40 min. Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.
    - 5c gets one external review after part 3 (L198), then its validation, the fix-up and the fix-up check (rule 4).
-3. **5c part 2, larger API**, on one go. Plan: "Part 2".
-4. **5c part 3, cleanup and the freeze list**, on one go; then the 5c review. Plan: "Part 3".
-5. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
+2. **5c part 2, larger API**, on one go. Plan: "Part 2".
+3. **5c part 3, cleanup and the freeze list**, on one go; then the 5c review. Plan: "Part 3".
+4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
    pull request lock and the archive (L191); then the ABI 1 freeze. Release prep owned by the owner (L175): the
    dataset publication (Q44, Q45, B53), then the pin in `tests/constants.py`. 5d inputs from 5b: one Windows VM
    session and one RHEL replay (L62); `MANIFEST.in` packs in-tree binaries into the sdist (B13).
-6. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
+5. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 
 ### Standing rules, in short
 
@@ -289,4 +277,4 @@ that carries the privacy rule. "Done" means the files are committed and pushed a
 
 ### Next free numbers
 
-Decision **L202**, question **Q57**, backlog **B99**.
+Decision **L204**, question **Q57**, backlog **B99**.

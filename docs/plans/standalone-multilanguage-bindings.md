@@ -48,7 +48,7 @@ The user's answers after the post-5b audit (L184) override this text where they 
   destination points have no request, so they always use the crop box (L202, Q56). §4's "Coordinates" line widens
   to the page boxes and destination points; spec line 781 follows.
 
-### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; L199, L200 and L202 the same day; reviewed, fix-up L202, pending the fix-up check)
+### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; L199, L200 and L202 the same day; approved through the external gate, L203)
 
 The old step "5c — Release" (§14) does not start yet. The audit decisions change the API, and the API must be
 complete before the ABI 1 freeze. So a new step **5c — API completion** comes first, and the release step is
