@@ -13,6 +13,12 @@ Modes:
 
 Output: one JSON line per page (and one per document for document-level data) with per-table verdicts and the first
 examples of each difference; summarise with parity_summary.py.
+
+5c part 2 (L197, L202): the new `geometry` boxes and the destination points are in the page frame. The boxes are
+compared with 7.28.0's minus its crop box origin (every mode decodes with the crop box); the outline points with
+7.28.0's `destination.point` minus the target page's old crop box origin; and every outline, named and open
+destination point (7.28.0 has none for the last two) with `from_user_space()` of its raw `arguments` on the target
+page, decoded with the crop box ("dest_points", one line per document after its pages).
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ import numpy as np
 from PIL import Image as PILImage
 
 import docling_pdf as dp
+from docling_pdf import _native as dp_native
 from docling_core.types.doc import BoundingBox, CoordOrigin
 from docling_parse.pdf_parser import (
     ContentConfig,
@@ -407,9 +414,12 @@ def compare_page(o, n):
         out["old_error"] = o.get("err")
         return out
     go, gn = o["geom"], n["geom"]
-    gd = {k: (go[k], gn[k]) for k in ("crop", "media", "bleed", "trim", "art", "w", "h") if not feq(go[k], gn[k])}
+    gd = {k: (go_frame(go, k), gn[k]) for k in ("crop", "media", "bleed", "trim", "art", "w", "h")
+          if not feq(go_frame(go, k), gn[k])}
     if gd:
         out["geom"] = {k: [repr(v[0]), repr(v[1])] for k, v in gd.items()}
+    if go["crop"][:2] != (0.0, 0.0):
+        out["geom_mapped"] = 1  # the page's boxes moved (L197); compared after the mapping
     out["rotation_vs_angle"] = [go["angle"], gn["rotation"]] if go["angle"] != gn["rotation"] else None
     for kind in ("char", "word", "line"):
         out[kind] = compare_rows(kind, o[kind], n[kind], CELL_FIELDS)
@@ -439,6 +449,15 @@ def compare_page(o, n):
         if "img2" in o:
             out["render2"] = pixel_diff(o["img2"], n["img2"])
     return {k: v for k, v in out.items() if v is not None}
+
+
+def go_frame(go, k):
+    """7.28.0's value of geometry field k in the page frame: a box minus the old crop box origin (L197)."""
+    if k in ("w", "h"):
+        return go[k]
+    x, y = go["crop"][0], go["crop"][1]
+    b = go[k]
+    return (b[0] - x, b[1] - y, b[2] - x, b[3] - y)
 
 
 def compare_image_px(o, n):
@@ -482,6 +501,89 @@ def toc_new(t):
     return [(titles[i], lv[i], pg[i] if hp[i] else None) for i in range(len(t))]
 
 
+def toc_old_points(root):
+    """Per item, depth-first: the target page, 7.28.0's destination point (or None) and page size."""
+    out = []
+
+    def walk(items):
+        for it in items:
+            d = it.destination
+            out.append(None if d is None else
+                       (d.page_no, None if d.point is None else (d.point.x, d.point.y),
+                        (d.page_size.width, d.page_size.height)))
+            walk(it.children)
+
+    if root is not None:
+        walk(root.children)
+    return out
+
+
+def toc_new_points(t):
+    hp, pg, hpt, x, y = list(t.has_page), list(t.page), list(t.has_point), list(t.x), list(t.y)
+    w, h = list(t.page_width), list(t.page_height)
+    return [(pg[i], (x[i], y[i]) if hpt[i] else None, (w[i], h[i])) if hp[i] else None for i in range(len(t))]
+
+
+# outline.h / enums.h: the argument index of the left and top coordinates by destination kind
+LEFT = {1: 0, 4: 0, 8: 0, 5: 0}  # XYZ, FIT_V, FIT_BV, FIT_R
+TOP = {1: 1, 3: 0, 7: 0, 5: 3}  # XYZ, FIT_H, FIT_BH, FIT_R
+
+
+def dest_points(info):
+    """Every outline, named and open destination point, by target page: (table, row, kind, arguments, x, y)."""
+    by_page = {}
+    for name, t in (("outline", info.outline()), ("named", info.named_destinations()),
+                    ("open", info.open_destination())):
+        hp, pg, hpt, kd = list(t.has_page), list(t.page), list(t.has_point), list(t.kind)
+        x, y, args = list(t.x), list(t.y), [list(a) for a in t.arguments()]
+        for i in range(len(t)):
+            if hp[i] and hpt[i]:
+                by_page.setdefault(pg[i], []).append((name, i, kd[i], args[i], x[i], y[i]))
+    return by_page
+
+
+def arg(args, i):
+    return args[i] if i is not None and i < len(args) and not math.isnan(args[i]) else None
+
+
+def check_dest_points(page, items, media_left):
+    """L202 (2), new side: each point equals from_user_space() of its raw arguments on this crop-box page (the
+    media box's left edge, in PDF user space, for a missing left, as outline.h)."""
+    out = []
+    for name, i, kind, args, x, y in items:
+        left, top = arg(args, LEFT.get(kind)), arg(args, TOP.get(kind))
+        want = page.from_user_space(media_left if left is None else left, top) if top is not None else None
+        if want != (x, y):
+            out.append([name, i, kind, args, [x, y], want])
+    return out
+
+
+def compare_toc_points(old, new, crop_origin):
+    """7.28.0's outline point minus the target page's old crop box origin equals the new point; page sizes equal."""
+    c, ex = Counter(), []
+    if len(old) != len(new):
+        return {"n_old": len(old), "n_new": len(new)}
+    for i, (a, b) in enumerate(zip(old, new)):
+        if a is None or b is None:
+            c["equal" if a == b else "page_differs"] += 1
+            continue
+        if a[0] != b[0] or not feq(a[2], b[2]):
+            c["page_or_size_differs"] += 1
+            ex.append([i, a, b])
+        elif a[1] is None or b[1] is None:
+            c["equal" if a[1] == b[1] else "has_point_differs"] += 1
+        elif a[0] not in crop_origin:
+            c["target_not_run"] += 1
+        else:
+            ox, oy = crop_origin[a[0]]
+            if (a[1][0] - ox, a[1][1] - oy) == b[1]:
+                c["equal_mapped" if (ox, oy) != (0.0, 0.0) else "equal"] += 1
+            else:
+                c["point_differs"] += 1
+                ex.append([i, a, b, [ox, oy]])
+    return {"counts": dict(c), "examples": ex[:MAX_EXAMPLES]}
+
+
 def doc_level(old_parser, key, info, path):
     a = old_parser.get_annotations(key)
     rec = {}
@@ -492,6 +594,7 @@ def doc_level(old_parser, key, info, path):
     to, tn = toc_old(a.table_of_contents if a else None), toc_new(info.outline())
     rec["toc"] = compare_rows("toc", to, tn, ["title", "level", "page"])
     rec["toc_n"] = len(to)
+    rec["_toc_points"] = (toc_old_points(a.table_of_contents if a else None), toc_new_points(info.outline()))
     old_struct = a.structure if a else None
     new_struct = info.structure_tree
     rec["structure"] = [old_struct is not None, new_struct is not None]
@@ -532,9 +635,15 @@ def main():
         for di, name in enumerate(names):
             path = pdf_dir / name
             src = dp.Source.from_file(str(path))
+            pending, media_left = {}, {}
             try:
                 doc = new_parser.load(src)
                 n_new = new_parser.page_count(doc)
+                pending = dest_points(new_parser.document_info(doc))
+                if pending:  # the raw media box left edge, for a missing left (outline.h)
+                    ed = dp_native.PdfEditor(source=src, read_only=True)
+                    media_left = {pn: ed.get_page(pn).mediabox.x0 for pn in pending}
+                    ed.close()
                 new_err = None
             except dp.Error as e:
                 doc, n_new, new_err = None, 0, f"{type(e).__name__}: {e}"
@@ -550,11 +659,13 @@ def main():
                 old_err = None
             except Exception as e:
                 n_old, old_err, drec = 0, f"{type(e).__name__}: {e}", {}
+            toc_points = drec.pop("_toc_points", ([], []))
             out.write(json.dumps({"doc": name, "kind": "doc", "pages_old": n_old, "pages_new": n_new,
                                   "load_err_old": old_err, "load_err_new": new_err, **drec}) + "\n")
             if old_err or new_err:
                 continue
             last = n_old if not a.max_pages else min(n_old, a.max_pages)
+            crop_origin, dest_bad, dest_n = {}, [], 0
             for first in range(1, last + 1, a.chunk):
                 end = min(last, first + a.chunk - 1)
                 key = old_parser.load(path, page_range=(first, end))
@@ -565,6 +676,7 @@ def main():
                     except Exception as e:  # a client-visible failure of the old API is a finding, not a crash
                         olds[res.page_number] = {"ok": False, "err": f"client exception {type(e).__name__}: {e}"}
                 old_parser.unload(key)
+                crop_origin.update({pn: o["geom"]["crop"][:2] for pn, o in olds.items() if o["ok"]})
                 with new_parser.run([dp.PageRequest.range(doc, first, end, **req_kw)]) as run:
                     for r in run:
                         pn = r.page_number
@@ -575,6 +687,9 @@ def main():
                         else:
                             try:
                                 nrec = new_page_record(r.page, render, pn % a.scale2_every == 0, render)
+                                if pn in pending:
+                                    dest_n += len(pending[pn])
+                                    dest_bad += check_dest_points(r.page, pending.pop(pn), media_left.get(pn))
                                 rec = {"doc": name, "page": pn,
                                        **(compare_page(o, nrec) if o else {"old_missing": 1})}
                             except Exception as e:
@@ -583,6 +698,10 @@ def main():
                         out.write(json.dumps(rec, default=str) + "\n")
                 for pn, o in olds.items():
                     out.write(json.dumps({"doc": name, "page": pn, "new_missing": 1, "old_ok": o["ok"]}) + "\n")
+            out.write(json.dumps({"doc": name, "kind": "dest_points", "checked": dest_n,
+                                  "not_run": sum(len(v) for v in pending.values()), "defects": dest_bad[:MAX_EXAMPLES],
+                                  "n_defects": len(dest_bad),
+                                  "toc_points": compare_toc_points(*toc_points, crop_origin)}, default=str) + "\n")
             new_parser.unload(doc)
             if di % 10 == 0:
                 print(f"[{time.time() - t0:7.1f}s] {di + 1}/{len(names)} {name}", file=sys.stderr, flush=True)

@@ -1,4 +1,7 @@
-"""Self-check of parity.py: a real page compared with itself is equal; one perturbed value per table is caught."""
+"""Self-check of parity.py: a real page compared with itself is equal; one perturbed value per table is caught.
+
+Usage: parity_selfcheck.py file.pdf [page]; page 2 of tests/conformance/offset_crop.pdf (/Rotate 90, crop box
+50 60 550 700) exercises the page-frame mapping of 5c part 2."""
 import sys
 from pathlib import Path
 
@@ -11,19 +14,43 @@ from docling_parse.pdf_parser import (ContentConfig, DecodeConfig, DoclingThread
                                       RenderConfig, ThreadedPdfParserConfig)
 
 pdf = sys.argv[1]
+pn = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 rc = RenderConfig(); rc.scale = 1.0
 op = DoclingThreadedPdfParser(ThreadedPdfParserConfig(threads=1, render_config=rc, page_content_config=ContentConfig()),
                               DecodeConfig())
-k = op.load(pdf, page_range=(1, 1))
+k = op.load(pdf, page_range=(pn, pn))
 o = parity.old_page_record(next(op.iterate_results()), True, True)
 np_ = dp.Parser(threads=1)
 d = np_.load(dp.Source.from_file(pdf))
-with np_.run([dp.PageRequest.range(d, 1, 1, renderable=True, keep_image_bytes=True,
-                                   eager=dp.RenderConfig(scale=1.0))]) as run:
-    n = parity.new_page_record(next(iter(run)).page, True, True, True)
-base = parity.compare_page(o, n)
-assert set(base) <= {"counts", "new_only", "render_rgb_equal"}, base
 checks = 0
+with np_.run([dp.PageRequest.range(d, pn, pn, renderable=True, keep_image_bytes=True,
+                                   eager=dp.RenderConfig(scale=1.0))]) as run:
+    page = next(iter(run)).page
+    n = parity.new_page_record(page, True, True, True)
+    # 5c part 2, the destination points against from_user_space() of the raw arguments (L202 (2))
+    pts = [("named", 0, 1, [100.0, 500.0, 0.0], *page.from_user_space(100.0, 500.0)),  # XYZ
+           ("open", 0, 3, [500.0], *page.from_user_space(-7.0, 500.0)),  # FIT_H: the media left edge
+           ("outline", 0, 5, [10.0, 20.0, 30.0, 40.0], *page.from_user_space(10.0, 40.0))]  # FIT_R: left, top
+    assert parity.check_dest_points(page, pts, -7.0) == []
+    pts[1] = pts[1][:4] + (pts[1][4] + 1e-12, pts[1][5])
+    assert len(parity.check_dest_points(page, pts, -7.0)) == 1; checks += 1
+base = parity.compare_page(o, n)
+assert set(base) <= {"counts", "new_only", "render_rgb_equal", "geom_mapped", "rotation_vs_angle"}, base  # class 5
+print("page", pn, "crop origin", o["geom"]["crop"][:2], "mapped" if "geom_mapped" in base else "not mapped")
+# 5c part 2, the geometry boxes after the page-frame mapping (L197)
+media = n["geom"]["media"]
+n["geom"]["media"] = (media[0] + 1e-12, *media[1:])
+assert parity.compare_page(o, n)["geom"].keys() == {"media"}; checks += 1
+n["geom"]["media"] = media
+# 5c part 2, the outline points against 7.28.0 after the mapping
+ox, oy = o["geom"]["crop"][:2]
+size = (o["geom"]["w"], o["geom"]["h"])
+old_toc = [(pn, (100.0, 500.0), size), None, (pn, None, size)]
+new_toc = [(pn, (100.0 - ox, 500.0 - oy), size), None, (pn, None, size)]
+got = parity.compare_toc_points(old_toc, new_toc, {pn: (ox, oy)})["counts"]
+assert set(got) <= {"equal", "equal_mapped"} and sum(got.values()) == 3, got
+new_toc[0] = (pn, (100.0 - ox, 500.0 - oy + 1e-9), size)
+assert parity.compare_toc_points(old_toc, new_toc, {pn: (ox, oy)})["counts"].get("point_differs") == 1; checks += 1
 for kind in ("char", "word", "line"):
     if n[kind]:
         r = list(n[kind][0]); r[8] = r[8] + "x"; n[kind][0] = tuple(r)

@@ -9,10 +9,10 @@ TABLES = ["char", "word", "line", "shapes", "images", "image_px", "widgets", "li
 
 
 def main(path, n_examples=4):
-    docs, pages = [], []
+    docs, pages, dests = [], [], []
     for line in open(path):
         r = json.loads(line)
-        (docs if r.get("kind") == "doc" else pages).append(r)
+        {"doc": docs, "dest_points": dests}.get(r.get("kind"), pages).append(r)
     print(f"documents: {len(docs)}  pages: {len(pages)}")
     for k in ("load_err_old", "load_err_new"):
         errs = [(d["doc"], d[k]) for d in docs if d.get(k)]
@@ -85,6 +85,20 @@ def main(path, n_examples=4):
     print("new-only data:", dict(new_only))
     rot = Counter(tuple(p["rotation_vs_angle"]) for p in pages if p.get("rotation_vs_angle"))
     print("old angle vs new rotation (where different):", dict(rot))
+    # 5c part 2 (L197, L202): the page frame
+    print("geometry boxes compared after the page-frame mapping (crop origin not 0):",
+          sum(1 for p in pages if p.get("geom_mapped")))
+    toc = Counter()
+    for d in dests:
+        toc.update((d.get("toc_points") or {}).get("counts", {}))
+    bad_toc = [(d["doc"], d["toc_points"]) for d in dests
+               if set((d.get("toc_points") or {}).get("counts", {})) - {"equal", "equal_mapped"}
+               or "n_old" in (d.get("toc_points") or {})]
+    print(f"outline points against 7.28.0 after the mapping: {dict(toc)}; documents with a defect: {len(bad_toc)}",
+          bad_toc[:3])
+    bad = [(d["doc"], d["n_defects"], d["defects"]) for d in dests if d.get("n_defects")]
+    print(f"destination points against from_user_space(arguments): checked {sum(d['checked'] for d in dests)}, "
+          f"not run {sum(d['not_run'] for d in dests)}, defects {sum(d['n_defects'] for d in dests)}", bad[:3])
 
 
 if __name__ == "__main__":

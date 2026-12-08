@@ -206,28 +206,107 @@ run once by hand.
 
 ---
 
-## Hand-over (for agent 2, page frame)
+## Agent 2 — page frame (commits 4–5)
 
-**State.** Branch `docling-pdf` at the docs commit after `a94e8cc`, tree clean, nothing pushed. The in-tree
+**Status: done.** Scoping §3.2, §4 items 1–3, §7 commits 4–5, with Q73 (L217 (5)).
+
+### Commits
+
+| Commit | What |
+|---|---|
+| `2036ddd` feat(api) | `dpdf_page_box` subtracts `page_storage`'s `page_frame_origin` (the turned `page_boundary` box's origin, the one the sanitator subtracted from the cells), so the five boxes are in the page frame; `pdf_outline::resolve` subtracts the turned crop box's origin, so outline, named and open points (and the editor's `info()`, Q73) are in the page frame on the crop box; `arguments` untouched. `dpdf_page_from_user_space` / `dpdf_page_to_user_space` (rect in, ordered rect out; a point is a rect with equal corners): `page_storage::to_page_frame_point` (unused until now) and its new inverse `from_page_frame_point`. C++ `Page::from_user_space(Rect)` / `(x, y)` and the `to_` twins; Python nanobind overloads (`Rect` or `x, y` → `tuple[float, float]`; `nanobind/stl/pair.h`); Rust `from_user_space`, `from_user_space_point`, `to_…`. Docstrings name the frame (header, C++, Python, Rust; `Rect`, `Geometry`, destinations, the editor's boxes and `info()`; every "cell frame" now "page frame"). `offset_crop.pdf` (`make_fixtures.py offset_crop_pdf`; only this file written, the others not regenerated); rows: `slice.tsv` (geometry on four rotations and with `page_boundary=media`; the `user_space` verb: the link check, round trips, the media-box decode), `docinfo.tsv` (outline, named, open points; raw arguments), `editor.tsv` (Q73: `info()` points in the page frame, the view's crop box raw); the verb in four runners. Spec §7 (a "Frames" paragraph, the geometry row, a converters row), §8.7 (`x`, `y`, `arguments`), §10 (fixture, `geometry` row, `user_space` verb), §11 (`info()`); plan §4's "Coordinates" line. Bindings by hand, then bindgen 0.66.1 in a container: byte-identical. Stub regenerated |
+| (this commit) test(parity) | `parity.py`: geometry compared after the mapping (§4 item 1; `geom_mapped` counts the moved pages); outline points against 7.28.0's `destination.point` minus the target page's old crop origin, page sizes equal (item 2); every outline, named and open point against `from_user_space()` of its raw arguments on the target page (item 3; left and top by kind as `enums.h`, a missing left is the raw media box's left edge, read through a read-only editor view, exact). One `dest_points` line per document; `parity_summary.py` prints the three new lines; `parity_selfcheck.py` takes a page number and adds three perturbations (a box, an outline point, a destination point). This report |
+
+### What ran
+
+| Check | `2036ddd` | test(parity) |
+|---|---|---|
+| Build | ok | — |
+| ctest | 14/14 | — |
+| C and C++ conformance | **1,147 rows**, 0 failures each (1,100 + 47) | — |
+| `cargo test` 1.100.1 / 1.75 | 27 / 27 passed | — |
+| Python conformance (`test_unit_native_conformance.py`) | 1,171 passed (1,124 + 47) | — |
+| Python, the 12 editor/compat files, conformance, `test_unit_page_geometry_boxes`, `_shape_boundary_origin`, `_shape_queries_page_frame`, `_structure_tree`, `_groundtruth_page` | 1,605 passed, 1 skipped (before the geometry test's update: its 3 tests failed, the expected change) | — |
+| `test_regression_parse.py -k "table_of_contents or outline or destination"` | 7 passed | — |
+| bindgen 0.66.1 (arm64 `ubuntu:noble` container, removed) | equal to the hand edit | — |
+| `pre-commit --all-files` | all hooks pass | changed files: pass |
+| `parity_selfcheck.py` | — | regression `10003567098752154021-14.pdf` p1: 14 caught; `offset_crop.pdf` p1–4: 13 each (old p1 has no shapes) |
+| Parity run (render mode, 37 s) | — | below |
+| Public `dpdf_*` | **201 + 1 private** (202 exported) | same |
+
+### The parity run (one run, not the corpus; the gate runs that)
+
+`/tmp/step5c2/run_parity.sh`: render mode on the **41 regression documents** with a rotated page or a raw crop or
+media box not starting at 0 (`/tmp/step5c2/select_offset.py`; 296 pages), and on `offset_crop.pdf` (4 pages). The
+venv is part 1's (`/tmp/step5c1/venv-parity`, docling-parse 7.28.0); the tip's package in `/tmp/step5c2/pkg-tip`.
+
+| Check | Regression, 41 documents | `offset_crop.pdf` |
+|---|---|---|
+| Geometry boxes after the mapping | **153 pages mapped** (the scoping's 153), 0 differ | 4 mapped, 0 differ |
+| Outline points vs 7.28.0 after the mapping | 443 items: **33 equal after the shift** (the scoping's 33), 410 equal unshifted, 0 defects | 1 equal after the shift |
+| Destination points vs `from_user_space(arguments)` | 37 checked, 0 defects | 3 checked, 0 defects |
+| Every other table, render, crop, scale 2 | equal | equal |
+
+### Output differences
+
+- **Allowed (plan part 2, L197, L202, Q73):** the `geometry` boxes and the destination points, both equal to 7.28.0
+  after the documented mapping (above). Conformance rows that changed value: `content.pdf` page 2's `media`, `crop`,
+  `bleed`, `trim`, `art` (crop `10 20 600 780` → `0 0 590 760` …), `editor.tsv`'s `set_page_box crop` row (`10 10
+  300 400` → `0 0 290 390`); `test_unit_page_geometry_boxes.py` expects the page frame.
+- **Audit-1's classes, unchanged:** 1 (XMP, 19 documents), 2 (raw link URIs, 8 rows in 1 document; `link_check.py`
+  not rerun), 4 (`ga-drivers-manual-2023-2024.pdf` page 4, the old model's image limit), 5 (`rotation` vs `angle`,
+  39 pages).
+- **Anything else: none.**
+- **Stored reference data: none changed.** The groundtruth record's `"crop"` is read from the truth only, as the eps
+  basis (width and height, unchanged by the shift); a regenerated record would now hold the page-frame crop box.
+
+### Choices (for the review)
+
+1. Round trip: the turn goes through the engine's `rotate_inplace` (sine and cosine of `M_PI · angle / 180`), the
+   same code as the cells, so `from_user_space(raw /Rect)` equals the parser's link box exactly. The cost: a round
+   trip is within about 1e-13, not exact, on 90/180/270 pages (`100.00000000000003`); the rows use tolerance 1e-9
+   and the spec says so. Exact turns would make the converter differ from the cells by the same noise.
+2. Rust's point calls are `from_user_space_point` / `to_user_space_point` (scoping §3.2.2); the private `map`
+   helper takes the C function as an `unsafe extern "C" fn` type (builds on 1.75).
+3. The `user_space` verb's `round` direction is `from(to(v))`; C maps a point as a rect with equal corners, the
+   other three runners through their point calls.
+4. `parity.py` reads the raw media box left edge (a missing left) from a read-only editor view: `to_user_space`
+   of the page-frame media box would add the turn's float noise on rotated pages.
+
+### Deletions (L60, L168)
+
+None.
+
+### Backlog candidates (L42)
+
+1. Turns by 180/270 leave float noise in every turned value (`499.9999999999999` for a crop box width of 500):
+   pre-existing (7.28.0 gives the same values; parity is equal), from `rotate_inplace`'s `sin(M_PI)`.
+
+---
+
+## Hand-over (for agent 3, annotation table)
+
+**State.** Branch `docling-pdf` at the test(parity) commit after `2036ddd`, tree clean, nothing pushed. The in-tree
 `docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
 (sha1 `da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source:
 `/tmp/step5c2/check.sh swap` before any Python test, copy the originals back at the end. Nothing is half done.
 
-**Build dir, reusable.** `/tmp/step5c2/build` (Release, `.venv` Python, nanobind from `.venv`,
-`DOCLING_PDF_BUILD_THREADED_TESTS=ON`, `DOCLING_PDF_BUILD_C_API=ON`; incremental under a minute).
-`/tmp/step5c2/check.sh build|swap|ctest|rows|cargo|py <files>` (logs in `/tmp/step5c2/*.log`; cargo target
-`/tmp/step5c2/cargo-target`; in zsh pass a file list as `${=T}`). `/tmp/step5c2/T.txt` lists the 12 editor/compat
-test files. Stubs after a swap:
-`DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run --no-sync python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi`
-(private names such as `_reopen` are left out). Hooks: `UV_NO_SYNC=1 uv run --no-sync pre-commit run --files …`
-(run until no file changes; mypy runs on `docling_pdf tests scripts`). Bindgen: not needed so far; recreate the
-container as in the part 1 hand-over when agent 2 changes the header.
+**Build dir, reusable.** `/tmp/step5c2/build` (current at `2036ddd`); `/tmp/step5c2/check.sh
+build|swap|ctest|rows|cargo|py <files>` as before; `/tmp/step5c2/T.txt` the 12 editor/compat files. Rust 1.75:
+`PATH="$HOME/.rustup/toolchains/1.75.0-aarch64-apple-darwin/bin:$PATH"`, `CARGO_TARGET_DIR=/tmp/step5c2/cargo-target-175`.
+Bindgen: hand-edit `bindings.rs`, then check with `/tmp/step5c2/bindgen.sh` after recreating the container
+(`docker run -d --name step5c2-bindgen --memory 2g --platform linux/arm64 ubuntu:noble sleep infinity`, then
+`apt-get install -y bindgen rustc rustfmt libclang-dev libc6-dev`, 0.66.1; removed). Stubs and hooks as before
+(`pre-commit run --all-files` passes at the tip).
 
-**Baselines at the docs commit.** ctest 14/14; C and C++ conformance 1,100 rows, 0 failures; Python conformance
-1,124 rows (passes); `cargo test` 27 (at `acddfac`; no Rust or header change since); **199 public `dpdf_*` + 1
-private**; the 12 editor/compat test files 333 tests, all pass (1 skip). The full suite was not run (L40; the
-gate runs it).
+**Parity.** `/tmp/step5c2/run_parity.sh` (rebuild `/tmp/step5c2/pkg-tip` first:
+`rsync -a --exclude __pycache__ docling_pdf /tmp/step5c2/pkg-tip/` after a swap); `offset-docs.txt` lists the 41
+rotated or offset regression documents; `parity_selfcheck.py file.pdf [page]`.
 
-**For agent 2.** Editor tests compare plain values through `tests/editor_reads.py` (`er.box`, `er.size`,
-`er.outline`, `er.named_destinations`, `er.open_destination`, …): destination points read there come from
-`info()`, so Q73's page-frame change shows up in `er` reads and in compat's destination dictionaries.
+**Baselines at the tip.** ctest 14/14; C and C++ conformance 1,147 rows, 0 failures; Python conformance 1,171;
+`cargo test` 27 (1.100.1 and 1.75); **201 public `dpdf_*` + 1 private**. Full suite not run (L40).
+
+**For agent 3.** The annotation table's page-frame rect is `page_storage::to_page_frame_point` on both corners,
+ordered: the C converters' `map_rect` (`docling_pdf.cpp`, after `dpdf_page_box`) already does it, so the parser
+rows can reuse it and parity §4 item 4's "page-frame rect equals `from_user_space(raw)`" holds by construction.
+`offset_crop.pdf` page 2 has one URI link at user `100 300 200 320` (page frame `240 350 260 450`) for rows.
