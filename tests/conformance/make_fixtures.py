@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
-image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf, not_a_pdf.bin).
+image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
+form_appearance_deep.pdf, form_smask_deep.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -104,6 +105,59 @@ def form_pdf(draws: list[int | None], page_1_form: int | None = None) -> bytes:
             )
         )
     return build_pdf(objects)
+
+
+def form_entry_pdf(via: str) -> bytes:
+    """Two pages, each drawing a chain of nested forms from another entry than `Do` (5c part 1 fix-up,
+    L214 (1)): via "appearance" the chain's root is a /Square annotation's /AP /N, via "smask" it is the
+    /G group of the soft mask the page paints with. Page 1's chain has 32 forms (the cap, root included),
+    page 2's 33. Objects 3 and 4 are the pages, 5..8 their contents and annotations, the forms follow.
+    The appearance root resolves /F through the page's /XObject (page.h passes page_xobjects), so the
+    page carries it too."""
+    objects: list[str | bytes] = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    ]
+    per_page: list[str | bytes] = []
+    forms: list[str | bytes] = []
+    for page_index, n in enumerate((32, 33)):
+        root = 9 + len(forms)
+        content, annot = 5 + 2 * page_index, 6 + 2 * page_index
+        page = f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {content} 0 R"
+        if via == "appearance":
+            objects.append(
+                f"{page} /Resources << /XObject << /F {root + 1} 0 R >> >> /Annots [{annot} 0 R] >>"
+            )
+            per_page.append(content_stream(""))
+        else:
+            objects.append(
+                f"{page} /Resources << /ExtGState << /G << /Type /ExtGState /SMask << /Type /Mask"
+                f" /S /Luminosity /G {root} 0 R >> >> >> >> >>"
+            )
+            per_page.append(content_stream("/G gs 0 0 0 rg 10 10 100 100 re f"))
+        per_page.append(
+            f"<< /Type /Annot /Subtype /Square /Rect [10 10 110 110] /AP << /N {root} 0 R >> >>"
+        )
+        for i in range(n):
+            last = i + 1 == n
+            group = (
+                " /Group << /S /Transparency /CS /DeviceGray >>"
+                if via == "smask" and i == 0
+                else ""
+            )
+            resources = (
+                ""
+                if last
+                else f" /Resources << /XObject << /F {root + i + 1} 0 R >> >>"
+            )
+            body = b"0 0 0 rg 0 0 10 10 re f" if last else b"/F Do"
+            forms.append(
+                stream_object(
+                    f"/Type /XObject /Subtype /Form /BBox [0 0 100 100]{group}{resources}",
+                    body,
+                )
+            )
+    return build_pdf([*objects, *per_page, *forms])
 
 
 def encrypted_pdf() -> bytes:
@@ -482,4 +536,7 @@ if __name__ == "__main__":
     (HERE / "form_cycle.pdf").write_bytes(form_pdf([1, 0]))
     # 33 nested forms from page 2, 32 from page 1 (the guard's cap is 32, stream.h do_form)
     (HERE / "form_deep.pdf").write_bytes(form_pdf([*range(1, 33), None], page_1_form=1))
+    # the same cap from an annotation appearance and from a soft-mask group: page 1 32 forms, page 2 33
+    (HERE / "form_appearance_deep.pdf").write_bytes(form_entry_pdf("appearance"))
+    (HERE / "form_smask_deep.pdf").write_bytes(form_entry_pdf("smask"))
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

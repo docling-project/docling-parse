@@ -1305,7 +1305,11 @@ namespace pdflib
     std::vector<qpdf_stream_instruction> parameters;
     // Interpretation starts in the QPDF callback, so seed the transform first.
     stream_decoder.set_base_matrix(ap_matrix);
-    stream_decoder.decode_and_interprete(ap_stream, parameters);
+    {
+      // The appearance is a form too: it counts toward the form depth cap (depth only).
+      form_level drawing(ap_stream.getObjGen());
+      stream_decoder.decode_and_interprete(ap_stream, parameters);
+    }
 
     // Shapes drawn by the appearance stream (field borders, backgrounds,
     // check marks drawn as paths, ...): keep them in the parsed output and

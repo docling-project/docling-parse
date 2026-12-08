@@ -6,6 +6,35 @@
 namespace pdflib
 {
 
+  // The forms being drawn on this thread (L188 (1)), shared by every entry that draws one: `Do`,
+  // an annotation appearance and a soft-mask group. A chain deeper than the cap fails the page
+  // instead of the stack. The scope pushes the form for its lifetime and pops it after.
+  struct form_level
+  {
+    static constexpr std::size_t max_depth = 32;
+
+    static std::vector<QPDFObjGen>& drawn()
+    {
+      static thread_local std::vector<QPDFObjGen> forms;
+      return forms;
+    }
+
+    explicit form_level(const QPDFObjGen& id)
+    {
+      if(drawn().size() >= max_depth)
+        {
+          throw page_error(load_error::OVER_LIMIT, "form XObjects nest deeper than "
+                           + std::to_string(max_depth) + " levels");
+        }
+      drawn().push_back(id);
+    }
+
+    ~form_level() { drawn().pop_back(); }
+
+    form_level(const form_level&) = delete;
+    form_level& operator=(const form_level&) = delete;
+  };
+
   template<>
   class pdf_decoder<STREAM>
   {
@@ -2023,22 +2052,14 @@ namespace pdflib
 
     const pdf_resource<PAGE_XOBJECT_FORM>& xobj = page_xobjects->get_form(xobj_name);
 
-    // The forms being drawn on this thread (L188 (1)): a form that draws itself, directly or
-    // through others, or a chain deeper than the cap fails the page instead of the stack.
-    constexpr std::size_t max_form_depth = 32;
-    static thread_local std::vector<QPDFObjGen> forms_drawn;
+    // A form that draws itself, directly or through others, fails the page (L188 (1)).
     const QPDFObjGen form_id = xobj.get_stream().getObjGen();
+    const auto& forms_drawn = form_level::drawn();
     if(std::find(forms_drawn.begin(), forms_drawn.end(), form_id) != forms_drawn.end())
       {
         throw page_error(load_error::DAMAGED, "form XObject `" + xobj_name + "` draws itself");
       }
-    if(forms_drawn.size() >= max_form_depth)
-      {
-        throw page_error(load_error::OVER_LIMIT, "form XObjects nest deeper than "
-                         + std::to_string(max_form_depth) + " levels");
-      }
-    forms_drawn.push_back(form_id);
-    struct form_scope { ~form_scope() { forms_drawn.pop_back(); } } drawing;
+    form_level drawing(form_id);
 
     std::array<double, 4> bbox = xobj.get_bbox();
     LOG_S(INFO) << "form bbox: ["
@@ -2478,6 +2499,8 @@ namespace pdflib
         mask_decoder.set_base_matrix(matrix);
 
         std::vector<qpdf_stream_instruction> parameters;
+        // Depth only, no cycle check: a form used as its own mask terminates (no mask in a mask).
+        form_level drawing(group.getObjGen());
         mask_decoder.decode_and_interprete(group, parameters);
 
         for(const auto& item : mask_decoder.get_unknown_operators())

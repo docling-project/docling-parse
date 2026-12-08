@@ -97,6 +97,10 @@ damaged_page.pdf	page_error	2	damaged	-
 form_self.pdf	page_error	2	damaged	-
 form_cycle.pdf	page_error	2	damaged	-
 form_deep.pdf	page_error	2	over_limit	-
+# 5c part 1 fix-up (L214 (1)): the same cap from an annotation appearance and from a soft-mask group
+# (make_fixtures.py form_entry_pdf): page 1 draws 32 nested forms, page 2 33
+form_appearance_deep.pdf	page_error	2	over_limit	-
+form_smask_deep.pdf	page_error	2	over_limit	-
 slice.pdf	page_count_source	-	2	-
 not_a_pdf.bin	page_count_source	-	damaged	-
 encrypted.pdf	page_count_source	-	password	-
