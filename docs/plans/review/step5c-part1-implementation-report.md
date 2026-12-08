@@ -315,3 +315,83 @@ drift check, the full checks, this report's final section and the ledger closure
 
 **Numbers to carry.** 198 public `dpdf_*` + 1 private; conformance 1,079 rows (C, C++); Python conformance 1,101;
 `cargo test` 27; ctest 14.
+
+## Agent 2b (commits 11–12)
+
+Same build dir and scripts (`/tmp/step5c1/`), macOS arm64, the in-tree `.venv` (CPython 3.15), Rust 1.100.1,
+bindgen 0.66.1 in a recreated `step5c1-bindgen` container (removed again at the end). Commit 13 is not mine.
+
+### Commits
+
+| # | Hash | What it does |
+|---|---|---|
+| 11 | `a02fb15` | `feat(api)`: `DPDF_API const char* dpdf_version(void)` (§3.6 (3)): a static UTF-8 string, the CMake `PROJECT_VERSION` as a `DPDF_VERSION` compile definition of the `docling_pdf` target; status-less like `dpdf_abi_version` (spec §1.3 list). C++ `docling_pdf::version()` (`std::string_view`), Python `docling_pdf.__version__` (lazy in `__getattr__`, from the new native `_native.version()`), Rust `docling_pdf::version() -> &'static str`. A `version` verb in the four runners and one `slice.tsv` row (`8.0.0`); a Python check `__version__ == importlib.metadata.version("docling-pdf")`. The `sys.maxsize` range end (§3.6 (5)): the Python binding takes `last` as `int64_t` and clamps it to int32 before the C++ call; a Python test `PageRequest.range(doc, 1, sys.maxsize)` gives every page of `pages.pdf`. Bindings regenerated (equal to the hand edit, 3 lines), stub regenerated (`version()` only; `range` stays `last: int`). Spec §1.3, §2 row, the `range` row, §10 verb row |
+| 12 | `72bf8b6` | `refactor(api)`: `key` → `step` in the timings API (§3.5, L195 (3)): the C column name and the `timing_row` field, C++ `TimingTable::step()`, Python `TimingTable.step()`/`Timing.step`, Rust `TimingTable { step, seconds }`; spec §8.6 (the row, "summed per step, sorted by step", "`key` before 5c") and the §11 parity note; `slice.tsv` and `editor.tsv` `timings * step`; the four runners' `has_timing` and the C++ table-touch line; the Python tests, `test_regression_editor_parity.py` (`timings.step`), `run_performance_benchmarking.py` and `run_performance_analysis.py`. `/Info`'s `key` and the engine's `pdf_timings` names stay. Stub regenerated (two lines); header and `bindings.rs` unchanged |
+
+### What ran
+
+- Each commit: incremental build, ctest **14/14**, C and C++ conformance **1,080 rows, 0 failures** (1,079 + the
+  `version` row), `cargo test` **27 passed** (rustfmt clean), `pre-commit run --files` on the changed files clean
+  (exit 0, first run), privacy scan of each staged diff clean.
+- Python, fresh binaries swapped in: `test_unit_native_conformance.py` **1,104 passed** at both commits (1,101 + the
+  `version` row + the two new tests).
+- Commit 12 also: the opt-in `DOCLING_PDF_TEST_NATIVE_PARITY=1 tests/test_regression_editor_parity.py` (it reads
+  `timings.step`) **1 passed** in 5 min; the tests of the two benchmarking scripts
+  (`test_unit_performance_memory`, `_report`, `_runtime`) 157 passed, 2 failed — the same 2 fail with the scripts
+  at HEAD (see the backlog candidate below).
+- Search (§3.5): `grep -w key` over the timings lines of the header, `docling_pdf.cpp`, `hpp`, `native.cpp`, the
+  stub and `rust/docling-pdf/src` finds nothing.
+
+### Each new test fails without its change (build dir, then restored)
+
+- Commit 11: `dpdf_version` returning `"0.0.0"`, the `range` binding back to `int last`, `__init__.py` at HEAD: C
+  1 failure ("line 6 (- version): 0.0.0"), C++ 1, Rust 1 (`slice.tsv:6 … version 0.0.0`), Python 3
+  (`test_conformance_row[6-version]`; `test_version_is_the_package_version` `AttributeError: … no attribute
+  '__version__'`; `test_range_to_sys_maxsize_gives_every_page` `TypeError: range(): incompatible function
+  arguments`).
+- Commit 12 renames, it adds no test; with the library's column name back to `"key"` the renamed rows fail: C 10
+  failures ("unknown field 'step' for this table", the `timings * step` rows and the four `eager` rows'
+  `render_page` checks), C++ 7, Rust 5.
+
+### ABI
+
+- Public `dpdf_*` functions: **199** (198 + `dpdf_version`), plus 1 private: 200 exported `_dpdf_` symbols;
+  `check_exports` passes. `DPDF_ABI_VERSION` stays 0.
+- Commit 12 changes a column name, not a symbol: C callers looking up `"key"` on `TIMINGS` now get
+  `INVALID_ARGUMENT`; C++/Python/Rust `key()` is `step()`.
+
+### Output differences
+
+None in page output. The only visible change is the accepted timings name `step` (L195 (3)).
+
+### Notes and small deviations
+
+- The `range` clamp is to `[INT32_MIN, INT32_MAX]` (a very negative `last` stays an `INVALID_ARGUMENT`, not a wrap).
+- `__version__` is not added to `_NATIVE_EXPORTS`; `docling_pdf.version` is not exported (the scoping names only
+  `__version__`; `_native.version()` exists for the runner).
+- A release bump now edits four places: `CMakeLists.txt`, `pyproject.toml`, `rust/Cargo.toml` and the `version`
+  row (scoping backlog candidate 2); the Python metadata check catches a CMake/pyproject mismatch.
+
+### Backlog candidates (L42)
+
+- Pre-existing (not introduced): `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building`
+  `[compatible…]` and `[after-sync…]` fail locally with the scripts at HEAD too ("Incompatible CMake cache:
+  Python_EXECUTABLE is …" where the test expects the compatible path). Likely the local `.venv` interpreter path; not
+  checked further.
+
+## Hand-over (for the final gate agent, commit 13)
+
+**State.** Branch `docling-pdf` at the commit of this report, tree clean, nothing pushed. In-tree
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals** (sha1
+`da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c1/orig/`; stale against the source): `check.sh swap` before any
+Python test, copy the originals back at the end. `/tmp/step5c1/build` is current at commit 12. The bindgen container
+was removed (recreate as in agent 1's hand-over). The parallel B57 agent's container `step5c1-b57` is its own.
+
+**Left for you.** The full parity run on the tip (§4; the timings name `step` is the only accepted API change since
+commit 10; `docs/plans/review/bench/audit-runtime/parity.py` reads no timings, checked); the bindgen drift check (the
+header changed in commit 11; my regeneration equalled the hand edit); the full suite once; the spec sentence on
+`release_native_memory_every_n_pages` from the B57 measurement; this report's final section and the ledger closures
+as the host directs.
+
+**Numbers to carry.** 199 public `dpdf_*` + 1 private; conformance 1,080 rows (C, C++); Python conformance 1,104;
+`cargo test` 27; ctest 14.
