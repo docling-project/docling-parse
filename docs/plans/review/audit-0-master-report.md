@@ -71,6 +71,11 @@ _D13 was answered on 2026-12-08: option (e) (L197, §2). The options as asked ar
 _Q55 (the frame of the editor's annotation table, L198 (4)) was answered on 2026-12-08: the raw `/Rect` on every row
 plus a page-frame rect on the parser's rows (L199, §2 D18). The options as asked are in this file at `7d00a26`._
 
+**Q56. The box for document-level destination points** (new, from the 5c plan review, finding 1 of
+`step5c-plan-review-validation.md`). `document_info` has no request, so no `page_boundary` reaches it. (a) Always the
+crop box, named in the docstrings; other boxes via the raw `arguments` and the page's `from_user_space()`
+[recommended]; (b) a box argument on `document_info`. Blocks only step 3.10's destination points.
+
 **D10 (rest). CI and x86-64.** CI on the fork as the only native x86-64 route, and its jobs. **Decided at 5d**, the
 release step (was "5c": L193, L198 (2)). Whether CI runs on the fork after the push is reported, not decided. Blocks 4.1's CI jobs and 4.5's x86-64
 part.

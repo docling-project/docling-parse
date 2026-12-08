@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L200; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L201; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -45,6 +45,15 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
   earlier benchmark sources had to be rescued into `docs/plans/review/bench/`.
 
 ## Hard rules from the user
+
+**Before everything: nothing private in tracked files (L201, owner).** The branch is public, and so is the upstream
+draft PR. So no git-tracked file and no commit message may contain local machine paths (home folders, `/private/…`,
+`/var/folders/…`, temp or session folders), machine, VM or host names, private network details, private repository
+names, personal data of anyone other than the owner's git identity, or credentials. Use repo-relative paths, or the
+placeholders `<repo>`, `<dev>`, `~`, `/tmp`, `<session>`, `windows-vm`, `<private-repo>`, `<email>`. Scan the staged
+diff before every commit and the push range (`git log -p origin/docling-pdf..HEAD`) before every push. Every brief to
+an agent that writes tracked files carries this rule. The list of private names to scan for is in a local file that
+git ignores; never commit it.
 
 1. **At most two subagents running at a time.** Check before you launch one.
 2. **No branches and no worktrees for parallel work.** They cost tokens later on conflict and merge
@@ -95,7 +104,7 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L201**, next question **Q56**, next backlog **B99**.
+   its date, reasoning, and source. Continue the numbering: next decision **L202**, next question **Q57**, next backlog **B99**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -204,55 +213,80 @@ Do **not** read the review reports in `docs/plans/review/` yourself. Point subag
 
 ## Current task
 
-Steps 0 to **5b are approved** (5a except publication, L156; 5b L183). A post-5b audit is in place (L184, L185),
-and the owner has answered all its decisions (L187–L197; D13 = (e), the page frame plus converters, L197) but the
-rest of D10, decided at 5d (Q54). Q55 is answered (L199). Master step 0.1 (backup to the public fork) is done (L198 (3)).
-Since L200 the work is on the branch `docling-pdf` of the public fork; the upstream draft PR #513 shows the diff.
-`docs/plans/review/audit-0-master-report.md` is the status board. Read its §2–§5 yourself (an exception to the
-rule above): §2 is settled, §3 the open decisions, §4 the facts still to measure, §5 the work order.
-Next numbers: decision **L201**, question **Q56**, backlog **B99**.
+You start cold. Read the ledger and the plan amendment first (above), then do the next action below.
 
-**The plan was revised for the post-audit work (L198, pending review):** a new step **5c — API completion** in three
-parts (part 1 engine fixes and small API; part 2 larger API; part 3 cleanup and the freeze list), then **5d —
-Release** (the old "5c" plus master phase 4, the one upstream port and the ABI 1 freeze). Plan "Amendments after step
-5b", part "Post-audit sequence". In ledger rows before L197, "5c" means the release step.
+### Where things stand
 
-**Next work, in order:**
-1. The external review of the 5c plan: `docs/plans/review/step5c-plan-review-prompt.md` (read-only Codex), then its
-   validation and any plan fix-up, as for every step (rule 4).
-2. Q55 is answered (L199): one annotation table, the same rows in parser and editor keyed by position, the raw
-   `/Rect` in PDF user space on every row, a page-frame rect on the parser's rows. Batch any question the review
-   raises.
-3. **5c part 1** on the owner's go; then parts 2 and 3, each on one go (L176); one external review for 5c.
-4. Then **5d — Release**, with its own scoping. Phase 5 (Docling) is a separate effort, not part of this one (L192).
+- Steps 0 to **5b are approved** (5a except the dataset publication, L156; 5b L183).
+- The post-5b audit is done. Its status board is `docs/plans/review/audit-0-master-report.md`; read its §2–§5
+  yourself (an exception to the rule above): §2 settled, §3 open, §4 facts still to measure, §5 the work order.
+- Every audit decision is answered (L184–L200), except the rest of **D10** (CI on the fork, x86-64), decided at 5d
+  (Q54). D13 is the page frame plus converters (L197); Q55 is answered (L199).
+- The plan was revised (L198): step **5c — API completion** in three parts, then **5d — Release** (the old "5c").
+  Plan: "Amendments after step 5b", part "Post-audit sequence". In ledger rows before L197, "5c" means 5d.
+- Work is on the branch **`docling-pdf`** of the public fork (L200). Upstream draft PR
+  docling-project/docling-parse#513 shows the diff, for inspection only. The fork's `main` stays as it was.
+- Every push to the public fork is scanned first for local paths and personal data (L186, the privacy rule above).
 
-**Release prep, owned by the user (L175):** publish the converted dataset (git-ignored
-`.references/docling-pdf-dataset/`, `manifest.json`; check B53 first); the user names and places it (Q41 → L142) and
-decides Q44 and Q45; then the host pins its revision in `tests/constants.py`. 5a counts as done only after that pin
-(L156). CI exit parts wait for the rest of D10 (decided at 5d, L193, L198; CI has never run).
+### Next actions
 
-**5d (release) inputs from 5b:** plan §14 "5c" scope; one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs
-in-tree binaries into the sdist (B13); native driver and replay benchmarks are not like-for-like until the memory
-option is public (L182, S3); `run_memory_on_lines.py --baseline` refuses pre-`81049d4` baselines.
+The host only orchestrates. Each action goes to a subagent (at most two at a time), with a self-contained brief
+that carries the privacy rule. "Done" means the files are committed and pushed as rule 2 says.
 
-**Process (L176):** plan larger parts, chain agents yourself when one runs out of context, batch the user's questions
-(each still its own question, with facts and a recommendation), and ask open items while agents keep working. Check
-each "accept native" against earlier user answers.
+1. **Finish the plan gate for 5c and 5d.**
+   - Read: `docs/plans/review/step5c-plan-review-codex.md` (Codex: APPROVE WITH CHANGES, four P2 and one P3) and
+     `docs/plans/review/step5c-plan-review-validation.md` (no blocker, no wrong finding).
+   - Findings: (1) the box for document-level destination points: MAJOR and USER DECISION, **Q56**;
+     (2) cumulative allowed differences with audit-1's baseline classes: MINOR; (3) the parity run must check the
+     axis box and the destination points: MAJOR (no deliberate-breakage run, over-cautious); (4) a release-count
+     test for the memory option: MINOR; (5) mark L198's "commits on `main`" with L200: MINOR.
+   - First, you ask the owner **Q56** (ledger, open questions), one question with its facts and the
+     recommendation, batched with any other open question. Record the answer in the ledger before anything acts on
+     it.
+   - Then one subagent applies the fix-up for the LEGITIMATE findings (and Q56's answer) to the plan amendment, the
+     ledger and the master report. It does not touch plan §14 or the rev 1 and rev 2 files.
+   - Then a read-only fix-up check: write `docs/plans/review/step5c-plan-fixup-review-prompt.md` and run
+     `/external-review` on it. The output is `docs/plans/review/step5c-plan-fixup-review-codex.md`. Validate any
+     finding the same way, fix and check again, until it returns APPROVE.
+   - Done: a ledger row records "5c plan approved", and the step log row "5c — API completion" says so.
+2. **5c part 1, engine fixes and small API**, on the owner's go. Plan: "Post-audit sequence", "Part 1".
+   - First a short read-only scoping by one subagent, written to `docs/plans/review/step5c-part1-scoping.md`. It
+     lists the files and tests each change touches, the parity run as the gate, and the native differences to
+     collect for the owner. Its open points become Q-numbers for the owner.
+   - Then the implementation on one go, with chained agents and checkpoint commits. Report:
+     `docs/plans/review/step5c-part1-implementation-report.md`.
+   - Baseline after 5b (L181, L183): whole `uv run pytest tests` 2,377 passed / 2 failed / 13 skipped of 2,392 at
+     `76e4736` (the 2 are the environment-dependent launcher-cache failures); ctest 14/14; C and C++ conformance 0
+     failures; `cargo test` 27 on 1.100.1; pre-commit green; 198 public `dpdf_*` functions plus 1 private. The full
+     suite takes ~35–40 min. Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.
+   - 5c gets one external review after part 3 (L198), then its validation, the fix-up and the fix-up check (rule 4).
+3. **5c part 2, larger API**, on one go. Plan: "Part 2".
+4. **5c part 3, cleanup and the freeze list**, on one go; then the 5c review. Plan: "Part 3".
+5. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
+   pull request lock and the archive (L191); then the ABI 1 freeze. Release prep owned by the owner (L175): the
+   dataset publication (Q44, Q45, B53), then the pin in `tests/constants.py`. 5d inputs from 5b: one Windows VM
+   session and one RHEL replay (L62); `MANIFEST.in` packs in-tree binaries into the sdist (B13).
+6. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 
-Standing constraints: **L70's principle** (user, verbatim: "The main principle is not to change things that don't
-need changing. That has nothing to do with porting stuff to docling-pdf. The plan should not make decisions that are
-not really relevant to docling-pdf porting from docling-parse."); L60's no-unrelated-deletions (D4 is answered, L189: the old render engine and the other old paths go in D4's order,
-after `run_scaling` moves onto the C++ SDK; cxxopts stays);
-**L189's principle** (user): decisions go by the existing docling-parse consumers, including unknown ones; keep the
-capability. **L188:** no new limits that docling-parse did not have, before v1; `release_native_memory_every_n_pages`
-and `native_memory.h` stay (L170, L184 (3)); give the reason for each proposed deletion; there is **no** "ask
-deletions one by one" rule (L168). L139's fidelity rule; the parser has **no random-access page reader**, the editor
-keeps `ed.page(n)` (L62, L184 (4)); L42 for bugs found along the way (Post-v1 backlog). No Windows VM unless
-MSVC-specific code or packaging changes, no RHEL replay (L62 (3)). Resume dead agents on their failure
-notification. The Mac may sleep: check `git log`, `git status` and running processes, then resume.
+### Standing rules, in short
 
-Baseline after 5b (L181, L183): whole `uv run pytest tests` 2,377 passed / 2 failed / 13 skipped of 2,392 at
-`76e4736` (the 2 environment-dependent `test_unit_performance_report` launcher-cache failures); clean build without
-pybind11, ctest 14/14, C and C++ conformance 0 failures, `cargo test` 27 on 1.100.1, bindgen output byte-identical;
-wheel needs only Pillow; pre-commit green. 198 public `dpdf_*` functions + 1 private. The full suite takes ~35–40 min.
-Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`.
+- **Nothing private in tracked files or commit messages** (the privacy rule above): scan the staged diff before
+  every commit and the push range before every push; every brief carries the rule.
+- **User decisions stay the user's.** Ask them, with facts and a recommendation; never relabel one as a host
+  decision.
+- **Few stops** (L176): 2–3 large parts per step, chained agents, questions batched.
+- **Port, not bug hunt** (L42): fix only what a step introduces, what blocks its exit, or what is critical; put the
+  rest in the Post-v1 backlog.
+- **Verification in proportion to the claim** (L40): the full suite once per step.
+- **Every API change lands in all four languages** (U1).
+- **Output changes need the owner** (L139, L143).
+- **Keep what need not change** (L70); decide by the existing docling-parse consumers and keep their capability
+  (L189); no new limits before v1 (L188); give the reason for each deletion (L60, L168).
+- **Commits:** as the owner with sign-off (rule 3); stage named files only, never `git add -A`, `.`, `-u` or a
+  folder; check `git diff --cached --stat` before each commit.
+- **Plain language** in everything the owner reads: short sentences, no tool acronyms.
+- Resume dead agents on their failure notification; the Mac may sleep (check `git log`, `git status`, processes).
+
+### Next free numbers
+
+Decision **L202**, question **Q57**, backlog **B99**.
