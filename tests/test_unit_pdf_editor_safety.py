@@ -4,18 +4,15 @@ import os
 import subprocess
 import sys
 import textwrap
-from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from threading import Event
 
 import pypdf
 import pytest
 
 import docling_pdf as dp
-from docling_pdf import _pdf_images
+from docling_pdf import PdfEditor, _pdf_images
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
-from docling_pdf.compat.pypdf._editor import PdfEditor
-from docling_pdf.compat.pypdf._errors import PdfEditError, PdfStaleHandleError
+from tests import editor_reads as er
 from tests.pdf_builder import build_pdf, content_stream, stream_object
 from tests.test_unit_pdf_editor import (
     BLUE,
@@ -84,76 +81,45 @@ def test_writer_rechecks_the_source_after_reading_the_selection():
 def test_editor_page_number_fails_after_reopen():
     with PdfEditor(source=THREE) as editor:
         handle = editor.get_page(page_no=1)
-        editor.open(source=TWO)
-        with pytest.raises(PdfStaleHandleError):
+        editor.open(TWO)
+        assert editor.page_count() == 2
+        # The handle stays a view of the previous document, as after close().
+        with pytest.raises(dp.InvalidArgumentError, match="another document"):
             editor.get_page_no(page=handle)
-        with pytest.raises(PdfStaleHandleError):
-            _ = handle.page_no
-
-
-def test_insert_handle_is_stale_when_page_moves_before_python_receives_it():
-    # the pause needs a seam between the native insert and the Python handle
-    with PdfEditor(source=THREE) as editor, ThreadPoolExecutor(1) as executor:
-        native = editor._native
-        inserted = Event()
-        moved = Event()
-
-        class PauseAfterInsert:
-            def __getattr__(self, name):
-                return getattr(native, name)
-
-            def insert_blank_page(self, **kwargs):
-                result = native.insert_blank_page(**kwargs)
-                inserted.set()
-                assert moved.wait(5)
-                return result
-
-        editor._native = PauseAfterInsert()
-        result = executor.submit(editor.add_blank_page, width=77, height=100)
-        try:
-            assert inserted.wait(5)
-            editor.move_page(page_no=4, to_page_no=1)
-        finally:
-            moved.set()
-
-        handle = result.result(timeout=5)
-        with pytest.raises(PdfStaleHandleError):
-            _ = handle.mediabox
-        assert editor.get_page(page_no=1).mediabox.width == 77
-        assert editor.get_page(page_no=4).mediabox.width == 220
+        assert handle.page_no == 1
 
 
 def test_failed_form_batch_does_not_set_an_earlier_field_or_modify_source():
     with PdfEditor(source=FORM) as editor:
-        fields = editor.get_fields()
+        fields = er.fields(editor)
         page = editor.get_page(page_no=1)
-        with pytest.raises(PdfEditError, match="zz_typo"):
+        with pytest.raises(dp.Error, match="zz_typo"):
             editor.update_form_field_values(fields={"agree": True, "zz_typo": "bad"})
         assert not editor.is_modified
-        assert editor.get_fields() == fields
+        assert er.fields(editor) == fields
         assert page.page_no == 1
 
-        original = editor.to_bytes()
-        with pytest.raises(PdfEditError, match="zz_typo"):
+        original = bytes(editor.to_bytes())
+        with pytest.raises(dp.Error, match="zz_typo"):
             editor.update_form_field_values(fields={"agree": True, "zz_typo": "bad"})
-        assert editor.to_bytes() == original
-        assert editor.get_fields() == fields
+        assert bytes(editor.to_bytes()) == original
+        assert er.fields(editor) == fields
 
 
 def test_failed_outline_update_preserves_title_and_destination():
     with PdfEditor(source=THREE) as editor:
         item = editor.add_outline_item(title="Original", page_no=1)
         page = editor.get_page(page_no=1)
-        original = editor.to_bytes()
-        outline = editor.outline
+        original = bytes(editor.to_bytes())
+        outline = er.outline(editor)
 
-        with pytest.raises(PdfEditError, match="top"):
+        with pytest.raises(TypeError, match="top"):
             editor.update_outline_item(
                 item_id=item, title="Changed", page_no=2, top="bad"
             )
 
-        assert editor.outline == outline
-        assert editor.to_bytes() == original
+        assert er.outline(editor) == outline
+        assert bytes(editor.to_bytes()) == original
         assert page.page_no == 1
 
 
@@ -172,18 +138,18 @@ def test_writer_checks_bookmark_sibling_before_linking_new_bookmark():
 def test_rejected_scale_leaves_boxes_and_content_unchanged():
     with PdfEditor(source=THREE) as editor:
         page = editor.get_page(page_no=1)
-        box = page.mediabox
-        with pytest.raises(PdfEditError, match="invertible"):
+        box = er.box(page.mediabox)
+        with pytest.raises(dp.Error, match="invertible"):
             editor.scale_page(page_no=1, sx=5e-7, sy=5e-7)
         assert not editor.is_modified
-        assert page.mediabox == box
+        assert er.box(page.mediabox) == box
 
-        original = editor.to_bytes()
-        with pytest.raises(PdfEditError, match="invertible"):
+        original = bytes(editor.to_bytes())
+        with pytest.raises(dp.Error, match="invertible"):
             editor.scale_page(page_no=1, sx=5e-7, sy=5e-7)
-        assert page.mediabox == box and page.page_no == 1
-        assert editor.extract_text(page_no=1) == "alpha"
-        assert editor.to_bytes() == original
+        assert er.box(page.mediabox) == box and page.page_no == 1
+        assert er.text(editor, 1) == "alpha"
+        assert bytes(editor.to_bytes()) == original
 
 
 @pytest.mark.parametrize("invalid", ["font", "label"])
@@ -198,16 +164,16 @@ def test_rejected_contents_page_leaves_page_tree_and_handles_unchanged(invalid):
                 first_page_no=1, last_page_no=3, style="/D", prefix="李"
             )
         page = editor.get_page(page_no=1)
-        original = editor.to_bytes()
-        outline = editor.outline
+        original = bytes(editor.to_bytes())
+        outline = er.outline(editor)
 
-        with pytest.raises(PdfEditError):
+        with pytest.raises(dp.Error):
             editor.add_table_of_contents(font=font, page_size="A4")
 
         assert editor.page_count() == 3
-        assert editor.outline == outline
-        assert editor.to_bytes() == original
-        assert page.mediabox.width == 200
+        assert er.outline(editor) == outline
+        assert bytes(editor.to_bytes()) == original
+        assert er.size(page.mediabox)[0] == 200
 
 
 @pytest.mark.parametrize("invalid", ["decoder", "samples"])
@@ -223,11 +189,11 @@ def test_rejected_second_image_frame_leaves_no_page(monkeypatch, invalid):
     monkeypatch.setattr(_pdf_images, "pictures", pictures)
     with PdfEditor(source=THREE) as editor:
         page = editor.get_page(page_no=1)
-        original = editor.to_bytes()
-        with pytest.raises(OSError if invalid == "decoder" else PdfEditError):
+        original = bytes(editor.to_bytes())
+        with pytest.raises(OSError if invalid == "decoder" else dp.Error):
             editor.add_image(image=b"two frames", before_page_no=1)
-        assert editor.to_bytes() == original
-        assert page.mediabox.width == 200 and editor.page_count() == 3
+        assert bytes(editor.to_bytes()) == original
+        assert er.size(page.mediabox)[0] == 200 and editor.page_count() == 3
 
 
 def nested_form_pdf() -> bytes:
@@ -261,9 +227,9 @@ def pdf_reader(editor):
 
 def test_page_removal_prunes_nested_widgets_and_preserves_the_shared_field():
     with PdfEditor(source=nested_form_pdf()) as editor:
-        assert editor.get_fields()["group.shared"]["pages"] == [1, 2]
+        assert er.fields(editor)["group.shared"]["pages"] == [1, 2]
         editor.remove_page(page_no=1)
-        fields = editor.get_fields()
+        fields = er.fields(editor)
         assert list(fields) == ["group.shared"]
         assert fields["group.shared"]["pages"] == [1]
         assert fields["group.shared"]["value"] == "survivor"
@@ -276,13 +242,13 @@ def test_page_removal_prunes_nested_widgets_and_preserves_the_shared_field():
         widget = saved.pages[0]["/Annots"][0].get_object()
         assert widget.raw_get("/Parent") == group["/Kids"][0]
         assert widget.raw_get("/P") == saved.pages[0].indirect_reference
-        assert b"deleted-value" not in editor.to_bytes()
+        assert b"deleted-value" not in bytes(editor.to_bytes())
 
 
 def test_removing_nested_widget_annotations_prunes_the_fields():
     with PdfEditor(source=nested_form_pdf()) as editor:
         assert editor.remove_annotations(subtypes="/Widget") == 3
-        assert editor.get_fields() == {}
+        assert er.fields(editor) == {}
         saved = pdf_reader(editor)
         assert all("/Annots" not in page for page in saved.pages)
         assert not saved.trailer["/Root"]["/AcroForm"]["/Fields"]
@@ -299,7 +265,7 @@ def test_field_page_lookup_tracks_the_live_page_list():
             p.page_no for p in editor.get_pages_showing_field(name="group.shared")
         ] == [2, 3]
         editor.remove_annotations(subtypes="/Widget")
-        with pytest.raises(KeyError, match=r"group\.shared"):
+        with pytest.raises(dp.InvalidArgumentError, match=r"group\.shared"):
             editor.get_pages_showing_field(name="group.shared")
 
 
@@ -319,7 +285,7 @@ def test_imported_streams_survive_source_removal_and_cache_eviction(tmp_path):
         result.append(source=path, page_nos=[2])
         path.unlink()
         for _ in range(10):
-            with PdfReader(THREE) as source:
+            with PdfEditor(THREE) as source:
                 result.append(source=source, page_nos=[1])
         with PdfReader(result.to_bytes()) as saved:
             assert [p.extract_text() for p in saved.pages] == [
@@ -343,10 +309,10 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
         """
         import sys
         import docling_pdf as dp
-        from docling_pdf.compat.pypdf._editor import PdfEditor
+        from docling_pdf import PdfEditor
 
         dp.set_log_level(dp.LogLevel.info)
-        with PdfEditor(loglevel="fatal") as editor:
+        with PdfEditor() as editor:
             editor.append(source=sys.argv[1], page_nos=[1])
         dp.Parser(threads=1).load(dp.Source.from_file(sys.argv[1]))
         """
@@ -375,8 +341,7 @@ def test_blocked_editor_open_releases_the_gil(tmp_path, getter):
         from threading import Event, Thread
         from time import sleep
 
-        from docling_pdf.compat.pypdf._editor import PdfEditor
-        from docling_pdf.compat.pypdf._errors import PdfLoadError
+        from docling_pdf import PdfEditor
 
         editor = PdfEditor()
         loading, querying, queried, heartbeat = Event(), Event(), Event(), Event()
@@ -385,7 +350,7 @@ def test_blocked_editor_open_releases_the_gil(tmp_path, getter):
             loading.set()
             try:
                 editor.open(source=sys.argv[1])
-            except PdfLoadError:
+            except dp.Error:
                 pass
 
         def query():
@@ -498,7 +463,7 @@ def test_transform_preserves_fields_shared_between_pages(operation, expected):
             editor.rotate_page(page_no=1, angle=90)
             editor.transfer_page_rotation_to_content(page_no=1)
 
-        assert editor.get_fields()["group.shared"]["pages"] == [1, 2]
+        assert er.fields(editor)["group.shared"]["pages"] == [1, 2]
         saved = pdf_reader(editor)
         first, second = (page["/Annots"][0].get_object() for page in saved.pages)
         assert first.raw_get("/Parent") == second.raw_get("/Parent")
@@ -517,7 +482,7 @@ def test_widget_rectangle_edit_preserves_custom_appearance():
         assert widget["/Rect"] == [35, 125, 125, 145]
         assert widget["/AP"]["/N"].get_data() == original.get_data()
         assert widget["/AP"]["/N"]["/BBox"] == original["/BBox"]
-        with pdfium.PdfDocument(editor.to_bytes()) as document:
+        with pdfium.PdfDocument(bytes(editor.to_bytes())) as document:
             document.init_forms()
             image = document[0].render(scale=1).to_pil().convert("RGB")
         assert color_at(image, 40, 128) == BLUE
@@ -552,13 +517,13 @@ def test_annotation_transform_moves_quadpoints_with_rectangle():
 def test_nonfinite_dimensions_and_rectangles_are_rejected():
     with PdfEditor(source=FORM) as editor:
         infinity = float("inf")
-        with pytest.raises(PdfEditError, match="finite"):
-            editor.add_blank_page(width=infinity, height=100)
-        with pytest.raises(PdfEditError, match="finite"):
+        with pytest.raises(dp.Error, match="finite"):
+            er.add_blank_page(editor, infinity, 100)
+        with pytest.raises(dp.Error, match="finite"):
             editor.set_page_box(page_no=1, box="crop", bounds=(0, 0, infinity, 100))
-        with pytest.raises(PdfEditError, match="rectangle"):
+        with pytest.raises(dp.Error, match="rectangle"):
             editor.add_text_field(page_no=1, name="bad", rect=(0, 0, 90, infinity))
-        with pytest.raises(ValueError, match="finite"):
+        with pytest.raises(dp.InvalidArgumentError, match="finite"):
             editor.add_image(image=b"", page_size=(100, infinity))
         assert editor.page_count() == 1
-        assert set(editor.get_fields()) == {"agree", "name"}
+        assert set(er.fields(editor)) == {"agree", "name"}

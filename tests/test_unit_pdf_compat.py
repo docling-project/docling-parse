@@ -2,6 +2,7 @@
 
 import ast
 import inspect
+import json
 import re
 from io import BytesIO
 from pathlib import Path
@@ -10,13 +11,15 @@ import pypdf
 import pytest
 
 import docling_pdf as dp
+from docling_pdf import PdfEditor, TextMode
 from docling_pdf.compat.pypdf import PdfReader, PdfWriter
-from docling_pdf.compat.pypdf._editor import PdfEditor, PdfExtractionMode
+from tests import editor_reads as er
 from tests.pdf_builder import simple_page_pdf
 from tests.test_unit_pdf_editor import (
     BLUE,
     BLUE_SQUARE,
     FORM,
+    IMAGE,
     RED,
     RED_SQUARE,
     THREE,
@@ -112,36 +115,6 @@ def test_compatibility_method_signatures(ours, reference, names, constructor):
                 assert type(other.default) is type(parameter.default), (name, key)
 
 
-def test_all_editor_parameters_are_keyword_only():
-    for name, method in inspect.getmembers(PdfEditor, callable):
-        if name.startswith("_") and name != "__init__":
-            continue
-        for parameter in inspect.signature(method).parameters.values():
-            if parameter.name not in ("self", "cls"):
-                assert parameter.kind == inspect.Parameter.KEYWORD_ONLY, (
-                    name,
-                    parameter,
-                )
-
-
-def test_editor_rejects_positional_and_zero_page_arguments():
-    with pytest.raises(TypeError):
-        getattr(PdfEditor, "__call__")(THREE)
-    with PdfEditor(source=THREE) as editor:
-        first = editor.get_page(page_no=1)
-        assert not hasattr(editor, "pages")
-        assert not hasattr(first, "rotate")
-        assert first.page_no == editor.get_page_no(page=first) == 1
-        assert editor.page_count() == 3
-        assert editor.extract_text(page_no=1) == "alpha"
-        assert editor.extract_text(page_no=3) == "gamma"
-        for page_no in (0, -1, 4):
-            with pytest.raises(IndexError):
-                editor.get_page(page_no=page_no)
-        with pytest.raises(TypeError):
-            getattr(editor, "remove_page")(1)
-
-
 def test_compatibility_page_sequence():
     with PdfReader(THREE) as reader, PdfWriter(THREE) as writer:
         for document in (reader, writer):
@@ -154,15 +127,14 @@ def test_compatibility_page_sequence():
 
 
 def test_editor_extraction_uses_enum_and_includes_edits():
-    with PdfEditor(source=THREE) as editor:
-        assert editor.extract_text(page_no=1) == editor.extract_text(
-            page_no=1, extraction_mode=PdfExtractionMode.PLAIN
-        )
-        with pytest.raises(TypeError, match="PdfExtractionMode"):
-            editor.extract_text(page_no=1, extraction_mode="layout")
-        editor.draw_text(page_no=1, text="unsaved", x=50, y=90)
-        for mode in PdfExtractionMode:
-            assert "unsaved" in editor.extract_text(page_no=1, extraction_mode=mode)
+    with PdfEditor(THREE) as editor:
+        editor.draw_text(1, text="unsaved", x=50, y=90)
+        for mode in TextMode:
+            with editor.page(1) as page:
+                assert "unsaved" in page.text(mode)
+        with PdfReader(editor) as reader:
+            assert "unsaved" in reader.pages[0].extract_text()
+            assert "unsaved" in reader.pages[0].extract_text(extraction_mode="layout")
 
 
 def test_editor_inspection_uses_one_based_targets():
@@ -174,16 +146,16 @@ def test_editor_inspection_uses_one_based_targets():
         editor.add_named_destination(title="First", page_no=1)
         editor.set_open_destination(page_no=1)
         editor.add_link(page_no=1, rect=(20, 10, 50, 20), target_page_no=1)
-        assert editor.outline[0]["page"] == 1
-        assert editor.outline[0]["children"][0]["page"] is None
-        assert editor.named_destinations["First"]["page"] == 1
-        assert editor.open_destination["page"] == 1
-        assert editor.get_fields()["agree"]["pages"] == [1]
+        assert er.outline(editor)[0]["page"] == 1
+        assert er.outline(editor)[0]["children"][0]["page"] is None
+        assert er.named_destinations(editor)["First"]["page"] == 1
+        assert er.open_destination(editor)["page"] == 1
+        assert er.fields(editor)["agree"]["pages"] == [1]
         assert [
             page.page_no for page in editor.get_pages_showing_field(name="agree")
         ] == [1]
-        assert editor.get_page(page_no=1).annotations[-1]["page"] == 1
-        assert editor.root_object["/OpenAction"][1] == "/Fit"
+        assert er.annotations(editor.get_page(1))[-1]["page"] == 1
+        assert json.loads(editor.root_object)["/OpenAction"][1] == "/Fit"
 
         with PdfReader(editor.to_bytes()) as reader:
             assert reader.outline[0]["page"] == 0
@@ -229,7 +201,7 @@ def test_writer_merge_clips_to_transformed_crop_box():
     with PdfEditor(source=simple_page_pdf("0 0 1 rg 0 0 200 200 re f")) as stamp:
         stamp.set_page_box(page_no=1, box="crop", bounds=(60, 60, 150, 150))
         stamp.set_page_box(page_no=1, box="trim", bounds=(100, 100, 125, 125))
-        source = stamp.to_bytes()
+        source = bytes(stamp.to_bytes())
 
     for reader_class, writer_class in (
         (PdfReader, PdfWriter),
@@ -509,3 +481,116 @@ def test_page_numbers_cross_one_translation():
         assert page.extract_text() == "alpha"
         writer.pages[3].rotate(90)
         assert [p.rotation for p in writer.pages] == [0, 0, 0, 90]
+
+
+# The D2 list (scoping §3.1.3, L187): one test per "works today" row that had
+# none, each call through compat.pypdf.
+
+
+def test_compat_document_reads():
+    with PdfEditor(THREE) as editor:
+        editor.add_metadata(infos={"Title": "T", "Author": "A"})
+        editor.set_xmp_metadata(packet="<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
+        editor.set_page_layout(layout="/TwoColumnLeft")
+        editor.set_page_mode(mode="/UseOutlines")
+        editor.set_viewer_preferences(preferences={"/HideToolbar": True})
+        editor.set_page_label(1, 3, style="/r")
+        editor.add_attachment(filename="a.txt", data=b"hello", description="d")
+        editor.add_js(javascript="app.alert(1)", name="hi")
+        editor.encrypt(user_password="pw", allow_modify=False)
+        source = editor.source()
+    with PdfReader(source) as reader:
+        assert reader.metadata == {"Author": "A", "Title": "T"}
+        assert reader.xmp_metadata == "<x:xmpmeta xmlns:x='adobe:ns:meta/'/>"
+        assert reader.is_encrypted
+        assert reader.encryption["revision"] == 6
+        assert reader.encryption["permissions"] == -12
+        assert reader.permissions == dict.fromkeys(reader.permissions, True) | {
+            "modify": False
+        }
+        assert reader.pdf_header == "%PDF-1.7"
+        assert reader.page_labels == ["i", "ii", "iii"]
+        assert reader.page_layout == "/TwoColumnLeft"
+        assert reader.page_mode == "/UseOutlines"
+        assert reader.viewer_preferences == {"/HideToolbar": True}
+        assert reader.attachments == {"a.txt": [b"hello"]}
+        (info,) = reader.attachment_info
+        assert (info["name"], info["description"], info["size"]) == ("a.txt", "d", 5)
+        assert reader.get_attachment("a.txt") == b"hello"
+        assert reader.javascript == {"hi": "app.alert(1)"}
+
+
+def test_compat_page_reads():
+    with PdfReader(IMAGE) as reader:
+        page = reader.pages[0]
+        box = page.mediabox
+        assert tuple(box) == (0.0, 0.0, 200.0, 300.0)
+        assert (box.width, box.height) == (200.0, 300.0)
+        assert (box.left, box.bottom, box.right, box.top) == tuple(box)
+        for other in (page.cropbox, page.bleedbox, page.trimbox, page.artbox):
+            assert other == box
+        assert (page.rotation, page.user_unit) == (0, 1.0)
+        (image,) = page.images
+        assert image.name == "/Im1"
+        assert len(image.data) == 12
+        assert image.to_pil().size == (2, 2)
+        assert page.annotations == []
+
+
+def test_compat_writer_document_edits():
+    with PdfWriter(THREE) as writer:
+        writer.add_metadata({"/Title": "W"})
+        writer.set_page_layout("/SinglePage")
+        writer.set_page_label(0, 1, "/R", "P-")
+        writer.add_named_destination("dest", 2)
+        top = writer.add_outline_item("Top", 0)
+        writer.add_outline_item("Child", 1, parent=top)
+        data = writer_bytes(writer)
+    with PdfReader(data) as reader:
+        assert reader.metadata["Title"] == "W"
+        assert reader.page_layout == "/SinglePage"
+        assert reader.page_labels == ["P-I", "P-II", "3"]
+        assert reader.named_destinations == {
+            "dest": {"page": 2, "kind": "/Fit", "arguments": []}
+        }
+        [item] = reader.outline
+        assert (item["title"], item["page"]) == ("Top", 0)
+        assert [(c["title"], c["page"]) for c in item["children"]] == [("Child", 1)]
+    independent = pypdf.PdfReader(BytesIO(data))
+    assert independent.metadata["/Title"] == "W"
+    assert independent.page_labels == ["P-I", "P-II", "3"]
+
+    with PdfWriter(FORM) as writer:
+        writer.set_need_appearances_writer(True)
+        form = pypdf.PdfReader(BytesIO(writer_bytes(writer))).trailer["/Root"]
+        assert bool(form["/AcroForm"]["/NeedAppearances"])
+
+
+def test_compat_writer_annotations():
+    from pypdf.annotations import FreeText, Link
+
+    def subtypes(document):
+        return [[a["/Subtype"] for a in page.annotations] for page in document.pages]
+
+    with PdfWriter(THREE) as writer:
+        writer.add_annotation(
+            0, {"/Subtype": "/Text", "/Rect": [1, 1, 9, 9], "/Contents": "n"}
+        )
+        writer.add_annotation(0, Link(rect=(10, 10, 20, 20), target_page_index=2))
+        writer.add_annotation(1, FreeText(text="free", rect=(10, 10, 90, 40)))
+        writer.add_uri(1, "https://example.org", (30, 30, 40, 40))
+        writer.add_attachment("b.txt", "text")
+        writer.add_js("app.alert(2)")
+        with PdfReader(writer_bytes(writer)) as reader:
+            assert subtypes(reader) == [["/Text", "/Link"], ["/FreeText", "/Link"], []]
+            assert reader.pages[1].annotations[1]["/A"]["/URI"] == (
+                "https://example.org"
+            )
+            assert reader.attachments == {"b.txt": [b"text"]}
+            assert list(reader.javascript.values()) == ["app.alert(2)"]
+        writer.remove_links()
+        assert subtypes(writer) == [["/Text"], ["/FreeText"], []]
+        writer.remove_annotations("/FreeText")
+        assert subtypes(writer) == [["/Text"], [], []]
+        writer.remove_annotations(None)
+        assert subtypes(writer) == [[], [], []]

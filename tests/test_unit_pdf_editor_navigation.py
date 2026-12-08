@@ -6,9 +6,10 @@ import pypdf
 import pytest
 from pypdf.generic import Fit, NameObject, NullObject
 
+import docling_pdf as dp
+from docling_pdf import PdfEditor
 from docling_pdf.compat.pypdf import PdfWriter
-from docling_pdf.compat.pypdf._editor import PdfEditor
-from docling_pdf.compat.pypdf._errors import PdfEditError
+from tests import editor_reads as er
 from tests.outline_fixtures import build_deep_outline_cycle, build_malformed_outline
 from tests.pdf_builder import build_pdf
 from tests.test_unit_pdf_compat import writer_bytes
@@ -48,7 +49,7 @@ def test_remove_page_clears_explicit_and_named_destinations():
     assert set(reader.named_destinations) == {"keep"}
     assert reader.get_destination_page_number(reader.named_destinations["keep"]) == 1
     assert "/OpenAction" not in reader.trailer["/Root"]
-    assert document.outline[0]["page"] is None
+    assert er.outline(document)[0]["page"] is None
     links = [reference.get_object() for reference in reader.pages[0]["/Annots"]]
     assert len(links) == 4
     for link in links[:3]:
@@ -75,16 +76,16 @@ def test_named_targets_are_resolved_for_inspection_import_and_removal():
     )
     with PdfEditor(source=source) as editor, PdfEditor() as assembled:
         assert (
-            editor.open_destination
-            == editor.named_destinations["named"]
+            er.open_destination(editor)
+            == er.named_destinations(editor)["named"]
             == {
                 "page": 2,
                 "kind": "/XYZ",
                 "arguments": [None, 110, 1.25],
             }
         )
-        assert [a["page"] for a in editor.get_page(page_no=1).annotations] == [2, 2]
-        assert editor.outline[0]["page"] == 2
+        assert [a["page"] for a in er.annotations(editor.get_page(page_no=1))] == [2, 2]
+        assert er.outline(editor)[0]["page"] == 2
 
         assembled.append(source=editor, page_nos=[2])
         reader = pypdf.PdfReader(BytesIO(assembled.to_bytes()))
@@ -93,10 +94,10 @@ def test_named_targets_are_resolved_for_inspection_import_and_removal():
         assert reader.get_destination_page_number(reader.outline[0]) == 0
 
         editor.remove_page(page_no=2)
-        assert editor.open_destination is None
-        assert editor.named_destinations == {}
-        assert editor.outline[0]["page"] is None
-        assert all("page" not in a for a in editor.get_page(page_no=1).annotations)
+        assert er.open_destination(editor) is None
+        assert er.named_destinations(editor) == {}
+        assert er.outline(editor)[0]["page"] is None
+        assert all("page" not in a for a in er.annotations(editor.get_page(page_no=1)))
         links = pypdf.PdfReader(BytesIO(editor.to_bytes())).pages[0]["/Annots"]
         for reference in links:
             link = reference.get_object()
@@ -175,31 +176,31 @@ def test_outline_items_resolve_nonzero_generation_and_reject_detached_ids():
     entries[6] = entries[6].replace(b" 00000 n ", b" 00007 n ")
     source = body.replace(b"5 0 obj\n", b"5 7 obj\n") + b"xref\n" + b"".join(entries)
     with PdfEditor(source=source) as editor:
-        parent = editor.outline[0]["id"]
+        parent = er.outline(editor)[0]["id"]
         assert parent == 5
         editor.update_outline_item(item_id=parent, title="Updated")
         child = editor.add_outline_item(title="Child", page_no=1, parent=parent)
-        assert editor.outline[0]["title"] == "Updated"
+        assert er.outline(editor)[0]["title"] == "Updated"
 
         editor.remove_outline_item(item_id=parent)
         for detached in (parent, child):
-            with pytest.raises(PdfEditError, match="does not exist"):
+            with pytest.raises(dp.Error, match="does not exist"):
                 editor.update_outline_item(item_id=detached, title="Detached")
-            with pytest.raises(PdfEditError, match="does not exist"):
+            with pytest.raises(dp.Error, match="does not exist"):
                 editor.add_outline_item(
                     title="Detached parent", page_no=1, parent=detached
                 )
-        assert editor.outline == []
+        assert er.outline(editor) == []
 
 
 def test_closed_leaf_remembers_state_for_its_first_child_after_reopening():
     with PdfEditor(source=THREE) as before:
         before.add_outline_item(title="Closed", page_no=1, is_open=False)
-        assert before.outline[0]["open"] is False
-        data = before.to_bytes()
+        assert er.outline(before)[0]["open"] is False
+        data = bytes(before.to_bytes())
 
     with PdfEditor(source=data) as editor:
-        parent = editor.outline[0]["id"]
+        parent = er.outline(editor)[0]["id"]
         editor.add_outline_item(title="Child", page_no=2, parent=parent)
         root = pypdf.PdfReader(BytesIO(editor.to_bytes())).root_object["/Outlines"]
         assert root["/Count"] == 1
@@ -217,15 +218,14 @@ def test_editor_preserves_explicit_label_ranges_through_page_splices():
             first_page_no=3, last_page_no=4, style="/D", prefix="B-", start=7
         )
         editor.append(source=THREE, page_nos=[1, 2], before_page_no=2)
-        assert editor.page_labels == ["i", "2", "3", "ii", "B-7", "B-8"]
+        assert er.page_labels(editor) == ["i", "2", "3", "ii", "B-7", "B-8"]
         editor.remove_page(page_no=4)
         editor.remove_page(page_no=1)
         editor.duplicate_page(page_no=2, before_page_no=3)
-        assert editor.page_labels == ["2", "3", "3", "B-7", "B-8"]
-        assert (
-            pypdf.PdfReader(BytesIO(editor.to_bytes())).page_labels
-            == editor.page_labels
-        )
+        assert er.page_labels(editor) == ["2", "3", "3", "B-7", "B-8"]
+        assert pypdf.PdfReader(
+            BytesIO(editor.to_bytes())
+        ).page_labels == er.page_labels(editor)
 
 
 def test_toc_uses_retained_roman_and_decimal_target_labels():
@@ -236,16 +236,16 @@ def test_toc_uses_retained_roman_and_decimal_target_labels():
         editor.add_outline_item(title="Body", page_no=3)
 
         [toc] = editor.add_table_of_contents(page_size="A4")
-        assert editor.page_labels == ["1", "i", "ii", "7"]
+        assert er.page_labels(editor) == ["1", "i", "ii", "7"]
         reader = pypdf.PdfReader(BytesIO(editor.to_bytes()))
         assert set(reader.pages[0].extract_text().splitlines()) >= {"Front i", "Body 7"}
-        assert [link["page"] for link in toc.annotations] == [2, 4]
+        assert [link["page"] for link in er.annotations(toc)] == [2, 4]
 
 
 def test_writer_page_labels_remain_position_based_like_pypdf():
     with PdfEditor(source=THREE) as editor:
         editor.set_page_label(first_page_no=1, last_page_no=3, style="/r")
-        source = editor.to_bytes()
+        source = bytes(editor.to_bytes())
     for writer in (PdfWriter(source), pypdf.PdfWriter(clone_from=BytesIO(source))):
         writer.insert_blank_page(width=200, height=200, index=0)
         assert writer.page_labels == ["i", "ii", "iii", "iv"]
@@ -257,7 +257,7 @@ def test_cyclic_outline_is_read_and_left_unchanged():
     # qpdf 11 follows a /Next cycle below the top level forever; the editor
     # cuts it while qpdf reads the outline and puts it back afterwards.
     with PdfEditor(source=build_malformed_outline()) as editor:
-        titles = [item["title"] for item in editor.outline]
+        titles = [item["title"] for item in er.outline(editor)]
         assert "looping next" in titles
         reader = pypdf.PdfReader(BytesIO(editor.to_bytes()))
     first = reader.trailer["/Root"]["/Outlines"]["/First"]
@@ -272,7 +272,7 @@ def test_cyclic_outline_is_read_and_left_unchanged():
 def test_outline_cycle_below_the_depth_limit_is_read():
     # qpdf 11 still walks the /Next list of a depth-50 item's children.
     with PdfEditor(source=build_deep_outline_cycle()) as editor:
-        items, depth = editor.outline, 1
+        items, depth = er.outline(editor), 1
         while items[0]["children"]:
             items, depth = items[0]["children"], depth + 1
     assert (depth, [item["title"] for item in items]) == (51, ["depth 51"])

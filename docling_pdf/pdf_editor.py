@@ -10,8 +10,9 @@ with PdfEditor("document.pdf") as editor:
     editor.write("out.pdf")
 ```
 
-Everything but the source forms, `write` and the Pillow image import is the
-native editor's method as it is (`docs/api/spec.md` §11): pages are numbered
+Everything but the source forms, `open`, `write`, the Pillow image import,
+`encrypt`'s `allow_*` names and the "#rrggbb" colour form is the native
+editor's method as it is (`docs/api/spec.md` §1.9, §11): pages are numbered
 from 1, reads are typed tables (`info()`), errors are the `docling_pdf.Error`
 family. pypdf-shaped dictionaries live in `docling_pdf.compat.pypdf`.
 """
@@ -52,6 +53,45 @@ def _source(source: Any, password: str | bytes | None) -> _native.Source:
     )
 
 
+# /P of an encryption dictionary: bit positions are 1-based (ISO 32000-1,
+# table 22).
+_PERMISSION_BITS = {
+    "print": 3,
+    "modify": 4,
+    "extract": 5,
+    "annotate": 6,
+    "fill_forms": 9,
+    "accessibility": 10,
+    "assemble": 11,
+    "print_high_quality": 12,
+}
+
+
+def _color(value: Sequence[float] | str) -> list[float]:
+    """An RGB color as three numbers in 0..1, from a tuple or "#rrggbb"."""
+    if isinstance(value, str):
+        text = value.lstrip("#")
+        if len(text) != 6:
+            raise ValueError(f"a color is (r, g, b) or '#rrggbb', not {value!r}")
+        return [int(text[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    components = [float(component) for component in value]
+    if len(components) != 3 or not all(0 <= c <= 1 for c in components):
+        raise ValueError("a color is three numbers between 0 and 1")
+    return components
+
+
+def _page_size(
+    value: str | Sequence[float] | None,
+) -> str | tuple[float, float] | None:
+    """A (width, height) page size as two floats, as `add_image` and
+    `add_table_of_contents` have always taken it: numeric strings work and a
+    sequence of the wrong length raises ValueError (L129)."""
+    if value is None or isinstance(value, str):
+        return value
+    width, height = (float(number) for number in value)
+    return (width, height)
+
+
 def write_all(stream: BinaryIO, data: bytes) -> None:
     """Write all of `data` to a binary stream that may write less per call."""
     remaining: bytes | memoryview = data
@@ -85,6 +125,11 @@ class PdfEditor(_native.PdfEditor):
         read_only: bool = False,
         preserve_page_labels: bool = True,
     ):
+        self._options = {
+            "strict": strict,
+            "read_only": read_only,
+            "preserve_page_labels": preserve_page_labels,
+        }
         super().__init__(
             source=None if source is None else _source(source, password),
             strict=strict,
@@ -95,6 +140,19 @@ class PdfEditor(_native.PdfEditor):
     def __enter__(self) -> Self:
         super().__enter__()
         return self
+
+    def open(
+        self,
+        source: PdfSource | _native.PdfEditor,
+        *,
+        password: str | bytes | None = None,
+    ) -> None:
+        """Open a document in place of the current one, in any source form
+        `PdfEditor` opens, with the options this editor was created with.
+        Earlier page views stay views of the previous document, as after
+        `close()`; a source that does not load leaves the editor as it was."""
+        # A private native call, so not in the stub.
+        self._reopen(source=_source(source, password), **self._options)  # type: ignore[attr-defined]
 
     def append(
         self,
@@ -108,10 +166,13 @@ class PdfEditor(_native.PdfEditor):
     ) -> None:
         """Copy pages (1-based `page_nos` of the source, all by default) of
         any source form `PdfEditor` opens, before `before_page_no` or at the
-        end."""
+        end. No page numbers: the source is not opened."""
+        selection = None if page_nos is None else list(page_nos)
+        if selection == []:
+            return
         super().append(
             source=_source(source, password),
-            page_nos=None if page_nos is None else list(page_nos),
+            page_nos=selection,
             before_page_no=before_page_no,
             import_outline=import_outline,
             outline_item=outline_item,
@@ -130,6 +191,106 @@ class PdfEditor(_native.PdfEditor):
                 "expected a path or a binary stream"
             )
 
+    def draw_text(
+        self,
+        page_no: int,
+        *,
+        text: str,
+        x: float,
+        y: float,
+        size: float = 12,
+        font: str = "Helvetica",
+        color: Sequence[float] | str = (0, 0, 0),
+    ) -> None:
+        """Draw Latin text in a standard font, its first baseline at (x, y);
+        `color` is (r, g, b) in 0..1 or "#rrggbb"."""
+        super().draw_text(
+            page_no, text=text, x=x, y=y, size=size, font=font, color=_color(color)
+        )
+
+    def add_outline_item(
+        self, *, color: Sequence[float] | str | None = None, **options: Any
+    ) -> int:
+        """The native `add_outline_item`; `color` may also be "#rrggbb"."""
+        return super().add_outline_item(
+            color=None if color is None else _color(color), **options
+        )
+
+    def update_outline_item(self, *, item_id: int, **changes: Any) -> None:
+        """The native `update_outline_item`; `color` may also be "#rrggbb"."""
+        if changes.get("color") is not None:
+            changes["color"] = _color(changes["color"])
+        super().update_outline_item(item_id=item_id, **changes)
+
+    def encrypt(
+        self,
+        *,
+        user_password: str | bytes,
+        owner_password: str | bytes | None = None,
+        algorithm: _native.EncryptionAlgorithm = _native.EncryptionAlgorithm.aes_256,
+        permissions: int | None = None,
+        allow_print: bool | str = True,
+        allow_modify: bool = True,
+        allow_extract: bool = True,
+        allow_annotate: bool = True,
+        allow_fill_forms: bool = True,
+        allow_accessibility: bool = True,
+        allow_assemble: bool = True,
+    ) -> None:
+        """Encrypt the output from now on. `permissions` are the /P bits;
+        without them the `allow_*` names say what the user password may do
+        (`allow_print` is True, False or "low": low-resolution only)."""
+        allowed = {
+            "modify": allow_modify,
+            "extract": allow_extract,
+            "annotate": allow_annotate,
+            "fill_forms": allow_fill_forms,
+            "accessibility": allow_accessibility,
+            "assemble": allow_assemble,
+        }
+        if not (allow_print == "low" or isinstance(allow_print, bool)):
+            raise ValueError('allow_print is True, False or "low"')
+        if permissions is None:
+            granted = {
+                "print": allow_print is not False,
+                "print_high_quality": allow_print is True,
+                **allowed,
+            }
+            permissions = sum(
+                1 << (bit - 1)
+                for name, bit in _PERMISSION_BITS.items()
+                if granted[name]
+            )
+        elif allow_print is not True or not all(allowed.values()):
+            raise ValueError("give permissions or the allow_* names, not both")
+        super().encrypt(
+            user_password=user_password,
+            owner_password=owner_password,
+            algorithm=algorithm,
+            permissions=permissions,
+        )
+
+    def add_table_of_contents(
+        self,
+        *,
+        page_size: str | Sequence[float] | None = None,
+        max_depth: int | None = None,
+        **options: Any,
+    ) -> list[_native.PdfEditorPage]:
+        """The native `add_table_of_contents`; `page_size` as `add_image`'s."""
+        try:
+            size = _page_size(page_size)
+        except (ValueError, TypeError):
+            # As always (F6): no contents pages, and no size check, when no
+            # bookmark is within max_depth (top-level bookmarks have depth 0).
+            with self.info() as info:
+                if not len(info.outline()) or (max_depth is not None and max_depth < 0):
+                    return []
+            raise
+        return super().add_table_of_contents(
+            page_size=size, max_depth=max_depth, **options
+        )
+
     def add_image(
         self,
         image: _pdf_images.ImageSource,
@@ -146,9 +307,7 @@ class PdfEditor(_native.PdfEditor):
         is the image's size at its resolution (`dpi`, the file's, or 72) plus
         `margin`; with it ("A4", "Letter", ... or (width, height) points) the
         image is centered and scaled to fit inside the margin."""
-        if page_size is not None and not isinstance(page_size, str):
-            width, height = (float(number) for number in page_size)
-            page_size = (width, height)
+        page_size = _page_size(page_size)
         # A bad size is refused before the image is decoded.
         self.add_images(pictures=[], page_size=page_size)
         pictures = [

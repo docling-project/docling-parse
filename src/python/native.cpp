@@ -1358,6 +1358,21 @@ NB_MODULE(_native, m)
       nb::arg("preserve_page_labels") = true,
       "Opens `source`, or an empty document. strict: a file that needed repairs is DamagedError; read_only:\n"
       "every edit is InvalidEditError; preserve_page_labels: page edits keep /PageLabels.")
+    .def(
+      "_reopen",
+      [](py_editor& e, const dp::Source& source, bool strict, bool read_only, bool preserve_page_labels) {
+        // Python's open() (spec §12, 4f.6): the new document replaces the old under the lock; the old one
+        // closes (its views keep their own reference). A refused source leaves the editor as it was.
+        dp::PdfEditor opened = [&] {
+          release_gil r;
+          return dp::PdfEditor(source, {strict, read_only, preserve_page_labels});
+        }();
+        e.call([&](dp::PdfEditor& o) { std::swap(o, opened); });
+        release_gil r;
+        opened.close();
+      },
+      nb::kw_only(), nb::arg("source"), nb::arg("strict"), nb::arg("read_only"), nb::arg("preserve_page_labels"),
+      "Private: Python's PdfEditor.open().")
     .def_prop_ro("is_modified", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.is_modified(); }); },
                  "True once the editor works on its own copy (also after a refused first edit, B43).")
     .def("page_count", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.page_count(); }); })

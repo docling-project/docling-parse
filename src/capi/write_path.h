@@ -44,7 +44,7 @@
 
 namespace dpdf_write_path
 {
-  // What Python raises as OSError there (PdfWriteError, category write): DPDF_ERR_WRITE.
+  // A failed write (Python's WriteError): DPDF_ERR_WRITE.
   struct failed : std::runtime_error
   {
     using std::runtime_error::runtime_error;

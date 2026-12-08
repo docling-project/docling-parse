@@ -15,7 +15,8 @@ import json
 import threading
 
 import docling_pdf as dp
-from docling_pdf.compat.pypdf._editor import PdfEditor
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
 from tests.pdf_builder import build_pdf, content_stream, parse_results
 
 
@@ -94,7 +95,7 @@ def _assert_signature_field(page, fields: dict) -> None:
 def test_signature_reference_does_not_expand_the_document():
     pdf = _signed_tagged_pdf()
     with PdfEditor(source=pdf) as editor:
-        fields = editor.get_fields()
+        fields = er.fields(editor)
     page = parse_results(pdf)[1].page
     _assert_signature_field(page, fields)
 

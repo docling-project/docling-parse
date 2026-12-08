@@ -9,8 +9,8 @@
 
 namespace pdflib
 {
-  // Why a document could not be loaded. The strings cross into Python as
-  // docling_pdf.pdf_errors.PdfLoadErrorCategory, so they change together.
+  // Why a document could not be loaded. src/capi/docling_pdf.cpp maps the
+  // strings to DPDF_ERR_*, so they change together.
   namespace load_error
   {
     constexpr const char* PASSWORD    = "password";    // encrypted; password missing or wrong

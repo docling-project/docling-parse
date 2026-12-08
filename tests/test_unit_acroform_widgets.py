@@ -4,7 +4,8 @@
 import pytest
 
 import docling_pdf as dp
-from docling_pdf.compat.pypdf._editor import PdfEditor
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
 from tests.pdf_builder import (
     Box,
     build_pdf,
@@ -221,4 +222,4 @@ def test_dictionary_keys_that_are_not_utf8_keep_the_form():
     page = parse_results(pdf)[1].page
     assert [(w.field_name, w.field_type) for w in page.widgets()] == [("name", "/Tx")]
     with PdfEditor(source=pdf) as editor:
-        assert {n: f["type"] for n, f in editor.get_fields().items()} == {"name": "/Tx"}
+        assert {n: f["type"] for n, f in er.fields(editor).items()} == {"name": "/Tx"}

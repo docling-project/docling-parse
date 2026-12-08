@@ -27,7 +27,8 @@ from typing import Generator, List, Optional, Tuple
 import pytest
 
 import docling_pdf as dp
-from docling_pdf.compat.pypdf._editor import PdfEditor
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
 from tests.pdf_builder import build_pdf, loaded_page_count, parse_results, stream_object
 
 # ---------------------------------------------------------------------------
@@ -554,14 +555,17 @@ def _edit_real_number_pdf() -> Tuple:
         PdfEditor(source=REAL_NUMBER_PDF) as other,
     ):
         page = editor.get_page(page_no=1)
-        read = (page.mediabox, page.trimbox, page.user_unit, editor.get_fields())
+        boxes = [(r.x0, r.y0, r.x1, r.y1) for r in (page.mediabox, page.trimbox)]
+        read = (boxes, page.user_unit, er.fields(editor))
         editor.update_form_field_values(fields={"name": "2.5"})
         editor.overlay_page(page_no=1, source_page=other.get_page(page_no=1), fit=True)
         editor.scale_page(page_no=1, sx=1.5, sy=0.75)
-        edited = editor.get_fields()
+        edited = er.fields(editor)
         editor.flatten_annotations()
         # QPDF's /ID changes with every write
-        written = re.sub(rb"/ID \[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", editor.to_bytes())
+        written = re.sub(
+            rb"/ID \[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", bytes(editor.to_bytes())
+        )
     return read, edited, written
 
 

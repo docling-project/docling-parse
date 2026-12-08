@@ -1,8 +1,10 @@
 """The one Python editor: `docling_pdf.PdfEditor`, the native editor plus the
-source forms, `write` and the Pillow import (plan step 5c part 2, L184 (2))."""
+source forms, `open`, `write`, the Pillow import, `encrypt`'s `allow_*` names
+and the "#rrggbb" colours (plan step 5c part 2, L184 (2), L219)."""
 
 import copy
 import io
+import json
 
 import pytest
 
@@ -144,3 +146,47 @@ def test_images_become_pages():
         assert [view.page_no for view in views] == [1]
         with pytest.raises(dp.InvalidArgumentError):
             editor.add_image(picture, page_size="no such size")
+
+
+def test_open_replaces_the_document_with_the_editor_options():
+    with PdfEditor(THREE, read_only=True) as editor:
+        view = editor.get_page(1)
+        editor.open(SECRET, password="pw")
+        assert texts(editor) == ["hidden"]
+        with pytest.raises(dp.InvalidEditError):
+            editor.rotate_page(1, angle=90)  # still read-only
+        assert view.page_no == 1  # a view of the previous document
+        with pytest.raises(dp.PasswordError):
+            editor.open(SECRET)
+        assert texts(editor) == ["hidden"]
+
+
+def test_encrypt_takes_the_allow_names_or_the_permission_bits():
+    from docling_pdf.compat.pypdf import PdfReader
+
+    with PdfEditor(THREE) as editor:
+        editor.encrypt(user_password="pw", allow_print="low", allow_modify=False)
+        with PdfReader(editor.source()) as reader:
+            granted = reader.permissions
+        assert granted["print"] and not granted["print_high_quality"]
+        assert not granted["modify"] and granted["extract"]
+        with PdfReader(editor.source()) as reader:
+            assert reader.encryption["permissions"] & 0xF3C == 0xF3C - 0x808
+        editor.encrypt(user_password="pw", permissions=0x4)
+        with PdfReader(editor.source()) as reader:
+            assert not reader.permissions["modify"]
+        with pytest.raises(ValueError, match="not both"):
+            editor.encrypt(user_password="pw", permissions=0x4, allow_extract=False)
+        with pytest.raises(ValueError, match="allow_print"):
+            editor.encrypt(user_password="pw", allow_print="high")
+
+
+def test_colours_take_the_hex_form():
+    with PdfEditor(THREE) as editor:
+        editor.draw_text(1, text="red", x=20, y=50, color="#ff0000")
+        item = editor.add_outline_item(title="green", page_no=1, color="#00ff00")
+        assert json.loads(editor.get_object(object_id=item))["/C"] == [0, 1, 0]
+        editor.update_outline_item(item_id=item, color="#0000ff")
+        assert json.loads(editor.get_object(object_id=item))["/C"] == [0, 0, 1]
+        with pytest.raises(ValueError, match="rrggbb"):
+            editor.draw_text(1, text="x", x=1, y=1, color="#fff")

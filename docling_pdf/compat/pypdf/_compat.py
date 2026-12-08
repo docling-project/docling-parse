@@ -137,21 +137,6 @@ def _encryption(info: DocumentInfo) -> dict[str, Any] | None:
     }
 
 
-def _color(value: Sequence[float] | str | None) -> list[float] | None:
-    """An RGB color as three numbers in 0..1, from a tuple or "#rrggbb"."""
-    if value is None:
-        return None
-    if isinstance(value, str):
-        text = value.lstrip("#")
-        if len(text) != 6:
-            raise ValueError(f"a color is (r, g, b) or '#rrggbb', not {value!r}")
-        return [int(text[i : i + 2], 16) / 255 for i in (0, 2, 4)]
-    components = [float(component) for component in value]
-    if len(components) != 3 or not all(0 <= c <= 1 for c in components):
-        raise ValueError("a color is three numbers between 0 and 1")
-    return components
-
-
 def _stale() -> StaleHandleError:
     return StaleHandleError("the page handle belongs to another document")
 
@@ -757,7 +742,7 @@ class _PdfWriterCompat(_PdfReaderCompat):
                 title=title,
                 page_no=None if index is None else index + 1,
                 parent=parent or None,
-                color=_color(color),
+                color=color,
                 bold=bool(bold),
                 italic=bool(italic),
                 is_open=bool(is_open),
