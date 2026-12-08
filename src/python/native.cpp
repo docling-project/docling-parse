@@ -34,6 +34,7 @@
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
@@ -860,7 +861,10 @@ NB_MODULE(_native, m)
 
   // ---- Rect ------------------------------------------------------------------
 
-  nb::class_<dp::Rect>(m, "Rect")
+  nb::class_<dp::Rect>(m, "Rect",
+                       "A box: x0, y0 (left, bottom), x1, y1 (right, top). Each use names its frame: the page frame (a\n"
+                       "parsed page: after /Rotate, origin at the page_boundary box's bottom-left corner) or PDF user\n"
+                       "space (the editor; spec §7).")
     .def(nb::init<>())
     .def("__init__", [](dp::Rect* r, double x0, double y0, double x1, double y1) { new(r) dp::Rect{x0, y0, x1, y1}; },
          nb::arg("x0"), nb::arg("y0"), nb::arg("x1"), nb::arg("y1"))
@@ -970,7 +974,7 @@ NB_MODULE(_native, m)
       new(self) dp::RenderConfig{DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_INIT)};
     },
     nb::kw_only() DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_ARG),
-    "A scale or a canvas size (not both; neither: scale 1), an optional crop in the cell frame, and the options of\n"
+    "A scale or a canvas size (not both; neither: scale 1), an optional crop in the page frame, and the options of\n"
     "spec §7. The values are checked when the config is used.");
 #define DOCLING_PDF_RENDER_RW(name) \
   if(std::string_view(#name) != "crop") { render_config.def_rw(#name, &dp::RenderConfig::name); }
@@ -1002,7 +1006,10 @@ NB_MODULE(_native, m)
 
   // ---- Page ------------------------------------------------------------------
 
-  nb::class_<dp::Geometry>(m, "Geometry")
+  nb::class_<dp::Geometry>(m, "Geometry",
+                           "The page boxes in the page frame (the crop box reads 0 0 width height on a crop-box\n"
+                           "decode; a larger media box can go negative), the page frame's size, the applied /Rotate\n"
+                           "and /UserUnit (spec §7).")
     .def_ro("media", &dp::Geometry::media)
     .def_ro("crop", &dp::Geometry::crop)
     .def_ro("bleed", &dp::Geometry::bleed)
@@ -1017,7 +1024,7 @@ NB_MODULE(_native, m)
   page.def_prop_ro("number", &dp::Page::number)
     .def_prop_ro("is_renderable", &dp::Page::is_renderable)
     .def_prop_ro("geometry", &dp::Page::geometry,
-                 "The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate and /UserUnit.")
+                 "The page boxes in the page frame, the page frame's size, the applied /Rotate and /UserUnit.")
     .def("cells", [](const dp::Page& p, dp::CellKind kind) { return cell_table(p.cells(kind)); }, nb::arg("kind"))
     .def("shapes", [](const dp::Page& p) { return shape_table(p.shapes()); })
     .def("images", [](const dp::Page& p) { return image_table(p.images()); })
@@ -1044,7 +1051,15 @@ NB_MODULE(_native, m)
     .def("encoded_images", &dp::Page::encoded_images,
          "One per IMAGES row, the bytes built on the call; needs keep_image_bytes.")
     .def("encoded_image", &dp::Page::encoded_image, nb::arg("index"), "The encoded image of IMAGES row `index`.")
-    .def("intersects", &dp::Page::intersects, nb::arg("box"), nb::arg("mask"))
+    .def("intersects", &dp::Page::intersects, nb::arg("box"), nb::arg("mask"), "Whether content hits `box` (page frame).")
+    .def("from_user_space", nb::overload_cast<const dp::Rect&>(&dp::Page::from_user_space, nb::const_), nb::arg("rect"),
+         "A rect of PDF user space in this page's page frame (the frame it was decoded with), ordered.")
+    .def("from_user_space", nb::overload_cast<double, double>(&dp::Page::from_user_space, nb::const_), nb::arg("x"),
+         nb::arg("y"), "A point of PDF user space in this page's page frame.")
+    .def("to_user_space", nb::overload_cast<const dp::Rect&>(&dp::Page::to_user_space, nb::const_), nb::arg("rect"),
+         "A page frame rect back in PDF user space, ordered.")
+    .def("to_user_space", nb::overload_cast<double, double>(&dp::Page::to_user_space, nb::const_), nb::arg("x"),
+         nb::arg("y"), "A page frame point back in PDF user space.")
     .def(
       "text",
       [](const dp::Page& p, dp::TextMode mode) {
@@ -1134,10 +1149,13 @@ NB_MODULE(_native, m)
     .def_prop_ro("viewer_preferences", &dp::DocumentInfo::viewer_preferences, "/ViewerPreferences as JSON text, or None.")
     .def_prop_ro("structure_tree", &dp::DocumentInfo::structure_tree,
                  "The structure tree as JSON text (json.loads; the legacy get_structure shape), or None.")
-    .def("outline", [](const dp::DocumentInfo& i) { return outline_table(i.outline()); })
+    .def("outline", [](const dp::DocumentInfo& i) { return outline_table(i.outline()); },
+         "The outline, depth-first; x, y in the page frame on the target page's crop box, arguments in PDF user space.")
     .def("info", [](const dp::DocumentInfo& i) { return info_table(i.info()); })
-    .def("named_destinations", [](const dp::DocumentInfo& i) { return named_destination_table(i.named_destinations()); })
-    .def("open_destination", [](const dp::DocumentInfo& i) { return open_destination_table(i.open_destination()); })
+    .def("named_destinations", [](const dp::DocumentInfo& i) { return named_destination_table(i.named_destinations()); },
+         "The named destinations by name; x, y in the page frame on the crop box, arguments in PDF user space.")
+    .def("open_destination", [](const dp::DocumentInfo& i) { return open_destination_table(i.open_destination()); },
+         "The open destination (no row or one); x, y in the page frame on the crop box, arguments in PDF user space.")
     .def("attachments", [](const dp::DocumentInfo& i) { return attachment_table(i.attachments()); })
     .def("scripts", [](const dp::DocumentInfo& i) { return script_table(i.scripts()); });
   handle_idioms(document_info);
@@ -1385,7 +1403,8 @@ NB_MODULE(_native, m)
       nb::arg("page_no"), DOCLING_PDF_DECODE_ARGS,
       "Page `page_no` decoded now under the editor's lock, as a Parser page; no eager render.")
     .def("info", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.info(); }); },
-         "A DocumentInfo snapshot of the current document.")
+         "A DocumentInfo snapshot of the current document. Its destination points are in the page frame on the crop\n"
+         "box (L202, Q73); the editor's other rects and points are in PDF user space.")
     .def("source", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.source(); }); },
          "The opened source while unmodified, else the written current state, with the password that opens it\n"
          "(the output user password): it loads as it is.")

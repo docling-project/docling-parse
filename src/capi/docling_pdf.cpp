@@ -1909,12 +1909,53 @@ DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, int32_t box, double*
       case DPDF_BOX_ART: b = dimension.get_art_bbox(); break;
       default: fail(DPDF_ERR_INVALID_ARGUMENT, "unknown box " + std::to_string(box));
       }
-    *x0 = b[0];
-    *y0 = b[1];
-    *x1 = b[2];
-    *y1 = b[3];
+    // the stored boxes are turned by /Rotate; the page frame also starts at the page_boundary box (L197)
+    const auto origin = pg.storage->get_page_frame_origin();
+    *x0 = b[0] - origin.first;
+    *y0 = b[1] - origin.second;
+    *x1 = b[2] - origin.first;
+    *y1 = b[3] - origin.second;
     return DPDF_OK;
   });
+}
+
+namespace
+{
+  // Both corners into the page frame (or back to user space), the result ordered (x0 <= x1, y0 <= y1).
+  dpdf_status map_rect(const dpdf_page_t* page, double x0, double y0, double x1, double y1, double* out_x0,
+                       double* out_y0, double* out_x1, double* out_y1, dpdf_error_t** err, bool to_user)
+  {
+    const auto map = [to_user](const pdflib::page_storage& s, double x, double y) {
+      return to_user ? s.from_page_frame_point(x, y) : s.to_page_frame_point(x, y);
+    };
+    return guarded(err, [&]() {
+      const auto& pg = require(page, "page");
+      require_out(out_x0, "out_x0");
+      require_out(out_y0, "out_y0");
+      require_out(out_x1, "out_x1");
+      require_out(out_y1, "out_y1");
+      const auto a = map(*pg.storage, x0, y0), b = map(*pg.storage, x1, y1);
+      *out_x0 = std::min(a.first, b.first);
+      *out_y0 = std::min(a.second, b.second);
+      *out_x1 = std::max(a.first, b.first);
+      *out_y1 = std::max(a.second, b.second);
+      return DPDF_OK;
+    });
+  }
+}
+
+DPDF_API dpdf_status dpdf_page_from_user_space(const dpdf_page_t* page, double x0, double y0, double x1, double y1,
+                                               double* out_x0, double* out_y0, double* out_x1, double* out_y1,
+                                               dpdf_error_t** err)
+{
+  return map_rect(page, x0, y0, x1, y1, out_x0, out_y0, out_x1, out_y1, err, false);
+}
+
+DPDF_API dpdf_status dpdf_page_to_user_space(const dpdf_page_t* page, double x0, double y0, double x1, double y1,
+                                             double* out_x0, double* out_y0, double* out_x1, double* out_y1,
+                                             dpdf_error_t** err)
+{
+  return map_rect(page, x0, y0, x1, y1, out_x0, out_y0, out_x1, out_y1, err, true);
 }
 
 DPDF_API dpdf_status dpdf_page_size(const dpdf_page_t* page, double* width, double* height)

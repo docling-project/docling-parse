@@ -3,7 +3,8 @@
 
 Each of the three boxes defaults to the crop box only when the page does not
 declare it (ISO 32000-1, 14.11.2). A page that does declare them must report
-its own values in `Page.geometry`.
+its own values in `Page.geometry`, in the page frame (5c part 2, L197): less the crop
+box's origin, which `to_user_space` adds back.
 """
 
 import docling_pdf as dp
@@ -42,6 +43,16 @@ def _box(bbox) -> tuple[float, float, float, float]:
     return (bbox.x0, bbox.y0, bbox.x1, bbox.y1)
 
 
+def _frame(box: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """A stored box in the page frame of a crop-box decode (/Rotate 0)."""
+    return (
+        box[0] - CROP_BOX[0],
+        box[1] - CROP_BOX[1],
+        box[2] - CROP_BOX[0],
+        box[3] - CROP_BOX[1],
+    )
+
+
 def _parse_threaded(pdf_bytes: bytes) -> dp.Page:
     results = list(parse_results(pdf_bytes).values())
     assert len(results) == 1 and results[0]
@@ -49,27 +60,29 @@ def _parse_threaded(pdf_bytes: bytes) -> dp.Page:
 
 
 def test_declared_print_boxes_are_reported():
-    dimension = _parse_threaded(_page_pdf(with_print_boxes=True)).geometry
+    page = _parse_threaded(_page_pdf(with_print_boxes=True))
+    dimension = page.geometry
 
-    assert _box(dimension.media) == MEDIA_BOX
-    assert _box(dimension.crop) == CROP_BOX
-    assert _box(dimension.bleed) == BLEED_BOX
-    assert _box(dimension.trim) == TRIM_BOX
-    assert _box(dimension.art) == ART_BOX
+    assert _box(dimension.media) == _frame(MEDIA_BOX)
+    assert _box(dimension.crop) == (0.0, 0.0, 280.0, 380.0)
+    assert _box(dimension.bleed) == _frame(BLEED_BOX)
+    assert _box(dimension.trim) == _frame(TRIM_BOX)
+    assert _box(dimension.art) == _frame(ART_BOX)
+    assert _box(page.to_user_space(dimension.art)) == ART_BOX
 
 
 def test_declared_print_boxes_are_reported_by_threaded_parser():
     dimension = _parse_threaded(_page_pdf(with_print_boxes=True)).geometry
 
-    assert _box(dimension.bleed) == BLEED_BOX
-    assert _box(dimension.trim) == TRIM_BOX
-    assert _box(dimension.art) == ART_BOX
+    assert _box(dimension.bleed) == _frame(BLEED_BOX)
+    assert _box(dimension.trim) == _frame(TRIM_BOX)
+    assert _box(dimension.art) == _frame(ART_BOX)
 
 
 def test_missing_print_boxes_default_to_crop_box():
     dimension = _parse_threaded(_page_pdf(with_print_boxes=False)).geometry
 
-    assert _box(dimension.crop) == CROP_BOX
-    assert _box(dimension.bleed) == CROP_BOX
-    assert _box(dimension.trim) == CROP_BOX
-    assert _box(dimension.art) == CROP_BOX
+    assert _box(dimension.crop) == _frame(CROP_BOX)
+    assert _box(dimension.bleed) == _frame(CROP_BOX)
+    assert _box(dimension.trim) == _frame(CROP_BOX)
+    assert _box(dimension.art) == _frame(CROP_BOX)

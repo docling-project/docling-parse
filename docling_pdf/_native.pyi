@@ -208,6 +208,12 @@ def set_log_callback(callback: Callable[[LogLevel, str], None] | None) -> None:
     """
 
 class Rect:
+    """
+    A box: x0, y0 (left, bottom), x1, y1 (right, top). Each use names its frame: the page frame (a
+    parsed page: after /Rotate, origin at the page_boundary box's bottom-left corner) or PDF user
+    space (the editor; spec §7).
+    """
+
     @overload
     def __init__(self) -> None: ...
 
@@ -1257,7 +1263,7 @@ class Image:
 class RenderConfig:
     def __init__(self, *, scale: float | None = None, canvas_width: int = 0, canvas_height: int = 0, crop: Rect | None = None, format: PixelFormat = PixelFormat.rgba8, render_text: bool = True, render_shapes: bool = True, render_shadings: bool = True, render_non_rect_clip_masks: bool = True, render_soft_masks: bool = True, min_stroke_width: float = 1.0, resolve_fonts: bool = True, use_embedded_fonts: bool = True, font_similarity_cutoff: float = 0.75, fit_glyph_bbox_to_target: bool = False, draw_text_bbox: bool = False, draw_text_basepoint: bool = False, display_widgets: bool = False, color_widgets: Sequence[int] = [0, 153, 255]) -> None:
         """
-        A scale or a canvas size (not both; neither: scale 1), an optional crop in the cell frame, and the options of
+        A scale or a canvas size (not both; neither: scale 1), an optional crop in the page frame, and the options of
         spec §7. The values are checked when the config is used.
         """
 
@@ -1420,6 +1426,12 @@ class EncodedImage:
     def __deepcopy__(self, memo: object) -> EncodedImage: ...
 
 class Geometry:
+    """
+    The page boxes in the page frame (the crop box reads 0 0 width height on a crop-box
+    decode; a larger media box can go negative), the page frame's size, the applied /Rotate
+    and /UserUnit (spec §7).
+    """
+
     @property
     def media(self) -> Rect: ...
 
@@ -1457,7 +1469,7 @@ class Page:
     @property
     def geometry(self) -> Geometry:
         """
-        The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate and /UserUnit.
+        The page boxes in the page frame, the page frame's size, the applied /Rotate and /UserUnit.
         """
 
     def cells(self, kind: CellKind) -> CellTable: ...
@@ -1489,7 +1501,26 @@ class Page:
     def encoded_image(self, index: int) -> EncodedImage:
         """The encoded image of IMAGES row `index`."""
 
-    def intersects(self, box: Rect, mask: ContentMask) -> bool: ...
+    def intersects(self, box: Rect, mask: ContentMask) -> bool:
+        """Whether content hits `box` (page frame)."""
+
+    @overload
+    def from_user_space(self, rect: Rect) -> Rect:
+        """
+        A rect of PDF user space in this page's page frame (the frame it was decoded with), ordered.
+        """
+
+    @overload
+    def from_user_space(self, x: float, y: float) -> tuple[float, float]:
+        """A point of PDF user space in this page's page frame."""
+
+    @overload
+    def to_user_space(self, rect: Rect) -> Rect:
+        """A page frame rect back in PDF user space, ordered."""
+
+    @overload
+    def to_user_space(self, x: float, y: float) -> tuple[float, float]:
+        """A page frame point back in PDF user space."""
 
     def text(self, mode: TextMode = TextMode.plain) -> str:
         """A copy of the page's text."""
@@ -1591,13 +1622,22 @@ class DocumentInfo:
         The structure tree as JSON text (json.loads; the legacy get_structure shape), or None.
         """
 
-    def outline(self) -> OutlineTable: ...
+    def outline(self) -> OutlineTable:
+        """
+        The outline, depth-first; x, y in the page frame on the target page's crop box, arguments in PDF user space.
+        """
 
     def info(self) -> InfoTable: ...
 
-    def named_destinations(self) -> NamedDestinationTable: ...
+    def named_destinations(self) -> NamedDestinationTable:
+        """
+        The named destinations by name; x, y in the page frame on the crop box, arguments in PDF user space.
+        """
 
-    def open_destination(self) -> OpenDestinationTable: ...
+    def open_destination(self) -> OpenDestinationTable:
+        """
+        The open destination (no row or one); x, y in the page frame on the crop box, arguments in PDF user space.
+        """
 
     def attachments(self) -> AttachmentTable: ...
 
@@ -1837,7 +1877,10 @@ class PdfEditor:
         """
 
     def info(self) -> DocumentInfo:
-        """A DocumentInfo snapshot of the current document."""
+        """
+        A DocumentInfo snapshot of the current document. Its destination points are in the page frame on the crop
+        box (L202, Q73); the editor's other rects and points are in PDF user space.
+        """
 
     def source(self) -> Source:
         """

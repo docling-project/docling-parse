@@ -2068,6 +2068,39 @@ fn run_row(row: &Row) -> Check {
                 near(*x, row.expn(i), row.tol)?;
             }
         }
+        "user_space" => {
+            // page rect|point from|to|round values (5c part 2); round is from(to(v))
+            let p = page(row, &d)?;
+            let how = row.args[2].as_str();
+            let got = if row.args[1] == "point" {
+                let mut pt = (row.argn(3), row.argn(4));
+                if how != "from" {
+                    pt = p.to_user_space_point(pt.0, pt.1)?;
+                }
+                if how != "to" {
+                    pt = p.from_user_space_point(pt.0, pt.1)?;
+                }
+                vec![pt.0, pt.1]
+            } else {
+                let mut r = Rect {
+                    x0: row.argn(3),
+                    y0: row.argn(4),
+                    x1: row.argn(5),
+                    y1: row.argn(6),
+                };
+                if how != "from" {
+                    r = p.to_user_space(r)?;
+                }
+                if how != "to" {
+                    r = p.from_user_space(r)?;
+                }
+                vec![r.x0, r.y0, r.x1, r.y1]
+            };
+            ensure!(got.len() == row.exp.len(), "user_space {got:?}");
+            for (i, x) in got.iter().enumerate() {
+                near(*x, row.expn(i), row.tol)?;
+            }
+        }
         "f64" => near(scalar::<f64>(row, &d)?, row.expn(0), row.tol)?,
         "i32" => near(scalar::<i32>(row, &d)?, row.expn(0), 0.0)?,
         "u8" => near(scalar::<u8>(row, &d)?, row.expn(0), 0.0)?,

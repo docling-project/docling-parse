@@ -25,10 +25,12 @@ namespace pdflib
   // table-of-contents, with the destination (12.3.2) of every item resolved to a
   // page and, where the destination specifies one, to a position on that page.
   //
-  // A destination's coordinates are reported in the frame that page's cells are
-  // reported in: the page normalised by its /Rotate angle, bottom-left origin.
-  // The transform is the one pdf_decoder<PAGE>::rotate_contents() applies, run
-  // through the very same page_item<PAGE_DIMENSION>, so the two cannot drift.
+  // A destination's coordinates are reported in the page frame on the crop box
+  // (L197, L202): the page normalised by its /Rotate angle, origin at the
+  // bottom-left corner of the turned crop box -- the frame of a crop-box decode's
+  // cells. The transform is the one pdf_decoder<PAGE>::rotate_contents() and the
+  // dimension sanitator apply, run through the very same
+  // page_item<PAGE_DIMENSION>, so the two cannot drift.
   //
   // Only dictionary keys are read here. No content stream is decoded and no font
   // is loaded, which keeps the outline as cheap as the rest of the annotations.
@@ -46,10 +48,10 @@ namespace pdflib
     // When it resolves to a page of this document (get()'s "destination", only then).
     bool has_page = false;
     int page_number = 0;              // 1-based
-    double page_width = 0.0;          // the target page's cell frame
+    double page_width = 0.0;          // the target page's crop box, after /Rotate
     double page_height = 0.0;
     bool has_point = false;           // the destination gives a vertical position
-    double x = 0.0;                   // in the cell frame
+    double x = 0.0;                   // in the page frame on the crop box
     double y = 0.0;
 
     // Read from the item dictionary as the editor reads them (outline_ops.h), not in get().
@@ -347,8 +349,8 @@ namespace pdflib
         utils::values::translate_inplace(frame.delta, x, y);
 
         result.has_point = true;
-        result.x = x;
-        result.y = y;
+        result.x = x - frame.crop_bbox[0];
+        result.y = y - frame.crop_bbox[1];
       }
   }
 

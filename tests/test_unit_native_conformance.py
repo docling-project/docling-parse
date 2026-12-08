@@ -593,6 +593,7 @@ CONTRACT_VERBS = {
 CONTENT_VERBS = {
     "text",
     "geometry",
+    "user_space",
     "f64",
     "i32",
     "u8",
@@ -635,6 +636,25 @@ def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
             got = [g.width, g.height]
         else:
             got = [getattr(g, what)]  # rotation, user_unit
+        assert got == pytest.approx(row.expn, abs=row.tol)
+    elif v == "user_space":
+        # page rect|point from|to|round values (5c part 2); round is from(to(v))
+        assert page is not None
+        how, vals = row.args[2], [float(a) for a in row.args[3:]]
+        if row.args[1] == "point":
+            pt = (vals[0], vals[1])
+            if how != "from":
+                pt = page.to_user_space(*pt)
+            if how != "to":
+                pt = page.from_user_space(*pt)
+            got = list(pt)
+        else:
+            rect = dp.Rect(*vals)
+            if how != "from":
+                rect = page.to_user_space(rect)
+            if how != "to":
+                rect = page.from_user_space(rect)
+            got = [rect.x0, rect.y0, rect.x1, rect.y1]
         assert got == pytest.approx(row.expn, abs=row.tol)
     elif v in ("f64", "i32", "u8", "i64"):
         table = _table_of(row, d, page)

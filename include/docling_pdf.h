@@ -75,7 +75,8 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_WIDGETS    6
 #define DPDF_TABLE_HYPERLINKS 7
 #define DPDF_TABLE_TIMINGS    8
-/* DocumentInfo tables (dpdf_document_info_table; spec §8.7-§8.11) */
+/* DocumentInfo tables (dpdf_document_info_table; spec §8.7-§8.11). A destination's x, y are in the page frame on the
+ * crop box (L202); its arguments stay in PDF user space, as stored. */
 #define DPDF_TABLE_OUTLINE            9
 #define DPDF_TABLE_INFO               10
 #define DPDF_TABLE_NAMED_DESTINATIONS 11
@@ -307,7 +308,7 @@ DPDF_API dpdf_status dpdf_request_set_apply_actual_text(dpdf_request_t* request,
 /* [true] drop text drawn twice over itself. */
 DPDF_API dpdf_status dpdf_request_set_remove_duplicate_cells(dpdf_request_t* request, bool remove,
                                                              dpdf_error_t** err);
-/* [DPDF_BOX_CROP] the cell frame's origin and extent: DPDF_BOX_CROP or DPDF_BOX_MEDIA. */
+/* [DPDF_BOX_CROP] the page frame's origin and extent: DPDF_BOX_CROP or DPDF_BOX_MEDIA. */
 DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int32_t box,
                                                     dpdf_error_t** err);
 /* [1e-3] a clip path at most this wide or high (finite, >= 0) does not clip an image. */
@@ -341,7 +342,7 @@ DPDF_API dpdf_status dpdf_render_config_set_scale(dpdf_render_config_t* config, 
  * aspect; both 0 unsets it. */
 DPDF_API dpdf_status dpdf_render_config_set_canvas_size(dpdf_render_config_t* config, int32_t width,
                                                        int32_t height, dpdf_error_t** err);
-/* [none] the region of the image to keep, a box in the cell frame (finite, x0 < x1, y0 < y1);
+/* [none] the region of the image to keep, a box in the page frame (finite, x0 < x1, y0 < y1);
  * the whole page is rendered, then this region is copied out. */
 DPDF_API dpdf_status dpdf_render_config_set_crop(dpdf_render_config_t* config, double x0, double y0,
                                                 double x1, double y1, dpdf_error_t** err);
@@ -409,10 +410,19 @@ DPDF_API void dpdf_run_release(dpdf_run_t* run);
 
 DPDF_API dpdf_status dpdf_page_number(const dpdf_page_t* page, int32_t* page_number);
 DPDF_API dpdf_status dpdf_page_is_renderable(const dpdf_page_t* page, bool* renderable);
-/* A DPDF_BOX_* page box, in the stored (rotated) frame. */
+/* A DPDF_BOX_* page box in the page frame: after /Rotate, origin at the bottom-left corner of the page_boundary
+ * box (the crop box then reads 0 0 width height; a larger media box can go negative; L197). */
 DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, int32_t box, double* x0, double* y0,
                                    double* x1, double* y1, dpdf_error_t** err);
-/* The size of the cell frame (the page_boundary box, the crop box by default, after /Rotate). */
+/* A rect (a point: x0 == x1, y0 == y1) of PDF user space mapped into the page frame the page was decoded with
+ * (from), or a page frame rect back to PDF user space (to); the result is ordered (x0 <= x1, y0 <= y1). */
+DPDF_API dpdf_status dpdf_page_from_user_space(const dpdf_page_t* page, double x0, double y0, double x1, double y1,
+                                               double* out_x0, double* out_y0, double* out_x1, double* out_y1,
+                                               dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_page_to_user_space(const dpdf_page_t* page, double x0, double y0, double x1, double y1,
+                                             double* out_x0, double* out_y0, double* out_x1, double* out_y1,
+                                             dpdf_error_t** err);
+/* The size of the page frame (the page_boundary box, the crop box by default, after /Rotate). */
 DPDF_API dpdf_status dpdf_page_size(const dpdf_page_t* page, double* width, double* height);
 /* The /Rotate the decoder applied: 0, 90, 180 or 270. */
 DPDF_API dpdf_status dpdf_page_rotation(const dpdf_page_t* page, int32_t* degrees);
@@ -895,7 +905,8 @@ DPDF_API void dpdf_page_views_release(dpdf_page_view_t** views, size_t count);
 DPDF_API dpdf_status dpdf_editor_get_page_no(const dpdf_editor_t* editor, const dpdf_page_view_t* view,
                                              int32_t* page_no, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_page_view_page_no(const dpdf_page_view_t* view, int32_t* page_no, dpdf_error_t** err);
-/* A DPDF_BOX_* box as stored on the page (inherited and defaulted as PDF says): left, bottom, right, top. */
+/* A DPDF_BOX_* box as stored on the page, in PDF user space (inherited and defaulted as PDF says): left, bottom,
+ * right, top. */
 DPDF_API dpdf_status dpdf_page_view_box(const dpdf_page_view_t* view, int32_t box, double bounds[4],
                                         dpdf_error_t** err);
 /* Clockwise /Rotate: 0, 90, 180 or 270; /UserUnit (1 when absent). */

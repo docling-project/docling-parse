@@ -8,6 +8,19 @@ use std::mem::{align_of, size_of};
 use std::ops::BitOr;
 use std::slice;
 
+type MapFn = unsafe extern "C" fn(
+    *const sys::dpdf_page_t,
+    f64,
+    f64,
+    f64,
+    f64,
+    *mut f64,
+    *mut f64,
+    *mut f64,
+    *mut f64,
+    *mut *mut sys::dpdf_error_t,
+) -> sys::dpdf_status;
+
 /// The cell tables of a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(i32)]
@@ -17,7 +30,9 @@ pub enum CellKind {
     LineCells = sys::DPDF_TABLE_LINE_CELLS,
 }
 
-/// A box in the cell frame.
+/// A box: `x0`, `y0` (left, bottom), `x1`, `y1` (right, top). Each use names its frame: the page
+/// frame (a parsed page: after `/Rotate`, origin at the `page_boundary` box's bottom-left corner) or
+/// PDF user space (the editor; spec §7).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
     pub x0: f64,
@@ -26,7 +41,8 @@ pub struct Rect {
     pub y1: f64,
 }
 
-/// A page's boxes, in the frame they are stored in (after `/Rotate`), and its cell frame (spec §7).
+/// A page's boxes in the page frame (the crop box reads `0 0 width height` on a crop-box decode; a
+/// larger media box can go negative), the page frame's size, `/Rotate` and `/UserUnit` (spec §7).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Geometry {
     pub media: Rect,
@@ -34,7 +50,7 @@ pub struct Geometry {
     pub bleed: Rect,
     pub trim: Rect,
     pub art: Rect,
-    /// The cell frame's size (the `page_boundary` box, the crop box by default, after `/Rotate`).
+    /// The page frame's size (the `page_boundary` box, the crop box by default, after `/Rotate`).
     pub width: f64,
     pub height: f64,
     /// The `/Rotate` the decoder applied: 0, 90, 180 or 270.
@@ -255,6 +271,49 @@ impl Page {
         .map(EncodedImage)
     }
 
+    /// A rect of PDF user space in this page's page frame (the frame it was decoded with), ordered
+    /// (`x0 <= x1`, `y0 <= y1`).
+    pub fn from_user_space(&self, rect: Rect) -> Result<Rect> {
+        self.map(sys::dpdf_page_from_user_space, rect)
+    }
+
+    /// A point of PDF user space in this page's page frame.
+    pub fn from_user_space_point(&self, x: f64, y: f64) -> Result<(f64, f64)> {
+        let r = self.from_user_space(Rect { x0: x, y0: y, x1: x, y1: y })?;
+        Ok((r.x0, r.y0))
+    }
+
+    /// A page frame rect back in PDF user space, ordered; the inverse of [`Page::from_user_space`].
+    pub fn to_user_space(&self, rect: Rect) -> Result<Rect> {
+        self.map(sys::dpdf_page_to_user_space, rect)
+    }
+
+    /// A page frame point back in PDF user space.
+    pub fn to_user_space_point(&self, x: f64, y: f64) -> Result<(f64, f64)> {
+        let r = self.to_user_space(Rect { x0: x, y0: y, x1: x, y1: y })?;
+        Ok((r.x0, r.y0))
+    }
+
+    fn map(&self, f: MapFn, r: Rect) -> Result<Rect> {
+        let mut o = Rect::default();
+        call(|err| unsafe {
+            f(
+                self.0.as_ptr(),
+                r.x0,
+                r.y0,
+                r.x1,
+                r.y1,
+                &mut o.x0,
+                &mut o.y0,
+                &mut o.x1,
+                &mut o.y1,
+                err,
+            )
+        })?;
+        Ok(o)
+    }
+
+    /// Whether content hits `rect` (page frame).
     pub fn intersects(&self, rect: Rect, mask: ContentMask) -> Result<bool> {
         let mut hit = false;
         call(|err| unsafe {
@@ -659,7 +718,7 @@ pub struct RenderConfig {
     /// The canvas in pixels; 0 derives that side from the other and the page's aspect.
     pub canvas_width: i32,
     pub canvas_height: i32,
-    /// The region to keep, a box in the cell frame: the whole page is rendered, then cut.
+    /// The region to keep, a box in the page frame: the whole page is rendered, then cut.
     pub crop: Option<Rect>,
     pub format: PixelFormat,
     pub render_text: bool,

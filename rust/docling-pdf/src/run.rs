@@ -248,7 +248,7 @@ enum Selection {
     Pages(Vec<i32>),
 }
 
-/// The cell frame of [`DecodeOptions::page_boundary`].
+/// The page frame of [`DecodeOptions::page_boundary`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(i32)]
 pub enum PageBoundary {

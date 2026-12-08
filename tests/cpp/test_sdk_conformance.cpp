@@ -1596,6 +1596,29 @@ namespace
         expect(r, got.size() == r.expn.size(), "geometry");
         for(std::size_t i = 0; i < got.size() and i < r.expn.size(); ++i) { expect_near(r, got[i], r.expn[i], r.tol); }
       }
+    else if(v == "user_space")
+      {
+        // page rect|point from|to|round values (5c part 2); round is from(to(v)); points through the point calls
+        const auto page = d.page(r, 0);
+        const auto& how = r.args[2];
+        std::vector<double> got;
+        if(r.args[1] == "point")
+          {
+            std::pair<double, double> p{r.argn[3], r.argn[4]};
+            if(how != "from") { p = page.to_user_space(p.first, p.second); }
+            if(how != "to") { p = page.from_user_space(p.first, p.second); }
+            got = {p.first, p.second};
+          }
+        else
+          {
+            dp::Rect b{r.argn[3], r.argn[4], r.argn[5], r.argn[6]};
+            if(how != "from") { b = page.to_user_space(b); }
+            if(how != "to") { b = page.from_user_space(b); }
+            got = {b.x0, b.y0, b.x1, b.y1};
+          }
+        expect(r, got.size() == r.expn.size(), "user_space");
+        for(std::size_t i = 0; i < got.size() and i < r.expn.size(); ++i) { expect_near(r, got[i], r.expn[i], r.tol); }
+      }
     else if(v == "f64" or v == "i32" or v == "u8" or v == "i64")
       {
         auto table = table_of(d, r);

@@ -2,7 +2,7 @@
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
-form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, not_a_pdf.bin).
+form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -526,6 +526,33 @@ def image_name_pdf() -> bytes:
     )
 
 
+def offset_crop_pdf() -> bytes:
+    """5c part 2 (L197, L202, B97): four pages, crop box 50 60 550 700 in a 612 x 792 media box, /Rotate 0,
+    90, 180 and 270; on the 90 page a URI link at user 100 300 200 320, and an outline item, a named
+    destination and the open action at user (100, 500) there."""
+    page = (
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [50 60 550 700]"
+        " /Resources << /Font << /F1 3 0 R >> >> /Contents 4 0 R"
+    )
+    dest = "[6 0 R /XYZ 100 500 0]"
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R /Outlines 9 0 R"
+            f" /Names << /Dests << /Names [(offset) {dest}] >> >> /OpenAction << /S /GoTo /D {dest} >> >>",
+            "<< /Type /Pages /Kids [5 0 R 6 0 R 7 0 R 8 0 R] /Count 4 >>",
+            FONT,
+            content_stream("BT /F1 12 Tf 100 400 Td (Offset) Tj ET"),
+            page + " >>",
+            page + " /Rotate 90 /Annots [11 0 R] >>",
+            page + " /Rotate 180 >>",
+            page + " /Rotate 270 >>",
+            "<< /Type /Outlines /First 10 0 R /Last 10 0 R /Count 1 >>",
+            f"<< /Title (Offset) /Parent 9 0 R /Dest {dest} >>",
+            "<< /Type /Annot /Subtype /Link /Rect [100 300 200 320] /A << /S /URI /URI (https://example.com/o) >> >>",
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -555,4 +582,5 @@ if __name__ == "__main__":
     (HERE / "form_appearance_deep.pdf").write_bytes(form_entry_pdf("appearance"))
     (HERE / "form_smask_deep.pdf").write_bytes(form_entry_pdf("smask"))
     (HERE / "inverted_rect.pdf").write_bytes(inverted_rect_pdf())
+    (HERE / "offset_crop.pdf").write_bytes(offset_crop_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

@@ -574,7 +574,8 @@ namespace docling_pdf
     unknown = DPDF_DESTINATION_UNKNOWN,
   };
 
-  // The destination record's fields (b6); `kind` holds DestinationKind values.
+  // The destination record's fields (b6); `kind` holds DestinationKind values. x, y: the point in the page frame on
+  // the target page's crop box (L202); arguments: the stored array, in PDF user space.
 #define DOCLING_PDF_DESTINATION_FIELDS                                                             \
   DOCLING_PDF_FIELD(Column<std::uint8_t>, has_page) DOCLING_PDF_FIELD(Column<std::int32_t>, page)    \
   DOCLING_PDF_FIELD(Column<std::int32_t>, kind) DOCLING_PDF_FIELD(Column<std::uint8_t>, has_point)   \
@@ -728,7 +729,9 @@ namespace docling_pdf
     double tolerance = 1e-3;
   };
 
-  // A box in the cell frame (spec §7).
+  // A box: x0, y0 (left, bottom), x1, y1 (right, top). Each use names its frame: the page frame (the parser's
+  // pages: after /Rotate, origin at the page_boundary box's bottom-left corner) or PDF user space (the editor;
+  // spec §7).
   struct Rect
   {
     double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -791,7 +794,7 @@ namespace docling_pdf
   {
     std::optional<double> scale;              // multiples of 72 ppi; not with a canvas size
     int canvas_width = 0, canvas_height = 0;  // pixels; 0 derives that side from the other
-    std::optional<Rect> crop;                 // cell frame; the whole page is rendered, then cut
+    std::optional<Rect> crop;                 // page frame; the whole page is rendered, then cut
     PixelFormat format = PixelFormat::rgba8;
     bool render_text = true;
     bool render_shapes = true;
@@ -907,8 +910,8 @@ namespace docling_pdf
     }
   };
 
-  // The page boxes in the stored (rotated) frame, the cell frame's size, the applied /Rotate
-  // (0, 90, 180, 270) and /UserUnit (spec §7).
+  // The page boxes in the page frame (the crop box reads 0 0 width height on a crop-box decode), the page
+  // frame's size, the applied /Rotate (0, 90, 180, 270) and /UserUnit (spec §7).
   struct Geometry
   {
     Rect media, crop, bleed, trim, art;
@@ -1035,7 +1038,32 @@ namespace docling_pdf
       return BoxTable(t);
     }
 
+    // A rect of PDF user space in this page's page frame (the frame it was decoded with), ordered; a point is
+    // a rect with x0 == x1, y0 == y1 (spec §7).
+    Rect from_user_space(const Rect& r) const { return map(dpdf_page_from_user_space, r); }
+    std::pair<double, double> from_user_space(double x, double y) const
+    {
+      const Rect r = from_user_space(Rect{x, y, x, y});
+      return {r.x0, r.y0};
+    }
+    // A page frame rect back in PDF user space, ordered; the inverse of from_user_space.
+    Rect to_user_space(const Rect& r) const { return map(dpdf_page_to_user_space, r); }
+    std::pair<double, double> to_user_space(double x, double y) const
+    {
+      const Rect r = to_user_space(Rect{x, y, x, y});
+      return {r.x0, r.y0};
+    }
+
   private:
+    template<typename F>
+    Rect map(F f, const Rect& r) const
+    {
+      Rect out;
+      dpdf_error_t* err = nullptr;
+      detail::check(f(get(), r.x0, r.y0, r.x1, r.y1, &out.x0, &out.y0, &out.x1, &out.y1, &err), err);
+      return out;
+    }
+
     dpdf_table_t* table(std::int32_t kind) const
     {
       dpdf_table_t* t = nullptr;
@@ -1631,6 +1659,7 @@ namespace docling_pdf
       detail::check(dpdf_page_view_page_no(get(), &n, &err), err);
       return n;
     }
+    // The page boxes as stored, in PDF user space.
     Rect mediabox() const { return box(DPDF_BOX_MEDIA); }
     Rect cropbox() const { return box(DPDF_BOX_CROP); }
     Rect bleedbox() const { return box(DPDF_BOX_BLEED); }
@@ -1673,7 +1702,8 @@ namespace docling_pdf
   };
 
   // Move-only (plan §9.3). Calls from any thread are serialised by the editor's lock; a page, info,
-  // source or written bytes it returned hold nothing of it.
+  // source or written bytes it returned hold nothing of it. Its rects and points are in PDF user space (L197 (2)),
+  // but info()'s destination points, which are in the page frame on the crop box (L202, Q73).
   class PdfEditor : public EditorHandle
   {
   public:

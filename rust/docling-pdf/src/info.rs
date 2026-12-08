@@ -267,10 +267,13 @@ impl DocumentInfo {
 }
 
 // The destination record (b6) of OutlineTable, NamedDestinationTable and OpenDestinationTable is
-// spelled out in each: `table!` takes its fields literally. `kind` holds `DestinationKind` codes.
+// spelled out in each: `table!` takes its fields literally. `kind` holds `DestinationKind` codes;
+// `x`, `y` are in the page frame on the target page's crop box (L202), `arguments` as stored, in PDF
+// user space.
 
 table! {
-    /// The outline, one row per item, depth-first (spec §8.7).
+    /// The outline, one row per item, depth-first (spec §8.7); `x`, `y` in the page frame on the
+    /// target page's crop box, `arguments` in PDF user space.
     OutlineTable {
         title: TextColumn, level: Column<i32>,
         has_page: Column<u8>, page: Column<i32>, kind: Column<i32>, has_point: Column<u8>,
@@ -286,7 +289,8 @@ table! {
 }
 
 table! {
-    /// The named destinations, sorted by name (spec §8.9).
+    /// The named destinations, sorted by name (spec §8.9); `x`, `y` in the page frame on the crop
+    /// box, `arguments` in PDF user space.
     NamedDestinationTable {
         name: TextColumn,
         has_page: Column<u8>, page: Column<i32>, kind: Column<i32>, has_point: Column<u8>,
@@ -296,7 +300,8 @@ table! {
 }
 
 table! {
-    /// The open destination: no row, or one (spec §8.10).
+    /// The open destination: no row, or one (spec §8.10); `x`, `y` in the page frame on the crop
+    /// box, `arguments` in PDF user space.
     OpenDestinationTable {
         has_page: Column<u8>, page: Column<i32>, kind: Column<i32>, has_point: Column<u8>,
         x: Column<f64>, y: Column<f64>, page_width: Column<f64>, page_height: Column<f64>,

@@ -790,6 +790,34 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_page_from_user_space(
+        page: *const dpdf_page_t,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        out_x0: *mut f64,
+        out_y0: *mut f64,
+        out_x1: *mut f64,
+        out_y1: *mut f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_to_user_space(
+        page: *const dpdf_page_t,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        out_x0: *mut f64,
+        out_y0: *mut f64,
+        out_x1: *mut f64,
+        out_y1: *mut f64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_page_size(
         page: *const dpdf_page_t,
         width: *mut f64,

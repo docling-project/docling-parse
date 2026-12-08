@@ -147,7 +147,9 @@ slice.pdf	geometry	do=rotate_page:2:90 2 rotation	180	0
 slice.pdf	geometry	do=set_page_rotation:2:0 2 rotation	0	0
 slice.pdf	geometry	do=set_page_rotation:1:270 1 size	792 612	0.001
 slice.pdf	geometry	do=set_page_box:1:media:0:0:300:400 1 media	0 0 300 400	0
-slice.pdf	geometry	do=set_page_box:1:crop:10:10:300:400 1 crop	10 10 300 400	0
+# the parser page's boxes are in the page frame (5c part 2, L197): the crop box set to 10 10 300 400 reads 0 0 290 390
+slice.pdf	geometry	do=set_page_box:1:crop:10:10:300:400 1 crop	0 0 290 390	0
+slice.pdf	geometry	do=set_page_box:1:crop:10:10:300:400 1 media	-10 -10 602 782	0
 slice.pdf	geometry	do=scale_page:1:2:3 1 media	0 0 1224 2376	0
 slice.pdf	f64	do=scale_page:1:2:2 1 word 0 r_x0	144.0	0.01
 slice.pdf	geometry	do=scale_page_to:1:306:396 1 media	0 0 306 396	0.001
@@ -397,3 +399,12 @@ slice.pdf	edit	overlay_page 1 self 2 1 0 0 0	ok 1	-
 # the views duplicate_page, insert_blank_page and insert_page return are current (their page_no reads)
 pages.pdf	edit	duplicate_page 2 3	ok 1 3	-
 pages.pdf	edit	insert_blank_page - 10 10	ok 1 6	-
+# 5c part 2 (L197 (2), L202, Q73): the editor stays in PDF user space (its page view's boxes), but info()'s
+# destination points are in the page frame on the crop box, as the parser's (docinfo.tsv); offset_crop.pdf page
+# 2 is /Rotate 90 with crop box 50 60 550 700, the destinations at user (100, 500)
+offset_crop.pdf	view	2 box crop	50 60 550 700	0
+offset_crop.pdf	f64	doc outline 0 x	440	1e-9
+offset_crop.pdf	f64	doc outline 0 y	450	1e-9
+offset_crop.pdf	f64	doc named_destinations 0 y	450	1e-9
+offset_crop.pdf	f64	doc open_destination 0 y	450	1e-9
+offset_crop.pdf	geometry	2 crop	0 0 640 500	1e-9

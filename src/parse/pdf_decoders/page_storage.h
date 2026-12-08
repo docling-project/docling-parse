@@ -82,9 +82,13 @@ namespace pdflib
 
     pdf_render_instructions& get_instructions() { return instructions; }
 
-    // Map one raw render-instruction point into the normalized,
-    // display-oriented coordinate frame used by parsed text cells.
+    // Map one point of PDF user space (also a raw render-instruction point)
+    // into the page frame of the parsed cells, and back.
     std::pair<double, double> to_page_frame_point(double x, double y) const;
+    std::pair<double, double> from_page_frame_point(double x, double y) const;
+
+    // The page_boundary box's origin after /Rotate: what the page frame subtracts.
+    std::pair<double, double> get_page_frame_origin() const { return page_frame_origin; }
 
   private:
 
@@ -588,6 +592,15 @@ namespace pdflib
     utils::values::rotate_inplace(page_frame_angle, x, y);
     utils::values::translate_inplace(page_frame_delta, x, y);
     return {x - page_frame_origin.first, y - page_frame_origin.second};
+  }
+
+  std::pair<double, double>
+  page_storage::from_page_frame_point(double x, double y) const
+  {
+    x += page_frame_origin.first - page_frame_delta.first;
+    y += page_frame_origin.second - page_frame_delta.second;
+    utils::values::rotate_inplace(-page_frame_angle, x, y);
+    return {x, y};
   }
 
   nlohmann::json page_storage::get(const decode_config& config)

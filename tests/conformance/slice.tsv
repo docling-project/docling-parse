@@ -205,14 +205,16 @@ content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
 content.pdf	rows	2 hyperlinks	0	-
 # timings: steps sorted, values not compared (machine-dependent)
 content.pdf	text	1 timings * step	decode_page	-
-# geometry: boxes in the stored frame, the cell frame's size, the applied /Rotate, /UserUnit
+# geometry: boxes in the page frame (5c part 2, L197: after /Rotate, less the page_boundary box's origin), the
+# page frame's size, the applied /Rotate, /UserUnit. content.pdf page 2 stores crop 10 20 600 780, media
+# 0 0 612 792, bleed 5 10 605 785, trim 15 25 595 775, art 20 30 590 770
 content.pdf	geometry	1 media	0 0 612 792	0
 content.pdf	geometry	1 user_unit	1	0
-content.pdf	geometry	2 media	0 0 612 792	0
-content.pdf	geometry	2 crop	10 20 600 780	0
-content.pdf	geometry	2 bleed	5 10 605 785	0
-content.pdf	geometry	2 trim	15 25 595 775	0
-content.pdf	geometry	2 art	20 30 590 770	0
+content.pdf	geometry	2 media	-10 -20 602 772	0
+content.pdf	geometry	2 crop	0 0 590 760	0
+content.pdf	geometry	2 bleed	-5 -10 595 765	0
+content.pdf	geometry	2 trim	5 5 585 755	0
+content.pdf	geometry	2 art	10 10 580 750	0
 content.pdf	geometry	2 size	590 760	0
 content.pdf	geometry	2 rotation	0	-
 content.pdf	geometry	2 user_unit	2	0
@@ -320,6 +322,7 @@ content.pdf	text	3 word 2	�	-
 content.pdf	text	keep_glyphs=1 3 word 2	GLYPH<name:g123>	-
 content.pdf	f64	page_boundary=media 2 word 0 x0	72	0.01
 content.pdf	geometry	page_boundary=media 2 size	612 792	0
+content.pdf	geometry	page_boundary=media 2 crop	10 20 600 780	0
 content.pdf	select_error	page_boundary=trim all	invalid_argument	-
 # min_visible_clip_extent: a clip path at most this wide does not clip an image
 content.pdf	u8	min_visible_clip_extent=20 1 images 1 is_visible	1	-
@@ -410,3 +413,41 @@ content.pdf	encoded	keep_image_bytes=1 keep_bitmaps=0 renderable=0 1 0	missing_c
 slice.pdf	encoded	keep_image_bytes=1 1 0	invalid_argument	-
 # the encoded bytes, the eager image and a crop of it outlive the page, run, parser and source
 content.pdf	view_after_release	keep_image_bytes=1 1 word r_x0	72.0 Range	0.01
+# 5c part 2 (L197, L202, B97): the page frame and its converters. offset_crop.pdf (make_fixtures.py
+# offset_crop_pdf): four pages, crop box 50 60 550 700 in media 0 0 612 792, /Rotate 0, 90, 180, 270; on page 2
+# a link at user 100 300 200 320. geometry: the crop box reads 0 0 w h, the media box moves by the same origin
+offset_crop.pdf	geometry	1 crop	0 0 500 640	1e-9
+offset_crop.pdf	geometry	1 media	-50 -60 562 732	1e-9
+offset_crop.pdf	geometry	2 crop	0 0 640 500	1e-9
+offset_crop.pdf	geometry	2 media	-60 -62 732 550	1e-9
+offset_crop.pdf	geometry	2 size	640 500	1e-9
+offset_crop.pdf	geometry	3 crop	0 0 500 640	1e-9
+offset_crop.pdf	geometry	3 media	-62 -92 550 700	1e-9
+offset_crop.pdf	geometry	4 crop	0 0 640 500	1e-9
+offset_crop.pdf	geometry	4 media	-92 -50 700 562	1e-9
+# decoded with the media box, the page values move: the page frame starts at the turned media box
+offset_crop.pdf	geometry	page_boundary=media 2 media	0 0 792 612	1e-9
+offset_crop.pdf	geometry	page_boundary=media 2 crop	60 62 700 562	1e-9
+# user_space page rect|point from|to|round values -> the mapped values, ordered; round: from(to(v)).
+# The link's raw /Rect mapped by from equals the parser's link box (master §4 row 5)
+offset_crop.pdf	user_space	2 rect from 100 300 200 320	240 350 260 450	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 x0	240	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 y0	350	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 x1	260	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 y1	450	1e-9
+offset_crop.pdf	user_space	2 rect from 200 320 100 300	240 350 260 450	1e-9
+offset_crop.pdf	user_space	2 rect to 240 350 260 450	100 300 200 320	1e-9
+offset_crop.pdf	user_space	2 point from 100 500	440 450	1e-9
+offset_crop.pdf	user_space	2 point to 440 450	100 500	1e-9
+offset_crop.pdf	user_space	1 point from 100 500	50 440	1e-9
+offset_crop.pdf	user_space	3 point from 100 500	450 200	1e-9
+offset_crop.pdf	user_space	4 point from 100 500	200 50	1e-9
+offset_crop.pdf	user_space	1 rect round 10 20 30 40	10 20 30 40	1e-9
+offset_crop.pdf	user_space	2 rect round 10 20 30 40	10 20 30 40	1e-9
+offset_crop.pdf	user_space	3 point round 10 20	10 20	1e-9
+offset_crop.pdf	user_space	4 point round 10 20	10 20	1e-9
+# with the media box the destination's raw arguments (100, 500) map into that page's frame (L202 (2));
+# the destination point itself stays on the crop box (docinfo.tsv)
+offset_crop.pdf	user_space	page_boundary=media 2 point from 100 500	500 512	1e-9
+offset_crop.pdf	user_space	page_boundary=media 2 rect from 100 300 200 320	300 412 320 512	1e-9
+offset_crop.pdf	f64	page_boundary=media 2 hyperlinks 0 x0	300	1e-9

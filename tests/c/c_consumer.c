@@ -2802,6 +2802,34 @@ static void run_row(const row_t* r)
                 expect_near(r, got[b], r->expn[b], r->tol);
             }
         }
+    } else if (strcmp(v, "user_space") == 0) {
+        /* page rect|point from|to|round values: the converters (5c part 2); round is from(to(v)) */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        const int point = strcmp(r->args[1], "point") == 0;
+        const char* how = r->args[2];
+        const double* a = &r->argn[3];
+        double in[4], out[4];
+        int b;
+        for (b = 0; b < 4; ++b) {
+            in[b] = point ? a[b % 2] : a[b];
+        }
+        if (page && strcmp(how, "from") != 0 &&
+            ok(r, dpdf_page_to_user_space(page, in[0], in[1], in[2], in[3], &out[0], &out[1], &out[2], &out[3], &err),
+               &err, "to_user_space")) {
+            memcpy(in, out, sizeof in);
+        }
+        if (page && strcmp(how, "to") != 0 &&
+            ok(r, dpdf_page_from_user_space(page, in[0], in[1], in[2], in[3], &out[0], &out[1], &out[2], &out[3],
+                                            &err), &err, "from_user_space")) {
+            memcpy(in, out, sizeof in);
+        }
+        if (page && r->nexp != (point ? 2 : 4)) {
+            row_fail(r, "user_space");
+        } else if (page) {
+            for (b = 0; b < r->nexp; ++b) {
+                expect_near(r, in[b], r->expn[b], r->tol);
+            }
+        }
     } else if (strcmp(v, "f64") == 0 || strcmp(v, "i32") == 0 || strcmp(v, "u8") == 0 || strcmp(v, "i64") == 0) {
         dpdf_table_t* table = table_of(r, &d);
         dpdf_column_t col;

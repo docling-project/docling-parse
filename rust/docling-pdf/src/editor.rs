@@ -393,7 +393,7 @@ impl PdfEditorPage {
         })
     }
 
-    /// The box as PDF resolves it (inherited, defaulted): left, bottom, right, top.
+    /// The box as PDF resolves it (inherited, defaulted), in PDF user space: left, bottom, right, top.
     pub fn mediabox(&self) -> Result<Rect> {
         self.page_box(sys::DPDF_BOX_MEDIA)
     }
@@ -496,7 +496,9 @@ impl PdfEditor {
         .map(Page)
     }
 
-    /// The current document's snapshot (spec §5.1); an edited one reports the output encryption.
+    /// The current document's snapshot (spec §5.1); an edited one reports the output encryption. Its
+    /// destination points are in the page frame on the crop box (L202, Q73); the editor's other rects
+    /// and points are in PDF user space.
     pub fn info(&self) -> Result<DocumentInfo> {
         Handle::create(|out, err| {
             // SAFETY: a live editor; out-variables.

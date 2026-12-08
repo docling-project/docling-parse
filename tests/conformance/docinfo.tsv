@@ -161,3 +161,17 @@ docinfo.pdf	text	doc scripts 0 script	var x = 1;	-
 # the other owner's kinds and fields, as for the outline
 docinfo.pdf	rows	1 scripts	invalid_argument	-
 docinfo.pdf	bad_field	doc attachments size	invalid_argument	-
+# 5c part 2 (L197, L202, B97): destination points in the page frame on the crop box. offset_crop.pdf
+# (make_fixtures.py offset_crop_pdf): page 2 /Rotate 90 with crop box 50 60 550 700; the outline item, the
+# named destination "offset" and the open action are [page 2 /XYZ 100 500 0]. Turned: (500, 512); less the
+# turned crop box's origin (60, 62): (440, 450); Docling's top-left y, page_height - y, is 50 (not -12, B97).
+# The arguments stay as stored, in PDF user space
+offset_crop.pdf	f64	doc outline 0 x	440	1e-9
+offset_crop.pdf	f64	doc outline 0 y	450	1e-9
+offset_crop.pdf	f64	doc outline 0 page_height	500	1e-9
+offset_crop.pdf	points	doc outline 0 arguments	100 500 0	0
+offset_crop.pdf	f64	doc named_destinations 0 x	440	1e-9
+offset_crop.pdf	f64	doc named_destinations 0 y	450	1e-9
+offset_crop.pdf	f64	doc open_destination 0 x	440	1e-9
+offset_crop.pdf	f64	doc open_destination 0 y	450	1e-9
+offset_crop.pdf	points	doc open_destination 0 arguments	100 500 0	0
