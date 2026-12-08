@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L209; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L210; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -104,7 +104,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L210**, next question **Q68**, next backlog **B99**.
+   its date, reasoning, and source. Continue the numbering: next decision **L211**, next question **Q68**, next backlog **B99**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -240,7 +240,8 @@ that carries the privacy rule. "Done" means the files are committed and pushed a
 1. **Next: 5c part 1, engine fixes and small API**, on the owner's go. Plan: "Post-audit sequence", "Part 1".
    - _Done: the read-only scoping, `docs/plans/review/step5c-part1-scoping.md`: 13 commits in two serial agents
      (agent 1 engine and options, commits 1–7; agent 2 API clean-ups, B57, the full parity run, commits 8–13)._
-   - _Done: Q57–Q67 answered (L204, L205), all as recommended._ **Next: brief agent 1** (commits 1–7), then agent 2 (8–13).
+   - _Done: Q57–Q67 answered (L204, L205, L207); implementation `c1ed750..20c7c19`, gate passed (L210)._ **Next: the
+     part 1 external review** (`review/step5c-part1-external-review-prompt.md`), its validation, fix-up and fix-up check.
    - Then the implementation on one go, with chained agents and checkpoint commits. Report:
      `docs/plans/review/step5c-part1-implementation-report.md`.
    - Baseline after 5b (L181, L183): whole `uv run pytest tests` 2,377 passed / 2 failed / 13 skipped of 2,392 at
@@ -280,4 +281,4 @@ that carries the privacy rule. "Done" means the files are committed and pushed a
 
 ### Next free numbers
 
-Decision **L210**, question **Q68**, backlog **B99**.
+Decision **L211**, question **Q68**, backlog **B99**.
