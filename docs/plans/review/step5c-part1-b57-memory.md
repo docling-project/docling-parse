@@ -91,7 +91,8 @@ Resident size (MiB) of `2216123.pdf`, every 64 pages (first repetition):
 
 **Spec sentence (for "what the option gains"):** On Linux (glibc), the option returns memory that the allocator
 keeps after pages are freed. On a long, heavy document it lowered the peak resident size by 7–16 % and the
-memory still held at the end of the run by a third to nine tenths (n = 128 to 16); on the other long documents
+memory still held at the end of the run by a third to four fifths (n = 128 to 16), and after `unload` by up to
+nine tenths; on the other long documents
 measured it changed the peak by less than 10 %. It costs at most a few percent of wall time and never changes
 the pages.
 

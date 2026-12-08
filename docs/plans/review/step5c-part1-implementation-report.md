@@ -28,9 +28,9 @@ The report commits `60ef95e`, `cf7e571`, `2f779e3`, `e7daf05` and the host's pla
 **ABI:** 198 public `dpdf_*` + 1 private before, **199 + 1 now** (+2 caps, −2 `_with_password`, +1 `dpdf_version`;
 four signatures changed); status `+DPDF_ERR_OVER_LIMIT 6`, `−DPDF_ERR_CANCELLED`; `DPDF_ABI_VERSION` stays 0.
 
-**B57:** on Linux (glibc) the option lowered the peak by 7–16 % and the memory held at the end by a third to nine
-tenths on the one heavy document (n = 128 to 16), under 10 % peak change on the other three, at most a few percent
-of wall time, same pages.
+**B57:** on Linux (glibc) the option lowered the peak by 7–16 % and the memory held at the end of the run by a
+third to four fifths (after `unload` by up to nine tenths) on the one heavy document (n = 128 to 16), under 10 %
+peak change on the other three, at most a few percent of wall time, same pages.
 
 **Gate:** parity on 6,465 pages shows only audit-1's classes 1–5 with audit-1's counts; bindgen byte-identical;
 pytest 2,451 / 2 / 4 of 2,457 (the 2 known launcher-cache failures), ctest 14/14, C and C++ 1,080 rows 0 failures,
@@ -453,7 +453,7 @@ the tip (no source change after commit 12). Scratch under `/tmp/step5c1/gate/`.
 
 | Hash | What it does |
 |---|---|
-| `68f7f2c` | `docs(spec)`: spec §1.4 says what `release_native_memory_every_n_pages` gains, from the B57 report (Linux, glibc: on a long, heavy document the peak 7–16 % lower and the memory held at the end a third to nine tenths lower, n = 128 to 16; on the other documents the peak changes by less than 10 %; a few percent of wall time; the default stays 0). The README's parser paragraph already lists `threads` and `max_pending_results`, so it names the option in one sentence |
+| `68f7f2c` | `docs(spec)`: spec §1.4 says what `release_native_memory_every_n_pages` gains, from the B57 report (Linux, glibc: on a long, heavy document the peak 7–16 % lower and the memory held at the end of the run a third to four fifths lower, after `unload` up to nine tenths, n = 128 to 16; corrected in the fix-up, L214 (3); on the other documents the peak changes by less than 10 %; a few percent of wall time; the default stays 0). The README's parser paragraph already lists `threads` and `max_pending_results`, so it names the option in one sentence |
 | `115dfeb` | `docs(readme)` (L209): the README example's comment said a failed page's error is `dp.UnknownError`; since commit 1 it carries its category (now "e.g. a `dp.DamagedError`"). The README was searched for every other part 1 change (timings `key`, `CancelledError`/cancelled, the editor-open booleans, `to_bytes()`/`source()`, the `_with_password` constructors, the memory option, the version): nothing else there is wrong. The Python `PdfEditor(..., strict=, read_only=, preserve_page_labels=)` keywords and its `source()` did not change |
 
 Both: `pre-commit run --files` clean, privacy scan of the staged diff clean.
