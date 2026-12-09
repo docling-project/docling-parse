@@ -188,16 +188,6 @@ message(STATUS "cmake dependencies: ${DEPENDENCIES_SEMICOLON}")
 string(REPLACE ";" ";" LIBLINK_SEMICOLON "${LIB_LINK}")
 message(STATUS "cmake lib-link: ${LIBLINK_SEMICOLON}")
 
-add_executable(run_scaling.exe "${TOPLEVEL_PREFIX_PATH}/app/run_scaling.cpp")
-
-set_property(TARGET run_scaling.exe PROPERTY CXX_STANDARD 20)
-
-add_dependencies(run_scaling.exe ${DEPENDENCIES})
-
-target_include_directories(run_scaling.exe INTERFACE ${DEPENDENCIES})
-
-target_link_libraries(run_scaling.exe ${DEPENDENCIES} ${LIB_LINK})
-
 # **********************
 # ***  Libraries     ***
 # **********************
@@ -345,6 +335,12 @@ if(DOCLING_PDF_BUILD_C_API)
     add_library(docling_pdf_sdk INTERFACE)
     target_link_libraries(docling_pdf_sdk INTERFACE docling_pdf)
     target_compile_features(docling_pdf_sdk INTERFACE cxx_std_20)
+
+    # The thread-scaling benchmark on the C++ SDK: include/, cxxopts and nlohmann/json, and the one
+    # internal timing header it includes by path (its key filter and tree printout; loguru for timer.h).
+    add_executable(run_scaling.exe app/run_scaling.cpp)
+    set_target_properties(run_scaling.exe PROPERTIES INCLUDE_DIRECTORIES "")
+    target_link_libraries(run_scaling.exe PRIVATE docling_pdf_sdk cxxopts json loguru)
 endif()
 
 # The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).

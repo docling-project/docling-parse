@@ -378,14 +378,16 @@ errors still fail validation. Original CSVs, checkpoints and metadata are retain
 Native stage timers and CSV output are enabled. Every repetition runs both
 `render-only` (word/line cell construction disabled) and `render-with-text`
 (both enabled), with separate fresh processes for each profile/thread count.
-`run_scaling` drives the library's threaded engine (`src/engine/`) as the
-replay drove it through Python before step 5b: one engine per document, each
-PDF loaded from memory (read before its timer), the same queue bound and memory
-release, and the same content read (word and line cells, bitmap bounds, both
-shape queries and an RGB copy of the canvas). The ported replay runs on the
-native `Parser`, which has no memory-release setting; `run_scaling` still
-releases every 128 pages. Native and replay wall times are both
-sums of document timers from engine construction through unload. The frozen
+`run_scaling` runs on the public C++ SDK (`include/docling_pdf.hpp`; step 5c
+part 3): one `Parser` per document, each PDF loaded from memory (read before its
+timer), a page range per request for `--max-pages`, the render mode as an eager
+render, the same queue bound, and the same content read as the replay (word and
+line cells, bitmap bounds, both shape queries and an RGB copy of the canvas).
+Its per-page `total_s` and `make_page_decoder_s` are the pages' `page_total` and
+`make_page_decoder` timing steps. The ported replay runs on the native `Parser`
+with the engine-default memory release (none); `run_scaling` releases every 128
+pages. Native and replay wall times are both
+sums of document timers from parser construction through unload. The frozen
 comparison is [the Python-binding gate spec](../../docs/performance_benchmarks/python-binding-gate.md). Comparison wall time comes from the exact completed-series checkpoint,
 including document loading. Older bundles without checkpoints use rounded console
 wall times. The report checks console rounding against checkpoint timings,

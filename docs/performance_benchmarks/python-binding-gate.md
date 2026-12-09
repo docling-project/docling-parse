@@ -12,6 +12,12 @@ engine-default memory release (none), so it departs from the Python driver,
 loading and memory-release items below. Results measured under this spec are
 historical.
 
+**Historical (2026-12-09, step 5c part 3).** `run_scaling` now runs on the public
+C++ SDK: one `Parser` per document with an eager render, not
+`docling_threaded_renderer`, which step 5c part 3 removes. Its CSV keeps schema 2;
+`total_s` and `make_page_decoder_s` come from the pages' `page_total` and
+`make_page_decoder` timing steps.
+
 ## Drivers
 
 | Side | Driver | Engine |

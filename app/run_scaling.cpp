@@ -1,14 +1,18 @@
 //-*-C++-*-
 // SPDX-License-Identifier: MIT
 
-#include "parse.h"
-#include "render.h"
+#include <docling_pdf.hpp>
 
-#include <engine/docling_threaded_parser.h>
-#include <engine/docling_threaded_renderer.h>
+// The one internal header: its timing-key filter and tree printout format the detail timings.
+// It needs timer.h first (a class it defines), which logs through loguru.
+#define LOGURU_WITH_STREAMS 1
+#include <loguru.hpp>
+#include "../src/parse/utils/timer.h"
+#include "../src/parse/utils/pdf_timings.h"
 
-// NOTE: json.hpp (included by parse.h) must be included *before* cxxopts.hpp.
+// NOTE: json.hpp must be included *before* cxxopts.hpp.
 // See https://github.com/docling-project/docling-parse/pull/248 for details.
+#include <nlohmann/json.hpp>
 #include <cxxopts.hpp>
 
 #include <algorithm>
@@ -28,15 +32,15 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace
 {
+  namespace dp = docling_pdf;
   using clock_type = std::chrono::steady_clock;
-  using doc_decoder_type = pdflib::pdf_decoder<pdflib::DOCUMENT>;
-  using page_type = pdflib::page_storage;
 
   enum class run_mode
   {
@@ -95,7 +99,7 @@ namespace
     int max_concurrent_results = 32;
     std::vector<int> threads{1, 2, 4, 8, 12, 16};
     float scale = 2.0f;
-    std::size_t glyph_bbox_cache_capacity = 65536;
+    std::int64_t glyph_bbox_cache_capacity = 65536;
     bool enable_timing = false;
     bool suppress_config = false;
     bool suppress_timings = false;
@@ -108,26 +112,11 @@ namespace
     std::transform(level.begin(), level.end(), level.begin(),
                    [](unsigned char c) { return std::tolower(c); });
 
-    if(level == "info")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_INFO;
-      }
-    else if(level == "warning" or level == "warn")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_WARNING;
-      }
-    else if(level == "error")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_ERROR;
-      }
-    else if(level == "fatal")
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_FATAL;
-      }
-    else
-      {
-        loguru::g_stderr_verbosity = loguru::Verbosity_ERROR;
-      }
+    dp::LogLevel value = dp::LogLevel::error;
+    if(level == "info") { value = dp::LogLevel::info; }
+    else if(level == "warning" or level == "warn") { value = dp::LogLevel::warning; }
+    else if(level == "fatal") { value = dp::LogLevel::fatal; }
+    dp::set_log_level(value);
   }
 
   std::string mode_to_string(run_mode mode)
@@ -280,73 +269,108 @@ namespace
     clock_type::time_point last_draw_;
   };
 
-  pdflib::decode_config default_decode_config()
+  // The CLI's decode flags. The defaults are this benchmark's (Docling's settings), not the SDK's.
+  struct decode_flags
   {
-    pdflib::decode_config config;
-    config.page_boundary = "crop_box";
-    config.do_sanitization = true;
-    config.keep_char_cells = true;
-    config.keep_shapes = false;
-    config.keep_bitmaps = false;
-    config.max_num_lines = -1;
-    config.max_num_bitmaps = -1;
-    config.create_word_cells = false;
-    config.create_line_cells = false;
-    // Docling's setting; the Python replay has no route to it (B57), so the drivers differ here.
-    config.release_native_memory_every_n_pages = 128;
-    config.keep_glyphs = false;
-    config.keep_qpdf_warnings = false;
-    return config;
-  }
+    dp::PageBoundary page_boundary = dp::PageBoundary::crop;
+    bool remove_duplicate_cells = true;
+    bool keep_char_cells = true;
+    bool keep_shapes = false;
+    bool keep_bitmaps = false; // the mode decides (below), as it always did
+    bool create_word_cells = false;
+    bool create_line_cells = false;
+    bool keep_glyphs = false;
+    std::optional<int> max_num_lines;   // -1 on the command line: no cap
+    std::optional<int> max_num_bitmaps;
+  };
 
-  pdflib::render_config default_render_config(float scale)
-  {
-    pdflib::render_config config;
-    config.render_text = true;
-    config.min_stroke_width = 1.0f;
-    config.draw_text_bbox = false;
-    config.draw_text_basepoint = false;
-    config.display_widgets = false;
-    config.fit_glyph_bbox_to_target = false;
-    config.resolve_fonts = true;
-    config.font_similarity_cutoff = 0.75f;
-    config.scale = scale;
-    config.canvas_width = -1;
-    config.canvas_height = -1;
-    return config;
-  }
+  // Docling's setting; the Python replay has no route to it (B57), so the drivers differ here.
+  constexpr int release_native_memory_every_n_pages = 128;
 
-  // The config a mode's workers decode with: the CLI values plus what the mode
-  // requires. Both the printed table and the benchmark use this result.
-  pdflib::decode_config effective_decode_config(run_mode mode,
-                                                pdflib::decode_config config,
-                                                const pdflib::render_config& render_config)
+  // What a mode's pages are decoded with: the CLI values plus what the mode requires.
+  // Both the printed table and the benchmark use this result.
+  dp::DecodeOptions decode_options(run_mode mode, const decode_flags& flags,
+                                   const dp::RenderConfig& render_config)
   {
     const bool render = (mode == run_mode::render);
     const bool parse_with_bitmaps = (mode == run_mode::parse_with_bitmaps);
 
-    config.keep_shapes = render or config.keep_shapes;
+    dp::DecodeOptions options;
+    options.page_boundary = flags.page_boundary;
+    options.remove_duplicate_cells = flags.remove_duplicate_cells;
+    options.keep_char_cells = flags.keep_char_cells;
+    options.create_word_cells = flags.create_word_cells;
+    options.create_line_cells = flags.create_line_cells;
+    options.keep_glyphs = flags.keep_glyphs;
+    options.max_num_lines = flags.max_num_lines;
+    options.max_num_bitmaps = flags.max_num_bitmaps;
+    options.keep_shapes = render or flags.keep_shapes;
     // without keep_bitmaps the renderer has no bitmaps to iterate over
-    config.keep_bitmaps = render or parse_with_bitmaps;
-    config.extract_bitmap_pixels = render or parse_with_bitmaps;
-
+    options.keep_bitmaps = render or parse_with_bitmaps;
+    // the one switch that decodes the image samples without a render
+    options.keep_image_bytes = parse_with_bitmaps;
     if(render)
       {
-        // Rendering needs the embedded font programs, whatever the CLI asked
-        // for. Without them this benchmark silently rasterised with substituted
-        // system fonts, which is both cheaper and not what the library does.
-        config.extract_font_programs = true;
-
-        // Same resolution hint the library sets, so this benchmark measures
-        // the decode work the library actually does; see
-        // docling_threaded_renderer for why only the scale form qualifies.
-        if(render_config.scale > 0.0f)
-          {
-            config.bitmap_target_pixels_per_unit = render_config.scale;
-          }
+        // The library then extracts the font programs and the image samples and sizes the
+        // samples for the scale, as for any eager render.
+        options.renderable = true;
+        options.eager = render_config;
       }
+    return options;
+  }
 
-    return config;
+  template<typename value_type>
+  void print_row(std::ostream& out, const char* name, const value_type& value)
+  {
+    out << std::left << std::setw(48) << name << value << std::right << "\n";
+  }
+
+  void print_decode_options(std::ostream& out, const dp::DecodeOptions& o)
+  {
+    out << std::boolalpha;
+    print_row(out, "parameter", "value");
+    out << std::string(64, '-') << "\n";
+    print_row(out, "page_boundary", o.page_boundary == dp::PageBoundary::media ? "media_box" : "crop_box");
+    print_row(out, "renderable", o.renderable);
+    print_row(out, "keep_shapes", o.keep_shapes);
+    print_row(out, "keep_bitmaps", o.keep_bitmaps);
+    print_row(out, "keep_clips", o.keep_clips);
+    print_row(out, "keep_char_cells", o.keep_char_cells);
+    print_row(out, "create_word_cells", o.create_word_cells);
+    print_row(out, "create_line_cells", o.create_line_cells);
+    print_row(out, "keep_glyphs", o.keep_glyphs);
+    print_row(out, "char_normalization", o.char_normalization);
+    print_row(out, "apply_actual_text", o.apply_actual_text);
+    print_row(out, "remove_duplicate_cells", o.remove_duplicate_cells);
+    print_row(out, "min_visible_clip_extent", o.min_visible_clip_extent);
+    print_row(out, "keep_image_bytes", o.keep_image_bytes);
+    print_row(out, "max_num_lines", o.max_num_lines.value_or(-1));
+    print_row(out, "max_num_bitmaps", o.max_num_bitmaps.value_or(-1));
+    print_row(out, "release_native_memory_every_n_pages", release_native_memory_every_n_pages);
+    out << std::noboolalpha;
+  }
+
+  void print_render_config(std::ostream& out, const dp::RenderConfig& c)
+  {
+    out << std::boolalpha;
+    print_row(out, "parameter", "value");
+    out << std::string(64, '-') << "\n";
+    print_row(out, "scale", c.scale.value_or(1.0));
+    print_row(out, "render_text", c.render_text);
+    print_row(out, "render_shapes", c.render_shapes);
+    print_row(out, "render_shadings", c.render_shadings);
+    print_row(out, "render_non_rect_clip_masks", c.render_non_rect_clip_masks);
+    print_row(out, "render_soft_masks", c.render_soft_masks);
+    print_row(out, "min_stroke_width", c.min_stroke_width);
+    print_row(out, "resolve_fonts", c.resolve_fonts);
+    print_row(out, "use_embedded_fonts", c.use_embedded_fonts);
+    print_row(out, "font_similarity_cutoff", c.font_similarity_cutoff);
+    print_row(out, "fit_glyph_bbox_to_target", c.fit_glyph_bbox_to_target);
+    print_row(out, "draw_text_bbox", c.draw_text_bbox);
+    print_row(out, "draw_text_basepoint", c.draw_text_basepoint);
+    print_row(out, "display_widgets", c.display_widgets);
+    print_row(out, "glyph_bbox_cache_capacity", c.glyph_bbox_cache_capacity);
+    out << std::noboolalpha;
   }
 
   std::vector<std::filesystem::path> find_pdfs(const std::filesystem::path& input,
@@ -395,17 +419,12 @@ namespace
 
   int count_pages(const std::filesystem::path& pdf_path)
   {
-    pdflib::pdf_timings timings;
-    doc_decoder_type doc(timings);
-    std::string filename = pdf_path.string();
-    std::optional<std::string> password = std::nullopt;
-
-    if(not doc.process_document_from_file(filename, password))
+    const auto utf8 = pdf_path.u8string();
+    try
       {
-        return 0;
+        return dp::page_count(dp::Source::from_file(std::string(utf8.begin(), utf8.end())));
       }
-
-    return doc.get_number_of_pages();
+    catch(const dp::Error&) { return 0; } // a file that does not open (password, damaged) is skipped
   }
 
   std::vector<scheduled_doc> make_schedule(const std::vector<std::filesystem::path>& pdfs,
@@ -512,17 +531,33 @@ namespace
     return stages;
   }
 
-  // Runs on the consumer, inside the document timer but outside the engine's
-  // page total_s, so collect_detail_s stays 0.
-  void collect_detail_timings(page_result& result,
-                              const pdflib::pdf_timings& timings)
+  // The page's TIMINGS steps: the stage columns, and with `detail` the static keys among them.
+  // Runs on the consumer, inside the document timer but outside the worker's
+  // page_total, so collect_detail_s stays 0.
+  void read_timings(page_result& result, const dp::Page& page, bool detail)
   {
-    for(const auto& item : timings.to_sum_map())
+    static const std::unordered_map<std::string_view, double page_timings::*> stages = {
+      {"page_total", &page_timings::total_s},
+      {"make_page_decoder", &page_timings::make_page_decoder_s},
+      {"decode_page", &page_timings::decode_page_s},
+      {"create_word_cells", &page_timings::create_word_cells_s},
+      {"create_line_cells", &page_timings::create_line_cells_s},
+      {"render_page", &page_timings::render_page_s},
+    };
+    const auto table = page.timings();
+    const auto step = table.step();
+    const auto seconds = table.seconds();
+    for(std::size_t i = 0; i < table.size(); ++i)
       {
-        // Keep a bounded vocabulary; omit dynamic per-font/resource names.
-        if(pdflib::pdf_timings::is_static_key(item.first))
+        if(const auto stage = stages.find(step[i]); stage != stages.end())
           {
-            result.detail_timings[item.first] += item.second;
+            result.timings.*(stage->second) = seconds[i];
+          }
+        // Keep a bounded vocabulary; omit dynamic per-font/resource names.
+        const std::string key(step[i]);
+        if(detail and pdflib::pdf_timings::is_static_key(key))
+          {
+            result.detail_timings[key] += seconds[i];
           }
       }
   }
@@ -559,10 +594,10 @@ namespace
     {
       out << "\nTiming diagnostics (threads=" << threads << ", CSV schema 2)\n"
                 << std::fixed << std::setprecision(6)
-                << "  wall_s: " << wall_s << " (sum of document timers: engine construction,"
+                << "  wall_s: " << wall_s << " (sum of document timers: parser construction,"
                 << " load from memory through unload; includes consumption and CSV)\n"
                 << "  Worker elapsed seconds summed across pages; not CPU seconds.\n"
-                << "  total_s is the engine's page total; excludes queue wait.\n";
+                << "  total_s is the worker's page total (page_total); excludes queue wait.\n";
       for(const auto& stage : timing_stages())
         {
           if(stage.value != &page_timings::consumer_wait_s)
@@ -719,42 +754,61 @@ namespace
 
   // Python reads the page size, word and line cells, bitmap bounds, widgets and
   // hyperlinks (get_segmented_page), then both shape queries at their defaults.
-  void consume_page(page_type& page, consumption& sink)
+  // A table the request switched off is skipped: the SDK refuses it (MissingContentError).
+  void consume_page(const dp::Page& page, const dp::DecodeOptions& options, consumption& sink)
   {
-    const auto crop = page.get_page_dimension().get_crop_bbox();
-    sink.coordinates += crop[2] - crop[0] + crop[3] - crop[1];
-    for(auto* cells : {&page.get_word_cells(), &page.get_line_cells()})
+    const auto crop = page.geometry().crop;
+    sink.coordinates += crop.x1 - crop.x0 + crop.y1 - crop.y0;
+    for(const auto& [kind, created] : {std::pair{dp::CellKind::word_cells, options.create_word_cells},
+                                       std::pair{dp::CellKind::line_cells, options.create_line_cells}})
       {
-        for(auto& cell : *cells)
+        if(not created) { continue; }
+        const auto cells = page.cells(kind);
+        const auto x0 = cells.r_x0(), y0 = cells.r_y0(), x1 = cells.r_x1(), y1 = cells.r_y1();
+        const auto x2 = cells.r_x2(), y2 = cells.r_y2(), x3 = cells.r_x3(), y3 = cells.r_y3();
+        const auto text = cells.text(), font_key = cells.font_key(), font_name = cells.font_name();
+        const auto rendering_mode = cells.rendering_mode();
+        const auto left_to_right = cells.left_to_right();
+        const auto widget = cells.widget();
+        for(std::size_t i = 0; i < cells.size(); ++i)
           {
-            sink.coordinates += cell.r_x0 + cell.r_y0 + cell.r_x1 + cell.r_y1
-              + cell.r_x2 + cell.r_y2 + cell.r_x3 + cell.r_y3;
-            sink.bytes += cell.text.size() + cell.font_key.size() + cell.font_name.size()
-              + static_cast<std::uint64_t>(cell.rendering_mode + cell.left_to_right + cell.widget);
+            sink.coordinates += x0[i] + y0[i] + x1[i] + y1[i] + x2[i] + y2[i] + x3[i] + y3[i];
+            sink.bytes += text[i].size() + font_key[i].size() + font_name[i].size()
+              + static_cast<std::uint64_t>(rendering_mode[i] + left_to_right[i] + widget[i]);
           }
       }
-    for(auto& image : page.get_page_images())
+    if(options.keep_bitmaps)
       {
-        sink.coordinates += image.x0 + image.y0 + image.x1 + image.y1;
+        const auto images = page.images();
+        const auto x0 = images.x0(), y0 = images.y0(), x1 = images.x1(), y1 = images.y1();
+        for(std::size_t i = 0; i < images.size(); ++i)
+          {
+            sink.coordinates += x0[i] + y0[i] + x1[i] + y1[i];
+          }
       }
-    sink.bytes += page.get_page_widgets().size() + page.get_page_hyperlinks().size();
-    for(const auto& box : page.get_shape_lines(true, true, 1e-3))
+    sink.bytes += page.widgets().size() + page.hyperlinks().size();
+    if(options.keep_shapes)
       {
-        sink.coordinates += box[0] + box[1] + box[2] + box[3];
-      }
-    for(const auto& box : page.get_connected_shape_bounding_boxes(0.0))
-      {
-        sink.coordinates += box[0] + box[1] + box[2] + box[3];
+        for(const auto& boxes : {page.shape_lines(), page.connected_shape_bounds(0.0)})
+          {
+            const auto x0 = boxes.x0(), y0 = boxes.y0(), x1 = boxes.x1(), y1 = boxes.y1();
+            for(std::size_t i = 0; i < boxes.size(); ++i)
+              {
+                sink.coordinates += x0[i] + y0[i] + x1[i] + y1[i];
+              }
+          }
       }
   }
 
-  unsigned char* volatile rgb_escape = nullptr;
+  std::uint8_t* volatile rgb_escape = nullptr;
 
-  // The eager RGBA canvas into a new RGB buffer, as PIL's convert("RGB") does
+  // The eager RGBA image into a new RGB buffer, as PIL's convert("RGB") does
   // for Python (it drops alpha). The escape keeps the buffer's writes.
-  void consume_image(const std::vector<unsigned char>& rgba, consumption& sink)
+  void consume_image(const dp::Image& image, consumption& sink)
   {
-    std::vector<unsigned char> rgb(rgba.size() / 4 * 3);
+    const auto pixels = image.pixels();
+    const auto rgba = pixels.as_span();
+    std::vector<std::uint8_t> rgb(rgba.size() / 4 * 3);
     for(std::size_t i = 0, j = 0; j < rgb.size(); i += 4, j += 3)
       {
         rgb[j] = rgba[i];
@@ -766,16 +820,16 @@ namespace
     sink.bytes += rgb.size() + (rgb.empty() ? 0 : rgb[rgb.size() / 2]);
   }
 
-  // One engine per document, as the Python replay builds one parser per
+  // One parser per document, as the Python replay builds one parser per
   // document: the timer covers construction, load from memory, every result
-  // and unload; the file is read before it starts, the engine destroyed after.
-  template<typename make_engine_type>
+  // and unload; the file is read before it starts, the parser destroyed after.
   benchmark_result run_documents(const std::vector<scheduled_doc>& schedule,
                                  int total_pages,
                                  int threads,
                                  bool render,
                                  const std::string& mode,
-                                 make_engine_type make_engine,
+                                 const dp::ParserOptions& parser_options,
+                                 const dp::DecodeOptions& options,
                                  timing_csv_writer& csv_writer,
                                  timing_summary& summary,
                                  bool enable_timing,
@@ -789,82 +843,67 @@ namespace
       {
         const std::string data = read_file(doc.path);
         const std::string key = doc.path.string();
-        std::optional<std::vector<int>> page_numbers = std::nullopt;
-        if(static_cast<int>(doc.pages.size()) < doc.total_pages)
-          {
-            page_numbers = std::vector<int>();
-            for(int page : doc.pages) { page_numbers->push_back(page + 1); }
-          }
+        const int selected = static_cast<int>(doc.pages.size());
 
         const auto start = clock_type::now();
-        auto engine = make_engine();
-        if(not engine->load_document_from_bytesio(
-             key, std::as_bytes(std::span(data.data(), data.size())), std::nullopt, page_numbers))
+        dp::Parser parser(parser_options);
+        dp::DocumentId id{};
+        try
           {
-            throw std::runtime_error("failed to load PDF: " + key);
+            id = parser.load(dp::Source::from_bytes(std::as_bytes(std::span(data.data(), data.size()))));
+          }
+        catch(const dp::Error& exc)
+          {
+            throw std::runtime_error("failed to load PDF: " + key + ": " + exc.what());
           }
 
-        engine->start_run(engine->scheduled_run());
-        while(true)
-          {
-            const auto wait_start = clock_type::now();
-            auto [state, task] = engine->next();
-            const double wait_s = std::chrono::duration<double>(clock_type::now() - wait_start).count();
-            if(state == docling::run_state::done)
-              {
-                break;
-              }
-            if(state == docling::run_state::fatal)
-              {
-                throw std::runtime_error(task.error_message);
-              }
+        {
+          dp::Run pages = parser.run({selected < doc.total_pages ? dp::PageRequest::range(id, 1, selected, options)
+                                                                 : dp::PageRequest::all(id, options)});
+          while(true)
+            {
+              const auto wait_start = clock_type::now();
+              const auto next = pages.next(); // a fatal run throws FatalError
+              const double wait_s = std::chrono::duration<double>(clock_type::now() - wait_start).count();
+              if(not next)
+                {
+                  break;
+                }
 
-            page_result result;
-            result.doc_key = task.doc_key;
-            result.page_number = task.page_number;
-            result.success = task.success;
-            result.error_message = task.error_message;
-            result.timings.total_s = task.timings.total_s;
-            result.timings.make_page_decoder_s = task.timings.make_page_decoder_s;
-            result.timings.decode_page_s = task.timings.decode_page_s;
-            result.timings.create_word_cells_s = task.timings.create_word_cells_s;
-            result.timings.create_line_cells_s = task.timings.create_line_cells_s;
-            result.timings.consumer_wait_s = wait_s;
+              page_result result;
+              result.doc_key = key;
+              result.page_number = next->page_number() - 1;
+              result.success = static_cast<bool>(*next);
+              result.timings.consumer_wait_s = wait_s;
 
-            if(task.success)
-              {
-                consume_page(*task.page, sink);
-                if constexpr(requires { task.image_data; })
-                  {
-                    result.timings.render_page_s = task.timings.render_page_s;
-                    consume_image(*task.image_data, sink);
-                  }
-              }
-            else
-              {
-                ++run.errors;
-              }
+              if(result.success)
+                {
+                  const dp::Page& page = next->page();
+                  read_timings(result, page, enable_timing);
+                  consume_page(page, options, sink);
+                  if(render)
+                    {
+                      consume_image(page.render(*options.eager), sink); // the eager image, not a new render
+                    }
+                }
+              else
+                {
+                  result.error_message = next->error()->what();
+                  ++run.errors;
+                }
 
-            if(enable_timing)
-              {
-                if(task.success)
-                  {
-                    collect_detail_timings(result, task.page->get_timings());
-                  }
-                summary.add(result);
-                const auto csv_start = clock_type::now();
-                csv_writer.write(mode, threads, render, result);
-                summary.add_csv_write(
-                  std::chrono::duration<double>(clock_type::now() - csv_start).count());
-              }
-            progress.update(++completed);
-          }
-        // Python drains the same way before it unloads.
-        for(auto state = engine->next().first;
-            state == docling::run_state::page or state == docling::run_state::page_error;
-            state = engine->next().first)
-          {}
-        engine->unload_document(key);
+              if(enable_timing)
+                {
+                  summary.add(result);
+                  const auto csv_start = clock_type::now();
+                  csv_writer.write(mode, threads, render, result);
+                  summary.add_csv_write(
+                    std::chrono::duration<double>(clock_type::now() - csv_start).count());
+                }
+              progress.update(++completed);
+            }
+        }
+        parser.unload(id);
         run.wall_time_s += std::chrono::duration<double>(clock_type::now() - start).count();
       }
     progress.finish();
@@ -941,7 +980,7 @@ namespace
       }
   }
 
-  cli_options parse_cli(int argc, char* argv[], pdflib::decode_config& decode_config)
+  cli_options parse_cli(int argc, char* argv[], decode_flags& flags)
   {
     cxxopts::Options options("run_scaling", "Thread-scaling benchmark for docling-pdf C++");
     options.add_options()
@@ -952,14 +991,14 @@ namespace
       ("max-concurrent-results", "Max buffered results for threaded processing", cxxopts::value<int>()->default_value("32"))
       ("threads", "Comma-separated thread counts", cxxopts::value<std::string>()->default_value("1,2,4,8,12,16"))
       ("scale", "Render scale for render mode", cxxopts::value<float>()->default_value("2.0"))
-      ("glyph-bbox-cache-capacity", "Maximum cached glyph bounding boxes per render worker; 0 disables caching", cxxopts::value<std::size_t>()->default_value("65536"))
+      ("glyph-bbox-cache-capacity", "Maximum cached glyph bounding boxes per render worker; 0 disables caching", cxxopts::value<std::int64_t>()->default_value("65536"))
       ("enable-timing", "Write schema-2 per-page CSV timings and print native stage/wait summaries", cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
       ("timing-csv", "CSV path used when --enable-timing is set", cxxopts::value<std::string>()->default_value("timing-cpp.csv"))
       ("suppress-config", "Hide configuration tables; retain progress and results", cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
       ("suppress-timings", "Write timing summaries to <timing-csv>.summary.log instead of the console", cxxopts::value<bool>()->default_value("false")->implicit_value("true"))
       ("loglevel", "Log level [fatal, error, warning, info]", cxxopts::value<std::string>()->default_value("fatal"))
+      ("v", "Accepted and ignored (loguru's verbosity flag, which --loglevel always overrode)", cxxopts::value<std::string>())
       ("page-boundary", "Page boundary [crop_box, media_box]", cxxopts::value<std::string>())
-      ("do-sanitization", "Run post-parse sanitization", cxxopts::value<std::string>())
       ("do-remove-duplicate-cells", "Remove overprinted text cells (default: true)", cxxopts::value<std::string>())
       ("keep-char-cells", "Keep individual character cells", cxxopts::value<std::string>())
       ("keep-shapes", "Keep shape items", cxxopts::value<std::string>())
@@ -969,7 +1008,6 @@ namespace
       ("create-word-cells", "Build word-level cells", cxxopts::value<std::string>())
       ("create-line-cells", "Build line-level cells", cxxopts::value<std::string>())
       ("keep-glyphs", "Keep unmapped GLYPH<...> tokens", cxxopts::value<std::string>())
-      ("keep-qpdf-warnings", "Emit QPDF warnings", cxxopts::value<std::string>())
       ("h,help", "Print usage");
 
     options.parse_positional({"input"});
@@ -993,7 +1031,7 @@ namespace
     cli.threads = parse_thread_counts(result["threads"].as<std::string>());
     cli.scale = result["scale"].as<float>();
     cli.glyph_bbox_cache_capacity =
-      result["glyph-bbox-cache-capacity"].as<std::size_t>();
+      result["glyph-bbox-cache-capacity"].as<std::int64_t>();
     cli.enable_timing = result["enable-timing"].as<bool>();
     cli.suppress_config = result["suppress-config"].as<bool>();
     cli.suppress_timings = result["suppress-timings"].as<bool>();
@@ -1035,18 +1073,25 @@ namespace
           "default, or all");
       }
 
-    if(result.count("page-boundary")) { decode_config.page_boundary = result["page-boundary"].as<std::string>(); }
-    if(result.count("do-sanitization")) { decode_config.do_sanitization = parse_bool(result["do-sanitization"].as<std::string>()); }
-    if(result.count("do-remove-duplicate-cells")) { decode_config.do_remove_duplicate_cells = parse_bool(result["do-remove-duplicate-cells"].as<std::string>()); }
-    if(result.count("keep-char-cells")) { decode_config.keep_char_cells = parse_bool(result["keep-char-cells"].as<std::string>()); }
-    if(result.count("keep-shapes")) { decode_config.keep_shapes = parse_bool(result["keep-shapes"].as<std::string>()); }
-    if(result.count("keep-bitmaps")) { decode_config.keep_bitmaps = parse_bool(result["keep-bitmaps"].as<std::string>()); }
-    if(result.count("max-num-lines")) { decode_config.max_num_lines = result["max-num-lines"].as<int>(); }
-    if(result.count("max-num-bitmaps")) { decode_config.max_num_bitmaps = result["max-num-bitmaps"].as<int>(); }
-    if(result.count("create-word-cells")) { decode_config.create_word_cells = parse_bool(result["create-word-cells"].as<std::string>()); }
-    if(result.count("create-line-cells")) { decode_config.create_line_cells = parse_bool(result["create-line-cells"].as<std::string>()); }
-    if(result.count("keep-glyphs")) { decode_config.keep_glyphs = parse_bool(result["keep-glyphs"].as<std::string>()); }
-    if(result.count("keep-qpdf-warnings")) { decode_config.keep_qpdf_warnings = parse_bool(result["keep-qpdf-warnings"].as<std::string>()); }
+    if(result.count("page-boundary"))
+      {
+        const auto boundary = result["page-boundary"].as<std::string>();
+        if(boundary != "crop_box" and boundary != "media_box")
+          {
+            throw std::runtime_error("--page-boundary must be crop_box or media_box");
+          }
+        flags.page_boundary = boundary == "media_box" ? dp::PageBoundary::media : dp::PageBoundary::crop;
+      }
+    if(result.count("do-remove-duplicate-cells")) { flags.remove_duplicate_cells = parse_bool(result["do-remove-duplicate-cells"].as<std::string>()); }
+    if(result.count("keep-char-cells")) { flags.keep_char_cells = parse_bool(result["keep-char-cells"].as<std::string>()); }
+    if(result.count("keep-shapes")) { flags.keep_shapes = parse_bool(result["keep-shapes"].as<std::string>()); }
+    if(result.count("keep-bitmaps")) { flags.keep_bitmaps = parse_bool(result["keep-bitmaps"].as<std::string>()); }
+    // -1: no cap, as before; below -1 the SDK refuses the request
+    if(result.count("max-num-lines") and result["max-num-lines"].as<int>() != -1) { flags.max_num_lines = result["max-num-lines"].as<int>(); }
+    if(result.count("max-num-bitmaps") and result["max-num-bitmaps"].as<int>() != -1) { flags.max_num_bitmaps = result["max-num-bitmaps"].as<int>(); }
+    if(result.count("create-word-cells")) { flags.create_word_cells = parse_bool(result["create-word-cells"].as<std::string>()); }
+    if(result.count("create-line-cells")) { flags.create_line_cells = parse_bool(result["create-line-cells"].as<std::string>()); }
+    if(result.count("keep-glyphs")) { flags.keep_glyphs = parse_bool(result["keep-glyphs"].as<std::string>()); }
 
     return cli;
   }
@@ -1054,12 +1099,10 @@ namespace
 
 int main(int argc, char* argv[])
 {
-  loguru::init(argc, argv);
-
   try
     {
-      pdflib::decode_config decode_config = default_decode_config();
-      cli_options cli = parse_cli(argc, argv, decode_config);
+      decode_flags flags;
+      cli_options cli = parse_cli(argc, argv, flags);
       set_loglevel(cli.loglevel);
 
       // Summary output is outside the measured interval, just like console
@@ -1114,7 +1157,8 @@ int main(int argc, char* argv[])
         }
       std::cout << "\n";
 
-      auto render_config = default_render_config(cli.scale);
+      dp::RenderConfig render_config;
+      render_config.scale = cli.scale;
       render_config.glyph_bbox_cache_capacity = cli.glyph_bbox_cache_capacity;
 
       std::vector<run_mode> modes;
@@ -1141,36 +1185,26 @@ int main(int argc, char* argv[])
           const std::string title = render ? "RENDER (decode + rasterise)"
             : parse_with_bitmaps ? "PARSE WITH BITMAPS (decode only)"
             : "PARSE WITHOUT BITMAPS (decode only)";
-          const auto mode_decode_config =
-            effective_decode_config(mode, decode_config, render_config);
+          const auto options = decode_options(mode, flags, render_config);
           std::cout << "\n##### " << title << " #####\n";
 
           std::vector<benchmark_result> results;
           for(int threads : cli.threads)
             {
-              auto make_parser = [&]() {
-                return std::make_unique<docling::docling_threaded_parser>(
-                  cli.loglevel, threads, cli.max_concurrent_results, mode_decode_config);
-              };
-              auto make_renderer = [&]() {
-                return std::make_unique<docling::docling_threaded_renderer>(
-                  cli.loglevel, threads, cli.max_concurrent_results, mode_decode_config,
-                  render_config);
-              };
-
-              // Untimed, as the replay's settings printout: the first engine
-              // does the process-wide initialisation, and the printed config
-              // is the one the engine's workers decode with.
-              const std::string engine_config = render
-                ? make_renderer()->get_decode_config().to_string()
-                : make_parser()->get_decode_config().to_string();
+              const dp::ParserOptions parser_options{threads, cli.max_concurrent_results,
+                                                     release_native_memory_every_n_pages};
+              // Untimed, as the replay's settings printout: the first parser
+              // does the process-wide initialisation.
+              dp::Parser{parser_options};
               if(not cli.suppress_config)
                 {
-                  std::cout << "Decode config (" << mode_to_string(mode) << ", engine):\n"
-                            << engine_config << "\n";
+                  std::cout << "Decode options (" << mode_to_string(mode) << "):\n";
+                  print_decode_options(std::cout, options);
+                  std::cout << "\n";
                   if(render)
                     {
-                      std::cout << "Render config:\n" << render_config.to_string();
+                      std::cout << "Render config:\n";
+                      print_render_config(std::cout, render_config);
                     }
                 }
 
@@ -1181,11 +1215,9 @@ int main(int argc, char* argv[])
               timing_csv_writer csv_writer(cli.enable_timing, cli.timing_csv);
               timing_summary summary;
               const std::string csv_mode = render ? "render" : "parse";
-              benchmark_result result = render
-                ? run_documents(schedule, total_pages, threads, render, csv_mode, make_renderer,
-                                csv_writer, summary, cli.enable_timing, sink)
-                : run_documents(schedule, total_pages, threads, render, csv_mode, make_parser,
-                                csv_writer, summary, cli.enable_timing, sink);
+              benchmark_result result =
+                run_documents(schedule, total_pages, threads, render, csv_mode, parser_options, options,
+                              csv_writer, summary, cli.enable_timing, sink);
               if(cli.enable_timing)
                 {
                   std::ostream& out = cli.suppress_timings ? timing_output : std::cout;
