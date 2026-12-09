@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L228; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L229; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -106,7 +106,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L229**, next question **Q79**, next backlog **B107**.
+   its date, reasoning, and source. Continue the numbering: next decision **L230**, next question **Q79**, next backlog **B108**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -231,10 +231,9 @@ You start cold. Read the ledger and the plan amendment first (above), then do th
 - **5c part 1 is approved** (L216): `c1ed750..6375243` plus the review files; decisions L204–L215. Reports:
   `review/step5c-part1-scoping.md`, `review/step5c-part1-implementation-report.md` (its "Part 1 summary" first),
   `review/step5c-part1-b57-memory.md`, the review, its validation and the fix-up check with its validation.
-- **5c part 2 passed its review gate** (L226): implementation `ba7383e..14f36e4`, gate `c102d8e`, review fix-up
-  `201b950`, `17beb93`, fix-up check APPROVE; decisions L217–L226. It is approved once the owner answers **Q74–Q78**
-  (ledger "Open questions"; each recommended (a) needs no change, a (b) gets a small fix-up and one check). Then part 3
-  starts in a fresh top-level host conversation (L218). Report: `review/step5c-part2-implementation-report.md`
+- **5c part 2 is approved** (L229; Q74–Q78 answered, all as built). It passed its review gate (L226): implementation `ba7383e..14f36e4`, gate `c102d8e`, review fix-up
+  `201b950`, `17beb93`, fix-up check APPROVE; decisions L217–L229. Part 3 starts in a fresh top-level host
+  conversation on the owner's go (L218, L229). Report: `review/step5c-part2-implementation-report.md`
   ("Part 2 summary" first). Baseline after part 2: pytest 2,601 passed / 2 failed / 4 skipped of 2,607; ctest 14/14;
   C and C++ conformance 1,212 rows; Python conformance 1,238; `cargo test` 27; 205 public `dpdf_*` + 1 private.
 - Baseline after part 1 (reported by the fix-up agent, L216): `uv run pytest tests -p no:cacheprovider` 2,471 passed /
@@ -255,7 +254,7 @@ that carries the privacy rule.
 
 - _Done: 5c part 1 (L216)._
 
-1. _Done but for Q74–Q78: 5c part 2 (L226)._ **5c part 2, larger API.** Plan: "Post-audit sequence", "Part 2" (the one Python editor first, then the page
+1. _Done: 5c part 2 (L229)._ **5c part 2, larger API.** Plan: "Post-audit sequence", "Part 2" (the one Python editor first, then the page
    frame before the annotation table; crop cache and decoded images in any order). Carried into part 2 from part 1:
    the legacy `pdf_errors` categories lacking `internal` / `over_limit`, and the legacy password path outside `Source`
    (L214; part 1 report candidates 2 and 5), and D5's positional page numbers on Python editor calls.
@@ -268,7 +267,7 @@ that carries the privacy rule.
      chained agents and checkpoint commits. Report: `docs/plans/review/step5c-part2-implementation-report.md`.
    - Then part 2's gate (the full suite once, the full parity run, bindgen), its external review, the validation, the
      fix-up and the fix-up check (rule 4, L208).
-2. **Next, once Q74–Q78 are answered: 5c part 3, cleanup, the idiom check (L206) and the freeze list**, on one go; then part 3's review (L208). Plan: "Part 3".
+2. **Next: 5c part 3, cleanup, the idiom check (L206) and the freeze list**, on one go; then part 3's review (L208). Plan: "Part 3".
 3. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
    pull request lock and the archive (L191); then the ABI 1 freeze; the README rewrite (L209). Release prep owned by
    the owner (L175): the dataset publication (Q44, Q45, B53), then the pin in `tests/constants.py`. 5d inputs from
@@ -285,6 +284,20 @@ that carries the privacy rule.
 - **The fix-up check can raise rule questions:** a `/tmp/<step>/` path was read as a privacy break; the validator
   found it allowed, and the owner confirmed (L215). Rules are the owner's to interpret.
 - Arm the session-only watchdog (`CronCreate`, every ~20 min) while agents run; delete it when the part ends.
+
+### Lessons from 5c part 2
+
+- **Image and colour decisions need pictures (owner, L227).** Before asking about decoded or rendered output, show a
+  side-by-side page: 7.28.0's result, docling-pdf's, both page renders, and a reference viewer, each case with what
+  7.28.0's code did (`file:line` at `v7.28.0`). Check "7.28.0 gave X" claims there: L224's Q76 claim was wrong.
+- **Never quote private text into the ledger, even the owner's words:** a verbatim quote carried an upstream user
+  name (amended before any push, L228). Scan the commit, not only the files you meant to write.
+- **A reboot wipes `/tmp`:** build dirs and venvs under `/tmp/step5c2*` were gone after the crash; briefs say how to
+  rebuild. The app crash also killed agents mid-commit; the tree state was enough to resume them.
+- **Agents ran out of budget twice** (agents 1 and 4 near 340k): three commits per agent is the upper end; the
+  editor needed a second agent (1b). Brief large rows as two agents up front.
+- **A CI hash check guards the benchmark docs** (`update_performance_docs.py --check`): a path-only edit needs its
+  `publication.json` hash updated; a regeneration would bring the paths back (B106).
 
 ### Standing rules, in short
 
@@ -308,4 +321,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L229**, question **Q79**, backlog **B107**.
+Decision **L230**, question **Q79**, backlog **B108**.
