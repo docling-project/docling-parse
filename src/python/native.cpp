@@ -1056,7 +1056,8 @@ NB_MODULE(_native, m)
     .def("widgets", [](const dp::Page& p) { return widget_table(p.widgets()); })
     .def("hyperlinks", [](const dp::Page& p) { return link_table(p.hyperlinks()); })
     .def("annotations", [](const dp::Page& p) { return annotation_table(p.annotations()); },
-         "Every dictionary of the page's /Annots, by position; widgets() and hyperlinks() are subsets (`annotation`).")
+         "Every dictionary of the page's /Annots, by position; rect_* the /Rect in PDF user space as stored, x0 ... y1\n"
+         "the same rect in the page frame, ordered; widgets() and hyperlinks() are subsets (`annotation`).")
     .def("timings", [](const dp::Page& p) { return timing_table(p.timings()); })
     .def(
       "render",
@@ -1079,12 +1080,14 @@ NB_MODULE(_native, m)
       "crop",
       [](const dp::Page& p, const dp::Rect& rect, double scale) {
         dp::Page local = p;
+        const dp::Rect box = rect; // another thread may change the Python object once the GIL is released
         release_gil r;
-        return local.crop(rect, scale);
+        return local.crop(box, scale);
       },
       nb::arg("rect"), nb::arg("scale"),
-      "render(RenderConfig(scale=scale, crop=rect)) with the page's eager options; at a scale other than the\n"
-      "eager one the page is rendered once into the page's one slot, which later crops at that scale reuse.")
+      "render(RenderConfig(scale=scale, crop=rect)) with the page's eager options, `rect` in the page frame; at a\n"
+      "scale other than the eager one the page is rendered once into the page's one slot, which later crops at\n"
+      "that scale reuse.")
     .def(
       "release_render_cache",
       [](const dp::Page& p) {
@@ -1440,9 +1443,10 @@ NB_MODULE(_native, m)
       [](py_editor& e, const dp::Source& source, bool strict, bool read_only, bool preserve_page_labels) {
         // Python's open() (spec §12, 4f.6): the new document replaces the old under the lock; the old one
         // closes (its views keep their own reference). A refused source leaves the editor as it was.
+        const dp::Source local = source; // a concurrent close() drops only the wrapper's reference
         dp::PdfEditor opened = [&] {
           release_gil r;
-          return dp::PdfEditor(source, {strict, read_only, preserve_page_labels});
+          return dp::PdfEditor(local, {strict, read_only, preserve_page_labels});
         }();
         e.call([&](dp::PdfEditor& o) { std::swap(o, opened); });
         release_gil r;
@@ -1906,7 +1910,7 @@ NB_MODULE(_native, m)
           return o.add_table_of_contents(before_page_no, title, font, size, max_depth, page_size);
         });
       },
-      nb::kw_only(), nb::arg("before_page_no") = 1, nb::arg("title") = "Contents", nb::arg("font") = "Helvetica",
+      nb::arg("before_page_no") = 1, nb::kw_only(), nb::arg("title") = "Contents", nb::arg("font") = "Helvetica",
       nb::arg("size") = 11.0, nb::arg("max_depth").none() = nb::none(), nb::arg("page_size").none() = nb::none(),
       "Linked contents pages made from the outline; none without one.")
     .def(

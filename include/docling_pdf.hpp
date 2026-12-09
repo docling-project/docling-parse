@@ -1039,8 +1039,9 @@ namespace docling_pdf
       return Image(image);
     }
 
-    // render(crop=rect) at `scale` with the page's eager options; at a scale other than the eager one the page is
-    // rendered once into the page's one slot, which later crops at that scale reuse (spec §7).
+    // render(crop=rect) at `scale` with the page's eager options, `rect` in the page frame; at a scale other than
+    // the eager one the page is rendered once into the page's one slot, which later crops at that scale reuse
+    // (spec §7).
     Image crop(const Rect& rect, double scale) const
     {
       dpdf_image_t* image = nullptr;

@@ -306,6 +306,7 @@ class PdfEditor(_native.PdfEditor):
 
     def add_table_of_contents(
         self,
+        before_page_no: int = 1,
         *,
         page_size: str | Sequence[float] | None = None,
         max_depth: int | None = None,
@@ -322,7 +323,10 @@ class PdfEditor(_native.PdfEditor):
                     return []
             raise
         return super().add_table_of_contents(
-            page_size=size, max_depth=max_depth, **options
+            before_page_no=before_page_no,
+            page_size=size,
+            max_depth=max_depth,
+            **options,
         )
 
     def add_image(

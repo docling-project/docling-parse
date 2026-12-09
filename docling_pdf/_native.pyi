@@ -1635,7 +1635,8 @@ class Page:
 
     def annotations(self) -> AnnotationTable:
         """
-        Every dictionary of the page's /Annots, by position; widgets() and hyperlinks() are subsets (`annotation`).
+        Every dictionary of the page's /Annots, by position; rect_* the /Rect in PDF user space as stored, x0 ... y1
+        the same rect in the page frame, ordered; widgets() and hyperlinks() are subsets (`annotation`).
         """
 
     def timings(self) -> TimingTable: ...
@@ -1651,8 +1652,9 @@ class Page:
 
     def crop(self, rect: Rect, scale: float) -> Image:
         """
-        render(RenderConfig(scale=scale, crop=rect)) with the page's eager options; at a scale other than the
-        eager one the page is rendered once into the page's one slot, which later crops at that scale reuse.
+        render(RenderConfig(scale=scale, crop=rect)) with the page's eager options, `rect` in the page frame; at a
+        scale other than the eager one the page is rendered once into the page's one slot, which later crops at
+        that scale reuse.
         """
 
     def release_render_cache(self) -> None:
@@ -2242,7 +2244,7 @@ class PdfEditor:
         Only the arguments given change (... is not given); tooltip=None removes the tooltip.
         """
 
-    def add_table_of_contents(self, *, before_page_no: int = 1, title: str = 'Contents', font: str = 'Helvetica', size: float = 11.0, max_depth: int | None = None, page_size: str | Sequence[float] | None = None) -> list[PdfEditorPage]:
+    def add_table_of_contents(self, before_page_no: int = 1, *, title: str = 'Contents', font: str = 'Helvetica', size: float = 11.0, max_depth: int | None = None, page_size: str | Sequence[float] | None = None) -> list[PdfEditorPage]:
         """Linked contents pages made from the outline; none without one."""
 
     def add_images(self, *, pictures: Sequence[Picture], before_page_no: int | None = None, page_size: str | Sequence[float] | None = None, margin: float = 0.0, dpi: float | None = None) -> list[PdfEditorPage]:

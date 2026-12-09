@@ -98,6 +98,9 @@ def test_page_numbers_are_positional_and_one_based():
         editor.move_page(3, 1)
         assert texts(editor) == ["gamma", "alpha", "beta"]
         assert [editor.get_page(n).rotation for n in (1, 2, 3)] == [0, 90, 180]
+        assert editor.add_table_of_contents(1) == []  # no outline in THREE
+        assert dp._native.PdfEditor.add_table_of_contents(editor, 1) == []
+        assert editor.add_table_of_contents(before_page_no=1) == []
         editor.remove_page(page_no=1)  # keywords still work
         assert editor.page_count() == 2
         for call in (

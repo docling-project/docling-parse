@@ -341,17 +341,19 @@ def test_blocked_editor_open_releases_the_gil(tmp_path, getter):
         from threading import Event, Thread
         from time import sleep
 
+        import docling_pdf as dp
         from docling_pdf import PdfEditor
 
         editor = PdfEditor()
         loading, querying, queried, heartbeat = Event(), Event(), Event(), Event()
+        refused = Event()
 
         def load():
             loading.set()
             try:
                 editor.open(source=sys.argv[1])
             except dp.Error:
-                pass
+                refused.set()
 
         def query():
             querying.set()
@@ -373,11 +375,57 @@ def test_blocked_editor_open_releases_the_gil(tmp_path, getter):
         loader.join(2)
         reader.join(2)
         assert queried.is_set()
+        assert refused.is_set()  # the empty FIFO is refused as a load error
         """
     )
     subprocess.run(
         [sys.executable, "-c", program, str(fifo), getter], check=True, timeout=8
     )
+
+
+def test_editor_open_survives_a_concurrent_source_close():
+    """open() loads from its own copy of the Source: a close on another
+    thread during the load neither frees what the load reads nor turns a
+    wrong password into ClosedError (L225 (A1))."""
+    program = textwrap.dedent(
+        """
+        import copy
+        import random
+        import sys
+        from threading import Timer
+
+        import docling_pdf as dp
+
+        data = open(sys.argv[1], "rb").read()
+        editor = dp.PdfEditor()
+
+        def race(keep):
+            # A non-ASCII wrong password: the prepared alternatives are tried.
+            source = dp.Source.from_bytes(data, "wrong\u00e9")
+            kept = copy.copy(source) if keep else None
+            timer = Timer(random.random() * 0.0005, source.close)
+            timer.start()
+            try:
+                editor.open(source)
+            except dp.PasswordError:
+                return True
+            except dp.ClosedError:
+                return False
+            finally:
+                timer.join()
+                if kept is not None:
+                    kept.close()
+            raise AssertionError("a wrong password opened the document")
+
+        for _ in range(300):
+            race(keep=False)  # the wrapper holds the only reference
+        # A second wrapper keeps the source alive: once the load has started,
+        # its close cannot affect it.
+        assert sum(race(keep=True) for _ in range(100)) > 0
+        """
+    )
+    path = os.path.join(os.path.dirname(__file__), "conformance", "password_aes256.pdf")
+    subprocess.run([sys.executable, "-c", program, path], check=True, timeout=120)
 
 
 @pytest.mark.parametrize("clean", [False, True])

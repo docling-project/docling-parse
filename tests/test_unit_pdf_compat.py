@@ -263,6 +263,25 @@ def test_public_writer_copies_and_edits_pages(reader_class, writer_class):
     assert output.pages[0].extract_text() == "alpha"
 
 
+def test_append_refuses_views_of_another_document():
+    """A view of another editor, or of the document before open(), is stale,
+    as in 7.28.0, not the page with its number in the source (L225 (A2))."""
+    with PdfEditor(THREE) as source, PdfEditor(TWO) as other:
+        for pages in ([other.get_page(2)], [source.get_page(2), other.get_page(1)]):
+            with PdfWriter() as writer:
+                with pytest.raises(dp.StaleHandleError):
+                    writer.append(source, pages=pages)
+                assert len(writer.pages) == 0
+        before = source.get_page(2)
+        source.open(TWO)
+        with PdfWriter() as writer:
+            with pytest.raises(dp.StaleHandleError):
+                writer.append(source, pages=[before])
+            assert len(writer.pages) == 0
+            writer.append(source, pages=[source.get_page(2)])
+            assert [page.extract_text() for page in writer.pages] == ["epsilon"]
+
+
 @pytest.mark.parametrize("writer_class", [PdfWriter, pypdf.PdfWriter])
 def test_positional_pypdf_workflow(writer_class):
     writer = writer_class()

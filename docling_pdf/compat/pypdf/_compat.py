@@ -141,6 +141,15 @@ def _stale() -> StaleHandleError:
     return StaleHandleError("the page handle belongs to another document")
 
 
+def _view_index(editor: PdfEditor, view: PdfEditorPage) -> int:
+    """The zero-based index of `view` in `editor`; another document's view is stale."""
+    try:
+        return editor.get_page_no(page=view) - 1
+    except InvalidArgumentError:
+        # A view of another document, or of the one before open().
+        raise _stale() from None
+
+
 class _PdfReaderCompat:
     _compat_page_class: type[PdfPage] = PdfPage
     _pdf_editor: PdfEditor
@@ -564,14 +573,14 @@ class _PdfWriterCompat(_PdfReaderCompat):
                         if owner is not source:
                             raise _stale()
                         views.append(view)
-                        index = view.page_no - 1
+                        index = _view_index(editor, view)
                     else:
                         index = operator.index(page)
                     selected.append(index)
             # The selection was read page by page: each handle must still name
             # the page it named then, in the source that was read (b20).
             for view in views:
-                _ = view.page_no
+                _view_index(editor, view)
             selected = [p + count if p < 0 else p for p in selected]
             if any(p < 0 or p >= count for p in selected):
                 raise IndexError("source page index out of range")
