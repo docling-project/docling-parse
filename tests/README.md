@@ -125,7 +125,7 @@ the new docling-pdf dataset, laid out as `tests/data`:
 .references/docling-pdf-dataset/
   manifest.json                                       # every file, its SHA-256 and source
   regression/<doc>.pdf                                # copies of tests/data/regression
-  groundtruth/parser/<doc>.page_no_<n>.page.json.gz   # parse references, format 1
+  groundtruth/parser/<doc>.page_no_<n>.page.json.gz   # parse references, format 2
   groundtruth/parser/<doc>.page_no_<n>.py.json.{char,word,line}.txt   # textline exports
   groundtruth/render/{pages,instructions,bitmaps,bitmap_data}/...     # render references
 ```
@@ -144,17 +144,18 @@ uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py
 ```
 
 It converts every parse reference of the pinned docling-parse dataset to
-format 1 and copies the PDFs, the textline exports and the render references
+format 2 and copies the PDFs, the textline exports and the render references
 byte for byte, each checked against the pinned revision. A session that needs
 the corpus stops at start when the folder or its `manifest.json` is missing
 (with a message naming this script), and when the manifest records refused
 files or files not at the revision (the script then exits 1).
 
-**Parse reference format 1** (`tests/groundtruth_page.py`, which documents it in
+**Parse reference format 2** (`tests/groundtruth_page.py`, which documents it in
 full) needs no docling-core: one gzipped JSON record per page, columnar, the
 columns named as the public `docling_pdf` API names them, holding exactly what
 the comparison reads -- the crop box (the tolerance basis), the char, word and
-line cells, shapes, visible images, widgets and hyperlinks. Floats are rounded
+line cells (with each cell's rendering mode and text direction, compared exactly,
+L231), shapes, visible images, widgets and hyperlinks. Floats are rounded
 to 3 digits and link uris are stored normalised, as before. `record_from_page`
 builds a record from a public `docling_pdf` page, and `verify_page` compares
 two records with the tolerances of the old comparator.
@@ -193,7 +194,7 @@ uv run python tests/update_groundtruth.py tests/test_regression_threaded_render.
 This flag updates the references under `.references/docling-pdf-dataset/`,
 not source code in the main repository. The parse writer
 (`test_reference_documents_from_filenames`) decodes with the public
-`docling_pdf.Parser` (`keep_glyphs=True`, the crop box) and writes the format-1
+`docling_pdf.Parser` (`keep_glyphs=True`, the crop box) and writes the format-2
 record and the three textline exports. It does not update the folder's
 `manifest.json`, which describes the build.
 
@@ -294,7 +295,7 @@ commits made after the change.
 ### Corpus-driven (`test_regression_*.py`)
 
 - `test_regression_parse.py`: parse reference writer and regression, on the
-  public `docling_pdf.Parser`. Compares the format-1 page records and the
+  public `docling_pdf.Parser`. Compares the format-2 page records and the
   text-line export counts against the references in
   `.references/docling-pdf-dataset/`, and reads each document's outline, info
   and XMP through `Parser.document_info()` as a smoke test.

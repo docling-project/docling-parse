@@ -1,4 +1,4 @@
-"""The format-1 parser groundtruth record (tests/groundtruth_page.py, step 5a.1) on small
+"""The format-2 parser groundtruth record (tests/groundtruth_page.py, step 5a.1) on small
 synthetic records."""
 
 import copy
@@ -32,6 +32,7 @@ def _old_page():
     """An old SegmentedPdfPage dict, as today's .py.json.gz files hold it."""
     box = {"l": 0.0, "t": 800.0, "r": 600.0, "b": 0.0, "coord_origin": "BOTTOMLEFT"}
     cells = [_cell(0, "Hello", 10.0), _cell(1, "world", 40.0)]
+    cells[1].update(text_direction="right_to_left", rendering_mode=-1)
     return {
         "dimension": {
             "angle": 0.0, "rect": _rect(0.0, 0.0, 600.0, 800.0),
@@ -79,9 +80,11 @@ def _record():
 def test_convert_round_trip(tmp_path):
     old = _old_page()
     record, mapped = gp.convert_page(copy.deepcopy(old))
-    assert record["format"] == 1 and record["crop"] == CROP
+    assert record["format"] == 2 and record["crop"] == CROP
     assert record["line_cells"]["text"] == ["Hello world"]
     assert record["char_cells"]["r_x2"] == [30.5, 60.5]
+    assert record["char_cells"]["rendering_mode"] == [0, -1]
+    assert record["char_cells"]["left_to_right"] == [True, False]
     assert record["shapes"]["x"] == [[0.0, 100.0, 100.0]]
     assert record["shapes"]["dash_array"] == [[3.0, 1.5]]
     assert record["shapes"]["rgb_filling_g"] == [128]
@@ -102,8 +105,8 @@ def test_convert_round_trip(tmp_path):
 
 
 def test_load_refuses_another_format(tmp_path):
-    gp.dump_groundtruth_json(tmp_path / FILE, {"format": 2})
-    with pytest.raises(ValueError, match="format 2"):
+    gp.dump_groundtruth_json(tmp_path / FILE, {"format": 1})
+    with pytest.raises(ValueError, match="format 1"):
         gp.load_page_record(tmp_path / FILE)
 
 
@@ -154,6 +157,10 @@ REFUSALS = {
         "images[0]: unknown keys ['uri']",
     ),
     "lines": (_set(("lines",), [{"x": 1}]), "page: non-empty lines"),
+    "text direction": (
+        _set(("word_cells", 0, "text_direction"), "unspecified"),
+        "word_cells[0].text_direction is 'unspecified'",
+    ),
     "missing key": (lambda old: old["char_cells"][0].pop("font_key"), "font_key"),
 }
 
@@ -240,6 +247,10 @@ EXACT = [
     ("char_cells", "font_key", 0, "/F2", "char_cells"),
     ("word_cells", "font_name", 1, "/Times", "word_cells"),
     ("line_cells", "widget", 0, True, "line_cells"),
+    ("char_cells", "rendering_mode", 1, 3, "char_cells"),
+    ("word_cells", "rendering_mode", 0, -1, "word_cells"),
+    ("char_cells", "left_to_right", 0, False, "char_cells"),
+    ("word_cells", "left_to_right", 1, True, "word_cells"),
     ("shapes", "has_graphics_state", 0, False, "tables"),
     ("shapes", "line_cap", 0, 1, "tables"),
     ("shapes", "line_join", 0, 0, "tables"),

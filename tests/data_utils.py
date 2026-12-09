@@ -10,7 +10,7 @@ from tests.constants import HF_DATASET_REPO_ID, HF_DATASET_REVISION
 
 TESTS_DIR = Path(__file__).resolve().parent
 TEST_DATA_DIR = TESTS_DIR / "data"
-# The docling-pdf dataset (L138, L142): the parse references in format 1, with copies of
+# The docling-pdf dataset (L138, L142): the parse references in format 2, with copies of
 # the PDFs and the render references, built locally from TEST_DATA_DIR by
 # scripts/tools/build_docling_pdf_dataset.py until the user publishes it and the pin
 # moves. The reference tests read their PDFs and references here; the other tests still

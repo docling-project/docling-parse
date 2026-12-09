@@ -1,13 +1,15 @@
-"""The parser groundtruth page record (format 1), without docling-core (step 5a.1).
+"""The parser groundtruth page record (format 2), without docling-core (step 5a.1).
 
 One record per page, columnar, the columns named as the public `docling_pdf` API names
-them, holding exactly what the old `SegmentedPdfPage` comparator compares
-(`test_regression_parse.py` `verify_SegmentedPdfPage`), nothing else:
+them, holding what the old `SegmentedPdfPage` comparator compares
+(`test_regression_parse.py` `verify_SegmentedPdfPage`) plus each cell's rendering mode and
+text direction (format 2, step 5c part 3, L231 (4)), nothing else:
 
-    {"format": 1,
+    {"format": 2,
      "crop": [x0, y0, x1, y1],                 # the eps basis
      "char_cells" | "word_cells" | "line_cells":
-         {"r_x0" ... "r_y3", "text", "font_key", "font_name", "widget"},
+         {"r_x0" ... "r_y3", "text", "font_key", "font_name", "widget",
+          "rendering_mode", "left_to_right"},
      "shapes": {"x", "y", "has_graphics_state", "line_width", "miter_limit", "line_cap",
                 "line_join", "dash_phase", "dash_array", "flatness",
                 "rgb_stroking_r/g/b", "rgb_filling_r/g/b"},
@@ -18,9 +20,11 @@ them, holding exactly what the old `SegmentedPdfPage` comparator compares
 
 Absent strings are "" (the old files omit them, L143 (3)). Dropped from the old files after
 a check that they hold the placeholder the legacy builder writes (L140): cell `rgba`,
-`orig`, every `index`, shape `parent_id`. Dropped unchecked because nothing compares them:
-the other `dimension` boxes, `has_*`, the empty `lines`, cell `text_direction`,
-`confidence`, `from_ocr`, `rendering_mode`, shape `coord_origin` and colour alpha; and
+`orig`, every `index`, shape `parent_id`. Cell `rendering_mode` is copied as is and
+`text_direction` becomes `left_to_right` ("left_to_right" true, "right_to_left" false, any
+other value refused). Dropped unchecked because nothing compares them: the other
+`dimension` boxes, `has_*`, the empty `lines`, cell `confidence`, `from_ocr`, shape
+`coord_origin` and colour alpha; and
 the embedded bitmap data, bitmap `mode` and `image` (L147, superseding L144: the public API
 cannot reproduce it and nothing compares it). A page-level `image` or a bitmap `uri` is
 still refused (unseen keys).
@@ -50,13 +54,15 @@ from tests.groundtruth_io import (
     load_groundtruth_json,
 )
 
-FORMAT = 1
+FORMAT = 2
 RECORD_SUFFIX = ".page.json"
 TEXTLINE_SEPARATOR = "\t<|special_separator|>\n"
 CELL_KINDS = ("char_cells", "word_cells", "line_cells")
 RECT = ["r_x0", "r_y0", "r_x1", "r_y1", "r_x2", "r_y2", "r_x3", "r_y3"]
 BOX = ["x0", "y0", "x1", "y1"]
-CELL_FIELDS = ["text", "font_key", "font_name", "widget"]
+CELL_FIELDS = ["text", "font_key", "font_name", "widget", "rendering_mode"]
+# the old files' text_direction values; the public API has the left_to_right flag
+TEXT_DIRECTION = {"left_to_right": True, "right_to_left": False}
 SHAPE_SCALARS = [
     *("has_graphics_state", "line_width", "miter_limit", "line_cap", "line_join"),
     *("dash_phase", "flatness"),
@@ -139,6 +145,8 @@ def record_from_page(page: Any) -> dict[str, Any]:
             "font_key": cells.font_key(),
             "font_name": cells.font_name(),
             "widget": [bool(v) for v in cells.column("widget").tolist()],
+            "rendering_mode": cells.column("rendering_mode").tolist(),
+            "left_to_right": [bool(v) for v in cells.column("left_to_right").tolist()],
         }
 
     shapes = page.shapes()
@@ -263,9 +271,16 @@ def convert_page(old: dict[str, Any]) -> tuple[dict[str, Any], Counter]:
                 check(c["index"] == i, f"{kind}[{i}].index is {c['index']}")
                 check(c["rgba"] == RGBA_DEFAULT, f"{kind}[{i}].rgba is {c['rgba']}")
                 check(c["orig"] == c["text"], f"{kind}[{i}].orig differs from text")
+                check(
+                    c["text_direction"] in TEXT_DIRECTION,
+                    f"{kind}[{i}].text_direction is {c['text_direction']!r}",
+                )
             record[kind] = {
                 **{f: [c["rect"][f] for c in rows] for f in RECT},
                 **{f: [c[f] for c in rows] for f in CELL_FIELDS},
+                "left_to_right": [
+                    TEXT_DIRECTION.get(c["text_direction"]) for c in rows
+                ],
             }
 
         rows = old["shapes"]
@@ -462,8 +477,11 @@ def verify_cells(true: dict, pred: dict, eps: float, filename: str) -> bool:
                     f"abs(true_rect[{point_idx}][{axis}]-pred_rect[{point_idx}][{axis}])<eps"
                     f" -> abs({t}-{p})<{eps} for {filename}"
                 )
-        for f in ("font_key", "font_name", "widget"):
-            assert true[f][i] == pred[f][i], f"true_cell.{f} == pred_cell.{f}"
+        for f in ("font_key", "font_name", "widget", "rendering_mode", "left_to_right"):
+            assert true[f][i] == pred[f][i], (
+                f"true_cell.{f} == pred_cell.{f} => {true[f][i]} == {pred[f][i]}"
+                f" at cell {i} for {filename}"
+            )
     return True
 
 

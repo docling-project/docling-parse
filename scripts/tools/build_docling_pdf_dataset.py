@@ -7,7 +7,7 @@ Run with:
 From the downloaded docling-parse dataset in tests/data (at HF_DATASET_REVISION) it writes
 into a new, empty folder (default .references/docling-pdf-dataset, git-ignored):
 
-- every parser reference `<doc>.page_no_<n>.py.json.gz`, converted to the format-1 record
+- every parser reference `<doc>.page_no_<n>.py.json.gz`, converted to the format-2 record
   `<doc>.page_no_<n>.page.json.gz` (tests/groundtruth_page.py `convert_page`), all of them,
   not only the selected pages (L143 (1));
 - a byte-for-byte copy of the PDFs (`regression/`), the render references
