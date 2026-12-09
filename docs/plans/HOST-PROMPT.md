@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L255; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L256; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L256**, next question **Q106**, next backlog **B114**.
+   its date, reasoning, and source. Continue the numbering: next decision **L257**, next question **Q106**, next backlog **B114**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -281,20 +281,26 @@ that carries the privacy rule.
 
 ### Where part 3 stands (hand-over, 2026-12-09)
 
-- Done and committed: scoping `11c323d`; agents 1a, 3a, 1b, 2a, 2b, 4 and 3; the lazy-render fix and Q93's rule (L236, L240,
-  L242, L243); the idiom check `449cdb8`; every owner question of part 3 answered (Q79–Q94: L231, L233, L236, L242, L244).
-  Pushed to `origin/docling-pdf` up to `14b2b8b` (L239); later commits are local.
-- **Next action:** agents 7a and 9a are in (L247). Next **7b** (Q84 in Python and Rust, the C++ colour space and page size
-  name, the spec's enum tables), then 8, then 10, then 6 (freeze list), then 11 (gate), then part 3's external review, one
-  writing agent at a time (L247). Briefs: give each agent its L244 items, the build folder
-  `/tmp/step5c3/build-<agent>/`, the package copy `/tmp/step5c3/pkg-<agent>/`, serial ctest (B110), the privacy rule, and
-  its section in `review/step5c-part3-implementation-report.md`.
-- Reports: `review/step5c-part3-implementation-report.md` (agent sections and hand-overs), `review/step5c-part3-lazy-render.md`
-  (§1–§7), `review/step5c-part3-q82-references.md`, `review/step5c-part3-idioms.md`. Local only, never staged:
-  `review/step5c2-image-evidence/`, `review/step5c3-lazy-render-evidence/` (the Q93 picture page).
-- Latest counts (agent reports): C, comma-locale C, C++ and Rust conformance 1,235 rows; Python conformance 1,261; ctest 14/14
-  (17 with the probe switch); 206 public `dpdf_*` + 1 private. Bindgen was hand-edited (no container runtime): the gate runs
-  the drift check, which needs Rancher Desktop running; ask the owner to start it.
+- Done and committed: all of part 3's work (agents 1a–12, L231–L254), the gate `9c46f5b` (L245), the external review
+  `review/step5c-part3-external-review-codex.md` (REQUEST CHANGES, 3 findings) and its validation `…-validation.md`
+  (`4da9b0a`), the Q104 facts `review/step5c-part3-q104-windows-stack.md` (`af0fd67`), the owner's Q104 (cap 8) and Q105
+  (class E) and the fix-up `5e9577d`, `5992699`, `07e2d24`, `4693447` (L255, L256). Every owner question of part 3 is answered
+  (Q79–Q105). Pushed to `origin/docling-pdf` up to `14b2b8b` (L239); later commits are local (their Claude trailers were
+  stripped, L249).
+- **Next action:** the **read-only Codex check of the fix-up** (`b2cf657..4693447`, rule 4 step 4): write
+  `review/step5c-part3-fixup-external-review-prompt.md` (form: `review/step5c-part2-fixup-external-review-prompt.md`), run
+  `/external-review`, validate any finding with a subagent; then record the outcome and ask the owner to **approve part 3**.
+  Mention to the owner: class E on the fix-up's own fixture reaches 9 of 255 per channel (the Q105 question said 4, from the
+  validation's fixtures); the memory probe still allows form depth 32 (backlog); no fixture nests Type 3 glyphs and tiling
+  cells inside 8 form levels (the cap's safety there rests on the Q104 estimate).
+- **Then, once 5c is approved (L248):** start a new top-level conversation for the delta report against 7.28.0.
+- Reports: `review/step5c-part3-implementation-report.md` ("Part 3 summary" first; agent sections, "Gate (agent 11)", "Fix-up
+  after the external review"), `review/step5c-part3-freeze-list.md`, `review/step5c-part3-lazy-render.md` (§1–§8),
+  `review/step5c-part3-q82-references.md`, `review/step5c-part3-idioms.md`. Local only, never staged:
+  `review/step5c2-image-evidence/`, `review/step5c3-lazy-render-evidence/` (the Q93 and Q105 picture pages).
+- Latest counts (fix-up report): C, comma-locale C, C++ and Rust conformance 1,256 rows; Python conformance about 1,280 +
+  26 skipped; full suite 2,647 passed / 2 known failures / 30 skipped; ctest 14/14; `cargo test` 30 (1.100.1, 1.75); 206
+  public `dpdf_*` + 1 private; bindgen byte-equal (gate). Windows (through `utmctl`): runners 1,256 rows, only B51's row fails.
 
 ### Lessons from 5c part 3
 
@@ -304,6 +310,12 @@ that carries the privacy rule.
 - **Findings from the Docling integration come in from the owner mid-part:** investigate at once beside the running agent, in a
   clone at a fixed commit, so the other agent's uncommitted edits do not skew it.
 - **Two agents on one branch:** each commits with `-- <paths>`; give each the other's file list; one owns the spec at a time.
+- **Windows VM through `utmctl` (owner, L254):** SSH to the VM times out (its address changed); use
+  `/Applications/UTM.app/Contents/MacOS/utmctl exec Windows --cmd cmd.exe /c "…"` with output redirected to a file under
+  `C:\Windows\Temp\` and `utmctl file pull` / `file push`. It runs as the system account (user-account behaviour not covered).
+- **No Claude attribution (L249):** commits are `git commit -s` only; briefs say so.
+- **Image questions get the picture page first (L227):** the Q105 page was built by the validator in the local-only evidence
+  folder and shown before the question.
 - **One writing agent at a time (L247):** the auto-mode safety check refused every brief that had two agents writing the same
   checkout at once, and passed the same work briefed alone ("no other agent is working in the repo while you run"). Run
   writing agents serially; a read-only agent may run beside one.
@@ -355,4 +367,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L256**, question **Q106**, backlog **B114**.
+Decision **L257**, question **Q106**, backlog **B114**.
