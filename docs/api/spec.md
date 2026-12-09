@@ -695,9 +695,9 @@ a value outside its range with `INVALID_ARGUMENT`; a NULL config is `INVALID_ARG
 | `draw_text_bbox`, `draw_text_basepoint` | bool, false | debug overlays: each text cell's box, its base point |
 | `display_widgets` | bool, false | debug overlay: each widget's box, filled in `color_widgets` |
 | `color_widgets` (C `r, g, b`; C++ `std::array<int, 3>`) | `int32_t` × 3, `0, 153, 255` | each channel in `[0, 255]` |
+| `glyph_bbox_cache_capacity` (5c part 3, L231) | `int64_t`, 65,536 (Python `int`, Rust `i64`) | the most glyph boxes the render's glyph-box cache keeps, `>= 0` (`< 0` is refused); 0: no cache. No pixel changes. The cache reserves room for that many entries when the render starts (an eager render: when the worker's cache is made, again for a request with another capacity), so a value too large to reserve fails the render (`INTERNAL`; an eager render: a page error). No upper bound (L188) |
 
-Not exposed: `glyph_bbox_cache_capacity` (a cache size, L79 A1). There is no public `RenderContext`: a render
-creates its caches per call, which costs what the eager worker's warm caches save after the first render of the
+There is no public `RenderContext`: a render creates its caches per call, which costs what the eager worker's warm caches save after the first render of the
 process (L62 (4), scoping §3.7).
 
 ## 8. Tables and columns
@@ -1021,7 +1021,8 @@ An arg `name=value` (4b.2) is not positional: it sets the decode option `name` (
 row's request, for any verb; booleans are `0`/`1`, `page_boundary` takes a box name. The runners' documents are
 renderable unless a row sets `renderable=0`. A render option (§7, 4c.1) is a `name=value` arg too and goes to the
 row's render config instead: `canvas_width`, `canvas_height`, `crop=x0:y0:x1:y1`, `format`, the switches,
-`min_stroke_width`, `font_similarity_cutoff`, `color_widgets=r:g:b`; the scale stays positional (`-`: unset).
+`min_stroke_width`, `font_similarity_cutoff`, `color_widgets=r:g:b`, `glyph_bbox_cache_capacity`; the scale stays
+positional (`-`: unset).
 The parser option `release_native_memory_every_n_pages=n` (5c part 1) is a `name=value` arg of a run row and goes
 to the row's parser. `c_consumer` also counts the releases through the log callback: none at 0, `floor(5 / n)` on
 `pages.pdf` at `n` (the INFO record "released native memory after N pages"; its text is not a contract).

@@ -987,7 +987,7 @@ NB_MODULE(_native, m)
   X(scale) X(canvas_width) X(canvas_height) X(crop) X(format) X(render_text) X(render_shapes) X(render_shadings) \
     X(render_non_rect_clip_masks) X(render_soft_masks) X(min_stroke_width) X(resolve_fonts)                    \
     X(use_embedded_fonts) X(font_similarity_cutoff) X(fit_glyph_bbox_to_target) X(draw_text_bbox)             \
-    X(draw_text_basepoint) X(display_widgets) X(color_widgets)
+    X(draw_text_basepoint) X(display_widgets) X(color_widgets) X(glyph_bbox_cache_capacity)
 #define DOCLING_PDF_RENDER_PARAM(name) , decltype(dp::RenderConfig::name) name
 #define DOCLING_PDF_RENDER_INIT(name) name,
 #define DOCLING_PDF_RENDER_ARG(name) , nb::arg(#name) = dp::RenderConfig{}.name

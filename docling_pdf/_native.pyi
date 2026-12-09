@@ -1412,7 +1412,7 @@ class Image:
     def __deepcopy__(self, memo: object) -> Image: ...
 
 class RenderConfig:
-    def __init__(self, *, scale: float | None = None, canvas_width: int = 0, canvas_height: int = 0, crop: Rect | None = None, format: PixelFormat = PixelFormat.rgba8, render_text: bool = True, render_shapes: bool = True, render_shadings: bool = True, render_non_rect_clip_masks: bool = True, render_soft_masks: bool = True, min_stroke_width: float = 1.0, resolve_fonts: bool = True, use_embedded_fonts: bool = True, font_similarity_cutoff: float = 0.75, fit_glyph_bbox_to_target: bool = False, draw_text_bbox: bool = False, draw_text_basepoint: bool = False, display_widgets: bool = False, color_widgets: Sequence[int] = [0, 153, 255]) -> None:
+    def __init__(self, *, scale: float | None = None, canvas_width: int = 0, canvas_height: int = 0, crop: Rect | None = None, format: PixelFormat = PixelFormat.rgba8, render_text: bool = True, render_shapes: bool = True, render_shadings: bool = True, render_non_rect_clip_masks: bool = True, render_soft_masks: bool = True, min_stroke_width: float = 1.0, resolve_fonts: bool = True, use_embedded_fonts: bool = True, font_similarity_cutoff: float = 0.75, fit_glyph_bbox_to_target: bool = False, draw_text_bbox: bool = False, draw_text_basepoint: bool = False, display_widgets: bool = False, color_widgets: Sequence[int] = [0, 153, 255], glyph_bbox_cache_capacity: int = 65536) -> None:
         """
         A scale or a canvas size (not both; neither: scale 1), an optional crop in the page frame, and the options of
         spec §7. The values are checked when the config is used.
@@ -1525,6 +1525,12 @@ class RenderConfig:
 
     @color_widgets.setter
     def color_widgets(self, arg: Sequence[int], /) -> None: ...
+
+    @property
+    def glyph_bbox_cache_capacity(self) -> int: ...
+
+    @glyph_bbox_cache_capacity.setter
+    def glyph_bbox_cache_capacity(self, arg: int, /) -> None: ...
 
     @property
     def crop(self) -> Rect | None: ...

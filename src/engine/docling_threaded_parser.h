@@ -115,9 +115,14 @@ namespace docling
                     if(not canvas_pool)
                       {
                         freetype_font_cache = std::make_shared<pdflib::freetype_font_cache>();
+                        canvas_pool = std::make_shared<BLImage>();
+                      }
+                    // Each request's own capacity (a render option since 5c part 3).
+                    if(not glyph_bbox_cache
+                       or glyph_bbox_cache->capacity() != request->eager->glyph_bbox_cache_capacity)
+                      {
                         glyph_bbox_cache = std::make_shared<pdflib::glyph_bbox_cache>(
                           request->eager->glyph_bbox_cache_capacity);
-                        canvas_pool = std::make_shared<BLImage>();
                       }
                     stage_start = clock_type::now();
                     {

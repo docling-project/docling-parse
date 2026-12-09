@@ -838,6 +838,7 @@ namespace docling_pdf
     bool draw_text_basepoint = false;
     bool display_widgets = false;
     std::array<int, 3> color_widgets{0x00, 0x99, 0xFF};
+    std::int64_t glyph_bbox_cache_capacity = 65536;  // >= 0, 0: no cache; reserved when a render starts
   };
 
   namespace detail
@@ -869,6 +870,7 @@ namespace docling_pdf
       check(dpdf_render_config_set_display_widgets(raw, o.display_widgets, &err), err);
       check(dpdf_render_config_set_color_widgets(raw, o.color_widgets[0], o.color_widgets[1], o.color_widgets[2], &err),
             err);
+      check(dpdf_render_config_set_glyph_bbox_cache_capacity(raw, o.glyph_bbox_cache_capacity, &err), err);
       return c;
     }
   }

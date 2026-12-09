@@ -201,7 +201,7 @@ fn expect_status<T>(row: &Row, r: &Result<T, Error>) -> Check {
 fn is_status_name(s: &str) -> bool {
     matches!(
         s,
-        "ok" | "invalid_argument" | "missing_content" | "stale_handle"
+        "ok" | "invalid_argument" | "missing_content" | "stale_handle" | "internal"
     )
 }
 
@@ -227,7 +227,7 @@ fn table_kind(name: &str) -> CellKind {
 }
 
 /// The render options (4c.1): name=value args that go to a `RenderConfig`, not to the request.
-const RENDER_OPTIONS: [&str; 18] = [
+const RENDER_OPTIONS: [&str; 19] = [
     "canvas_width",
     "canvas_height",
     "crop",
@@ -246,6 +246,7 @@ const RENDER_OPTIONS: [&str; 18] = [
     "draw_text_basepoint",
     "display_widgets",
     "color_widgets",
+    "glyph_bbox_cache_capacity",
 ];
 
 fn has_render_options(row: &Row) -> bool {
@@ -289,6 +290,7 @@ fn render_config(row: &Row, scale_arg: usize) -> Option<RenderConfig> {
             "resolve_fonts" => c.resolve_fonts = on,
             "use_embedded_fonts" => c.use_embedded_fonts = on,
             "font_similarity_cutoff" => c.font_similarity_cutoff = v[0],
+            "glyph_bbox_cache_capacity" => c.glyph_bbox_cache_capacity = v[0] as i64,
             "fit_glyph_bbox_to_target" => c.fit_glyph_bbox_to_target = on,
             "draw_text_bbox" => c.draw_text_bbox = on,
             "draw_text_basepoint" => c.draw_text_basepoint = on,

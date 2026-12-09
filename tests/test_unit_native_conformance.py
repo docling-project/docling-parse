@@ -185,6 +185,7 @@ RENDER_OPTIONS = {
     "draw_text_basepoint",
     "display_widgets",
     "color_widgets",
+    "glyph_bbox_cache_capacity",
 }
 
 
@@ -201,7 +202,7 @@ def _render_config(row: Row) -> dp.RenderConfig:
             kw[name] = [int(x) for x in v]
         elif name == "format":
             kw[name] = dp.PixelFormat(int(v[0]))
-        elif name in ("canvas_width", "canvas_height"):
+        elif name in ("canvas_width", "canvas_height", "glyph_bbox_cache_capacity"):
             kw[name] = int(v[0])
         elif name in ("min_stroke_width", "font_similarity_cutoff"):
             kw[name] = v[0]

@@ -241,7 +241,7 @@ namespace
   // An expected status name rather than a value.
   bool is_status_name(const std::string& s)
   {
-    return s == "ok" or s == "invalid_argument" or s == "missing_content" or s == "stale_handle";
+    return s == "ok" or s == "invalid_argument" or s == "missing_content" or s == "stale_handle" or s == "internal";
   }
 
   // The render options (4c.1): name=value args that go to a RenderConfig, not to the request.
@@ -249,7 +249,7 @@ namespace
     "canvas_width", "canvas_height", "crop", "format", "render_text", "render_shapes", "render_shadings",
     "render_non_rect_clip_masks", "render_soft_masks", "min_stroke_width", "resolve_fonts", "use_embedded_fonts",
     "font_similarity_cutoff", "fit_glyph_bbox_to_target", "draw_text_bbox", "draw_text_basepoint", "display_widgets",
-    "color_widgets"};
+    "color_widgets", "glyph_bbox_cache_capacity"};
 
   bool is_render_option(const std::string& name)
   {
@@ -325,6 +325,7 @@ namespace
         else if(name == "min_stroke_width") { c.min_stroke_width = v.at(0); }
         else if(name == "font_similarity_cutoff") { c.font_similarity_cutoff = v.at(0); }
         else if(name == "color_widgets") { c.color_widgets = {int(v.at(0)), int(v.at(1)), int(v.at(2))}; }
+        else if(name == "glyph_bbox_cache_capacity") { c.glyph_bbox_cache_capacity = std::int64_t(v.at(0)); }
       }
     return c;
   }

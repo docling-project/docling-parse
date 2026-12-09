@@ -733,6 +733,13 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_render_config_set_glyph_bbox_cache_capacity(
+        config: *mut dpdf_render_config_t,
+        capacity: i64,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
     pub fn dpdf_render_config_release(config: *mut dpdf_render_config_t);
 }
 extern "C" {

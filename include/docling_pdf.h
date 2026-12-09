@@ -391,6 +391,10 @@ DPDF_API dpdf_status dpdf_render_config_set_display_widgets(dpdf_render_config_t
                                                            dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_render_config_set_color_widgets(dpdf_render_config_t* config, int32_t r,
                                                          int32_t g, int32_t b, dpdf_error_t** err);
+/* [65536] the most glyph boxes the render's glyph-box cache keeps (>= 0; 0: no cache). The cache reserves room for
+ * that many entries when the render starts, so a value too large to reserve fails the render. No pixel changes. */
+DPDF_API dpdf_status dpdf_render_config_set_glyph_bbox_cache_capacity(dpdf_render_config_t* config,
+                                                                     int64_t capacity, dpdf_error_t** err);
 DPDF_API void dpdf_render_config_release(dpdf_render_config_t* config);
 
 /* ---- run ---------------------------------------------------------------- */

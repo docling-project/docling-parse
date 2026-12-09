@@ -351,6 +351,12 @@ slice.pdf	render	1 - min_stroke_width=-1	invalid_argument	-
 slice.pdf	render	1 - min_stroke_width=1e300	invalid_argument	-
 slice.pdf	render	1 - font_similarity_cutoff=1.5	invalid_argument	-
 slice.pdf	render	1 - color_widgets=0:0:256	invalid_argument	-
+# 5c part 3 (L231): glyph_bbox_cache_capacity (>= 0; 0: no cache) changes no pixel; a capacity the cache cannot
+# reserve room for (2^61 entries) fails the render, so the value reaches the renderer
+slice.pdf	render	1 - glyph_bbox_cache_capacity=-1	invalid_argument	-
+slice.pdf	render	1 - glyph_bbox_cache_capacity=0	612 792 2448	-
+slice.pdf	pixel	1 1.0 glyph_bbox_cache_capacity=0 73 87	0 0 0 255	0
+slice.pdf	render	1 - glyph_bbox_cache_capacity=2305843009213693952	internal	-
 # the options without a visible effect on the fixtures are taken
 slice.pdf	render	1 - render_shadings=0 render_non_rect_clip_masks=0 render_soft_masks=0 resolve_fonts=0 use_embedded_fonts=0 font_similarity_cutoff=0.5 fit_glyph_bbox_to_target=1	612 792 2448	-
 # the others take effect: page 1 at scale 1 has the H of Hello at (73, 87), the rectangle at (200, 242), the line's rows 391-392

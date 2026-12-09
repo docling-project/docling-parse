@@ -278,7 +278,8 @@ static int32_t table_kind(const char* name)
 /* Is `s` a status name (an expected outcome rather than a value)? */
 static int is_status_name(const char* s)
 {
-    dpdf_status codes[] = {DPDF_OK, DPDF_ERR_INVALID_ARGUMENT, DPDF_ERR_MISSING_CONTENT, DPDF_ERR_STALE_HANDLE};
+    dpdf_status codes[] = {DPDF_OK, DPDF_ERR_INVALID_ARGUMENT, DPDF_ERR_MISSING_CONTENT, DPDF_ERR_STALE_HANDLE,
+                           DPDF_ERR_INTERNAL};
     size_t i;
     for (i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
         if (strcmp(s, status_name(codes[i])) == 0) {
@@ -294,7 +295,7 @@ static const char* const render_options[] = {
     "render_text",      "render_shapes",       "render_shadings", "render_non_rect_clip_masks",
     "render_soft_masks", "min_stroke_width",   "resolve_fonts", "use_embedded_fonts",
     "font_similarity_cutoff", "fit_glyph_bbox_to_target", "draw_text_bbox", "draw_text_basepoint",
-    "display_widgets",  "color_widgets"};
+    "display_widgets",  "color_widgets",       "glyph_bbox_cache_capacity"};
 
 static int option_is(const char* opt, const char* name)
 {
@@ -402,6 +403,8 @@ static dpdf_status make_render_config(const row_t* r, int scale_arg, dpdf_render
             s = dpdf_render_config_set_font_similarity_cutoff(*out, v[0], err);
         } else if (option_is(o, "color_widgets")) {
             s = dpdf_render_config_set_color_widgets(*out, (int32_t)v[0], (int32_t)v[1], (int32_t)v[2], err);
+        } else if (option_is(o, "glyph_bbox_cache_capacity")) {
+            s = dpdf_render_config_set_glyph_bbox_cache_capacity(*out, (int64_t)v[0], err);
         }
         DPDF_RFLAG(render_text);
         DPDF_RFLAG(render_shapes);

@@ -1751,6 +1751,17 @@ DPDF_API dpdf_status dpdf_render_config_set_font_similarity_cutoff(dpdf_render_c
   });
 }
 
+DPDF_API dpdf_status dpdf_render_config_set_glyph_bbox_cache_capacity(dpdf_render_config_t* config,
+                                                                     int64_t capacity, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    auto& c = require(config, "config");
+    if(capacity < 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "glyph_bbox_cache_capacity must be >= 0"); }
+    c.config.glyph_bbox_cache_capacity = static_cast<std::size_t>(capacity);
+    return DPDF_OK;
+  });
+}
+
 DPDF_API dpdf_status dpdf_render_config_set_color_widgets(dpdf_render_config_t* config, int32_t r, int32_t g,
                                                          int32_t b, dpdf_error_t** err)
 {

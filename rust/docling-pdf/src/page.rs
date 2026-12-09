@@ -806,6 +806,9 @@ pub struct RenderConfig {
     pub display_widgets: bool,
     /// Each channel in `[0, 255]`.
     pub color_widgets: [i32; 3],
+    /// The most glyph boxes the render's cache keeps, `>= 0` (0: no cache); the cache reserves
+    /// room for them when a render starts, so a value too large to reserve fails the render.
+    pub glyph_bbox_cache_capacity: i64,
 }
 
 impl Default for RenderConfig {
@@ -830,6 +833,7 @@ impl Default for RenderConfig {
             draw_text_basepoint: false,
             display_widgets: false,
             color_widgets: [0x00, 0x99, 0xFF],
+            glyph_bbox_cache_capacity: 65536,
         }
     }
 }
@@ -923,6 +927,13 @@ impl RenderConfig {
         })?;
         let [r, g, b] = self.color_widgets;
         call(|err| unsafe { sys::dpdf_render_config_set_color_widgets(c.0, r, g, b, err) })?;
+        call(|err| unsafe {
+            sys::dpdf_render_config_set_glyph_bbox_cache_capacity(
+                c.0,
+                self.glyph_bbox_cache_capacity,
+                err,
+            )
+        })?;
         Ok(c)
     }
 }
