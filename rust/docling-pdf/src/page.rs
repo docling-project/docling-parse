@@ -167,6 +167,10 @@ impl Page {
         self.table(sys::DPDF_TABLE_ANNOTATIONS).map(AnnotationTable)
     }
 
+    /// Seconds summed per step (spec §8.6); a parser page also has `make_page_decoder` and
+    /// `page_total` (the worker's whole time on the page, at least the sum of
+    /// `make_page_decoder`, `decode_page`, `create_word_cells`, `create_line_cells` and
+    /// `render_page`).
     pub fn timings(&self) -> Result<TimingTable> {
         self.table(sys::DPDF_TABLE_TIMINGS).map(TimingTable)
     }

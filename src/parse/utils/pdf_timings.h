@@ -123,6 +123,11 @@ namespace pdflib
     static const std::string KEY_EXTRACT_STRUCTURE;
     static const std::string KEY_DECODE_DOCUMENT;
     static const std::string KEY_PROCESS_DOCUMENT_COMPONENTS;
+
+    // The parser worker's per-page steps (5c part 3, L231): making the page's decoder, and the
+    // whole page from making its decoder to the end of its eager render. Not static keys (spec §8.6).
+    static const std::string KEY_MAKE_PAGE_DECODER;
+    static const std::string KEY_PAGE_TOTAL;
     
     // Dynamic key prefixes (for pattern matching)
     static const std::string PREFIX_DECODE_FONT;
@@ -540,6 +545,8 @@ namespace pdflib
   const std::string pdf_timings::KEY_EXTRACT_DOC_ANNOTATIONS = "extract_doc_annotations";
   const std::string pdf_timings::KEY_EXTRACT_STRUCTURE = "extract_structure";
   const std::string pdf_timings::KEY_DECODE_DOCUMENT = "decode_document";
+  const std::string pdf_timings::KEY_MAKE_PAGE_DECODER = "make_page_decoder";
+  const std::string pdf_timings::KEY_PAGE_TOTAL = "page_total";
   const std::string pdf_timings::KEY_PROCESS_DOCUMENT_COMPONENTS = "decode_document_components";
   
   const std::string pdf_timings::PREFIX_DECODE_FONT = "decode_font: ";

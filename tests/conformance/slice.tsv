@@ -205,6 +205,13 @@ content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
 content.pdf	rows	2 hyperlinks	0	-
 # timings: steps sorted, values not compared (machine-dependent)
 content.pdf	text	1 timings * step	decode_page	-
+# 5c part 3 (L231): a parser page also has page_total and make_page_decoder. timing_sum page scale|-: the page of a
+# run with an eager render at scale (- none) has both, every value >= 0, and page_total >= the sum of
+# make_page_decoder, decode_page, create_word_cells, create_line_cells and render_page
+content.pdf	text	1 timings * step	page_total	-
+content.pdf	text	1 timings * step	make_page_decoder	-
+content.pdf	timing_sum	1 -	ok	-
+content.pdf	timing_sum	1 1.0	ok	-
 # geometry: boxes in the page frame (5c part 2, L197: after /Rotate, less the page_boundary box's origin), the
 # page frame's size, the applied /Rotate, /UserUnit. content.pdf page 2 stores crop 10 20 600 780, media
 # 0 0 612 792, bleed 5 10 605 785, trim 15 25 595 775, art 20 30 590 770

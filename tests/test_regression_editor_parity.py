@@ -95,6 +95,11 @@ class Tally:
                 return
 
 
+# The worker's steps around a parser page: the editor decodes its own page and makes no page
+# decoder (spec §8.6).
+PARSER_ONLY_STEPS = {"make_page_decoder", "page_total"}
+
+
 def _page_values(page: dp.Page) -> dict[str, list]:
     """Every public value of a renderable page with image bytes, by table.field."""
     v: dict[str, list] = {}
@@ -122,7 +127,8 @@ def _page_values(page: dp.Page) -> dict[str, list]:
     for f in BOX:
         v[f"hyperlinks.{f}"] = links.column(f).tolist()
     v["hyperlinks.uri"] = links.uri()
-    v["timings.step"] = sorted(page.timings().step())  # the values are times
+    # the values are times; the parser's worker steps are the parser's only (5c part 3, L231)
+    v["timings.step"] = sorted(set(page.timings().step()) - PARSER_ONLY_STEPS)
     g = page.geometry
     for name in ("media", "crop", "bleed", "trim", "art"):
         r = getattr(g, name)

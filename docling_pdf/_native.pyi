@@ -1639,7 +1639,12 @@ class Page:
         the same rect in the page frame, ordered; widgets() and hyperlinks() are subsets (`annotation`).
         """
 
-    def timings(self) -> TimingTable: ...
+    def timings(self) -> TimingTable:
+        """
+        Seconds summed per step (spec §8.6). A parser page also has make_page_decoder and page_total, the worker's
+        whole time on the page (at least the sum of make_page_decoder, decode_page, create_word_cells,
+        create_line_cells and render_page).
+        """
 
     @overload
     def render(self, scale: float) -> Image: ...

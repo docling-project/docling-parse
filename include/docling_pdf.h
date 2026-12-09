@@ -74,6 +74,9 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_IMAGES     5
 #define DPDF_TABLE_WIDGETS    6
 #define DPDF_TABLE_HYPERLINKS 7
+/* TIMINGS (spec §8.6): seconds summed per step. A parser page also has make_page_decoder and page_total: the worker's
+ * whole time on the page, from making its decoder to the end of its eager render, >= the sum of make_page_decoder,
+ * decode_page, create_word_cells, create_line_cells and render_page. */
 #define DPDF_TABLE_TIMINGS    8
 /* DocumentInfo tables (dpdf_document_info_table; spec §8.7-§8.11). A destination's x, y are in the page frame on the
  * crop box (L202); its arguments stay in PDF user space, as stored. */

@@ -1058,7 +1058,11 @@ NB_MODULE(_native, m)
     .def("annotations", [](const dp::Page& p) { return annotation_table(p.annotations()); },
          "Every dictionary of the page's /Annots, by position; rect_* the /Rect in PDF user space as stored, x0 ... y1\n"
          "the same rect in the page frame, ordered; widgets() and hyperlinks() are subsets (`annotation`).")
-    .def("timings", [](const dp::Page& p) { return timing_table(p.timings()); })
+    .def(
+      "timings", [](const dp::Page& p) { return timing_table(p.timings()); },
+      "Seconds summed per step (spec §8.6). A parser page also has make_page_decoder and page_total, the worker's\n"
+      "whole time on the page (at least the sum of make_page_decoder, decode_page, create_word_cells,\n"
+      "create_line_cells and render_page).")
     .def(
       "render",
       [](const dp::Page& p, double scale) {

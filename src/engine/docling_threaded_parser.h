@@ -139,6 +139,9 @@ namespace docling
 
                 result.timings.total_s
                   = std::chrono::duration<double>(clock_type::now() - total_start).count();
+                result.page->get_timings().add_timing(pdflib::pdf_timings::KEY_MAKE_PAGE_DECODER,
+                                                      result.timings.make_page_decoder_s);
+                result.page->get_timings().add_timing(pdflib::pdf_timings::KEY_PAGE_TOTAL, result.timings.total_s);
                 result.success = true;
               }
           }

@@ -2021,6 +2021,9 @@ fn run_row(row: &Row) -> Check {
     if v == "eager" || v == "render_after_eager" {
         return render_row(row);
     }
+    if v == "timing_sum" {
+        return timing_sum_row(row);
+    }
 
     // the verbs below read a fully parsed document; view_after_release's is rendered eagerly
     let threads = if v == "run_order" { row.argi(0) } else { 2 };
@@ -2525,6 +2528,45 @@ fn has_timing(page: &Page, step: &str) -> Result<bool, Fail> {
     let steps = page.timings()?.step()?;
     let found = steps.iter().any(|s| s.as_deref() == Ok(step));
     Ok(found)
+}
+
+/// `timing_sum` (5c part 3, L231; the C runner's timing_sum_row says what it checks).
+fn timing_sum_row(row: &Row) -> Check {
+    let eager = (row.args[1] != "-").then(|| RenderConfig {
+        scale: Some(row.argn(1)),
+        ..RenderConfig::default()
+    });
+    let d = open_doc(row, 1, true, eager)?;
+    let t = page(row, &d)?.timings()?;
+    let (steps, seconds) = (t.step()?, t.seconds()?);
+    let top = [
+        "make_page_decoder",
+        "decode_page",
+        "create_word_cells",
+        "create_line_cells",
+        "render_page",
+    ];
+    let (mut total, mut sum, mut has_mpd) = (-1.0, 0.0, false);
+    for (step, value) in steps.iter().zip(seconds.iter()) {
+        let step = step?;
+        ensure!(value >= 0.0, "a negative timing: {step} {value}");
+        if step == "page_total" {
+            total = value;
+        }
+        if top.contains(&step) {
+            sum += value;
+        }
+        has_mpd |= step == "make_page_decoder";
+    }
+    ensure!(
+        total >= 0.0 && has_mpd,
+        "page_total or make_page_decoder missing"
+    );
+    ensure!(
+        total + 1e-9 >= sum,
+        "page_total {total} below the top-level sum {sum}"
+    );
+    Ok(())
 }
 
 /// `eager` and `render_after_eager` (spec §10; the C runner's render_row says what they check).

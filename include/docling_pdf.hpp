@@ -567,6 +567,8 @@ namespace docling_pdf
     DOCLING_PDF_BOX_FIELDS
   };
 
+  // Seconds summed per step; a parser page also has make_page_decoder and page_total (the worker's whole time on the
+  // page, >= the sum of make_page_decoder, decode_page, create_word_cells, create_line_cells and render_page).
   class TimingTable : public Table
   {
   public:

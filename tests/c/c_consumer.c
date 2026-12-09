@@ -1933,6 +1933,55 @@ static void render_row(const row_t* r)
     close_doc(&c);
 }
 
+/* timing_sum page scale|- (5c part 3, L231): the page of a run with an eager render at `scale` (- none). Its TIMINGS
+   has page_total and make_page_decoder, every value is >= 0, and page_total >= the sum of the top-level steps
+   make_page_decoder, decode_page, create_word_cells, create_line_cells and render_page. */
+static void timing_sum_row(const row_t* r)
+{
+    static const char* const top[] = {"make_page_decoder", "decode_page", "create_word_cells", "create_line_cells",
+                                      "render_page"};
+    dpdf_error_t* err = NULL;
+    dpdf_render_config_t* eager = strcmp(r->args[1], "-") == 0 ? NULL : scale_config(r, r->argn[1]);
+    dpdf_table_t* table = NULL;
+    dpdf_column_t step, seconds;
+    doc_t d;
+    dpdf_page_t* page;
+    int64_t i, n = 0;
+    double total = -1, sum = 0;
+    int has_mpd = 0, negative = 0;
+    size_t k;
+    memset(&d, 0, sizeof d);
+    if ((eager || strcmp(r->args[1], "-") == 0) && open_doc(r, 1, true, eager, &d) && (page = page_of(r, &d, 0)) &&
+        ok(r, dpdf_page_table(page, DPDF_TABLE_TIMINGS, &table, &err), &err, "timings") &&
+        column_of(r, table, "step", &step) && column_of(r, table, "seconds", &seconds) &&
+        ok(r, dpdf_table_row_count(table, &n), NULL, "row_count")) {
+        for (i = 0; i < n; ++i) {
+            const dpdf_span_t* span = (const dpdf_span_t*)row_at(&step, i);
+            const double value = *(const double*)row_at(&seconds, i);
+            negative |= !(value >= 0);
+            if (span->length == 10 && memcmp(span->data, "page_total", 10) == 0) {
+                total = value;
+            }
+            for (k = 0; k < sizeof top / sizeof top[0]; ++k) {
+                if (span->length == (int64_t)strlen(top[k]) && memcmp(span->data, top[k], strlen(top[k])) == 0) {
+                    sum += value;
+                    has_mpd |= k == 0;
+                }
+            }
+        }
+        if (total < 0 || !has_mpd) {
+            row_fail(r, "page_total or make_page_decoder missing");
+        } else if (negative) {
+            row_fail(r, "a negative timing");
+        } else if (total + 1e-9 < sum) { /* rounding of the summed doubles */
+            row_fail(r, "page_total below the sum of the top-level steps");
+        }
+    }
+    dpdf_table_release(table);
+    dpdf_render_config_release(eager);
+    close_doc(&d);
+}
+
 /* The bytes of the row's fixture file into `buffer`; the size, or 0. */
 static size_t file_bytes(const row_t* r, uint8_t* buffer, size_t capacity)
 {
@@ -2627,6 +2676,10 @@ static void run_row(const row_t* r)
 
     if (strcmp(v, "eager") == 0 || strcmp(v, "render_after_eager") == 0) {
         render_row(r);
+        return;
+    }
+    if (strcmp(v, "timing_sum") == 0) {
+        timing_sum_row(r);
         return;
     }
 

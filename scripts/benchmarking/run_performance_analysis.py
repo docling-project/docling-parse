@@ -141,6 +141,11 @@ class Timings:
         return {k: v for k, v in self.data.items() if k not in STATIC_TIMING_KEYS}
 
 
+# The parser worker's whole-page steps (5c part 3, L231): outside the decode tree, so not
+# counted with the stages below.
+WORKER_STEPS = {"make_page_decoder", "page_total"}
+
+
 @dataclass
 class PageTimings:
     filename: str
@@ -440,7 +445,13 @@ def analyze_pages_threaded(
         )
         timings_by_page = {
             result.page_number: (
-                Timings({t.step: t.seconds for t in result.page.timings()})
+                Timings(
+                    {
+                        t.step: t.seconds
+                        for t in result.page.timings()
+                        if t.step not in WORKER_STEPS
+                    }
+                )
                 if result
                 else Timings()
             )

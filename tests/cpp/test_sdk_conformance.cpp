@@ -1508,6 +1508,30 @@ namespace
         render_row(r);
         return;
       }
+    if(v == "timing_sum") // 5c part 3 (L231); the C runner's timing_sum_row says what it checks
+      {
+        std::optional<dp::RenderConfig> eager;
+        if(r.args.at(1) != "-") { eager = dp::RenderConfig{.scale = r.argn[1]}; }
+        doc_t d(r, 1, true, eager);
+        const auto t = d.page(r, 0).timings();
+        const auto steps = t.step();
+        const auto seconds = t.seconds();
+        const std::set<std::string_view> top = {"make_page_decoder", "decode_page", "create_word_cells",
+                                                "create_line_cells", "render_page"};
+        double total = -1, sum = 0;
+        bool has_mpd = false, negative = false;
+        for(std::size_t i = 0; i < t.size(); ++i)
+          {
+            negative = negative or not(seconds[i] >= 0);
+            if(steps[i] == "page_total") { total = seconds[i]; }
+            if(top.count(steps[i]) != 0) { sum += seconds[i]; }
+            has_mpd = has_mpd or steps[i] == "make_page_decoder";
+          }
+        expect(r, total >= 0 and has_mpd, "page_total or make_page_decoder missing");
+        expect(r, not negative, "a negative timing");
+        expect(r, total + 1e-9 >= sum, "page_total below the sum of the top-level steps");
+        return;
+      }
 
     // the verbs below read a fully parsed document; view_after_release's is rendered eagerly
     // crop's eager render: its args[1] scale, or none for "-"

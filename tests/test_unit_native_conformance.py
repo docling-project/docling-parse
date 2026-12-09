@@ -222,8 +222,24 @@ def _address(image: dp.Image) -> int:
     return int(np.asarray(image.pixels).__array_interface__["data"][0])
 
 
+def _timing_sum_row(row: Row) -> None:
+    """timing_sum (5c part 3, L231; the C runner's timing_sum_row says what it checks)."""
+    eager = None if row.args[1] == "-" else dp.RenderConfig(scale=row.argn[1])
+    doc = _doc(CONFORMANCE / row.file, 1, True, row.opts, eager)
+    seconds = {t.step: t.seconds for t in doc.pages[int(row.args[0])].timings()}
+    top = ["make_page_decoder", "decode_page", "create_word_cells"]
+    top += ["create_line_cells", "render_page"]
+    assert "page_total" in seconds and "make_page_decoder" in seconds
+    assert all(value >= 0 for value in seconds.values())
+    assert seconds["page_total"] + 1e-9 >= sum(seconds.get(k, 0.0) for k in top)
+
+
 def _render_row(row: Row) -> None:
-    """eager and render_after_eager (4c.1; the C runner's render_row says what they check)."""
+    """eager and render_after_eager (4c.1; the C runner's render_row says what they check);
+    timing_sum."""
+    if row.verb == "timing_sum":
+        _timing_sum_row(row)
+        return
     path, number = CONFORMANCE / row.file, int(row.args[0])
 
     def page(eager: dp.RenderConfig | None) -> dp.Page:
@@ -1886,7 +1902,7 @@ def test_conformance_row(row: Row) -> None:
             row.exp[0]
         )
         return
-    if v in ("eager", "render_after_eager"):
+    if v in ("eager", "render_after_eager", "timing_sum"):
         _render_row(row)
         return
     if v == "source_bytes":

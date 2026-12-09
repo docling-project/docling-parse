@@ -803,6 +803,13 @@ The page's decode timings, summed per step, sorted by step. Copied when the tabl
 (§6.1) also has `render_page` (the whole eager render) and the renderer's `render_page.*` phases, as the legacy
 renderer engine reports them (b6); a caller-side render does not change the page.
 
+A parser page also has two steps of the worker that made it (5c part 3, L231; the values of `run_scaling`'s
+`make_page_decoder_s` and `total_s`): `make_page_decoder`, the making of the page's decoder (the one-page copy of
+the document), and `page_total`, the worker's whole time on the page, from making its decoder to the end of its eager
+render. The steps run one after another inside that time, so `page_total` is at least the sum of
+`make_page_decoder`, `decode_page`, `create_word_cells`, `create_line_cells` and `render_page`; the rest is the
+work between them, such as the page's finalization. An editor page (§11) has neither: it decodes the document's own page.
+
 | Field | dtype | C++ (`TimingTable`) | Python (`TimingTable`; row view `Timing`) | Rust (`TimingTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
 | `step` | SPAN_UTF8 | `TextColumn step()` | `step() -> list[str]`; row `str` | `step() -> Result<TextColumn>` | the step (`decode_page`, …); `key` before 5c | 4b.1 |
@@ -1049,6 +1056,7 @@ to the row's parser. `c_consumer` also counts the releases through the log callb
 | `decoded_image` | page, index | width, height, FNV-1a 64 of the pixels (`-`: not compared) \| status | `decoded_image(index)` (5c part 2, L195 (5)): the stored size, stride `width × 4`, the pixels of each colour case of `images.pdf` page 2 (Flate RGB, RunLength CMYK, the CCITT stencil, `/Indexed`) and `decoded.pdf`'s `/SMask` alpha; a DCT image by size only (a libjpeg build may differ); a parse-only page with `keep_image_bytes`; `MISSING_CONTENT` without kept samples, `UNSUPPORTED` for 16 bits and `/Lab`. Python also checks `Image.to_pil()` (mode, size, a pixel, the native image retained; no row) |
 | `crop` | page, eager scale \| `-`, scale, x0, y0, x1, y1 | width, height, stride \| status | `crop(rect, scale)` twice, each byte-equal to `render(scale, crop=rect)` (5c part 2, L194); with an eager render at the second column's scale, cut from the eager image, else from the slot; the rotated page, `page_boundary=media`, and the `MISSING_CONTENT` and `INVALID_ARGUMENT` cases. C also counts the slot renders through the log callback (no row; two crops at 3 render once, one at 2 replaces the slot, another at 2 reuses it, after `release_render_cache` one at 2 renders again; a crop at the eager scale renders none); C++ and Python crop one page from two threads at two scales against the single-thread results |
 | `eager` | page, scale [, render options] | width, height, stride \| status | an eager render of the row's config (4c.1): `render(config)` returns the eager image (the same buffer twice), byte-equal to a render of the page from a run without eager render, and a crop of it equals that render's crop; another option renders anew; `TIMINGS` has `render_page` only with eager render; refused without `renderable`, with a crop, with both geometry forms |
+| `timing_sum` | page, eager scale \| `-` | `ok` | the page of a one-thread run, with an eager render at the scale or none (5c part 3, L231): its `TIMINGS` has `page_total` and `make_page_decoder`, every value is `>= 0`, and `page_total` is at least the sum of `make_page_decoder`, `decode_page`, `create_word_cells`, `create_line_cells` and `render_page` (within 1e-9 s for the rounding of the sum) |
 | `render_after_eager` | page, coarse scale, fine scale | `equal`\|`unequal` twice | the reduced-resolution contract (plan §14 4c): eager at `coarse` then a render at `fine`, against eager at `fine`; then a render at `fine` of a page without eager render (full-resolution decode) against eager at `fine` |
 | `render_unrenderable` | page, scale | status | `renderable = false` gives `missing_content` |
 | `encoded_name` (4f.1, `editor4f.tsv`) | page, `IMAGES` row | the resource name | `dpdf_encoded_image_name` |
@@ -1162,9 +1170,10 @@ An editor (4e.1; plan §7.1, §9) opens one document to read it as it is and, fr
 editor's lock and detached from the editor (§1.4). Python: `docling_pdf._native.PdfEditor` (4e.3, §1.9), and
 `docling_pdf.PdfEditor`, its subclass with the Python idioms of §1.9 (5c part 2). For an
 unedited document, `page(n)` equals the `Parser`'s page n in every public value, including a render and the
-encoded images (the corpus once, 4e.3: 4,686 pages), with one difference of the routes, which read the document's
+encoded images (the corpus once, 4e.3: 4,686 pages), with two differences of the routes, which read the document's
 own page where the parser reads a one-page copy: a page of a document with an AcroForm `/DR` font dictionary
-decodes those fonts here also when it has no annotations, so its `TIMINGS` has their steps (8 pages). (A link
+decodes those fonts here also when it has no annotations, so its `TIMINGS` has their steps (8 pages); and an
+editor page has no `make_page_decoder` and `page_total` (§8.6; 5c part 3). (A link
 whose `/Rect` is stored reversed was the other one, 78 links on 25 pages, until both routes ordered the reported
 box, L211, L212.) Rust (4e.4): `docling_pdf::PdfEditor` and `PdfEditorPage` with the C++ names;
 every call takes `&self` (the editor is `Send + Sync`, serialised by its lock), C++'s defaulted parameters are
