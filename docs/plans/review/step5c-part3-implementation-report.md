@@ -1407,3 +1407,120 @@ outside `/tmp/step5c3/`.
 - **Rerun:** `/tmp/step5c3/gate-11/parity.sh` (self-checks, the three parity runs, the class-4 runs, the route
   matrix); `link_check.py` with `/tmp/step5c3/gate-11/parity/*.linkdocs.txt`; the Windows scripts in
   `/tmp/step5c3/gate-11/win/` (`gate.ps1`, `rows.ps1`, `skip2.ps1`, `clean.ps1`).
+
+## Fix-up after the external review (F1–F3, Q104, Q105, L255)
+
+macOS arm64, the tree of the gate plus the fix-up commits; build folder `/tmp/step5c3/build-fixup` (Release, C API,
+Python, threaded tests; `build-11`'s flags), package copy `/tmp/step5c3/pkg-fixup` (`/tmp/step5c3/pkg-fixup.sh
+<repo> [build] [pkg]`, the gate's recipe), cargo targets `/tmp/step5c3/cargo-target-fixup` and `-fixup-175`.
+Scratch, scripts and logs under `/tmp/step5c3/fixup/` (`checks.sh` the per-commit checks, `parity.sh` the gate's
+render part, `win.ps1` / `winclean.ps1` the Windows pass).
+
+### Commits
+
+- `5e9577d` fix(render): eager reuse by decode scale; pattern images at the page scale (F1, F2, L255)
+- `5992699` fix(python): an unknown status code keeps its error (F3, L255)
+- `07e2d24` fix(engine): the form-nesting cap is 8 (Q104, L255)
+- the docs commit with this section
+
+### What changed
+
+- **F1** (`src/capi/docling_pdf.cpp` `is_eager`): the eager image is reused only for the same canvas size, the same
+  scale the render decodes images for (the scale, or the canvas size over the page size) and the same options. The
+  validation's prototype, unchanged in substance. Test: `fractional.pdf` (`make_fixtures.py fractional_pdf`) and
+  three `render_after_eager` rows (`1 2.001 2.0001`, `1 401x401 2.0001`, `1 2.0001 401x401`) in `slice.tsv`, read by
+  all four runners: each fails on the old build (C, C++ and Python checked: 3 failures each), passes after.
+- **F2** (`src/render/blend2d_renderer.h`): `decode_scale()` (the scale a render decodes for, no coarser than
+  `decode_floor_`); a tile renderer's floor is its parent's `decode_scale()`, so nested tiles carry the page's
+  scale. Test: `pattern_image.pdf` (`pattern_image_pdf`: the validation's `pat_0.5` with `images.pdf`'s noise) and
+  `tests/test_unit_pattern_image_render.py`, eager 1 → 1 and 2 → 2 against the SHA-256 of 7.28.0's RGBA pixels
+  (made with docling-parse 7.28.0, `RenderConfig.scale = s`, `get_image(scale=s)`; the regression's render
+  references live in the external dataset, so a new reference there could not be committed): both fail on the old
+  build (10,754 and 47,283 pixels), pass after; four route rows (`eager 1 1.0`, `eager 1 2.0`,
+  `render_after_eager 1 1 2`, `1 2 1`) as the guard (pass before and after).
+- **Class E (Q105)**: `pattern_image.pdf` eager 1 → 2 differs from 7.28.0 in 47,283 of 160,000 pixels (mean 1.24,
+  at most 9 of 255); eager 2 → 1 (class A) 7,393. Recorded in spec §7 and `step5c-part3-lazy-render.md` §8 with the
+  validation's counts.
+- **F3** (`src/python/native.cpp`): `ErrorCategory` gets the open-enum `_missing_` (Q94), `make_error` converts
+  through `output_enum`, the `category` getter returns the stored member (`nb::sig` keeps the stub's `->
+  ErrorCategory`; the regenerated stub equals the committed one). Test:
+  `test_a_newer_status_code_keeps_its_error` (fails before: `ValueError`). End to end with the validation's
+  status-99 probe library and the new module: `Error('could not open file: …')`, `category`
+  `ErrorCategory.unrecognized_99`, an instance of `docling_pdf.Error`. Spec §1.6's Q98 sentence names it.
+- **Spec §7's two sentences**: "one output size gives one image, whatever the form" now reads "one output size and
+  one scale drawn at", with `fractional.pdf`'s example; "an eager render at a scale, rendered at that scale, is
+  unchanged" is true again (F2) and the pattern rule is stated; §10's `render_after_eager` row names the
+  fractional rows.
+- **Q104** (`src/parse/pdf_decoders/stream.h` `form_level::max_depth` 32 → 8): `make_fixtures.py` `FORM_CAP = 8`;
+  `form_deep.pdf`, `form_appearance_deep.pdf`, `form_smask_deep.pdf` regenerated at 8 and 9 levels (every other
+  fixture byte-identical but the two randomly encrypted password files, restored); their 9 `page_error` /
+  `editor_page` rows keep their expected results; the 6 page-2 rows fail on the old cap (9 failure lines in the C
+  runner), the 3 page-1 rows pass on both; the
+  `slice.tsv` comments, `tests/test_unit_form_recursion.py`, spec §1.3 (lines 86, 124) name 8. No other output
+  changed (parity below).
+
+### What ran
+
+| Check | `5e9577d` | `5992699` | `07e2d24` |
+|---|---|---|---|
+| build | ok, no warning | ok | ok |
+| ctest (serial) | 14/14 | 14/14 | 14/14 |
+| C, comma-locale C, C++ runners | 1,256 rows, 0 failures each (C++ "+ closed") | the same | the same |
+| Rust (`cargo test` 1.100.1) | 30 passed; 1,256 rows, 0 failures | the same | the same; 1.75: 30, 1,256 rows |
+| Python conformance, lazy-render, rerender, pattern tests | 1,276 passed, 26 skipped | 1,277 / 26 | 1,280 / 26 (with `test_unit_form_recursion.py`) |
+| render tests incl. `test_rendered_pages_match_groundtruth` | 24 passed | 24 | 24 |
+| stub drift | — | none | — |
+| `pre-commit run --files` | clean | clean | clean |
+
+**Once at the end** (on `07e2d24`'s build, `pkg-fixup`; scripts `/tmp/step5c3/fixup/parity.sh`, the gate's
+`parity.sh` without the self-checks and the defaults run, which parse only):
+
+| Run | Result against the gate's |
+|---|---|
+| regression render (A), `--threads 8 --decoded-images` (606 s) | summary **identical line for line**: 466 / 4,686 pages, every table, the render at 1, crop, scale 2 every 7th (4,685 pages identical, the 4,686th class 4), `page.crop` 552 pages, lazy against eager 1,781 pages, the decoded-image class table |
+| bo767 sample render (A), `--threads 4` (153 s) | identical: 1,778 render pages (+1 class 4), `page.crop` 240, lazy 404 |
+| the two class-4 documents with the limit raised | identical (`ga-drivers-manual-2023-2024.pdf` 16 pages, bo767 `1165395.pdf`) |
+| Q93 route matrix (`mnew.py`) | **1,043 pairs, 0 mismatched**; the 364 values against 7.28.0 equal the gate's one for one (eager at a scale, rendered at that scale: 0 on every page; A–D unchanged) |
+
+The fixes change no corpus output: no corpus page renders a fractional scale through the reuse (F1), the 45 corpus
+pages with an image in a pattern were already equal at the eager scale (L255), and no corpus document nests deeper
+than 4 forms (Q104).
+
+### Windows (`windows-vm`, through `utmctl`)
+
+`utmctl exec` runs the scripts as `nt authority\system` (user-account behaviour is not covered); `utmctl file push`
+/ `file pull` move the sources (the tracked `CMakeLists.txt cmake include src app docling_pdf tests/{cpp,c,
+conformance}` at `07e2d24` plus `page_finalization`'s six corpus files, 33 MB) and the logs. The gate's toolchain
+and configure (VS 2022 Build Tools, MSVC 19.44, ARM64, zlib-ng 2.3.3, no Python). C: 8.94 GB free at the start,
+7.37 GB at the lowest, 8.93 GB after the cleanup.
+
+| What | Result |
+|---|---|
+| configure / build ALL | exit 0 (0.3 min) / exit 0 (8.5 min) |
+| `ctest -C Release -j 1` | 14 tests: 11 passed, `c_consumer_comma_locale` skipped (UCRT), `c_consumer` and `sdk_conformance` fail only B51's row |
+| C runner, C++ runner | **1,256 rows, 3 failures** each, all `slice.tsv:394` (B51's pixel row); no crash; every deep-form row passes (`slice.tsv` 99–103 and `editor.tsv` 41–46: page 1 `ok`, page 2 `over_limit`, parser and editor) |
+| cleanup | the work folder and every `C:\Windows\Temp\step5c3-*` file removed (checked) |
+
+W5c3-1 (the gate's stack overflow at 32 levels) is closed by the cap. Not run on Windows: Python and Rust; the
+worst case the Q104 report §5 estimates (8 form levels with 8 Type 3 glyph and 4 tiling levels inside) has no
+fixture.
+
+### Full results (once, at `07e2d24`, after the parity runs)
+
+| Check | Result | Against the gate |
+|---|---|---|
+| `uv run --no-sync pytest tests -p no:cacheprovider -q -rfE` (`DOCLING_PDF_RESOURCES` set; `build-fixup`'s binaries swapped into `docling_pdf/` with the build-folder rpath removed) | **2,647 passed / 2 failed / 30 skipped**, 8 min 20 s | 2,637 / 2 / 30: +10 (7 conformance rows, the 2 pattern tests, the F3 test) |
+| the failures | the two known launcher-cache tests in `test_unit_performance_report.py` (environment) | the same two |
+| `pre-commit run --all-files` | all hooks pass, no file changed | the same |
+
+The swapped binaries are back to the originals (sha1 `da3f5aba…`, `8cfd01fb…`).
+
+### Backlog candidates (L42: not fixed)
+
+1. `tests/cpp/run_memory_on_lines.py` and `test_memory_on_lines.cpp` accept a generated form depth up to 32 (their
+   own range, from #459); above 8 the generated page now fails as `over_limit`. Lower the range to 8 if the probe is
+   used with deep forms.
+2. The validation's status-99 probe is not in CI: a test hook that makes the library report an unknown status would
+   cover the conversion end to end (test-only API; not recommended by the validation).
+3. Q104 §6: no fixture combines 8 form levels with Type 3 glyphs and tiling cells inside; the cap's safety there
+   rests on the report's frame estimate.
