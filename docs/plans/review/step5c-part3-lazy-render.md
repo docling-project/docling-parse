@@ -117,3 +117,113 @@ Tests:
 
 The C, C++ and Rust runners and the full suite on the fix; the other regression documents; JPX images (same path, no
 fixture); the fix's extra decode cost.
+
+## 6. Fix
+
+Built in `/tmp/step5c3/build-fix` (Release, C API, threaded tests, Python module); Python on a package copy
+`/tmp/step5c3/pkg-fix`; the unfixed baseline is agent 2a's build at `ae22c5c` copied to `/tmp/step5c3/base-unfixed`.
+Scripts in `/tmp/step5c3/fix/scripts/` (`matrix_new.py`, `matrix_728.py`, `canvas_728.py`, `matrix_cmp.py`,
+`timing.py`); 7.28.0 from `/tmp/step5c3/lazy-render/venv-728`, and for the parity run a Python 3.15 venv with
+docling-parse 7.28.0 (`/tmp/step5c3/fix/venv-both`).
+
+### Commits
+
+| Commit | Content |
+|---|---|
+| `46f05a1` `fix(render)` | the fix; `jpx.pdf`; the conformance rows; the runners' messages; `tests/test_regression_lazy_render.py` |
+| (this commit) `test(parity)` | `parity.py`'s lazy request, `parity_summary.py`'s line for it; this section |
+
+### The change
+
+One rule picks the decode size for every route: `pdf_state<BITMAP>::decode_shift(image, pixels_per_unit)`
+(`bitmap.h`), the reduction shift for a render at that scale (0: full resolution; 0 for every image that is not a
+JPEG or JPEG 2000 decoded by its codec, or that has a soft mask, a stencil or `/Indexed`). The parse-time decode
+asks it for the eager scale (none: 0); the re-decoder asks it for the render's scale and decodes again whenever the
+shift differs from the stored one, finer or coarser. The renderer calls the re-decoder for every bitmap with the
+render's scale (0 for the canvas form), so the eager render, `render_full` (lazy and eager pages) and the crop slot
+all go through the same call. `redecoded_for` lost its "finer only" test and the stored target it compared against.
+
+Decode-size code paths: **before 2** (the parse-time reduction, only with an eager scale, with its own conditions;
+the finer-only re-decode, with a second condition pair in `redecoded_for`), and none on the lazy route (full
+resolution, shrunk by the renderer). **After 1** (`decode_shift`, called by the parse-time decode and the
+re-decoder; one comparison). No second decode or render path: the later render replays the same instructions in the
+same renderer as before.
+
+Outside the brief's file list, comment-only: `src/parse/config.h` (the target's comment), `src/capi/docling_pdf.cpp`
+(`dpdf_run_create`'s comment, D-N7 → L236), `rust/docling-pdf/src/run.rs` (`eager`'s doc comment: "a render at
+another scale decodes them again"); and `parity_summary.py` (two lines). Stale, not mine to edit: `docs/api/spec.md`
+§6 (`dpdf_request_set_eager_render`: "a finer render later decodes it again", D-N7) and §10's `render_after_eager`
+row ("the reduced-resolution contract … full-resolution decode").
+
+### Route matrix
+
+`2206.01062.pdf` pp. 1, 4, 5, 9 and `images.pdf` pp. 1, 2 (and `jpx.pdf`), scales 0.5, 1, 2: `render(s)` and
+`crop(<whole page>, s)` on a lazy page and on eager pages at 0.5, 1, 2 and in the canvas form (1.5 × the page), each
+against eager at s; and the canvas render (1.5 ×) on every route against the eager canvas page.
+
+| | non-zero pairs |
+|---|---|
+| unfixed | 78 (lazy at every s; coarser after finer on pp. 4, 5, 9; after an eager canvas render; canvas after an eager scale) |
+| fixed | **0** (also on `jpx.pdf`) |
+
+Eager at its own config (24 images: each scale and the canvas form) is byte-identical to the unfixed build and to
+7.28.0.
+
+### Differences against 7.28.0 (L139, L143; for the owner)
+
+Eager at s, then `get_image(scale=s)`: 0 on every page. Finer after coarser: 0. Lazy: 7.28.0 has no lazy route; the
+lazy render now equals eager at s, so 0. Three cases differ, pixels per page:
+
+1. **Coarser after a finer eager render** (7.28.0 drew the finer samples; now the samples of eager at the coarser
+   scale):
+
+   | 7.28.0 call | p. 1 | p. 4 | p. 5 | p. 9 | `images.pdf`, `jpx.pdf` |
+   |---|---|---|---|---|---|
+   | `render_scale` 1, `get_image(scale=0.5)` | 0 | 4,745 | 9,657 | 25,334 | 0 |
+   | `render_scale` 2, `get_image(scale=0.5)` | 0 | 6,127 | 9,945 | 26,032 | 0 |
+   | `render_scale` 2, `get_image(scale=1)` | 0 | 22,790 | 33,993 | 91,885 | 0 |
+
+   The Docling case (eager at `images_scale` 2, then scale 1) is the third row.
+2. **A scale after an eager canvas render** (7.28.0 drew full-resolution samples; now those of eager at s): the old
+   lazy counts, `get_image(scale=0.5 / 1 / 2)` after a 1.5 × canvas render: p. 1 221 / 711 / 2,587; p. 4 7,754 /
+   23,878 / 78,864; p. 5 10,348 / 36,356 / 124,262; p. 9 26,651 / 97,892 / 341,122; `images.pdf` p. 1 32 / 484 /
+   2,052; `jpx.pdf` 219 / 986 / 4,042.
+3. **A canvas render after an eager scale render** (7.28.0 re-decoded for the canvas's pixels per unit when finer
+   than the eager scale, else drew the eager samples; now full resolution, as an eager canvas render, which is
+   unchanged): `get_image(canvas_size=1.5 ×)` after `render_scale` 0.5 / 1 / 2: p. 1 1,521 / 1,521 / 1,521; p. 4
+   40,082 / 40,082 / 31,288; p. 5 76,197 / 76,197 / 74,267; p. 9 205,606 / 205,606 / 183,237; `images.pdf` p. 1
+   2,208 each; `jpx.pdf` 2,238 each. The other route-free choice (the canvas form decodes for its own pixels per
+   unit) would change the eager canvas image, which matches 7.28.0 today.
+
+All differing pixels are inside images. None is accepted here.
+
+### Tests (each fails on the unfixed build)
+
+| Test | fixed | unfixed |
+|---|---|---|
+| conformance `images.pdf` / `jpx.pdf` `eager 1 1.0` and `1 2.0` (4 rows); `render_after_eager` `1 1 2`, `1 1 3` now `equal equal`, new `1 3 1` on both files (4 rows) | C, comma-locale C, C++, Rust: 1,226 rows, 0 failures; Python 1,252 rows pass | C and C++ 14 failures, Rust 8, Python 8 (the 8 rows) |
+| `tests/test_regression_lazy_render.py`: pp. 1, 4, 5, 9, `render(s)` and `crop(<whole page>, s)` on lazy, eager-1 and eager-2 pages equal eager at s, s = 1, 2 (6 cases) | 6 pass | 3 fail (lazy at 1 and 2, eager 2 then 1) |
+| `parity.py` (render mode): one request without eager render per document, the first chunk's pages, `render(1)`, `crop(<whole page>, 1)` and on the scale-2 pages `render(2)` against the eager page, byte for byte ("lazy", "lazy_compared") | `2206.01062.pdf`: 9 pages compared, no difference, every other table unchanged | 4 pages differ (p. 9: 97,892 at 1, 341,122 at 2) |
+
+`jpx.pdf` (`make_fixtures.py jpx_pdf`): `images.pdf` page 1's noise as lossless `/JPXDecode`, 72 KB, written only
+by its own call (the module's main also rewrites the encrypted fixtures). Also ran on the fixed build: ctest (serial)
+14/14, `cargo test` all pass, and in Python the render tests (`test_regression_threaded_render` incl.
+`test_rendered_pages_match_groundtruth`, `test_unit_rerender_reduced_bitmaps`, `test_unit_pdf_editor_render`,
+`test_regression_composite_font_rendering`, `test_unit_subpixel_stroke_render`, `test_unit_text_render_modes`,
+`test_regression_pypdfium_render`) with conformance and the new test: 1,283 passed. Rebuilt after agent 2b's
+commits landed and ran again: ctest, the runners, `cargo test`, and conformance, the new test and three render files
+(incl. the groundtruth test): 1,269 passed.
+
+### Cost
+
+Lazy render of pp. 1, 4, 5, 9 (sum of the four, one thread, median of 7, two alternating sessions): scale 1
+95 → 69 ms, scale 2 102 → 95 ms. Faster: decoding at the reduced size costs less than shrinking the
+full-resolution samples in the renderer. The page's parse still decodes at full resolution once; each later render
+decodes again (no cache, as the finer re-decode before).
+
+### Not checked
+
+The other regression documents (one parity document run, not the corpus); a JPEG 2000 with the irreversible
+wavelet; images drawn rotated or sheared (same rule, conservative extent); the crop slot under two threads (the
+existing tests ran); memory held by the re-decoders of lazy pages (a copy of the image item, whose stream buffers
+the page shares).

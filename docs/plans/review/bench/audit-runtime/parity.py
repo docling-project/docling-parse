@@ -33,6 +33,10 @@ get_image(scale, cropbox) pixel for pixel ("page_crop", "page_crop2"); no differ
 difference, the share of pixels off by more than 8, per class (the last filter and the mask from the page's render
 export, the encoded image's colour model and bits per component); "decoded" per page. A listed difference, not a
 pass or fail; parity_summary.py prints the class table.
+
+5c part 3 (L236): render mode, one request per document without eager render for the first chunk's pages: on each,
+render(1.0) and crop(<whole page>, 1.0), and render(2.0) on the scale-2 pages, against the eager page's render(1.0)
+and render(2.0) byte for byte ("lazy"; "lazy_compared" counts the pages). No difference is allowed.
 """
 
 from __future__ import annotations
@@ -793,6 +797,17 @@ def main():
                         olds[res.page_number] = {"ok": False, "err": f"client exception {type(e).__name__}: {e}"}
                 old_parser.unload(key)
                 crop_origin.update({pn: o["geom"]["crop"][:2] for pn, o in olds.items() if o["ok"]})
+                lazy = {}
+                if render and first == 1:  # L236: one lazy request per document, against the eager pages below
+                    lazy_kw = dict(renderable=True, keep_image_bytes=True)
+                    with new_parser.run([dp.PageRequest.range(doc, first, end, **lazy_kw)]) as run:
+                        for r in run:
+                            if r:
+                                g, pn = r.page.geometry, r.page_number
+                                whole = dp.Rect(0.0, 0.0, g.width, g.height)
+                                lazy[pn] = {"render": r.page.render(1.0), "crop": r.page.crop(whole, 1.0)}
+                                if pn % a.scale2_every == 0:
+                                    lazy[pn]["render2"] = r.page.render(2.0)
                 with new_parser.run([dp.PageRequest.range(doc, first, end, **req_kw)]) as run:
                     for r in run:
                         pn = r.page_number
@@ -808,6 +823,13 @@ def main():
                                     dest_bad += check_dest_points(r.page, pending.pop(pn), media_left.get(pn))
                                 rec = {"doc": name, "page": pn,
                                        **(compare_page(o, nrec) if o else {"old_missing": 1})}
+                                if pn in lazy:
+                                    ref = {"render": nrec["img"], "crop": nrec["img"], "render2": nrec.get("img2")}
+                                    bad = {k: pixel_diff(ref[k], np.asarray(im.pixels))
+                                           for k, im in lazy.pop(pn).items()}
+                                    rec["lazy_compared"] = 1
+                                    if bad := {k: v for k, v in bad.items() if v is not None}:
+                                        rec["lazy"] = bad
                                 if o and "pil" in o:
                                     rec["decoded"] = decoded_record(r.page, o["pil"])
                                 if ed is None:

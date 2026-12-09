@@ -5,7 +5,7 @@ import sys
 from collections import Counter, defaultdict
 
 TABLES = ["char", "word", "line", "shapes", "images", "image_px", "widgets", "links", "shape_lines", "conn_bounds",
-          "marked", "intersects", "geom", "render", "crop", "render2", "page_crop", "page_crop2"]
+          "marked", "intersects", "geom", "render", "crop", "render2", "page_crop", "page_crop2", "lazy"]
 
 
 def decoded_summary(pages):
@@ -91,6 +91,7 @@ def main(path, n_examples=4):
             shape = [p for p in bad if "shape_old" in p[t]]
             print("    shape differs:", len(shape))
     print("page.crop at scale 1 and 2 compared on", sum(1 for p in pages if p.get("page_crops")), "pages")
+    print("lazy against eager (L236) compared on", sum(1 for p in pages if p.get("lazy_compared")), "pages")
     decoded_summary(pages)
     axis = [p for p in pages if p.get("axis_box")]
     axis_rows = defaultdict(Counter)
