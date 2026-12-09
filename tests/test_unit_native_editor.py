@@ -393,7 +393,8 @@ def test_images_take_prepared_pictures():
     pages = ed.add_images(pictures=[gray, gray], margin=0)
     assert [p.page_no for p in pages] == [1, 2]
     assert box(pages[0].mediabox) == (0, 0, 1, 1)  # 2 px at 144 dpi: 1 pt
-    with pytest.raises(dp.InvalidEditError):  # a bad second picture adds no page
+    # a bad second picture adds no page; Q84 (IC4): an unknown colorspace is an argument error
+    with pytest.raises(dp.InvalidArgumentError):
         ed.add_images(
             pictures=[gray, dp.Picture(width=1, height=1, colorspace="lab", data=b"x")]
         )

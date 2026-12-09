@@ -11,6 +11,7 @@
 #include "docling_pdf.h"
 
 #include <array>
+#include <cctype>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -790,11 +791,94 @@ namespace docling_pdf
     std::optional<bool> bold, italic, is_open;
   };
 
+  // The editor's value sets (Q84; the C numbers, include/docling_pdf.h). A value outside its set is
+  // InvalidArgumentError; nullopt where a call takes an optional one is Python's None.
+  enum class PageBox : std::int32_t // PdfEditor::set_page_box
+  {
+    media = DPDF_BOX_MEDIA,
+    crop = DPDF_BOX_CROP,
+    bleed = DPDF_BOX_BLEED,
+    trim = DPDF_BOX_TRIM,
+    art = DPDF_BOX_ART,
+  };
+
+  enum class PageLayout : std::int32_t // /PageLayout
+  {
+    single_page = DPDF_PAGE_LAYOUT_SINGLE_PAGE,
+    one_column = DPDF_PAGE_LAYOUT_ONE_COLUMN,
+    two_column_left = DPDF_PAGE_LAYOUT_TWO_COLUMN_LEFT,
+    two_column_right = DPDF_PAGE_LAYOUT_TWO_COLUMN_RIGHT,
+    two_page_left = DPDF_PAGE_LAYOUT_TWO_PAGE_LEFT,
+    two_page_right = DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT,
+  };
+
+  enum class PageMode : std::int32_t // /PageMode
+  {
+    use_none = DPDF_PAGE_MODE_USE_NONE,
+    use_outlines = DPDF_PAGE_MODE_USE_OUTLINES,
+    use_thumbs = DPDF_PAGE_MODE_USE_THUMBS,
+    full_screen = DPDF_PAGE_MODE_FULL_SCREEN,
+    use_oc = DPDF_PAGE_MODE_USE_OC,
+    use_attachments = DPDF_PAGE_MODE_USE_ATTACHMENTS,
+  };
+
+  enum class PageLabelStyle : std::int32_t // /S: /D, /R, /r, /A, /a
+  {
+    decimal = DPDF_LABEL_STYLE_DECIMAL,
+    roman_upper = DPDF_LABEL_STYLE_ROMAN_UPPER,
+    roman_lower = DPDF_LABEL_STYLE_ROMAN_LOWER,
+    alpha_upper = DPDF_LABEL_STYLE_ALPHA_UPPER,
+    alpha_lower = DPDF_LABEL_STYLE_ALPHA_LOWER,
+  };
+
+  enum class ObjectStreams : std::int32_t // PdfEditor::set_output_options
+  {
+    preserve = DPDF_OBJECT_STREAMS_PRESERVE,
+    generate = DPDF_OBJECT_STREAMS_GENERATE,
+    disable = DPDF_OBJECT_STREAMS_DISABLE,
+  };
+
+  enum class StandardFont : std::int32_t // PdfEditor::draw_text, add_table_of_contents
+  {
+    helvetica = DPDF_FONT_HELVETICA,
+    helvetica_bold = DPDF_FONT_HELVETICA_BOLD,
+    helvetica_oblique = DPDF_FONT_HELVETICA_OBLIQUE,
+    helvetica_bold_oblique = DPDF_FONT_HELVETICA_BOLD_OBLIQUE,
+    times_roman = DPDF_FONT_TIMES_ROMAN,
+    times_bold = DPDF_FONT_TIMES_BOLD,
+    times_italic = DPDF_FONT_TIMES_ITALIC,
+    times_bold_italic = DPDF_FONT_TIMES_BOLD_ITALIC,
+    courier = DPDF_FONT_COURIER,
+    courier_bold = DPDF_FONT_COURIER_BOLD,
+    courier_oblique = DPDF_FONT_COURIER_OBLIQUE,
+    courier_bold_oblique = DPDF_FONT_COURIER_BOLD_OBLIQUE,
+  };
+
+  namespace detail
+  {
+    // Q84: agent 7b removes this with the string overloads below. A value-set name as its C number (names[i] is
+    // first + i); an unknown name is -1, which the C call refuses as InvalidArgumentError. slash: a name may
+    // leave out its leading "/" (the engine's rule for /PageLayout and /PageMode).
+    inline std::int32_t value_of(std::string name, std::initializer_list<const char*> names, std::int32_t first,
+                                 bool slash = false)
+    {
+      if(slash and not name.empty() and name.front() != '/') { name.insert(0, 1, '/'); }
+      for(const char* n : names)
+        {
+          if(name == n) { return first; }
+          ++first;
+        }
+      return -1;
+    }
+  }
+
   // A page size (4f.2): a name ("a3", "a4", "a5", "letter", "legal", any case) or (width, height) in points.
+  // Q84: agent 7b types the name with native.cpp, which names this type.
   using PageSize = std::variant<std::string, std::array<double, 2>>;
 
   // An image prepared for a page (4f.2, PdfEditor::add_images; Python's _pdf_images.Picture, no decoding):
-  // `data` a JPEG file (is_jpeg) or width x height x components samples of colorspace "gray", "rgb" or "cmyk";
+  // `data` a JPEG file (is_jpeg) or width x height x components samples of colorspace "gray", "rgb" or "cmyk"
+  // (Q84: agent 7b types it with native.cpp, which builds this struct);
   // `alpha` width x height opacity samples or empty; `dpi` its resolution; rotate: clockwise, to show it upright.
   struct Picture
   {
@@ -1847,13 +1931,20 @@ namespace docling_pdf
       detail::check(dpdf_editor_write_to_path(get(), utf8_path.c_str(), &err), err);
     }
 
-    // object_streams: "preserve", "generate" or "disable".
-    void set_output_options(bool compress_streams = true, const std::string& object_streams = "preserve",
+    void set_output_options(bool compress_streams = true, ObjectStreams object_streams = ObjectStreams::preserve,
                             bool linearize = false)
     {
       dpdf_error_t* err = nullptr;
-      detail::check(dpdf_editor_set_output_options(get(), compress_streams, c_text(object_streams), linearize, &err),
+      detail::check(dpdf_editor_set_output_options(get(), compress_streams,
+                                                    static_cast<dpdf_object_streams>(object_streams), linearize, &err),
                     err);
+    }
+    // Q84: agent 7b removes this string form (native.cpp's): "preserve", "generate" or "disable".
+    void set_output_options(bool compress_streams, const std::string& object_streams, bool linearize)
+    {
+      const auto value = detail::value_of(object_streams, {"preserve", "generate", "disable"},
+                                          DPDF_OBJECT_STREAMS_PRESERVE);
+      set_output_options(compress_streams, static_cast<ObjectStreams>(value), linearize);
     }
 
     // Bounded JSON views (depth 1..32) of an object (number >= 1), the trailer and the catalog.
@@ -1890,12 +1981,19 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_rotation(get(), page_no, angle, err); });
     }
-    // box: "media", "crop", "bleed", "trim" or "art"; bounds: left, bottom, right, top.
-    void set_page_box(int page_no, const std::string& box, const Rect& bounds)
+    // bounds: left, bottom, right, top.
+    void set_page_box(int page_no, PageBox box, const Rect& bounds)
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_set_page_box(get(), page_no, c_text(box),bounds.x0, bounds.y0, bounds.x1, bounds.y1, err);
+        return dpdf_editor_set_page_box(get(), page_no, static_cast<dpdf_box>(box), bounds.x0, bounds.y0, bounds.x1,
+                                        bounds.y1, err);
       });
+    }
+    // Q84: agent 7b removes this string form (native.cpp's): "media", "crop", "bleed", "trim" or "art".
+    void set_page_box(int page_no, const std::string& box, const Rect& bounds)
+    {
+      const auto value = detail::value_of(box, {"media", "crop", "bleed", "trim", "art"}, DPDF_BOX_MEDIA);
+      set_page_box(page_no, static_cast<PageBox>(value), bounds);
     }
     void scale_page(int page_no, double sx, double sy)
     {
@@ -1940,14 +2038,20 @@ namespace docling_pdf
         return dpdf_editor_add_page(get(), page.get(), out, err);
       });
     }
-    // Latin text in one of the 14 standard fonts, baseline at (x, y); color r, g, b in 0 … 1.
+    // Latin text in a standard font, baseline at (x, y); color r, g, b in 0 … 1.
     void draw_text(int page_no, const std::string& text, double x, double y, double size = 12,
-                   const std::string& font = "Helvetica", const std::array<double, 3>& color = {0, 0, 0})
+                   StandardFont font = StandardFont::helvetica, const std::array<double, 3>& color = {0, 0, 0})
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_draw_text(get(), page_no, c_text(text), x, y, size, c_text(font), color[0], color[1],
-                                     color[2], err);
+        return dpdf_editor_draw_text(get(), page_no, c_text(text), x, y, size, static_cast<dpdf_standard_font>(font),
+                                     color[0], color[1], color[2], err);
       });
+    }
+    // Q84: agent 7b removes this string form (native.cpp's): a font's /BaseFont name.
+    void draw_text(int page_no, const std::string& text, double x, double y, double size, const std::string& font,
+                   const std::array<double, 3>& color)
+    {
+      draw_text(page_no, text, x, y, size, font_of(font), color);
     }
 
     // Copies pages of `source` (its own password) into this document.
@@ -1999,28 +2103,58 @@ namespace docling_pdf
       const char* data = text.data() != nullptr ? text.data() : "";
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_xmp_metadata_text(get(), data, text.size(), err); });
     }
-    // "/OneColumn" …; nullopt clears the setting. set_page_mode: "/UseOutlines" ….
+    // nullopt removes the entry.
+    void set_page_layout(std::optional<PageLayout> layout)
+    {
+      const auto value = layout ? static_cast<dpdf_page_layout>(*layout) : DPDF_PAGE_LAYOUT_NONE;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), value, err); });
+    }
+    void set_page_mode(std::optional<PageMode> mode)
+    {
+      const auto value = mode ? static_cast<dpdf_page_mode>(*mode) : DPDF_PAGE_MODE_NONE;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), value, err); });
+    }
+    // Q84: agent 7b removes these string forms (native.cpp's): "/OneColumn" … and "/UseOutlines" …, the "/"
+    // optional; nullopt and "" remove the entry.
     void set_page_layout(const std::optional<std::string>& layout)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), c_text(layout), err); });
+      const auto value = layout ? detail::value_of(*layout, {"", "/SinglePage", "/OneColumn", "/TwoColumnLeft",
+                                                             "/TwoColumnRight", "/TwoPageLeft", "/TwoPageRight"},
+                                                   DPDF_PAGE_LAYOUT_NONE, true)
+                                : DPDF_PAGE_LAYOUT_NONE;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), value, err); });
     }
     void set_page_mode(const std::optional<std::string>& mode)
     {
-      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), c_text(mode), err); });
+      const auto value = mode ? detail::value_of(*mode, {"", "/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen",
+                                                         "/UseOC", "/UseAttachments"},
+                                                 DPDF_PAGE_MODE_NONE, true)
+                              : DPDF_PAGE_MODE_NONE;
+      edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), value, err); });
     }
     // nullopt removes the open action.
     void set_open_destination(std::optional<int> page_no)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_open_destination(get(), absent(page_no), err); });
     }
-    // style "/D", "/R", "/r", "/A" or "/a" (nullopt: the prefix alone); start nullopt is 1.
-    void set_page_label(int first_page_no, int last_page_no, const std::optional<std::string>& style = std::nullopt,
+    // style nullopt: the prefix alone; start nullopt is 1.
+    void set_page_label(int first_page_no, int last_page_no, std::optional<PageLabelStyle> style = std::nullopt,
                         const std::optional<std::string>& prefix = std::nullopt, std::optional<int> start = std::nullopt)
     {
+      const auto value = style ? static_cast<dpdf_label_style>(*style) : DPDF_LABEL_STYLE_NONE;
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_set_page_label(get(), first_page_no, last_page_no, c_text(style), c_text(prefix),
+        return dpdf_editor_set_page_label(get(), first_page_no, last_page_no, value, c_text(prefix),
                                           start.value_or(1), err);
       });
+    }
+    // Q84: agent 7b removes this string form (native.cpp's): style "/D", "/R", "/r", "/A" or "/a" (nullopt and
+    // "": the prefix alone).
+    void set_page_label(int first_page_no, int last_page_no, const std::optional<std::string>& style,
+                        const std::optional<std::string>& prefix, std::optional<int> start)
+    {
+      const auto value = style ? detail::value_of(*style, {"", "/D", "/R", "/r", "/A", "/a"}, DPDF_LABEL_STYLE_NONE)
+                               : DPDF_LABEL_STYLE_NONE;
+      set_page_label(first_page_no, last_page_no, static_cast<PageLabelStyle>(value), prefix, start);
     }
     void add_named_destination(const std::string& title, int page_no)
     {
@@ -2114,16 +2248,24 @@ namespace docling_pdf
     // Linked contents pages made from the outline, before before_page_no (4f.2, b11; today's Python defaults);
     // returns views of them, none without an outline. max_depth: bookmarks deeper are left out.
     std::vector<PdfEditorPage> add_table_of_contents(int before_page_no = 1, const std::string& title = "Contents",
-                                                     const std::string& font = "Helvetica", double size = 11,
+                                                     StandardFont font = StandardFont::helvetica, double size = 11,
                                                      std::optional<int> max_depth = std::nullopt,
                                                      const std::optional<PageSize>& page_size = std::nullopt)
     {
       const auto [name, dimensions] = page_size_args(page_size);
       const std::int32_t depth = max_depth.value_or(0);
       return new_pages([&](dpdf_page_view_t*** views, std::size_t* count, dpdf_error_t** err) {
-        return dpdf_editor_add_table_of_contents(get(), before_page_no, c_text(title), c_text(font), size,
+        return dpdf_editor_add_table_of_contents(get(), before_page_no, c_text(title),
+                                                 static_cast<dpdf_standard_font>(font), size,
                                                  max_depth ? &depth : nullptr, name, dimensions, views, count, err);
       });
+    }
+    // Q84: agent 7b removes this string form (native.cpp's): a font's /BaseFont name.
+    std::vector<PdfEditorPage> add_table_of_contents(int before_page_no, const std::string& title,
+                                                     const std::string& font, double size, std::optional<int> max_depth,
+                                                     const std::optional<PageSize>& page_size)
+    {
+      return add_table_of_contents(before_page_no, title, font_of(font), size, max_depth, page_size);
     }
     // One page per picture in one edit (4f.2, b12; Python's add_image after its decoding), before before_page_no
     // (nullopt: after the last page); returns views of them.
@@ -2138,7 +2280,8 @@ namespace docling_pdf
       for(std::size_t i = 0; i < pictures.size(); ++i)
         {
           const Picture& p = pictures[i];
-          c[i] = dpdf_picture_t{p.width, p.height, c_text(p.colorspace),p.data.data(), p.data.size(), p.is_jpeg,
+          const auto colorspace = detail::value_of(p.colorspace, {"gray", "rgb", "cmyk"}, DPDF_COLORSPACE_GRAY);
+          c[i] = dpdf_picture_t{p.width, p.height, colorspace, p.data.data(), p.data.size(), p.is_jpeg,
                                 p.invert, p.alpha.empty() ? nullptr : p.alpha.data(), p.alpha.size(),
                                 p.dpi ? p.dpi->data() : nullptr, p.rotate};
         }
@@ -2376,11 +2519,24 @@ namespace docling_pdf
 
   private:
     // A page number that may be absent: nullopt is C's 0 (an explicit 0 is out of range, as in Python).
-    static std::pair<const char*, const double*> page_size_args(const std::optional<PageSize>& page_size)
+    static std::pair<dpdf_page_size_name, const double*> page_size_args(const std::optional<PageSize>& page_size)
     {
-      if(not page_size) { return {nullptr, nullptr}; }
-      if(const auto* name = std::get_if<std::string>(&*page_size)) { return {c_text(*name), nullptr}; }
-      return {nullptr, std::get<std::array<double, 2>>(*page_size).data()};
+      if(not page_size) { return {DPDF_PAGE_SIZE_NONE, nullptr}; }
+      if(const auto* name = std::get_if<std::string>(&*page_size))
+        {
+          std::string lower = *name; // any case
+          for(char& c : lower) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+          return {detail::value_of(lower, {"a3", "a4", "a5", "letter", "legal"}, DPDF_PAGE_SIZE_A3), nullptr};
+        }
+      return {DPDF_PAGE_SIZE_NONE, std::get<std::array<double, 2>>(*page_size).data()};
+    }
+    // Q84: agent 7b removes this with the string overloads.
+    static StandardFont font_of(const std::string& name)
+    {
+      return static_cast<StandardFont>(detail::value_of(
+        name, {"Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique", "Times-Roman", "Times-Bold",
+               "Times-Italic", "Times-BoldItalic", "Courier", "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"},
+        DPDF_FONT_HELVETICA));
     }
     template<typename F>
     std::vector<PdfEditorPage> new_pages(F&& call)

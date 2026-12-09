@@ -55,7 +55,12 @@ content.pdf	editor_page	max_num_bitmaps=2 1	ok	-
 slice.pdf	edit	set_output_options 1 preserve 0	ok 1	-
 slice.pdf	edit	set_output_options 0 generate 1	ok 1	-
 slice.pdf	edit	set_output_options 1 disable 0	ok 1	-
-slice.pdf	edit	set_output_options 1 bogus 0	invalid_edit 0	-
+# Q84 (IC4): each value set is a C number; a name the runner does not know is -1, "#n" passes the number n (the
+# string forms of Python and Rust map an unknown name to -1 too); a number outside its set is invalid_argument
+# before any change, in every call that takes one
+slice.pdf	edit	set_output_options 1 bogus 0	invalid_argument 0	-
+slice.pdf	edit	set_output_options 1 #0 0	invalid_argument 0	-
+slice.pdf	edit	set_output_options 1 #4 0	invalid_argument 0	-
 slice.pdf	edit	read_only=1 set_output_options 1 preserve 0	invalid_edit 0	-
 slice.pdf	is_modified	-	0	-
 slice.pdf	is_modified	edited=1	1	-
@@ -210,7 +215,9 @@ pages.pdf	edit	move_page 1 6	invalid_argument 0 unchanged	-
 slice.pdf	edit	rotate_page 1 45	invalid_edit 0 unchanged	-
 slice.pdf	edit	edited=1 rotate_page 1 45	invalid_edit 1 unchanged	-
 slice.pdf	edit	set_page_rotation 1 -90	ok 1	-
-slice.pdf	edit	set_page_box 1 bogus 0 0 10 10	invalid_edit 0 unchanged	-
+slice.pdf	edit	set_page_box 1 bogus 0 0 10 10	invalid_argument 0 unchanged	-
+slice.pdf	edit	set_page_box 1 #0 0 0 10 10	invalid_argument 0 unchanged	-
+slice.pdf	edit	set_page_box 1 #6 0 0 10 10	invalid_argument 0 unchanged	-
 slice.pdf	edit	set_page_box 1 media 10 10 0 0	invalid_edit 0 unchanged	-
 slice.pdf	edit	scale_page 1 0 1	invalid_edit 0 unchanged	-
 slice.pdf	edit	scale_page_to 1 -1 1	invalid_edit 0 unchanged	-
@@ -223,7 +230,9 @@ pages.pdf	edit	insert_blank_page 3 10 10	ok 1 3	-
 pages.pdf	edit	insert_blank_page 2 0 10	invalid_edit 0 unchanged	-
 -	edit	insert_blank_page 1 10 10	ok 1 1	-
 -	edit	insert_blank_page 2 10 10	invalid_argument 1 unchanged	-
-pages.pdf	edit	draw_text 1 Zed 10 10 12 Bogus 0 0 0	invalid_edit 1 unchanged	-
+pages.pdf	edit	draw_text 1 Zed 10 10 12 Bogus 0 0 0	invalid_argument 0 unchanged	-
+pages.pdf	edit	draw_text 1 Zed 10 10 12 #0 0 0 0	invalid_argument 0 unchanged	-
+pages.pdf	edit	draw_text 1 Zed 10 10 12 #13 0 0 0	invalid_argument 0 unchanged	-
 pages.pdf	edit	draw_text 1 Zed 10 10 12 Helvetica 2 0 0	invalid_edit 1 unchanged	-
 pages.pdf	edit	draw_text 1 Zed 10 10 0 Helvetica 0 0 0	invalid_edit 1 unchanged	-
 pages.pdf	edit	draw_text 1 Ж 10 10 12 Helvetica 0 0 0	unsupported 1 unchanged	-
@@ -337,13 +346,16 @@ pages.pdf	text	do=append:slice.pdf:-:1:-:1 6 word 0	Hello	-
 docinfo.pdf	edit	add_metadata / x	invalid_edit 1 unchanged	-
 docinfo.pdf	edit	read_only=1 add_metadata Title x	invalid_edit 0 unchanged	-
 docinfo.pdf	edit	set_xmp_metadata <x/>	ok 1	-
-docinfo.pdf	edit	set_page_layout /Bogus	invalid_edit 1 unchanged	-
-docinfo.pdf	edit	set_page_mode /Bogus	invalid_edit 1 unchanged	-
+docinfo.pdf	edit	set_page_layout /Bogus	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	set_page_layout #7	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	set_page_mode /Bogus	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	set_page_mode #7	invalid_argument 0 unchanged	-
 pages.pdf	edit	set_open_destination 6	invalid_argument 0 unchanged	-
 pages.pdf	edit	set_open_destination -	ok 1	-
 pages.pdf	edit	set_page_label 3 2 /D - -	invalid_edit 1 unchanged	-
 pages.pdf	edit	set_page_label 1 6 /D - -	invalid_argument 0 unchanged	-
-pages.pdf	edit	set_page_label 1 1 /X - -	invalid_edit 1 unchanged	-
+pages.pdf	edit	set_page_label 1 1 /X - -	invalid_argument 0 unchanged	-
+pages.pdf	edit	set_page_label 1 1 #6 - -	invalid_argument 0 unchanged	-
 pages.pdf	edit	set_page_label 1 1 /D - 0	invalid_edit 1 unchanged	-
 pages.pdf	edit	add_named_destination x 6	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	remove_outline_item 9999	invalid_edit 1 unchanged	-

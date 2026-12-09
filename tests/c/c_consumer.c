@@ -13,6 +13,7 @@
 #include <docling_pdf.h>
 #include "../../src/capi/docling_pdf_private.h" /* render_export_case only (5b.1, L158) */
 
+#include <ctype.h>
 #include <locale.h>
 #include <math.h>
 #include <stdio.h>
@@ -676,6 +677,45 @@ static int list_token(char* token, double* nums, const char** items, int max)
     return n;
 }
 
+/* A value-set token (Q84) as its C number: names[i] is first + i (fold: in any case); "-" (NULL) is none (0);
+   "#n" is the number n as given, to pass a number outside the set; another token is -1, outside every set. */
+static int32_t set_value(const char* token, const char* const* names, int count, int32_t first, int fold)
+{
+    int i;
+    size_t k;
+    if (token == NULL) {
+        return 0;
+    }
+    if (token[0] == '#') {
+        return (int32_t)atoi(token + 1);
+    }
+    for (i = 0; i < count; ++i) {
+        for (k = 0; token[k] != '\0' && names[i][k] != '\0'; ++k) {
+            if ((fold ? tolower((unsigned char)token[k]) : token[k]) != names[i][k]) {
+                break;
+            }
+        }
+        if (token[k] == '\0' && names[i][k] == '\0') {
+            return first + i;
+        }
+    }
+    return -1;
+}
+
+static const char* const box_names[] = {"media", "crop", "bleed", "trim", "art"};
+static const char* const layout_names[] = {"/SinglePage", "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight",
+                                           "/TwoPageLeft", "/TwoPageRight"};
+static const char* const mode_names[] = {"/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC",
+                                         "/UseAttachments"};
+static const char* const label_style_names[] = {"/D", "/R", "/r", "/A", "/a"};
+static const char* const object_streams_names[] = {"preserve", "generate", "disable"};
+static const char* const page_size_names[] = {"a3", "a4", "a5", "letter", "legal"};
+static const char* const colorspace_names[] = {"gray", "rgb", "cmyk"};
+static const char* const font_names[] = {"Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique",
+                                         "Times-Roman", "Times-Bold", "Times-Italic", "Times-BoldItalic", "Courier",
+                                         "Courier-Bold", "Courier-Oblique", "Courier-BoldOblique"};
+#define SET_VALUE(token, names, first) set_value(token, names, (int)(sizeof names / sizeof names[0]), first, 0)
+
 /* A picture token (4f.2 (c)): w/h/colorspace/fill/jpeg/invert/alpha/dpix/dpiy/rotate; the samples (16 bytes of a
    JPEG's, else w x h x components) and the alpha ("-": none) are each one repeated byte; dpi "-": none. */
 static void picture_token(char* token, dpdf_picture_t* p, uint8_t* samples, size_t size, uint8_t* alpha,
@@ -687,7 +727,7 @@ static void picture_token(char* token, dpdf_picture_t* p, uint8_t* samples, size
     memset(p, 0, sizeof *p);
     p->width = atoi(f[0]);
     p->height = atoi(f[1]);
-    p->colorspace = f[2];
+    p->colorspace = SET_VALUE(f[2], colorspace_names, DPDF_COLORSPACE_GRAY);
     components = strcmp(f[2], "gray") == 0 ? 1 : strcmp(f[2], "cmyk") == 0 ? 4 : 3;
     p->is_jpeg = atoi(f[4]) != 0;
     p->invert = atoi(f[5]) != 0;
@@ -840,7 +880,8 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
     } else if (strcmp(op, "set_page_rotation") == 0) {
         s = dpdf_editor_set_page_rotation(ed, p, (int32_t)a[2], err);
     } else if (strcmp(op, "set_page_box") == 0) {
-        s = dpdf_editor_set_page_box(ed, p, e->tok[2], a[3], a[4], a[5], a[6], err);
+        s = dpdf_editor_set_page_box(ed, p, SET_VALUE(e->tok[2], box_names, DPDF_BOX_MEDIA), a[3], a[4], a[5], a[6],
+                                     err);
     } else if (strcmp(op, "scale_page") == 0) {
         s = dpdf_editor_scale_page(ed, p, a[2], a[3], err);
     } else if (strcmp(op, "scale_page_to") == 0) {
@@ -857,7 +898,8 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         s = texts[3] ? dpdf_editor_insert_page(ed, view, (int32_t)a[3], &made, err)
                      : dpdf_editor_add_page(ed, view, &made, err);
     } else if (strcmp(op, "draw_text") == 0) {
-        s = dpdf_editor_draw_text(ed, p, texts[2], a[3], a[4], a[5], e->tok[6], a[7], a[8], a[9], err);
+        s = dpdf_editor_draw_text(ed, p, texts[2], a[3], a[4], a[5],
+                                  SET_VALUE(e->tok[6], font_names, DPDF_FONT_HELVETICA), a[7], a[8], a[9], err);
     } else if (strcmp(op, "append") == 0) {
         int32_t pages[MAX_TOKENS];
         int none = e->n > 5 && strcmp(e->tok[5], "none") == 0;
@@ -870,7 +912,9 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         s = dpdf_editor_overlay_page(ed, p, view, a[4] != 0, a[5] != 0, e->n > 8 ? &a[8] : NULL,
                                      a[6] != 0, a[7] != 0, err);
     } else if (strcmp(op, "set_output_options") == 0) {
-        s = dpdf_editor_set_output_options(ed, a[1] != 0, e->tok[2], a[3] != 0, err);
+        s = dpdf_editor_set_output_options(ed, a[1] != 0,
+                                           SET_VALUE(e->tok[2], object_streams_names, DPDF_OBJECT_STREAMS_PRESERVE),
+                                           a[3] != 0, err);
     } else if (strcmp(op, "add_metadata") == 0 || strcmp(op, "update_form_field_values") == 0) {
         const char *names[MAX_TOKENS], *values[MAX_TOKENS];
         int first = strcmp(op, "add_metadata") == 0 ? 1 : 2;
@@ -893,13 +937,15 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         size_t size = password_token(e->tok[1], &kind, text, sizeof text);
         s = dpdf_editor_set_xmp_metadata_text(ed, (const char*)text, size, err);
     } else if (strcmp(op, "set_page_layout") == 0) {
-        s = dpdf_editor_set_page_layout(ed, texts[1], err);
+        s = dpdf_editor_set_page_layout(ed, SET_VALUE(texts[1], layout_names, DPDF_PAGE_LAYOUT_SINGLE_PAGE), err);
     } else if (strcmp(op, "set_page_mode") == 0) {
-        s = dpdf_editor_set_page_mode(ed, texts[1], err);
+        s = dpdf_editor_set_page_mode(ed, SET_VALUE(texts[1], mode_names, DPDF_PAGE_MODE_USE_NONE), err);
     } else if (strcmp(op, "set_open_destination") == 0) {
         s = dpdf_editor_set_open_destination(ed, texts[1] ? p : 0, err);
     } else if (strcmp(op, "set_page_label") == 0) {
-        s = dpdf_editor_set_page_label(ed, p, (int32_t)a[2], texts[3], texts[4], texts[5] ? (int32_t)a[5] : 1, err);
+        s = dpdf_editor_set_page_label(ed, p, (int32_t)a[2],
+                                       SET_VALUE(texts[3], label_style_names, DPDF_LABEL_STYLE_DECIMAL), texts[4],
+                                       texts[5] ? (int32_t)a[5] : 1, err);
     } else if (strcmp(op, "add_named_destination") == 0) {
         s = dpdf_editor_add_named_destination(ed, texts[1], (int32_t)a[2], err);
     } else if (strcmp(op, "remove_outline_item") == 0) {
@@ -978,7 +1024,7 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         dpdf_page_view_t** views = NULL;
         size_t count = 0;
         double dims[2] = {0, 0};
-        const char* name = NULL;
+        dpdf_page_size_name name = DPDF_PAGE_SIZE_NONE;
         const double* size = NULL;
         int toc = op[4] == 't';
         int size_at = toc ? 6 : 2;
@@ -986,12 +1032,14 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
             list_token(bufs[size_at], dims, NULL, 2);
             size = dims;
         } else {
-            name = texts[size_at];
+            name = set_value(texts[size_at], page_size_names, 5, DPDF_PAGE_SIZE_A3, 1);
         }
         if (toc) {
             int32_t depth = (int32_t)a[5];
             s = dpdf_editor_add_table_of_contents(ed, texts[1] ? p : 1, texts[2] ? texts[2] : "Contents",
-                                                  texts[3] ? texts[3] : "Helvetica", texts[4] ? a[4] : 11,
+                                                  texts[3] ? SET_VALUE(texts[3], font_names, DPDF_FONT_HELVETICA)
+                                                           : DPDF_FONT_HELVETICA,
+                                                  texts[4] ? a[4] : 11,
                                                   texts[5] ? &depth : NULL, name, size, &views,
                                                   &count, err);
         } else {
@@ -1063,7 +1111,7 @@ static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source
         s = dpdf_editor_open(*source, editor_flags(r), editor, err);
     }
     if (s == DPDF_OK && editor_flag(r, "edited", false)) {
-        s = dpdf_editor_set_output_options(*editor, true, "preserve", false, err);
+        s = dpdf_editor_set_output_options(*editor, true, DPDF_OBJECT_STREAMS_PRESERVE, false, err);
     }
     for (i = 0; i < r->nedits && s == DPDF_OK; ++i) {
         int32_t page_no = 0;
@@ -2376,7 +2424,8 @@ static int editor_row(const row_t* r)
         size_t size = 0, i, id = 0, id_end = 0;
         int32_t pages = -1;
         if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
-            ok(r, dpdf_editor_set_output_options(editor, false, "disable", false, &err), &err, "set_output_options") &&
+            ok(r, dpdf_editor_set_output_options(editor, false, DPDF_OBJECT_STREAMS_DISABLE, false, &err), &err,
+               "set_output_options") &&
             ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
             ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes") &&
             ok(r, dpdf_page_count(out, &pages, &err), &err, "page_count")) {

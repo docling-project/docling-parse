@@ -306,13 +306,62 @@ fn ptrs(items: &[CString]) -> Vec<*const c_char> {
     items.iter().map(|s| s.as_ptr()).collect()
 }
 
-/// A `PageSize` as C's name or dimensions (`None` for the one not given).
-fn page_size_args(page_size: Option<PageSize<'_>>) -> Result<(Option<CString>, Option<[f64; 2]>)> {
-    Ok(match page_size {
-        None => (None, None),
-        Some(PageSize::Name(name)) => (Some(c_string(name)?), None),
-        Some(PageSize::Points(w, h)) => (None, Some([w, h])),
-    })
+/// A value-set name as its C number (Q84): `names[i]` is `first + i`; an unknown name is -1,
+/// which the C call refuses as `InvalidArgument`. Agent 7b replaces these string forms with Rust
+/// enums.
+fn set_value(name: &str, names: &[&str], first: i32) -> i32 {
+    names
+        .iter()
+        .position(|n| *n == name)
+        .map_or(-1, |i| first + i as i32)
+}
+
+/// `"/OneColumn"` … as `set_value`, the leading `/` optional and `""` the C `NONE` (the engine's
+/// rule for `/PageLayout` and `/PageMode`).
+fn catalog_name_value(name: &str, names: &[&str]) -> i32 {
+    let slashed;
+    let name = if name.is_empty() || name.starts_with('/') {
+        name
+    } else {
+        slashed = format!("/{name}");
+        &slashed
+    };
+    if name.is_empty() {
+        0
+    } else {
+        set_value(name, names, 1)
+    }
+}
+
+const FONT_NAMES: [&str; 12] = [
+    "Helvetica",
+    "Helvetica-Bold",
+    "Helvetica-Oblique",
+    "Helvetica-BoldOblique",
+    "Times-Roman",
+    "Times-Bold",
+    "Times-Italic",
+    "Times-BoldItalic",
+    "Courier",
+    "Courier-Bold",
+    "Courier-Oblique",
+    "Courier-BoldOblique",
+];
+
+/// A `PageSize` as C's name number (any case) or dimensions (`None` when not given).
+fn page_size_args(page_size: Option<PageSize<'_>>) -> (sys::dpdf_page_size_name, Option<[f64; 2]>) {
+    match page_size {
+        None => (sys::DPDF_PAGE_SIZE_NONE, None),
+        Some(PageSize::Name(name)) => (
+            set_value(
+                &name.to_ascii_lowercase(),
+                &["a3", "a4", "a5", "letter", "legal"],
+                sys::DPDF_PAGE_SIZE_A3,
+            ),
+            None,
+        ),
+        Some(PageSize::Points(w, h)) => (sys::DPDF_PAGE_SIZE_NONE, Some([w, h])),
+    }
 }
 
 /// An optional value as an `_or_null` pointer into it.
@@ -556,10 +605,14 @@ impl PdfEditor {
         object_streams: &str,
         linearize: bool,
     ) -> Result<()> {
-        let streams = c_string(object_streams)?;
+        let streams = set_value(
+            object_streams,
+            &["preserve", "generate", "disable"],
+            sys::DPDF_OBJECT_STREAMS_PRESERVE,
+        );
         c_call!(
             self.ptr(),
-            dpdf_editor_set_output_options(compress_streams, streams.as_ptr(), linearize)
+            dpdf_editor_set_output_options(compress_streams, streams, linearize)
         )
     }
 
@@ -613,17 +666,11 @@ impl PdfEditor {
 
     /// `box_name`: `"media"`, `"crop"`, `"bleed"`, `"trim"` or `"art"`.
     pub fn set_page_box(&self, page_no: i32, box_name: &str, bounds: Rect) -> Result<()> {
-        let name = c_string(box_name)?;
+        let names = ["media", "crop", "bleed", "trim", "art"];
+        let box_ = set_value(box_name, &names, sys::DPDF_BOX_MEDIA);
         c_call!(
             self.ptr(),
-            dpdf_editor_set_page_box(
-                page_no,
-                name.as_ptr(),
-                bounds.x0,
-                bounds.y0,
-                bounds.x1,
-                bounds.y1
-            )
+            dpdf_editor_set_page_box(page_no, box_, bounds.x0, bounds.y0, bounds.x1, bounds.y1)
         )
     }
 
@@ -726,7 +773,8 @@ impl PdfEditor {
         font: &str,
         color: [f64; 3],
     ) -> Result<()> {
-        let (text, font) = (c_string(text)?, c_string(font)?);
+        let text = c_string(text)?;
+        let font = set_value(font, &FONT_NAMES, sys::DPDF_FONT_HELVETICA);
         c_call!(
             self.ptr(),
             dpdf_editor_draw_text(
@@ -735,7 +783,7 @@ impl PdfEditor {
                 x,
                 y,
                 size,
-                font.as_ptr(),
+                font,
                 color[0],
                 color[1],
                 color[2]
@@ -816,14 +864,32 @@ impl PdfEditor {
 
     /// `"/OneColumn"` …; `None` removes the entry.
     pub fn set_page_layout(&self, layout: Option<&str>) -> Result<()> {
-        let layout = c_opt(layout)?;
-        c_call!(self.ptr(), dpdf_editor_set_page_layout(opt_ptr(&layout)))
+        let names = [
+            "/SinglePage",
+            "/OneColumn",
+            "/TwoColumnLeft",
+            "/TwoColumnRight",
+            "/TwoPageLeft",
+            "/TwoPageRight",
+        ];
+        let layout = layout.map_or(sys::DPDF_PAGE_LAYOUT_NONE, |l| {
+            catalog_name_value(l, &names)
+        });
+        c_call!(self.ptr(), dpdf_editor_set_page_layout(layout))
     }
 
     /// `"/UseOutlines"` …; `None` removes the entry.
     pub fn set_page_mode(&self, mode: Option<&str>) -> Result<()> {
-        let mode = c_opt(mode)?;
-        c_call!(self.ptr(), dpdf_editor_set_page_mode(opt_ptr(&mode)))
+        let names = [
+            "/UseNone",
+            "/UseOutlines",
+            "/UseThumbs",
+            "/FullScreen",
+            "/UseOC",
+            "/UseAttachments",
+        ];
+        let mode = mode.map_or(sys::DPDF_PAGE_MODE_NONE, |m| catalog_name_value(m, &names));
+        c_call!(self.ptr(), dpdf_editor_set_page_mode(mode))
     }
 
     /// Opens the document at the page, fitted; `None` removes the open action.
@@ -842,13 +908,20 @@ impl PdfEditor {
         prefix: Option<&str>,
         start: Option<i32>,
     ) -> Result<()> {
-        let (style, prefix) = (c_opt(style)?, c_opt(prefix)?);
+        let style = style.map_or(sys::DPDF_LABEL_STYLE_NONE, |s| {
+            set_value(
+                s,
+                &["", "/D", "/R", "/r", "/A", "/a"],
+                sys::DPDF_LABEL_STYLE_NONE,
+            )
+        });
+        let prefix = c_opt(prefix)?;
         c_call!(
             self.ptr(),
             dpdf_editor_set_page_label(
                 first_page_no,
                 last_page_no,
-                opt_ptr(&style),
+                style,
                 opt_ptr(&prefix),
                 start.unwrap_or(1)
             )
@@ -1466,18 +1539,19 @@ impl PdfEditor {
         max_depth: Option<i32>,
         page_size: Option<PageSize<'_>>,
     ) -> Result<Vec<PdfEditorPage>> {
-        let (title, font) = (c_string(title)?, c_string(font)?);
-        let (name, dimensions) = page_size_args(page_size)?;
+        let title = c_string(title)?;
+        let font = set_value(font, &FONT_NAMES, sys::DPDF_FONT_HELVETICA);
+        let (name, dimensions) = page_size_args(page_size);
         let (mut views, mut count) = (ptr::null_mut(), 0);
         c_call!(
             self.ptr(),
             dpdf_editor_add_table_of_contents(
                 before_page_no,
                 title.as_ptr(),
-                font.as_ptr(),
+                font,
                 size,
                 opt_ref(&max_depth),
-                opt_ptr(&name),
+                name,
                 dimensions.as_ref().map_or(ptr::null(), |d| d.as_ptr()),
                 &mut views,
                 &mut count
@@ -1501,18 +1575,17 @@ impl PdfEditor {
         dpi: Option<f64>,
     ) -> Result<Vec<PdfEditorPage>> {
         let before = absent(before_page_no)?;
-        let (name, dimensions) = page_size_args(page_size)?;
-        let colorspaces = pictures
-            .iter()
-            .map(|p| c_string(p.colorspace))
-            .collect::<Result<Vec<_>>>()?;
+        let (name, dimensions) = page_size_args(page_size);
         let c: Vec<sys::dpdf_picture_t> = pictures
             .iter()
-            .zip(&colorspaces)
-            .map(|(p, colorspace)| sys::dpdf_picture_t {
+            .map(|p| sys::dpdf_picture_t {
                 width: p.width,
                 height: p.height,
-                colorspace: colorspace.as_ptr(),
+                colorspace: set_value(
+                    p.colorspace,
+                    &["gray", "rgb", "cmyk"],
+                    sys::DPDF_COLORSPACE_GRAY,
+                ),
                 data: p.data.as_ptr(),
                 data_size: p.data.len(),
                 is_jpeg: p.is_jpeg,
@@ -1530,7 +1603,7 @@ impl PdfEditor {
                 c.as_ptr(),
                 c.len(),
                 before,
-                opt_ptr(&name),
+                name,
                 dimensions.as_ref().map_or(ptr::null(), |d| d.as_ptr()),
                 margin,
                 opt_ref(&dpi),

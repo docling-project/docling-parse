@@ -126,6 +126,32 @@ namespace
       }
   }
 
+  // An editor value-set number (Q84) as the engine's name: names[value]; a number past the end, or one whose
+  // entry is NULL, is INVALID_ARGUMENT (IC4: as an unknown DPDF_BOX_* is for dpdf_page_box).
+  template<std::size_t N>
+  std::string value_name(std::int32_t value, const char* const (&names)[N], const char* what)
+  {
+    if(value < 0 or static_cast<std::size_t>(value) >= N or names[value] == nullptr)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, std::string("unknown ") + what + " " + std::to_string(value));
+      }
+    return names[value];
+  }
+
+  // The engine's names of the value sets, by number ("": NONE, which the engine reads as no value).
+  constexpr const char* box_names[] = {nullptr, "media", "crop", "bleed", "trim", "art"};
+  constexpr const char* layout_names[] = {"", "/SinglePage", "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight",
+                                          "/TwoPageLeft", "/TwoPageRight"};
+  constexpr const char* mode_names[] = {"", "/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC",
+                                        "/UseAttachments"};
+  constexpr const char* label_style_names[] = {"", "/D", "/R", "/r", "/A", "/a"};
+  constexpr const char* object_streams_names[] = {nullptr, "preserve", "generate", "disable"};
+  constexpr const char* colorspace_names[] = {nullptr, "gray", "rgb", "cmyk"};
+  constexpr const char* font_names[] = {nullptr, "Helvetica", "Helvetica-Bold", "Helvetica-Oblique",
+                                        "Helvetica-BoldOblique", "Times-Roman", "Times-Bold", "Times-Italic",
+                                        "Times-BoldItalic", "Courier", "Courier-Bold", "Courier-Oblique",
+                                        "Courier-BoldOblique"};
+
   // The asset folder the first parser or editor loads (spec §1.7).
   void require_assets()
   {
@@ -2886,13 +2912,14 @@ DPDF_API dpdf_status dpdf_editor_write_to_path(const dpdf_editor_t* editor, cons
 }
 
 DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
-                                                    const char* object_streams, bool linearize, dpdf_error_t** err)
+                                                    dpdf_object_streams object_streams, bool linearize,
+                                                    dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     auto& ed = require(editor, "editor");
-    require(object_streams, "object_streams");
     if(ed.read_only) { fail(DPDF_ERR_INVALID_EDIT, "the editor is read-only"); }
-    editor_call([&] { ed.engine.set_output_options(compress_streams, object_streams, linearize); });
+    const auto streams = value_name(object_streams, object_streams_names, "object streams value");
+    editor_call([&] { ed.engine.set_output_options(compress_streams, streams, linearize); });
     return DPDF_OK;
   });
 }
@@ -3073,13 +3100,12 @@ DPDF_API dpdf_status dpdf_editor_set_page_rotation(dpdf_editor_t* editor, int32_
   });
 }
 
-DPDF_API dpdf_status dpdf_editor_set_page_box(dpdf_editor_t* editor, int32_t page_no, const char* box,
+DPDF_API dpdf_status dpdf_editor_set_page_box(dpdf_editor_t* editor, int32_t page_no, dpdf_box box,
                                               double left, double bottom, double right, double top,
                                               dpdf_error_t** err)
 {
   return page_edit(editor, page_no, err, [&](auto& engine, int page) {
-    require(box, "box");
-    engine.set_page_box(page, any_generation, box, {left, bottom, right, top});
+    engine.set_page_box(page, any_generation, value_name(box, box_names, "page box"), {left, bottom, right, top});
   });
 }
 
@@ -3185,13 +3211,12 @@ DPDF_API dpdf_status dpdf_editor_add_page(dpdf_editor_t* editor, const dpdf_page
 }
 
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
-                                           double y, double size, const char* font, double r, double g,
+                                           double y, double size, dpdf_standard_font font, double r, double g,
                                            double b, dpdf_error_t** err)
 {
   return page_edit(editor, page_no, err, [&](auto& engine, int page) {
     require(text, "text");
-    require(font, "font");
-    engine.draw_text(page, any_generation, text, x, y, size, font, {r, g, b});
+    engine.draw_text(page, any_generation, text, x, y, size, value_name(font, font_names, "standard font"), {r, g, b});
   });
 }
 
@@ -3345,15 +3370,18 @@ DPDF_API dpdf_status dpdf_editor_set_xmp_metadata_text(dpdf_editor_t* editor, co
   });
 }
 
-DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, const char* layout_or_null,
-                                                 dpdf_error_t** err)
+DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, dpdf_page_layout layout, dpdf_error_t** err)
 {
-  return document_edit(editor, err, [&](auto& engine) { engine.set_page_layout(layout_or_null ? layout_or_null : ""); });
+  return document_edit(editor, err, [&](auto& engine) {
+    engine.set_page_layout(value_name(layout, layout_names, "page layout"));
+  });
 }
 
-DPDF_API dpdf_status dpdf_editor_set_page_mode(dpdf_editor_t* editor, const char* mode_or_null, dpdf_error_t** err)
+DPDF_API dpdf_status dpdf_editor_set_page_mode(dpdf_editor_t* editor, dpdf_page_mode mode, dpdf_error_t** err)
 {
-  return document_edit(editor, err, [&](auto& engine) { engine.set_page_mode(mode_or_null ? mode_or_null : ""); });
+  return document_edit(editor, err, [&](auto& engine) {
+    engine.set_page_mode(value_name(mode, mode_names, "page mode"));
+  });
 }
 
 DPDF_API dpdf_status dpdf_editor_set_open_destination(dpdf_editor_t* editor, int32_t page_no, dpdf_error_t** err)
@@ -3367,14 +3395,15 @@ DPDF_API dpdf_status dpdf_editor_set_open_destination(dpdf_editor_t* editor, int
 }
 
 DPDF_API dpdf_status dpdf_editor_set_page_label(dpdf_editor_t* editor, int32_t first_page_no, int32_t last_page_no,
-                                                const char* style_or_null, const char* prefix_or_null,
+                                                dpdf_label_style style, const char* prefix_or_null,
                                                 int32_t start, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     auto& ed = editable(editor);
     const int from = page_index(ed, first_page_no, "first_page_no"), to = page_index(ed, last_page_no, "last_page_no");
+    const auto style_name = value_name(style, label_style_names, "page label style");
     editor_call([&] {
-      ed.engine.set_page_label(from, to, style_or_null ? style_or_null : "", prefix_or_null ? prefix_or_null : "", start);
+      ed.engine.set_page_label(from, to, style_name, prefix_or_null ? prefix_or_null : "", start);
     });
     return DPDF_OK;
   });
@@ -4099,24 +4128,21 @@ DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const 
 namespace
 {
   // _pdf_images.PAGE_SIZES and page_size_of: a name (any case) or (width, height); neither: none.
-  std::optional<std::pair<double, double>> page_size_arg(const char* name, const double* size)
+  std::optional<std::pair<double, double>> page_size_arg(dpdf_page_size_name name, const double* size)
   {
-    if(name != nullptr and size != nullptr) { fail(DPDF_ERR_INVALID_ARGUMENT, "give a page size name or a size, not both"); }
-    if(name != nullptr)
+    if(name != DPDF_PAGE_SIZE_NONE and size != nullptr)
       {
-        static const std::map<std::string, std::pair<double, double>> sizes = {
-          {"a3", {841.89, 1190.55}}, {"a4", {595.28, 841.89}}, {"a5", {419.53, 595.28}},
-          {"letter", {612.0, 792.0}}, {"legal", {612.0, 1008.0}}};
-        std::string lower = name;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        const auto it = sizes.find(lower);
-        if(it == sizes.end())
+        fail(DPDF_ERR_INVALID_ARGUMENT, "give a page size name or a size, not both");
+      }
+    if(name != DPDF_PAGE_SIZE_NONE)
+      {
+        static constexpr std::pair<double, double> sizes[] = { // by number: NONE (unused), A3, A4, A5, LETTER, LEGAL
+          {0, 0}, {841.89, 1190.55}, {595.28, 841.89}, {419.53, 595.28}, {612.0, 792.0}, {612.0, 1008.0}};
+        if(name < 0 or static_cast<std::size_t>(name) >= std::size(sizes))
           {
-            fail(DPDF_ERR_INVALID_ARGUMENT, std::string("unknown page size '") + name
-                 + "': expected one of a3, a4, a5, legal, letter");
+            fail(DPDF_ERR_INVALID_ARGUMENT, "unknown page size name " + std::to_string(name));
           }
-        return it->second;
+        return sizes[name];
       }
     if(size == nullptr) { return std::nullopt; }
     if(not (size[0] > 0 and size[1] > 0 and std::isfinite(size[0]) and std::isfinite(size[1])))
@@ -4194,9 +4220,9 @@ namespace
 extern "C" {
 
 DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, int32_t before_page_no,
-                                                       const char* title, const char* font, double size,
+                                                       const char* title, dpdf_standard_font font, double size,
                                                        const int32_t* max_depth_or_null,
-                                                       const char* page_size_name_or_null,
+                                                       dpdf_page_size_name page_size_name,
                                                        const double* page_size_or_null, dpdf_page_view_t*** views,
                                                        size_t* count, dpdf_error_t** err)
 {
@@ -4207,7 +4233,7 @@ DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, in
     *count = 0;
     auto& ed = editable(editor);
     const int index = before_page_no == 0 ? -1 : page_index(ed, before_page_no, "before_page_no", true);
-    const std::string heading = text_arg(title, "title"), font_name = text_arg(font, "font");
+    const std::string heading = text_arg(title, "title");
     // Python's _add_table_of_contents, line for line
     const auto [pages_now, generation] = editor_call([&] { return ed.engine.page_list_state(); }, true);
     std::vector<std::tuple<int, std::string, std::optional<int>>> all, entries;
@@ -4220,7 +4246,7 @@ DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, in
 
     if(not (size > 0 and std::isfinite(size))) { fail(DPDF_ERR_INVALID_ARGUMENT, "the font size must be finite and positive"); }
     const int position = index < 0 ? pages_now : index;
-    const auto size_given = page_size_arg(page_size_name_or_null, page_size_or_null);
+    const auto size_given = page_size_arg(page_size_name, page_size_or_null);
     double width = 595.28, height = 841.89; // PAGE_SIZES["a4"]
     if(size_given) { std::tie(width, height) = *size_given; }
     else if(pages_now > 0)
@@ -4230,6 +4256,7 @@ DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, in
         }, true);
         width = box[2] - box[0], height = box[3] - box[1];
       }
+    const std::string font_name = value_name(font, font_names, "standard font"); // after the size, as the engine did
 
     const double margin = 72.0, line_height = 1.6 * size, title_height = 3.0 * size;
     const long long per_page = std::max(1LL, python_int(python_floordiv(height - 2 * margin - title_height, line_height)));
@@ -4270,7 +4297,7 @@ DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, in
 }
 
 DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_picture_t* pictures, size_t count,
-                                            int32_t before_page_no, const char* page_size_name_or_null,
+                                            int32_t before_page_no, dpdf_page_size_name page_size_name,
                                             const double* page_size_or_null, double margin,
                                             const double* dpi_or_null, dpdf_page_view_t*** views,
                                             size_t* view_count, dpdf_error_t** err)
@@ -4284,7 +4311,7 @@ DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_pi
     const int at = position(ed, before_page_no);
     if(count > 0) { require(pictures, "pictures"); }
     // Python's _add_image: the page size, then each picture's layout (_pdf_images.layout)
-    const auto size = page_size_arg(page_size_name_or_null, page_size_or_null);
+    const auto size = page_size_arg(page_size_name, page_size_or_null);
     std::vector<docling::docling_editor::image_page> prepared;
     for(size_t i = 0; i < count; ++i)
       {
@@ -4325,7 +4352,8 @@ DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_pi
           }
         if(picture.data == nullptr and picture.data_size > 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "picture data is NULL"); }
         if(picture.alpha_or_null == nullptr and picture.alpha_size > 0) { fail(DPDF_ERR_INVALID_ARGUMENT, "picture alpha is NULL"); }
-        prepared.emplace_back(picture.width, picture.height, text_arg(picture.colorspace, "colorspace"),
+        prepared.emplace_back(picture.width, picture.height,
+                              value_name(picture.colorspace, colorspace_names, "colorspace"),
                               bytes_of(picture.data, picture.data_size),
                               picture.is_jpeg, picture.invert,
                               bytes_of(picture.alpha_or_null, picture.alpha_size),

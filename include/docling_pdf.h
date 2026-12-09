@@ -91,6 +91,8 @@ typedef int32_t dpdf_status;
  * stored, x0 ... y1 (the page table's only) the same rect in the page frame, ordered. */
 #define DPDF_TABLE_ANNOTATIONS        15
 
+/* A page box: dpdf_page_box, dpdf_page_view_box, dpdf_editor_set_page_box (/MediaBox ... /ArtBox). */
+typedef int32_t dpdf_box;
 #define DPDF_BOX_MEDIA 1
 #define DPDF_BOX_CROP  2
 #define DPDF_BOX_BLEED 3
@@ -168,6 +170,79 @@ typedef int32_t dpdf_status;
 #define DPDF_PERMIT_ASSEMBLE           0x400u
 #define DPDF_PERMIT_PRINT_HIGH_QUALITY 0x800u
 #define DPDF_PERMIT_ALL                0xF3Cu
+
+/* ---- editor value sets (Q84, spec §11) ------------------------------------ */
+
+/* Each closed set of values an editor call takes is a typedef'd int32_t with the numbers below. A number outside
+ * its set is DPDF_ERR_INVALID_ARGUMENT, as an unknown DPDF_BOX_* is for dpdf_page_box, before any change. A _NONE
+ * value is Python's None. */
+
+/* dpdf_editor_set_page_layout: the catalog's /PageLayout; NONE removes it. */
+typedef int32_t dpdf_page_layout;
+#define DPDF_PAGE_LAYOUT_NONE             0
+#define DPDF_PAGE_LAYOUT_SINGLE_PAGE      1 /* /SinglePage */
+#define DPDF_PAGE_LAYOUT_ONE_COLUMN       2 /* /OneColumn */
+#define DPDF_PAGE_LAYOUT_TWO_COLUMN_LEFT  3 /* /TwoColumnLeft */
+#define DPDF_PAGE_LAYOUT_TWO_COLUMN_RIGHT 4 /* /TwoColumnRight */
+#define DPDF_PAGE_LAYOUT_TWO_PAGE_LEFT    5 /* /TwoPageLeft */
+#define DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT   6 /* /TwoPageRight */
+
+/* dpdf_editor_set_page_mode: the catalog's /PageMode; NONE removes it (USE_NONE writes /UseNone). */
+typedef int32_t dpdf_page_mode;
+#define DPDF_PAGE_MODE_NONE            0
+#define DPDF_PAGE_MODE_USE_NONE        1 /* /UseNone */
+#define DPDF_PAGE_MODE_USE_OUTLINES    2 /* /UseOutlines */
+#define DPDF_PAGE_MODE_USE_THUMBS      3 /* /UseThumbs */
+#define DPDF_PAGE_MODE_FULL_SCREEN     4 /* /FullScreen */
+#define DPDF_PAGE_MODE_USE_OC          5 /* /UseOC */
+#define DPDF_PAGE_MODE_USE_ATTACHMENTS 6 /* /UseAttachments */
+
+/* dpdf_editor_set_page_label: the numbering style (/S); NONE: the prefix alone. */
+typedef int32_t dpdf_label_style;
+#define DPDF_LABEL_STYLE_NONE        0
+#define DPDF_LABEL_STYLE_DECIMAL     1 /* /D: 1, 2, 3 */
+#define DPDF_LABEL_STYLE_ROMAN_UPPER 2 /* /R: I, II, III */
+#define DPDF_LABEL_STYLE_ROMAN_LOWER 3 /* /r: i, ii, iii */
+#define DPDF_LABEL_STYLE_ALPHA_UPPER 4 /* /A: A ... Z, AA */
+#define DPDF_LABEL_STYLE_ALPHA_LOWER 5 /* /a: a ... z, aa */
+
+/* dpdf_editor_set_output_options: object streams in the written file. */
+typedef int32_t dpdf_object_streams;
+#define DPDF_OBJECT_STREAMS_PRESERVE 1 /* as the source has them */
+#define DPDF_OBJECT_STREAMS_GENERATE 2 /* smaller files */
+#define DPDF_OBJECT_STREAMS_DISABLE  3 /* none */
+
+/* dpdf_editor_add_table_of_contents, dpdf_editor_add_images: a named page size, width x height in points; NONE:
+ * no name given. */
+typedef int32_t dpdf_page_size_name;
+#define DPDF_PAGE_SIZE_NONE   0
+#define DPDF_PAGE_SIZE_A3     1 /* 841.89 x 1190.55 */
+#define DPDF_PAGE_SIZE_A4     2 /* 595.28 x 841.89 */
+#define DPDF_PAGE_SIZE_A5     3 /* 419.53 x 595.28 */
+#define DPDF_PAGE_SIZE_LETTER 4 /* 612 x 792 */
+#define DPDF_PAGE_SIZE_LEGAL  5 /* 612 x 1008 */
+
+/* dpdf_picture_t.colorspace: the colour space of an image's samples (the numbers of DPDF_COLOR_MODEL_*). */
+typedef int32_t dpdf_colorspace;
+#define DPDF_COLORSPACE_GRAY 1 /* 1 component */
+#define DPDF_COLORSPACE_RGB  2 /* 3 components */
+#define DPDF_COLORSPACE_CMYK 3 /* 4 components */
+
+/* dpdf_editor_draw_text, dpdf_editor_add_table_of_contents: the standard Type 1 fonts the editor writes (not
+ * Symbol or ZapfDingbats), by their /BaseFont names. */
+typedef int32_t dpdf_standard_font;
+#define DPDF_FONT_HELVETICA              1 /* Helvetica */
+#define DPDF_FONT_HELVETICA_BOLD         2 /* Helvetica-Bold */
+#define DPDF_FONT_HELVETICA_OBLIQUE      3 /* Helvetica-Oblique */
+#define DPDF_FONT_HELVETICA_BOLD_OBLIQUE 4 /* Helvetica-BoldOblique */
+#define DPDF_FONT_TIMES_ROMAN            5 /* Times-Roman */
+#define DPDF_FONT_TIMES_BOLD             6 /* Times-Bold */
+#define DPDF_FONT_TIMES_ITALIC           7 /* Times-Italic */
+#define DPDF_FONT_TIMES_BOLD_ITALIC      8 /* Times-BoldItalic */
+#define DPDF_FONT_COURIER                9 /* Courier */
+#define DPDF_FONT_COURIER_BOLD          10 /* Courier-Bold */
+#define DPDF_FONT_COURIER_OBLIQUE       11 /* Courier-Oblique */
+#define DPDF_FONT_COURIER_BOLD_OBLIQUE  12 /* Courier-BoldOblique */
 
 /* ---- handles (opaque, reference-counted) --------------------------------- */
 
@@ -316,7 +391,7 @@ DPDF_API dpdf_status dpdf_request_set_apply_actual_text(dpdf_request_t* request,
 DPDF_API dpdf_status dpdf_request_set_remove_duplicate_cells(dpdf_request_t* request, bool remove,
                                                              dpdf_error_t** err);
 /* [DPDF_BOX_CROP] the page frame's origin and extent: DPDF_BOX_CROP or DPDF_BOX_MEDIA. */
-DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, int32_t box,
+DPDF_API dpdf_status dpdf_request_set_page_boundary(dpdf_request_t* request, dpdf_box box,
                                                     dpdf_error_t** err);
 /* [1e-3] a clip path at most this wide or high (finite, >= 0) does not clip an image. */
 DPDF_API dpdf_status dpdf_request_set_min_visible_clip_extent(dpdf_request_t* request,
@@ -423,7 +498,7 @@ DPDF_API dpdf_status dpdf_page_number(const dpdf_page_t* page, int32_t* page_num
 DPDF_API dpdf_status dpdf_page_is_renderable(const dpdf_page_t* page, bool* renderable);
 /* A DPDF_BOX_* page box in the page frame: after /Rotate, origin at the bottom-left corner of the page_boundary
  * box (the crop box then reads 0 0 width height; a larger media box can go negative; L197). */
-DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, int32_t box, double* x0, double* y0,
+DPDF_API dpdf_status dpdf_page_box(const dpdf_page_t* page, dpdf_box box, double* x0, double* y0,
                                    double* x1, double* y1, dpdf_error_t** err);
 /* A rect (a point: x0 == x1, y0 == y1) of PDF user space mapped into the page frame the page was decoded with
  * (from), or a page frame rect back to PDF user space (to); the result is ordered (x0 <= x1, y0 <= y1). */
@@ -609,9 +684,9 @@ DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_sour
  * unless it changed meanwhile. Any failure is DPDF_ERR_WRITE and leaves the target unchanged and no temporary file;
  * an empty path is DPDF_ERR_INVALID_ARGUMENT. */
 DPDF_API dpdf_status dpdf_editor_write_to_path(const dpdf_editor_t* editor, const char* utf8_path, dpdf_error_t** err);
-/* object_streams: "preserve", "generate" or "disable". An edit (the editor then works on its copy). */
+/* object_streams: a DPDF_OBJECT_STREAMS_* value. An edit (the editor then works on its copy). */
 DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
-                                                    const char* object_streams, bool linearize,
+                                                    dpdf_object_streams object_streams, bool linearize,
                                                     dpdf_error_t** err);
 /* A bounded JSON view (depth 1..32) of object `object_id` (>= 1), the trailer, the catalog: UTF-8,
  * NUL-terminated, owned by the caller (dpdf_text_release). */
@@ -637,8 +712,8 @@ DPDF_API dpdf_status dpdf_editor_rotate_page(dpdf_editor_t* editor, int32_t page
                                              dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_set_page_rotation(dpdf_editor_t* editor, int32_t page_no, int32_t angle,
                                                    dpdf_error_t** err);
-/* box: "media", "crop", "bleed", "trim" or "art". */
-DPDF_API dpdf_status dpdf_editor_set_page_box(dpdf_editor_t* editor, int32_t page_no, const char* box,
+/* box: a DPDF_BOX_* value. */
+DPDF_API dpdf_status dpdf_editor_set_page_box(dpdf_editor_t* editor, int32_t page_no, dpdf_box box,
                                               double left, double bottom, double right, double top,
                                               dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_scale_page(dpdf_editor_t* editor, int32_t page_no, double sx, double sy,
@@ -663,9 +738,9 @@ DPDF_API dpdf_status dpdf_editor_insert_page(dpdf_editor_t* editor, const dpdf_p
                                              int32_t before_page_no, dpdf_page_view_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_add_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
                                           dpdf_page_view_t** out, dpdf_error_t** err);
-/* text: UTF-8, Latin text in one of the 14 standard fonts; baseline at (x, y); r, g, b in 0 … 1. */
+/* text: UTF-8, Latin text in a DPDF_FONT_* font; baseline at (x, y); r, g, b in 0 … 1. */
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
-                                           double y, double size, const char* font, double r, double g,
+                                           double y, double size, dpdf_standard_font font, double r, double g,
                                            double b, dpdf_error_t** err);
 /* Copies pages of `source` (its own password, tried as dpdf_editor_open's) before before_page_no (0: after the last page, resolved under
  * the editor's lock): page_nos_or_null (1-based in the source, repeats allowed; NULL: every page, count
@@ -695,17 +770,16 @@ DPDF_API dpdf_status dpdf_editor_set_xmp_metadata(dpdf_editor_t* editor, const u
  * INVALID_ARGUMENT: text that is not UTF-8, another declared encoding, a character the encoding cannot hold. */
 DPDF_API dpdf_status dpdf_editor_set_xmp_metadata_text(dpdf_editor_t* editor, const char* text, size_t size,
                                                        dpdf_error_t** err);
-/* "/SinglePage", "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight", "/TwoPageLeft", "/TwoPageRight";
- * set_page_mode: "/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC", "/UseAttachments". */
-DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, const char* layout_or_null,
+/* A DPDF_PAGE_LAYOUT_* value; set_page_mode: a DPDF_PAGE_MODE_* value. */
+DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, dpdf_page_layout layout,
                                                  dpdf_error_t** err);
-DPDF_API dpdf_status dpdf_editor_set_page_mode(dpdf_editor_t* editor, const char* mode_or_null, dpdf_error_t** err);
+DPDF_API dpdf_status dpdf_editor_set_page_mode(dpdf_editor_t* editor, dpdf_page_mode mode, dpdf_error_t** err);
 /* Opens the document at page page_no, fitted; page_no 0 (Python's None) removes the open action. */
 DPDF_API dpdf_status dpdf_editor_set_open_destination(dpdf_editor_t* editor, int32_t page_no, dpdf_error_t** err);
-/* Labels pages first_page_no ... last_page_no: style "/D", "/R", "/r", "/A", "/a" (NULL: the prefix alone),
- * numbered from start (>= 1; Python's None is 1). Pages after the range keep their labels. */
+/* Labels pages first_page_no ... last_page_no: style a DPDF_LABEL_STYLE_* value, numbered from start (>= 1;
+ * Python's None is 1). Pages after the range keep their labels. */
 DPDF_API dpdf_status dpdf_editor_set_page_label(dpdf_editor_t* editor, int32_t first_page_no, int32_t last_page_no,
-                                                const char* style_or_null, const char* prefix_or_null,
+                                                dpdf_label_style style, const char* prefix_or_null,
                                                 int32_t start, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_add_named_destination(dpdf_editor_t* editor, const char* title, int32_t page_no,
                                                        dpdf_error_t** err);
@@ -813,29 +887,29 @@ DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const 
 
 /* Contents pages and images (4f.2, b11, b12), today's Python add_table_of_contents and add_image. Both insert
  * before before_page_no (0: after the last page) and return views of the new pages, in order: an array of *count
- * views owned by the caller (dpdf_page_views_release; none: NULL and 0). A page size is a name (page_size_name:
- * "a3", "a4", "a5", "letter", "legal", any case) or page_size[0 ... 1] (width, height in points, finite and
- * positive), not both (INVALID_ARGUMENT); neither is Python's None. */
+ * views owned by the caller (dpdf_page_views_release; none: NULL and 0). A page size is a name (page_size_name, a
+ * DPDF_PAGE_SIZE_* value) or page_size[0 ... 1] (width, height in points, finite and positive), not both
+ * (INVALID_ARGUMENT); neither (DPDF_PAGE_SIZE_NONE and NULL) is Python's None. */
 /* The outline as linked contents pages: every bookmark (deeper than *max_depth_or_null left out; NULL: none) a
  * line indented by its depth, with its page's label on the right; title (Python's "Contents") above, in a
- * standard font (Python's "Helvetica") at size (Python's 11). Characters outside WinAnsi are "?"; long titles are
+ * DPDF_FONT_* font (Python's Helvetica) at size (Python's 11). Characters outside WinAnsi are "?"; long titles are
  * cut with U+2026. The pages take the page size given, else that of the page they precede (the last, at the end),
  * else A4. No outline: no pages, before the size and page size are checked (as Python). */
 DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, int32_t before_page_no,
-                                                       const char* title, const char* font, double size,
+                                                       const char* title, dpdf_standard_font font, double size,
                                                        const int32_t* max_depth_or_null,
-                                                       const char* page_size_name_or_null,
+                                                       dpdf_page_size_name page_size_name,
                                                        const double* page_size_or_null, dpdf_page_view_t*** views,
                                                        size_t* count, dpdf_error_t** err);
 /* An image prepared for a page (Python's _pdf_images.Picture; no decoding here): width x height pixels in
- * colorspace "gray", "rgb" or "cmyk"; data a JPEG file (is_jpeg) or width x height x components samples; invert:
+ * colorspace (a DPDF_COLORSPACE_* value); data a JPEG file (is_jpeg) or width x height x components samples; invert:
  * samples stored inverted (Adobe CMYK JPEG); alpha_or_null width x height opacity samples; dpi_or_null its x and y
  * resolution (NULL, or not finite and positive: 72); rotate the clockwise page rotation that shows it upright. */
 typedef struct dpdf_picture_t
 {
   int32_t width;
   int32_t height;
-  const char* colorspace;
+  dpdf_colorspace colorspace;
   const uint8_t* data;
   size_t data_size;
   bool is_jpeg;
@@ -849,9 +923,10 @@ typedef struct dpdf_picture_t
  * the picture's resolution, else 72) plus margin on every side; with one the image is centred and scaled to fill
  * the page inside the margin. Python's defaults: margin 0, dpi None. No pictures: no pages, before the margin and
  * dpi are checked (as Python). INVALID_ARGUMENT: a margin not finite and nonnegative, a dpi not finite and
- * positive, a margin that leaves no room; what the engine refuses in a picture (sizes, colorspace) is INVALID_EDIT. */
+ * positive, a margin that leaves no room, a colorspace outside DPDF_COLORSPACE_*; what the engine refuses in a
+ * picture (its sizes) is INVALID_EDIT. */
 DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_picture_t* pictures, size_t count,
-                                            int32_t before_page_no, const char* page_size_name_or_null,
+                                            int32_t before_page_no, dpdf_page_size_name page_size_name,
                                             const double* page_size_or_null, double margin,
                                             const double* dpi_or_null, dpdf_page_view_t*** views,
                                             size_t* view_count, dpdf_error_t** err);
@@ -934,7 +1009,7 @@ DPDF_API dpdf_status dpdf_editor_get_page_no(const dpdf_editor_t* editor, const 
 DPDF_API dpdf_status dpdf_page_view_page_no(const dpdf_page_view_t* view, int32_t* page_no, dpdf_error_t** err);
 /* A DPDF_BOX_* box as stored on the page, in PDF user space (inherited and defaulted as PDF says): left, bottom,
  * right, top. */
-DPDF_API dpdf_status dpdf_page_view_box(const dpdf_page_view_t* view, int32_t box, double bounds[4],
+DPDF_API dpdf_status dpdf_page_view_box(const dpdf_page_view_t* view, dpdf_box box, double bounds[4],
                                         dpdf_error_t** err);
 /* Clockwise /Rotate: 0, 90, 180 or 270; /UserUnit (1 when absent). */
 DPDF_API dpdf_status dpdf_page_view_rotation(const dpdf_page_view_t* view, int32_t* rotation, dpdf_error_t** err);

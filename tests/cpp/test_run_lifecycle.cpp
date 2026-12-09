@@ -336,7 +336,7 @@ namespace
               for(int n = 1; n <= editor.page_count(); ++n) { pages.push_back(editor.page(n, editor_options)); }
               // b5: edits of a decoded page change nothing the page shows
               editor.rotate_page(1, 90);
-              editor.set_page_box(1, "crop", {0, 0, 100, 100});
+              editor.set_page_box(1, dp::PageBox::crop, {0, 0, 100, 100});
               editor.draw_text(1, "Zed", 10, 10);
               if(editor.page_count() > 1) { editor.remove_page(1); }
             } // the editor and its source go before any read of the pages
@@ -365,7 +365,8 @@ namespace
       std::this_thread::sleep_for(random_delay(300));
       for(int k = 0; k < 3; ++k)
         {
-          editor.set_output_options(k % 2 == 0, k == 1 ? "disable" : "preserve", false);
+          const auto streams = k == 1 ? dp::ObjectStreams::disable : dp::ObjectStreams::preserve;
+          editor.set_output_options(k % 2 == 0, streams, false);
           (void)editor.page(1 + k % count, editor_options).text(dp::TextMode::plain);
           (void)editor.info().outline().size();
           if(editor.to_bytes().size() == 0) { ++wrong; }

@@ -307,14 +307,16 @@ destinations.pdf	edit	add_table_of_contents	ok 1 1	-
 slice.pdf	edit	add_table_of_contents - - - -1	ok 0 0	-
 slice.pdf	edit	add_table_of_contents - - - - - b5	ok 0 0	-
 docinfo.pdf	edit	add_table_of_contents - - - - -1	ok 0 0	-
-# refused, nothing changed: the size, an unknown page size name, a size not positive, the position; an unknown
-# font is the engine's (PdfEditError); read_only
+# refused, nothing changed: the size, an unknown page size name, a size not positive, the position, an unknown
+# font (Q84: a number outside DPDF_FONT_*); read_only
 docinfo.pdf	edit	add_table_of_contents - - - 0	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	add_table_of_contents - - - nan	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	add_table_of_contents - - - - - b5	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	add_table_of_contents - - - - - 0/10	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	add_table_of_contents 4	invalid_argument 0 unchanged	-
-docinfo.pdf	edit	add_table_of_contents - - Nope	invalid_edit 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - - - - #6	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - Nope	invalid_argument 0 unchanged	-
+docinfo.pdf	edit	add_table_of_contents - - #13	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	read_only=1 add_table_of_contents	invalid_edit 0 unchanged	-
 # 4f.2 (c) images (b12): add_images before page_size margin dpi picture ..., a picture w/h/colorspace/fill/jpeg/
 # invert/alpha/dpix/dpiy/rotate (each sample one repeated byte; a "JPEG" 16 such bytes, stored as they are). The
@@ -332,15 +334,19 @@ slice.pdf	edit	add_images 2 - - - 4/2/rgb/200/0/0/-/-/-/0 3/3/gray/1/1/0/-/-/-/1
 # no pictures: no pages, before the margin is checked (as Python); the page size is checked first
 slice.pdf	edit	add_images - - -1	ok 0 0	-
 slice.pdf	edit	add_images - b5	invalid_argument 0 unchanged	-
-# refused, nothing changed (all frames or none): margin, dpi, no room, the position (INVALID_ARGUMENT); a
-# colorspace, a rotation the engine refuses, also in the second picture (INVALID_EDIT); read_only
+# refused, nothing changed (all frames or none): margin, dpi, no room, the position, a page size number or a
+# colorspace outside its set (Q84), also in the second picture (INVALID_ARGUMENT); a rotation the engine refuses
+# (INVALID_EDIT); read_only
 slice.pdf	edit	add_images - - -1 - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
 slice.pdf	edit	add_images - - - 0 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
 slice.pdf	edit	add_images - 20/20 10 - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
 slice.pdf	edit	add_images 4 - - - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
-slice.pdf	edit	add_images - - - - 4/2/lab/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
+slice.pdf	edit	add_images - #6 - - 4/2/rgb/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/lab/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/#0/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/#4/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
 slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/45	invalid_edit 0 unchanged	-
-slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/0 4/2/lab/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
+slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/0 4/2/lab/200/0/0/-/-/-/0	invalid_argument 0 unchanged	-
 slice.pdf	edit	read_only=1 add_images - - - - 4/2/rgb/200/0/0/-/-/-/0	invalid_edit 0 unchanged	-
 # 4f.3 write_path target token: write_to_path, then the file read back with a password token ("-": none): ok and its
 # pages, or the status. Targets in the working folder: new, replace (over an existing file); refused: dir (the

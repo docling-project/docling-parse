@@ -793,7 +793,7 @@ def test_viewer_settings():
 
     with pytest.raises(dp.Error) as excinfo:
         document.set_page_layout(layout="/Sideways")
-    assert excinfo.value.category is dp.ErrorCategory.invalid_edit
+    assert excinfo.value.category is dp.ErrorCategory.invalid_argument  # Q84 (IC4)
 
     document.set_page_layout(layout=None)
     document.set_page_mode(mode=None)

@@ -465,6 +465,32 @@ namespace
     const auto c = list(token);
     return {number(c.at(0)), number(c.at(1)), number(c.at(2))};
   }
+  // A value-set token (Q84), as c_consumer.c set_value: names[i] is first + i; "#n" the number n, to pass a number
+  // outside the set; another token -1, outside every set.
+  template<typename E>
+  E set_value(const std::string& token, std::initializer_list<const char*> names, E first)
+  {
+    if(token.starts_with('#')) { return E(std::stoi(token.substr(1))); }
+    auto value = std::int32_t(first);
+    for(const char* name : names)
+      {
+        if(token == name) { return E(value); }
+        ++value;
+      }
+    return E(-1);
+  }
+  template<typename E>
+  std::optional<E> set_value(const std::optional<std::string>& token, std::initializer_list<const char*> names, E first)
+  {
+    return token ? std::optional<E>(set_value(*token, names, first)) : std::nullopt;
+  }
+  dp::StandardFont font(const std::string& token)
+  {
+    return set_value(token, {"Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique", "Times-Roman",
+                             "Times-Bold", "Times-Italic", "Times-BoldItalic", "Courier", "Courier-Bold",
+                             "Courier-Oblique", "Courier-BoldOblique"},
+                     dp::StandardFont::helvetica);
+  }
   // A picture token, as c_consumer.c picture_token: w/h/colorspace/fill/jpeg/invert/alpha/dpix/dpiy/rotate.
   dp::Picture picture(const std::string& token)
   {
@@ -515,7 +541,11 @@ namespace
     else if(op == "move_page") { ed.move_page(p, int(a.at(2))); }
     else if(op == "rotate_page") { ed.rotate_page(p, int(a.at(2))); }
     else if(op == "set_page_rotation") { ed.set_page_rotation(p, int(a.at(2))); }
-    else if(op == "set_page_box") { ed.set_page_box(p, e.at(2), {a.at(3), a.at(4), a.at(5), a.at(6)}); }
+    else if(op == "set_page_box")
+      {
+        const auto box = set_value(e.at(2), {"media", "crop", "bleed", "trim", "art"}, dp::PageBox::media);
+        ed.set_page_box(p, box, {a.at(3), a.at(4), a.at(5), a.at(6)});
+      }
     else if(op == "scale_page") { ed.scale_page(p, a.at(2), a.at(3)); }
     else if(op == "scale_page_to") { ed.scale_page_to(p, a.at(2), a.at(3)); }
     else if(op == "transform_page") { ed.transform_page(p, {a.at(2), a.at(3), a.at(4), a.at(5), a.at(6), a.at(7)}); }
@@ -534,7 +564,7 @@ namespace
       {
         std::string text = e.at(2);
         std::replace(text.begin(), text.end(), '_', ' ');
-        ed.draw_text(p, text, a.at(3), a.at(4), a.at(5), e.at(6), {a.at(7), a.at(8), a.at(9)});
+        ed.draw_text(p, text, a.at(3), a.at(4), a.at(5), font(e.at(6)), {a.at(7), a.at(8), a.at(9)});
       }
     else if(op == "append")
       {
@@ -550,7 +580,11 @@ namespace
         if(e.size() > 8) { o.ctm = {a.at(8), a.at(9), a.at(10), a.at(11), a.at(12), a.at(13)}; }
         ed.overlay_page(p, view(2, 3), o);
       }
-    else if(op == "set_output_options") { ed.set_output_options(a.at(1) != 0, e.at(2), a.at(3) != 0); }
+    else if(op == "set_output_options")
+      {
+        const auto streams = set_value(e.at(2), {"preserve", "generate", "disable"}, dp::ObjectStreams::preserve);
+        ed.set_output_options(a.at(1) != 0, streams, a.at(3) != 0);
+      }
     else if(op == "add_metadata")
       {
         std::map<std::string, std::optional<std::string>> infos;
@@ -578,10 +612,24 @@ namespace
         if(packet) { ed.set_xmp_metadata(bytes(*packet)); }
         else { ed.set_xmp_metadata(std::nullopt); }
       }
-    else if(op == "set_page_layout") { ed.set_page_layout(text(1)); }
-    else if(op == "set_page_mode") { ed.set_page_mode(text(1)); }
+    else if(op == "set_page_layout")
+      {
+        ed.set_page_layout(set_value(text(1), {"/SinglePage", "/OneColumn", "/TwoColumnLeft", "/TwoColumnRight",
+                                               "/TwoPageLeft", "/TwoPageRight"},
+                                     dp::PageLayout::single_page));
+      }
+    else if(op == "set_page_mode")
+      {
+        ed.set_page_mode(set_value(text(1), {"/UseNone", "/UseOutlines", "/UseThumbs", "/FullScreen", "/UseOC",
+                                             "/UseAttachments"},
+                                   dp::PageMode::use_none));
+      }
     else if(op == "set_open_destination") { ed.set_open_destination(at(1)); }
-    else if(op == "set_page_label") { ed.set_page_label(p, int(a.at(2)), text(3), text(4), at(5)); }
+    else if(op == "set_page_label")
+      {
+        const auto style = set_value(text(3), {"/D", "/R", "/r", "/A", "/a"}, dp::PageLabelStyle::decimal);
+        ed.set_page_label(p, int(a.at(2)), style, text(4), at(5));
+      }
     else if(op == "add_named_destination") { ed.add_named_destination(*text(1), int(a.at(2))); }
     else if(op == "remove_outline_item") { ed.remove_outline_item(p); }
     else if(op == "move_outline_item") { ed.move_outline_item(p, at(2), at(3)); }
@@ -690,7 +738,8 @@ namespace
         std::vector<dp::PdfEditorPage> pages;
         if(toc)
           {
-            pages = ed.add_table_of_contents(given(e, 1) ? p : 1, text(2).value_or("Contents"), text(3).value_or("Helvetica"),
+            pages = ed.add_table_of_contents(given(e, 1) ? p : 1, text(2).value_or("Contents"),
+                                             given(e, 3) ? font(e[3]) : dp::StandardFont::helvetica,
                                              given(e, 4) ? a[4] : 11, given(e, 5) ? std::optional<int>(int(a[5])) : std::nullopt,
                                              page_size);
           }
@@ -730,7 +779,7 @@ namespace
                                     .read_only = editor_flag(r, "read_only", false),
                                     .preserve_page_labels = editor_flag(r, "preserve_page_labels", true)};
     dp::PdfEditor editor = r.file == "-" ? dp::PdfEditor(options) : dp::PdfEditor(source, options);
-    if(editor_flag(r, "edited", false)) { editor.set_output_options(true, "preserve", false); }
+    if(editor_flag(r, "edited", false)) { editor.set_output_options(true, dp::ObjectStreams::preserve, false); }
     for(const auto& [name, value] : r.opts)
       {
         std::vector<std::string> e;
@@ -1346,7 +1395,7 @@ namespace
     else if(v == "digest") // 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array
       {
         auto editor = open_editor(r, source_of(r));
-        editor.set_output_options(false, "disable", false); // uncompressed: zlib builds deflate differently (W2)
+        editor.set_output_options(false, dp::ObjectStreams::disable, false); // uncompressed: zlib builds deflate differently (W2)
         const auto written = editor.to_bytes();
         const auto data = bytes_of(written);
         const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());

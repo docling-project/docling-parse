@@ -98,6 +98,50 @@ pub const DPDF_PERMIT_ACCESSIBILITY: i32 = 512;
 pub const DPDF_PERMIT_ASSEMBLE: i32 = 1024;
 pub const DPDF_PERMIT_PRINT_HIGH_QUALITY: i32 = 2048;
 pub const DPDF_PERMIT_ALL: i32 = 3900;
+pub const DPDF_PAGE_LAYOUT_NONE: i32 = 0;
+pub const DPDF_PAGE_LAYOUT_SINGLE_PAGE: i32 = 1;
+pub const DPDF_PAGE_LAYOUT_ONE_COLUMN: i32 = 2;
+pub const DPDF_PAGE_LAYOUT_TWO_COLUMN_LEFT: i32 = 3;
+pub const DPDF_PAGE_LAYOUT_TWO_COLUMN_RIGHT: i32 = 4;
+pub const DPDF_PAGE_LAYOUT_TWO_PAGE_LEFT: i32 = 5;
+pub const DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT: i32 = 6;
+pub const DPDF_PAGE_MODE_NONE: i32 = 0;
+pub const DPDF_PAGE_MODE_USE_NONE: i32 = 1;
+pub const DPDF_PAGE_MODE_USE_OUTLINES: i32 = 2;
+pub const DPDF_PAGE_MODE_USE_THUMBS: i32 = 3;
+pub const DPDF_PAGE_MODE_FULL_SCREEN: i32 = 4;
+pub const DPDF_PAGE_MODE_USE_OC: i32 = 5;
+pub const DPDF_PAGE_MODE_USE_ATTACHMENTS: i32 = 6;
+pub const DPDF_LABEL_STYLE_NONE: i32 = 0;
+pub const DPDF_LABEL_STYLE_DECIMAL: i32 = 1;
+pub const DPDF_LABEL_STYLE_ROMAN_UPPER: i32 = 2;
+pub const DPDF_LABEL_STYLE_ROMAN_LOWER: i32 = 3;
+pub const DPDF_LABEL_STYLE_ALPHA_UPPER: i32 = 4;
+pub const DPDF_LABEL_STYLE_ALPHA_LOWER: i32 = 5;
+pub const DPDF_OBJECT_STREAMS_PRESERVE: i32 = 1;
+pub const DPDF_OBJECT_STREAMS_GENERATE: i32 = 2;
+pub const DPDF_OBJECT_STREAMS_DISABLE: i32 = 3;
+pub const DPDF_PAGE_SIZE_NONE: i32 = 0;
+pub const DPDF_PAGE_SIZE_A3: i32 = 1;
+pub const DPDF_PAGE_SIZE_A4: i32 = 2;
+pub const DPDF_PAGE_SIZE_A5: i32 = 3;
+pub const DPDF_PAGE_SIZE_LETTER: i32 = 4;
+pub const DPDF_PAGE_SIZE_LEGAL: i32 = 5;
+pub const DPDF_COLORSPACE_GRAY: i32 = 1;
+pub const DPDF_COLORSPACE_RGB: i32 = 2;
+pub const DPDF_COLORSPACE_CMYK: i32 = 3;
+pub const DPDF_FONT_HELVETICA: i32 = 1;
+pub const DPDF_FONT_HELVETICA_BOLD: i32 = 2;
+pub const DPDF_FONT_HELVETICA_OBLIQUE: i32 = 3;
+pub const DPDF_FONT_HELVETICA_BOLD_OBLIQUE: i32 = 4;
+pub const DPDF_FONT_TIMES_ROMAN: i32 = 5;
+pub const DPDF_FONT_TIMES_BOLD: i32 = 6;
+pub const DPDF_FONT_TIMES_ITALIC: i32 = 7;
+pub const DPDF_FONT_TIMES_BOLD_ITALIC: i32 = 8;
+pub const DPDF_FONT_COURIER: i32 = 9;
+pub const DPDF_FONT_COURIER_BOLD: i32 = 10;
+pub const DPDF_FONT_COURIER_OBLIQUE: i32 = 11;
+pub const DPDF_FONT_COURIER_BOLD_OBLIQUE: i32 = 12;
 pub const DPDF_EDITOR_STRICT: i32 = 1;
 pub const DPDF_EDITOR_READ_ONLY: i32 = 2;
 pub const DPDF_EDITOR_PRESERVE_PAGE_LABELS: i32 = 4;
@@ -118,6 +162,14 @@ pub const DPDF_FIELD_REQUIRED: i32 = 8;
 pub const DPDF_FIELD_TOOLTIP: i32 = 16;
 pub const DPDF_FIELD_OPTIONS: i32 = 32;
 pub type dpdf_status = i32;
+pub type dpdf_box = i32;
+pub type dpdf_page_layout = i32;
+pub type dpdf_page_mode = i32;
+pub type dpdf_label_style = i32;
+pub type dpdf_object_streams = i32;
+pub type dpdf_page_size_name = i32;
+pub type dpdf_colorspace = i32;
+pub type dpdf_standard_font = i32;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct dpdf_error {
@@ -552,7 +604,7 @@ extern "C" {
 extern "C" {
     pub fn dpdf_request_set_page_boundary(
         request: *mut dpdf_request_t,
-        box_: i32,
+        box_: dpdf_box,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
@@ -789,7 +841,7 @@ extern "C" {
 extern "C" {
     pub fn dpdf_page_box(
         page: *const dpdf_page_t,
-        box_: i32,
+        box_: dpdf_box,
         x0: *mut f64,
         y0: *mut f64,
         x1: *mut f64,
@@ -1182,7 +1234,7 @@ extern "C" {
     pub fn dpdf_editor_set_output_options(
         editor: *mut dpdf_editor_t,
         compress_streams: bool,
-        object_streams: *const ::std::os::raw::c_char,
+        object_streams: dpdf_object_streams,
         linearize: bool,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
@@ -1252,7 +1304,7 @@ extern "C" {
     pub fn dpdf_editor_set_page_box(
         editor: *mut dpdf_editor_t,
         page_no: i32,
-        box_: *const ::std::os::raw::c_char,
+        box_: dpdf_box,
         left: f64,
         bottom: f64,
         right: f64,
@@ -1337,7 +1389,7 @@ extern "C" {
         x: f64,
         y: f64,
         size: f64,
-        font: *const ::std::os::raw::c_char,
+        font: dpdf_standard_font,
         r: f64,
         g: f64,
         b: f64,
@@ -1397,14 +1449,14 @@ extern "C" {
 extern "C" {
     pub fn dpdf_editor_set_page_layout(
         editor: *mut dpdf_editor_t,
-        layout_or_null: *const ::std::os::raw::c_char,
+        layout: dpdf_page_layout,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
 extern "C" {
     pub fn dpdf_editor_set_page_mode(
         editor: *mut dpdf_editor_t,
-        mode_or_null: *const ::std::os::raw::c_char,
+        mode: dpdf_page_mode,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
@@ -1420,7 +1472,7 @@ extern "C" {
         editor: *mut dpdf_editor_t,
         first_page_no: i32,
         last_page_no: i32,
-        style_or_null: *const ::std::os::raw::c_char,
+        style: dpdf_label_style,
         prefix_or_null: *const ::std::os::raw::c_char,
         start: i32,
         err: *mut *mut dpdf_error_t,
@@ -1835,10 +1887,10 @@ extern "C" {
         editor: *mut dpdf_editor_t,
         before_page_no: i32,
         title: *const ::std::os::raw::c_char,
-        font: *const ::std::os::raw::c_char,
+        font: dpdf_standard_font,
         size: f64,
         max_depth_or_null: *const i32,
-        page_size_name_or_null: *const ::std::os::raw::c_char,
+        page_size_name: dpdf_page_size_name,
         page_size_or_null: *const f64,
         views: *mut *mut *mut dpdf_page_view_t,
         count: *mut usize,
@@ -1850,7 +1902,7 @@ extern "C" {
 pub struct dpdf_picture_t {
     pub width: i32,
     pub height: i32,
-    pub colorspace: *const ::std::os::raw::c_char,
+    pub colorspace: dpdf_colorspace,
     pub data: *const u8,
     pub data_size: usize,
     pub is_jpeg: bool,
@@ -1991,7 +2043,7 @@ extern "C" {
         pictures: *const dpdf_picture_t,
         count: usize,
         before_page_no: i32,
-        page_size_name_or_null: *const ::std::os::raw::c_char,
+        page_size_name: dpdf_page_size_name,
         page_size_or_null: *const f64,
         margin: f64,
         dpi_or_null: *const f64,
@@ -2167,7 +2219,7 @@ extern "C" {
 extern "C" {
     pub fn dpdf_page_view_box(
         view: *const dpdf_page_view_t,
-        box_: i32,
+        box_: dpdf_box,
         bounds: *mut f64,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
