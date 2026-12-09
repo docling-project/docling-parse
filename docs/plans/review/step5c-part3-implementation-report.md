@@ -3,6 +3,70 @@
 **Scope:** `review/step5c-part3-scoping.md` §8, adapted by L232 (agent 1 split into 1a and 1b; 3a beside 1a). Each
 agent adds its section and a hand-over; the gate agent adds the part's summary.
 
+## Part 3 summary
+
+**Range for the review:** `11c323d..<tip>` (this report's gate commit is the tip); one review (L254: 3,691 added
+and 2,004 deleted lines outside `docs/plans` in 74 files at `09bb256`, under L245's 3,722).
+
+**What part 3 did:** the clean-up after the port (the old render engine and the uncalled methods deleted), the
+public API that `run_scaling` needed, the lazy-render fix and one decode rule per scale, the four-language idiom
+check and its fixes, the ABI 1 freeze list and its rules. Agents, one at a time on `docling-pdf` (at most two on
+disjoint files):
+
+| Agent | Commits | What it did |
+|---|---|---|
+| 3a | `329d594` | Q82: the reference dataset gains the cell columns `rendering_mode` and `left_to_right`; the comparator checks both |
+| 1a | `e23cbea`, `95ddce6` | Q79: timing steps `make_page_decoder` and `page_total` on every parser page; render option `glyph_bbox_cache_capacity` (four languages) |
+| 1b | `928a236`, `d15b7fa` | `run_scaling` on the public C++ SDK; before/after on 25 documents equal but the page-error prefix |
+| 2a | `ae22c5c` | deletes the old render engine, the load-time page selection and three uncalled engine methods (+87 / −569) |
+| 2b | `81feb7e`, `1001153` | deletes the uncalled editor methods, `page_storage::get` and B26 (+31 / −381); the private render export documented as unsupported (D6) |
+| lazy render | `46f05a1`, `f460093` | L236: a render at a scale gives the same pixels on every route (`decode_shift`, one decode-size path); parity's lazy request |
+| 4 | `21cf583` | spec: coordinates and frames, the cell corners, lazy fields, text folds, the render rule |
+| 3 | `863ff8a` | `shape_lines.pdf`: clipping, curve and fill exclusion rows |
+| Q93 | `b7f9acd` | L242: the canvas form decodes for the scale it draws at (one line) |
+| 5a, 5b | `2492579` | the idiom check, four languages (29 findings) |
+| 7a | `5a585af` | Q84: numbered constants for the editor's eight value sets in the C ABI, C++ typed enums |
+| 9a | `027ae79`, `0f9a593`, `25f6bfa` | IPY1 (`Rect` inputs), IPY2 (positional obvious arguments), IPY4 (typed `to_pil`), IRS1 (`From<&Error>`), Q90, Q91 |
+| 7b | `52073f1`, `005b9a5`, `923d400` | Q84 in C++, Python and Rust; the string overloads go; the spec's value-set tables |
+| 8 | `9a9f73a`, `ceb286c`, `25dc0f7` | IC8 (glyph cache message), ICPP1 (`page()` returns a copy), IC1 (overlay flags), Q85 (`struct_size`), Q94 (newer output values keep their number) |
+| 10 | `fdf12cd` | spec and header text: JSON read tables (Q86), `struct_size`, output enum growth, IC2, IC7, IC10 |
+| 6 | `32fc42f` | the ABI 1 freeze list: 206 functions (148 core, 27 shim, 31 provisional) and every type and constant |
+| 12 | `546a2c1`, `09bb256` | Q97 (Rust input enums `#[non_exhaustive]`), Q98–Q100, Q103 (spec §1.3, §1.6, §8.6), Q101 (the provisional marks in every language) |
+| 11 | `96dc33c`, this commit | the gate (below); the README's positional arguments |
+
+Report commits of the agents: `d15b7fa`, `626205c`, `42df9d3`, `923d400`, `25dc0f7`, `340c1ba`, `32fc42f`; the
+host's plan and ledger commits (L231–L254) sit in the same range.
+
+**Owner decisions in part 3:** L231 (Q79 timing steps and the cache option through the public API, Q80, Q81 drop
+the #357 test, Q82 the two cell columns, Q83), L232 (go for part 3), L233 (Q82's changed-file list), L236 (a lazy
+render equals an eager render), L239 (push), L242 (Q93: one decode rule per effective scale; classes A–D accepted
+against 7.28.0), L244 (the idiom findings; Q84 numbered value sets against the recommendation, Q85–Q91, Q94), L246
+(fresh host conversation), L248 (a delta report after 5c), L249 (no Claude attribution), L250 (Q95, Q96), L252
+(Q97–Q100, Q102, Q103), L253 (Q101, the provisional marks).
+
+**Final counts:** **206** public C functions (205 after part 2; +1, the cache option) and 1 private export; 148
+core, 27 shim, 31 provisional; 164 constants in 27 sets. Conformance rows **1,249** in the C, comma-locale C, C++
+and Rust runners (1,212 after part 2); Python conformance 1,250 passed + 26 skipped (C and C++ only). Full suite
+**2,637 passed / 2 failed / 30 skipped** (the 2 known launcher-cache tests); ctest 14/14 (17/17 with the probe
+switch); `cargo test` 30 on 1.100.1 and 1.75; bindgen byte-identical.
+
+**Parity with 7.28.0:** 6,465 pages (regression render and defaults, the bo767 sample, the two class-4 documents)
+identical but the classes accepted before part 3, with part 2's counts in every table; the lazy route equals the
+eager one on 2,217 pages; the Q93 route matrix 1,043 pairs, 0 mismatched; the render differences against 7.28.0
+are exactly L242's classes A–D with the counts the owner saw. **No difference for the owner.**
+
+**Open points for the owner:**
+- **Q104 (new, Windows):** a chain of about 32 nested form XObjects overflows the stack on Windows ARM64 / MSVC and
+  ends the process, in the parser and in the editor (8 conformance rows: `form_deep`, `form_appearance_deep`,
+  `form_smask_deep`). The cap of 32 levels from 5c part 1 (`459e6d0`, L188 (1)) fits the stack on macOS but not in the
+  1 MB default stack of a Windows program. Not introduced by part 3; found by the first Windows pass since 5c part 1.
+  Options: a lower cap (an output change: pages nesting between the new cap and 32 levels would fail as `over_limit`),
+  smaller stack frames on the form path, or larger worker stacks (which do not reach the editor, which runs on the
+  caller's thread). Gate §Windows.
+- Agent 12's three extra `#[non_exhaustive]` Rust enums (`EncryptionAlgorithm`, `CellKind`, `Password`), taken by
+  the host as within Q97 (a) (L254).
+- The Windows pass ran as the system account (`utmctl`): user-account behaviour is not covered.
+
 ## Agent 1a — the public API for `run_scaling` (Q79, L231 (1))
 
 ### Commits
@@ -1199,3 +1263,147 @@ mark dropped in five places, one added in the header) reports each of the six.
 - For the owner: the three extra `#[non_exhaustive]` enums (`EncryptionAlgorithm`, `CellKind`, `Password`) above.
 - The ABI baseline (4.9) is 5d's; freeze list §1 now says it holds all 206 with their class and fails only on a
   change to a core or shim item.
+
+## Gate (agent 11, the exit of part 3)
+
+macOS arm64, Apple clang 21, the in-tree `.venv` (CPython 3.15), Rust 1.100.1 and 1.75. A fresh build at
+`ec749bf` (no source change after it; the gate's only commit before this one is the README fix `96dc33c`) in
+`/tmp/step5c3/build-11` (Release, C API, Python, threaded tests; the flags of `build-8`), a second fresh build with
+the memory probe switch in `/tmp/step5c3/build-11p`, the package copy `/tmp/step5c3/pkg-11`, cargo targets
+`/tmp/step5c3/cargo-target-11-*`. Scratch and logs under `/tmp/step5c3/gate-11/`.
+
+### Parity with 7.28.0 (on the tip)
+
+`parity.py` as part 2's gate: docling-parse 7.28.0 (PyPI), docling-core 2.110.0 and the tip's package copy in a
+CPython 3.15 venv (`/tmp/step5c3/fix/venv-both`, the lazy-render report's). **Self-checks first, all passed:**
+regression `10003567098752154021-14.pdf` p. 1: 21 perturbations caught; `offset_crop.pdf` p. 2 (mapped): 19;
+`annotations.pdf` p. 1: 10; `images.pdf` p. 1: 7 (part 2's numbers). Then (A) render, regression `--threads 8
+--decoded-images` (634 s, peak 4.1 GB); (B) defaults, regression `--threads 4`; (A) render, the bo767 sample
+`--threads 4`; the two class-4 documents with `DOCLINGCORE_MAX_IMAGE_DECODED_SIZE=400000000`; `link_check.py` on the
+documents with a link difference. Render mode includes the lazy route (L236): one request without an eager render
+per document, `render(1)`, `crop(<whole page>, 1)` and `render(2)` on the scale-2 pages, against the eager page.
+
+| | Regression render (A) | Regression defaults (B) | bo767 sample (A) |
+|---|---|---|---|
+| documents / pages | 466 / 4,686 | 466 / 4,686 | 39 / 1,779 |
+| load failures, page errors (new), page counts | none, none, equal | none, none, equal | none, none, equal |
+| char / word / line rows | 8,988,360 / 1,604,971 / 305,404: identical | the same: identical | 2,252,957 / 370,612 / 99,228: identical |
+| shapes, images, widgets, links (rows) | 596,313 / 18,740 / 316 / 3,197: identical but class 2 | identical but class 2 | 59,774 / 3,440 / 1 / 561: identical but class 2 |
+| shape lines, connected bounds, marked, intersects, geometry (mapped) | identical; 153 pages mapped | the same | identical; 219 mapped |
+| outline points / destination points / annotation table | 2,569 + 33 after the shift / 8,817, 0 defects / 11,361 rows, 0 defects | the same | 116 + 2 / 129, 0 defects / 562 rows, 0 defects |
+| render scale 1, crop, scale 2 every 7th | 4,685 pages identical (the 4,686th: class 4) | not run (parse only) | 1,778 identical (+1: class 4) |
+| `page.crop` at scale 1 and 2 | 552 pages, no difference | not run | 240 pages, no difference |
+| **lazy against eager (L236)** | **1,781 pages, no difference** | not run | **404 pages, no difference** |
+
+The class-4 documents with the limit raised: `ga-drivers-manual-2023-2024.pdf` (16 pages; lazy 16 pages) and bo767
+`1165395.pdf` (326 pages; lazy 16 pages) identical in every table, pixel and crop but classes 1, 2 and 5.
+`link_check.py`: **1,650 of 1,650** (11 regression documents) and **165 of 165** (4 bo767 documents) equal after the
+old model's URL type. Decoded images (regression, 18,740 placements): 1,744 without a 7.28.0 Pillow image, 2,040
+equal, 14,937 in part 2's six colour classes, 18 of another size and 1 refused (part 2's findings 1 and 2): the class
+table is line for line part 2's.
+
+**Every difference is in a class accepted before part 3, with part 2's counts:** class 1 (raw XMP, L87: 156
+regression documents, 32 bo767), class 2 (raw link URIs, L141: 38 rows in 11 documents, 70 in 4), class 3 (4 pages,
+99 placements `old_none_new_px`), class 4 (L3, the two documents above), class 5 (`geometry.rotation`, L195 (2): 43
+regression pages, 28 bo767), the page frame (L197, L202, Q73), the annotation table (L195 (4), L199) and the
+decoded-image colours (L195 (5)). The parity summaries equal part 2's in every count; nothing new.
+
+### The render routes (Q93, L242, L243)
+
+The Q93 route matrix (`/tmp/step5c3/q93/scripts/mnew.py`) on the tip: `2206.01062.pdf` pp. 1, 4, 5, 9, `images.pdf`,
+`jpx.pdf`; scales 0.5, 1, 1.5, 2 and the canvas of each size; a lazy page, eager-scale pages at each scale and
+eager-canvas pages at each size; the scale and canvas forms, whole-page crops in both forms and
+`render(RenderConfig())` at 1, each against eager at s. **1,043 pairs, 0 mismatched.** Against 7.28.0 (its renders
+from the Q93 run, `m728.py`): eager at a scale, rendered at that scale, **0 on every page**; the 364 compared values
+equal `lazy-render.md` §7's one for one, so A–D are exactly the classes and counts the owner accepted in L242
+(worst page p. 9: A 112,227 pixels at 2 → 1.5; B only for a canvas coarser than the eager scale, A's counts; C and D
+26,651 / 97,892 / 205,606 / 341,122 at 0.5 / 1 / 1.5 / 2). **No difference outside L231's and L242's classes.**
+
+### Full results (once, at the tip, fresh binaries swapped in; after the parity runs, not beside them)
+
+| Check | Result | Against part 2's gate |
+|---|---|---|
+| `uv run --no-sync pytest tests -p no:cacheprovider -q -rfE` (`DOCLING_PDF_RESOURCES` set) | **2,636 passed / 3 failed / 30 skipped of 2,669**, 8 min 30 s; with the harness artifact below rerun: **2,637 / 2 / 30** | part 2's baseline 2,601 / 2 / 4: +36 passed (the conformance file 1,250 rows, +12, and part 3's new tests), +26 skipped (the 26 rows that run in C and C++ only, L247 (1)) |
+| the failures | the two known launcher-cache tests in `test_unit_performance_report.py` (`[compatible-…]`, `[after-sync-…]`; environment); and `test_unit_resource_lookup.py::test_assets_beside_the_native_module`, **a harness artifact**: the module swapped in for the suite still carried the build folder's rpath before `@loader_path`, so it loaded the build folder's library, which looked for its assets beside itself; with that rpath removed (as in the shipped module) the file passes, 2 of 2 | the two are part 2's; the third is the gate's own setup, not the tree |
+| ctest (serial, B110) | **14/14**; with `DOCLING_PDF_BUILD_MEMORY_PROBE=ON` **17/17** | 14 |
+| C runner, comma-locale C runner, C++ runner | **1,249 rows, 0 failures** each (C++ "+ closed") | 1,212 |
+| Rust conformance (`cargo test`) | **1,249 rows, 0 failures**; 6 inputs Rust's types refuse; 26 rows C and C++ only | 1,212 |
+| Python conformance (`test_unit_native_conformance.py`, in the suite) | **1,250 passed, 26 skipped** | 1,238 |
+| `cargo test --locked` 1.100.1 / 1.75 | **30 passed** / **30 passed** | 27 |
+| freeze list check (`/tmp/step5c3/freeze/check.py`), provisional marks (`/tmp/step5c3/agent12/check_provisional.py`) | both `RESULT: OK` on the tip | — |
+| `DPDF_API` in `include/docling_pdf.h` | **206** (+ the private `dpdf_private_page_render_export`) | 205 + 1 |
+| `pre-commit run --all-files` (`UV_NO_SYNC=1`) | all hooks pass, no file changed | — |
+
+### Bindgen drift
+
+bindgen 0.66.1 in a new arm64 `ubuntu:noble` container (`--memory 2g`; the header and `bindgen.sh` sent in on
+stdin, the output read back on stdout, since the container runtime does not share `/tmp`): the output is
+**byte-identical** to `rust/docling-pdf-sys/src/bindings.rs` (2,300 lines, `cmp`). Agent 1a's and the later hand
+edits are what bindgen writes; nothing to regenerate. Container removed (`--rm`).
+
+### Windows (`windows-vm`, through `utmctl`)
+
+Route (L254): `utmctl exec` runs PowerShell scripts as `nt authority\system`, `utmctl file push` / `file pull` move
+the sources, scripts and logs; no SSH, no computer use. **User-account behaviour is not covered** (ownership,
+permissions, the `write_path` DACL case as an ordinary user). Sources: `git archive ec749bf` of `CMakeLists.txt
+cmake include src app docling_pdf tests/{cpp,c,conformance}` plus the six corpus files `page_finalization` reads
+(32 MB tar), unpacked into a work folder in the VM user's profile. Toolchain: VS 2022 Build Tools, MSVC 19.44.35230
+(`Hostarm64/arm64`), generator `Visual Studio 17 2022 -A ARM64`, zlib-ng 2.3.3 arm64 (the 2e.2 copy); the no-Python
+configure of the earlier passes. Disk on C: 9.01 GB free at the start, 7.51 GB at the lowest, 9.07 GB after the
+cleanup.
+
+| What | Result |
+|---|---|
+| configure / build ALL (Release, `/m:4`) | exit 0 (0.7 min) / exit 0 (9.9 min) |
+| `ctest -C Release -j 1` | 14 tests: **10 passed**; `c_consumer` and `sdk_conformance` **end with 0xC00000FD (stack overflow)**; `c_consumer_comma_locale` skipped (UCRT ignores `LC_ALL`, as every Windows pass); `page_finalization` skipped in the first run (one of its six files was missing from the copy), then **passed** |
+| the C and C++ runners, a VM-only copy that names each row on stderr and skips the rows listed in `DPDF_SKIP` (nothing committed; the VM copy deleted) | each crash at a deep form chain: `slice.tsv` 99, 102, 103 (`form_deep`, `form_appearance_deep`, `form_smask_deep` p. 2, `over_limit`) and `editor.tsv` 41, 42, 44, 45, 46 (the same files through the editor, p. 1 `ok` and p. 2 `over_limit`; `form_appearance_deep` p. 1, row 43, passes) |
+| both runners with those 8 rows skipped | **1,249 rows, 3 failures** each, all `slice.tsv:394` (B51's pixel row, the old `:294`); every part 3 row passes (value sets, overlay flags, `struct_size`, the canvas rows, `jpx.pdf`, `shape_lines`) |
+| Python tests | not run (the earlier no-Python route; the last Windows Python run was 2e.2's wheel) |
+| cleanup | the work folder and every `C:\Windows\Temp\step5c3-*` file removed (checked: `exists: False`, none left) |
+
+**Finding W5c3-1, for the owner (Q104):** on Windows ARM64 / MSVC a chain of about 32 nested form XObjects overflows
+the stack and ends the process, in the parser (worker threads) and in the editor (the caller's thread), through the C
+and the C++ API (Python and Rust use the same library; not run there). The guard of 5c part 1 (`459e6d0`, L188 (1),
+L205 (2)) refuses a chain deeper than 32 levels as `over_limit`; on macOS the 32 levels fit (Linux not run here), on
+Windows, with the 1 MB default stack of its programs and threads, they do not, even for page 1 (32 levels, expected
+`ok`). Not introduced by part 3: the rows came in with `459e6d0` after the last Windows pass (4f fix-up, `28fe195`),
+and this is the first Windows run since. Not fixed here (L42; the fix is more than a few lines and changes behaviour).
+The options: a lower cap (an output change: pages nesting between the new cap and 32 levels would fail as
+`over_limit`), smaller stack frames on the form path, or larger worker stacks (which do not reach the editor, which
+runs on the caller's thread). Every other row passes there.
+
+### README (L209)
+
+Each statement part 3's API changes touch, checked against the tip (the snippets run on the tip's package copy):
+- the value-set enums (Q84), the overlay flags (IC1), `struct_size` (Q85), the newer output values (Q94) and the
+  provisional marks (Q101): the README names none of them (its API section states "unfrozen until docling-pdf v1",
+  still true); nothing false;
+- `PdfEditor(source, password=, strict=, read_only=, preserve_page_labels=)`, `page(1)`, `page.text(TextMode.layout)`,
+  `rotate_page(1, angle=90)`, `write(...)`, `info()`, `source()`, `Parser` / `PageRequest.all` /
+  `cells(CellKind.word_cells)`, `set_log_level(LogLevel.info)`: run;
+- **false:** "Its page numbers are one-based, by position or keyword; other arguments are named": since IPY2
+  (`027ae79`) the one or two obvious arguments of about 20 editor calls are positional too (spec §1.9;
+  `rotate_page(1, 90)` runs). Fixed in `96dc33c` (4 lines).
+
+### Binaries, containers, scratch
+
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` were swapped for the suite and are back to the
+originals (sha1 `da3f5aba…`, `8cfd01fb…`); the bindgen container is removed; nothing in the VM is left; no scratch
+outside `/tmp/step5c3/`.
+
+### Backlog candidates (L42: not fixed)
+
+- The C and C++ runners print nothing before a crash (stdout is buffered and the row is not named), so a crash on a
+  new platform needs a patched copy to find its row; a row trace on stderr behind an environment switch would do.
+- Windows Python tests have not run since 2e.2; the deep-form test (`tests/test_unit_form_recursion.py`) would meet
+  Q104 there.
+
+### Hand-over (for the external review, L208)
+
+- **Review range:** `11c323d..<tip>` (one review, L254: 3,691 added lines outside `docs/plans` at `09bb256`, under
+  3,722).
+- **Open for the owner:** Q104 (above); agent 12's three extra `#[non_exhaustive]` Rust enums (`EncryptionAlgorithm`,
+  `CellKind`, `Password`, taken as within Q97 (a) by the host, L254).
+- **Rerun:** `/tmp/step5c3/gate-11/parity.sh` (self-checks, the three parity runs, the class-4 runs, the route
+  matrix); `link_check.py` with `/tmp/step5c3/gate-11/parity/*.linkdocs.txt`; the Windows scripts in
+  `/tmp/step5c3/gate-11/win/` (`gate.ps1`, `rows.ps1`, `skip2.ps1`, `clean.ps1`).
