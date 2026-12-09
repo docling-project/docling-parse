@@ -247,6 +247,12 @@ content.pdf	shape_lines	1 1 1 nan	invalid_argument	-
 content.pdf	connected_bounds	1 0	298.5 98.5 401.5 151.5	0.01
 content.pdf	connected_bounds	2 0	-	-
 content.pdf	connected_bounds	1 -1	invalid_argument	-
+# 5c part 3 (audit-2 §3.2 (1)): shape_lines.pdf (make_fixtures.py shape_lines_pdf, 7.28.0's shape geometry page):
+# the lines 10 10 110 10 and 20 20 20 120; a curve from (30, 30) to (70, 30) (no row); the line at y = 60 under a
+# 0 0 50 50 clip (no row); the line at y = 70 under a 0 0 80 80 clip (cut at x = 80); three filled rects (no row)
+shape_lines.pdf	shape_lines	1 1 1 0.001	10 10 110 10, 20 20 20 120, 10 70 80 70	0.001
+shape_lines.pdf	shape_lines	1 1 0 0.001	10 10 110 10, 10 70 80 70	0.001
+shape_lines.pdf	shape_lines	1 0 1 0.001	20 20 20 120	0.001
 # keep_shapes: every shape read is missing_content; the cells stay; refused with renderable
 content.pdf	rows	keep_shapes=0 renderable=0 1 shapes	missing_content	-
 content.pdf	intersects	keep_shapes=0 renderable=0 1 shapes 0 0 612 792	missing_content	-

@@ -1096,7 +1096,8 @@ at user `100 300 200 320`, and an outline item, a named destination and the open
 `annotations.pdf` (5c part 2; two pages, page 1's `/Annots` mixing the cases of §8.13; with two pages the parser
 decodes a copy of the page, whose `/Annots` qpdf rewrites, and the table still reads the file's), `decoded.pdf` (5c
 part 2; an RGB image with an `/SMask`, a 16-bit gray image, a `/Lab` image), `jpx.pdf` (5c part 3, L236; `images.pdf`
-page 1 with the noise as lossless `/JPXDecode`) and `not_a_pdf.bin`,
+page 1 with the noise as lossless `/JPXDecode`), `shape_lines.pdf` (5c part 3; 7.28.0's shape geometry page:
+two straight lines, a curve, a line clipped away, a line cut by a clip, three filled rects) and `not_a_pdf.bin`,
 written by `make_fixtures.py`. A verb
 enters this file only if it checks API behaviour (L63); results are compared sorted (L62).
 

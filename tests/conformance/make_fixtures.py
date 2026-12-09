@@ -3,7 +3,7 @@
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, jpx.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
 form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
-not_a_pdf.bin).
+shape_lines.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -641,6 +641,25 @@ def annotations_pdf() -> bytes:
     )
 
 
+def shape_lines_pdf() -> bytes:
+    """5c part 3 (audit-2 §3.2 (1)): one 200 x 200 page with 7.28.0's shape geometry content stream
+    (tests/test_regression_threaded_parse.py, _write_shape_geometry_pdf): two straight lines, a Bezier curve,
+    a line clipped away, a line half clipped, three filled rects."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /CropBox [0 0 200 200] /Contents 4 0 R >>",
+            content_stream(
+                "q\n1 w\n10 10 m 110 10 l S\n20 20 m 20 120 l S\n30 30 m 45 50 55 50 70 30 c S\n"
+                "q\n0 0 50 50 re W n\n10 60 m 110 60 l S\nQ\n"
+                "q\n0 0 80 80 re W n\n10 70 m 110 70 l S\nQ\n"
+                "120 120 30 30 re f\n140 140 30 30 re f\n10 150 10 10 re f\nQ\n"
+            ),
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -674,4 +693,5 @@ if __name__ == "__main__":
     (HERE / "offset_crop.pdf").write_bytes(offset_crop_pdf())
     (HERE / "annotations.pdf").write_bytes(annotations_pdf())
     (HERE / "decoded.pdf").write_bytes(decoded_pdf())
+    (HERE / "shape_lines.pdf").write_bytes(shape_lines_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

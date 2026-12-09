@@ -493,6 +493,73 @@ them.
   (`src/edit/text_layout.h`). No other spec line names a deleted editor method or `page_storage::get` (the
   `render_page` hits are the timing key).
 
+## Agent 3 — `shape_lines` clipping and curve exclusion (scoping §2, `audit-2` §3.2 (1))
+
+### Commit
+
+| Commit | Files |
+|---|---|
+| (this commit) `test(conformance)` | `tests/conformance/make_fixtures.py` (`shape_lines_pdf`), `tests/conformance/shape_lines.pdf`, `tests/conformance/slice.tsv` (three rows), `docs/api/spec.md` (§10's fixture list names the new file), this section |
+
+### The fixture and the rows
+
+`shape_lines.pdf` is one 200 × 200 page (media and crop box `0 0 200 200`) carrying 7.28.0's content stream byte for
+byte (`2c1d106:tests/test_regression_threaded_parse.py:33-51`, `_write_shape_geometry_pdf`): the lines
+`10 10 → 110 10` and `20 20 → 20 120`, a Bézier curve from `(30, 30)` to `(70, 30)`, a line at `y = 60` under a
+`0 0 50 50 re W n` clip, a line at `y = 70` under a `0 0 80 80` clip, three filled rects. `make_fixtures.py` writes it
+with the shared `build_pdf`; rerunning the script rewrites `password_aes256.pdf` and `password_raw.pdf` with fresh
+random bytes (pypdf's AES), so those two were restored and only the new file is committed.
+
+The rows (tolerance 0.001, the rounding of 7.28.0's `_bbox_tuple`; boxes in drawing order, as all four runners compare):
+
+| args (page, horizontal, vertical, tolerance) | expected |
+|---|---|
+| `1 1 1 0.001` | `10 10 110 10, 20 20 20 120, 10 70 80 70` |
+| `1 1 0 0.001` | `10 10 110 10, 10 70 80 70` |
+| `1 0 1 0.001` | `20 20 20 120` |
+
+**Against 7.28.0** (`2c1d106:tests/test_regression_threaded_parse.py:591-612`): its test asserts the three boxes are in
+the both-directions result, that `10 60 110 60` and any box from `x = 30` to `70` are not, that the horizontal result
+has `10 10 110 10` and not the vertical line, and the vertical result the other way round. docling-pdf's first run gave
+exactly the rows above; every 7.28.0 assertion holds on them, and they are exact (7.28.0 checks membership, the rows
+also fix the count). No difference.
+
+### Each behaviour fails its rows
+
+A throwaway copy of the source (`/tmp/step5c3/neg-3`, not the tree) switched one step of
+`page_storage::get_shape_lines` off at a time, by an environment variable, and the C runner ran the committed rows:
+
+| Switched off | Failing rows |
+|---|---|
+| none (the throwaway build itself) | 0 of 1,229 |
+| the clip (every segment kept uncut) | both directions and horizontal only (box count: the `y = 60` line appears) |
+| curve exclusion (a curve counted as the line between its ends) | both directions and horizontal only (box count: `30 30 70 30` appears) |
+| the direction filter | horizontal only and vertical only, and the existing `content.pdf 1 1 0` row |
+| fill exclusion (filled shapes' edges counted as strokes) | all three (the rects' edges appear) |
+
+The cut at `x = 80` hides behind the box count in the clip control, so one more: the committed binaries against a copy
+of `tests/conformance` with `10 70 110 70` (the uncut line) in the both-directions row fail that row
+("80.000000, expected 110.000000"). None of this is committed.
+
+### What ran
+
+Build dir `/tmp/step5c3/build-3` (fresh: Release, C API, threaded tests, Python module).
+
+| Check | Result |
+|---|---|
+| build | ok (one linker notice, `-single_module is obsolete`) |
+| ctest (`-j1`, B110) | 14/14 |
+| C runner, its comma-locale run (`de_DE.UTF-8`), C++ runner | 1,229 rows, 0 failures each (1,226 before) |
+| `cargo test` 1.100.1 | 27 passed |
+| `test_unit_native_conformance.py` on `/tmp/step5c3/pkg-3` (`PYTHONPATH`, `--import-mode=append`) | 1,255 passed (10 `shape_lines` rows) |
+| `pre-commit run --files` on the commit's files | clean |
+
+### Notes
+
+- The #357 test is dropped (L231 (3), Q81): master 3.12's row is not ported, MinGW stays unsupported; this part has no
+  such test to add.
+- The comparator's cell columns, rendering mode and text direction, are in (`329d594`, Q82).
+
 ## Agent 4 — the spec (scoping §3; L194, L195 (6), L197, L202, L236)
 
 ### Commit
