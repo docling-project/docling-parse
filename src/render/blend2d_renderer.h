@@ -110,6 +110,14 @@ namespace pdflib
     // axis-aligned fast path or a full affine transform for rotated/skewed quads.
     void render_bitmap(bitmap_instruction& instr);
 
+    // The scale this render decodes images for: the scale, or for the canvas
+    // form the canvas size over the page size; in a tile no coarser than the
+    // page's (L242, L255).
+    double decode_scale() const
+    {
+      return std::max(decode_floor_, config_.scale > 0.0f ? double(config_.scale) : std::max(scale_x_, scale_y_));
+    }
+
     // Paints one parsed vector path (all subpaths of one PDF painting
     // operator) in canvas coordinates: fills with the instruction's fill
     // color and fill rule, strokes with its stroking color, width, cap and
@@ -255,6 +263,7 @@ namespace pdflib
     int canvas_height_ = 0;    // internal canvas height (unrotated page space)
     double scale_x_ = 1.0;     // pdf-to-canvas scale along x
     double scale_y_ = 1.0;     // pdf-to-canvas scale along y
+    double decode_floor_ = 0.0; // a tile's page scale: a cell image decodes no coarser (7.28.0, L255)
     double origin_x_ = 0.0;    // crop_bbox x origin (pdf units)
     double origin_y_ = 0.0;    // crop_bbox y origin (pdf units, y-up)
 
@@ -3804,11 +3813,8 @@ namespace pdflib
 
     // Samples decoded for another scale are decoded again for the scale this
     // render draws at, so one output size draws the same samples on every
-    // route and in either form (L236, L242): the scale, or for the canvas form
-    // the canvas size over the page size.
-    const double pixels_per_unit =
-      config_.scale > 0.0f ? config_.scale : std::max(scale_x_, scale_y_);
-    if (auto redecoded = instr.redecoded_for(pixels_per_unit))
+    // route and in either form (L236, L242).
+    if (auto redecoded = instr.redecoded_for(decode_scale()))
       {
         render_bitmap(*redecoded);
         return;
@@ -4212,6 +4218,8 @@ namespace pdflib
                            embedded_font_cache_,
                            freetype_font_cache_,
                            glyph_bbox_cache_);
+
+    tile.decode_floor_ = decode_scale();
 
     size_instruction size;
     size.media_bbox = {bbox[0], bbox[1], bbox[0] + step_x, bbox[1] + step_y};

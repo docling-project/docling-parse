@@ -3,7 +3,7 @@
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, jpx.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
 form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
-shape_lines.pdf, not_a_pdf.bin).
+shape_lines.pdf, fractional.pdf, pattern_image.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -322,6 +322,26 @@ def jpx_pdf() -> bytes:
     )
 
 
+def noise_jpeg() -> bytes:
+    """256x256 grey noise as a JPEG (images.pdf page 1's image)."""
+    import io
+    import random
+
+    from PIL import Image  # dev only
+
+    jpeg = io.BytesIO()
+    Image.frombytes("L", (256, 256), random.Random(0).randbytes(256 * 256)).save(
+        jpeg, format="JPEG", quality=75
+    )
+    return jpeg.getvalue()
+
+
+NOISE_IMAGE = (
+    "/Type /XObject /Subtype /Image /Width 256 /Height 256 /ColorSpace /DeviceGray /BitsPerComponent 8"
+    " /Filter /DCTDecode"
+)
+
+
 def images_pdf() -> bytes:
     """Page 1 (4c.1, the reduced-resolution contract): 256x256 grey noise as /DCTDecode drawn into
     32x32 points of a 200x200 page, so scale 1 decodes it at 1/8 and scale 2 at 1/4 (as
@@ -329,16 +349,8 @@ def images_pdf() -> bytes:
     /FlateDecode RGB image (handed on re-encoded as JPEG), a /RunLengthDecode CMYK image (the
     defiltered samples), a /CCITTFaxDecode image mask (the codec bytes: eight all-white G4 rows,
     then EOFB) and an unfiltered /Indexed image (a colour space the enums call OTHER)."""
-    import io
-    import random
     import zlib
 
-    from PIL import Image  # dev only
-
-    extent = 256
-    jpeg = io.BytesIO()
-    noise = random.Random(0).randbytes(extent * extent)
-    Image.frombytes("L", (extent, extent), noise).save(jpeg, format="JPEG", quality=75)
     cmyk = bytes(range(0, 256, 16))  # 2x2 samples of 4 bytes
     image = "/Type /XObject /Subtype /Image"
     return build_pdf(
@@ -348,11 +360,7 @@ def images_pdf() -> bytes:
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
             " /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
             content_stream("q 32 0 0 32 84 84 cm /Im1 Do Q\n"),
-            stream_object(
-                f"/Type /XObject /Subtype /Image /Width {extent} /Height {extent}"
-                " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode",
-                jpeg.getvalue(),
-            ),
+            stream_object(NOISE_IMAGE, noise_jpeg()),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
             " /Resources << /XObject << /Im2 8 0 R /Im3 9 0 R /Im4 10 0 R /Im5 11 0 R >> >>"
             " /Contents 7 0 R >>",
@@ -641,6 +649,43 @@ def annotations_pdf() -> bytes:
     )
 
 
+def fractional_pdf() -> bytes:
+    """5c part 3 fix-up (F1, L255): images.pdf page 1's noise drawn 31.99 x 31.99 points of a 200 x 200 page.
+    Scales 2.0001, 2.001 and the 401 x 401 canvas (2.005) give the same 401 x 401 canvas, but 2.0001 decodes the
+    image at 1/4 (63.98 pixels) and the other two at 1/2 (64.01, 64.14)."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            content_stream("q 31.99 0 0 31.99 0 0 cm /Im1 Do Q\n"),
+            stream_object(NOISE_IMAGE, noise_jpeg()),
+        ]
+    )
+
+
+def pattern_image_pdf() -> bytes:
+    """5c part 3 fix-up (F2, L255): a tiling pattern fills the 200 x 200 page; its 160 x 160 cell, scaled by
+    /Matrix [0.5 0 0 0.5 0 0], draws images.pdf page 1's noise in 128 x 128 pattern units, so the tile draws at
+    half the page's scale. The image decodes for the page's scale, as 7.28.0 at the eager scale."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /Pattern << /P0 6 0 R >> >> /Contents 4 0 R >>",
+            content_stream("/Pattern cs /P0 scn 0 0 200 200 re f\n"),
+            stream_object(NOISE_IMAGE, noise_jpeg()),
+            stream_object(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 160 160] /XStep 160"
+                " /YStep 160 /Matrix [0.5 0 0 0.5 0 0] /Resources << /XObject << /Im0 5 0 R >> >>",
+                b"q 128 0 0 128 0 0 cm /Im0 Do Q\n",
+            ),
+        ]
+    )
+
+
 def shape_lines_pdf() -> bytes:
     """5c part 3 (audit-2 §3.2 (1)): one 200 x 200 page with 7.28.0's shape geometry content stream
     (tests/test_regression_threaded_parse.py, _write_shape_geometry_pdf): two straight lines, a Bezier curve,
@@ -694,4 +739,6 @@ if __name__ == "__main__":
     (HERE / "annotations.pdf").write_bytes(annotations_pdf())
     (HERE / "decoded.pdf").write_bytes(decoded_pdf())
     (HERE / "shape_lines.pdf").write_bytes(shape_lines_pdf())
+    (HERE / "fractional.pdf").write_bytes(fractional_pdf())
+    (HERE / "pattern_image.pdf").write_bytes(pattern_image_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

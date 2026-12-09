@@ -425,7 +425,8 @@ jpx.pdf	eager	1 1.0	200 200 800	-
 jpx.pdf	eager	1 2.0	400 400 1600	-
 # render_after_eager page first then: eager at `first`, then a render at `then`, equals an eager render at `then`,
 # and so does a render at `then` without eager render (L236), finer (1 then 2, 3) or coarser (3 then 1); WxH is the
-# canvas form of that size, which decodes for the scale it draws at, so it equals the scale form of that size (L242)
+# canvas form of that size, which decodes for the scale it draws at, so it equals the scale form of that size where the
+# two draw at the same scale (L242)
 images.pdf	render_after_eager	1 1 2	equal equal	-
 images.pdf	render_after_eager	1 1 3	equal equal	-
 images.pdf	render_after_eager	1 3 1	equal equal	-
@@ -436,6 +437,19 @@ images.pdf	render_after_eager	1 2 400x400	equal equal	-
 images.pdf	render_after_eager	1 400x400 2	equal equal	-
 jpx.pdf	render_after_eager	1 1 200x200	equal equal	-
 jpx.pdf	render_after_eager	1 200x200 1	equal equal	-
+# 5c part 3 fix-up (F1, L255): fractional.pdf (make_fixtures.py fractional_pdf) gives a 401 x 401 canvas at 2.0001,
+# 2.001 and 401x401 (2.005), but 2.0001 decodes its image at 1/4 and the others at 1/2: the eager image is reused only
+# for the same size, the same scale drawn at and the same options
+fractional.pdf	render_after_eager	1 2.001 2.0001	equal equal	-
+fractional.pdf	render_after_eager	1 401x401 2.0001	equal equal	-
+fractional.pdf	render_after_eager	1 2.0001 401x401	equal equal	-
+# 5c part 3 fix-up (F2, L255): pattern_image.pdf (make_fixtures.py pattern_image_pdf) draws the noise in a tiling cell
+# at half the page's scale; the image decodes for the page's scale on every route (7.28.0 at the eager scale:
+# tests/test_unit_pattern_image_render.py)
+pattern_image.pdf	eager	1 1.0	200 200 800	-
+pattern_image.pdf	eager	1 2.0	400 400 1600	-
+pattern_image.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_image.pdf	render_after_eager	1 2 1	equal equal	-
 # 4c.2: encoded images (spec §9). encoded page row -> format, colour model, width, height, bits per
 # component, byte count (within the tolerance), the first bytes in hex. They need keep_image_bytes,
 # also on a renderable page; one per IMAGES row, invisible placements included.

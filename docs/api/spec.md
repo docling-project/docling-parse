@@ -864,13 +864,17 @@ rendered at once or later; cut from the eager image, from the crop slot or from 
 decodes each JPEG and JPEG 2000 image at the size an eager render at that scale decodes it (reduced when the image
 is oversampled, §6.1). The canvas form (a config without a scale: a canvas size, or neither) decodes them the same
 way for the scale it draws at, the canvas size over the page size (the larger of the two axes), on every route
-(L242). So one output size gives one image, whatever the form: a render whose canvas size and options equal the
-eager render's returns the eager image (b4), and either form draws that image at that size (a canvas the size of a
-scale's render draws at that scale up to the rounding of the size to whole pixels). Against 7.28.0 (L236 (3),
-L242), these decode for the scale they draw at where 7.28.0 drew other samples: a coarser render after a finer
-eager render (7.28.0: the finer samples), a canvas render after an eager render at a scale (7.28.0: the eager
-samples, or a decode for the canvas when finer), a render at a scale after an eager canvas render and the eager
-canvas render itself (7.28.0: full resolution). An eager render at a scale, rendered at that scale, is unchanged.
+(L242). An image inside a tiling pattern decodes for the scale the page draws at, or for the tile's when finer
+(L255). So one output size and one scale drawn at give one image, whatever the form: a render whose canvas size,
+scale drawn at and options equal the eager render's returns the eager image (b4). A canvas the size of a scale's
+render draws at that scale only up to the rounding of the size to whole pixels, so the two forms of one size can
+draw other samples (`fractional.pdf`: a 401 × 401 canvas draws at 2.005, `render(2.0001)` at 2.0001, both 401 ×
+401). Against 7.28.0 (L236 (3), L242, L255), these decode for the scale they draw at where 7.28.0 drew other
+samples: a coarser render after a finer eager render (7.28.0: the finer samples), a canvas render after an eager
+render at a scale (7.28.0: the eager samples, or a decode for the canvas when finer), a render at a scale after an
+eager canvas render and the eager canvas render itself (7.28.0: full resolution), and inside a tiling pattern a
+finer render after a coarser eager render (7.28.0: the coarser eager samples). An eager render at a scale, rendered
+at that scale, is unchanged.
 
 | C | C++ (`Page`) | Python (`Page`) | Rust (`Page`, `Clone + Send + Sync`) | Parameters | Errors |
 |---|---|---|---|---|---|
@@ -1301,7 +1305,7 @@ to the row's parser. `c_consumer` also counts the releases through the log callb
 | `crop` | page, eager scale \| `-`, scale, x0, y0, x1, y1 | width, height, stride \| status | `crop(rect, scale)` twice, each byte-equal to `render(scale, crop=rect)` (5c part 2, L194); with an eager render at the second column's scale, cut from the eager image, else from the slot; the rotated page, `page_boundary=media`, and the `MISSING_CONTENT` and `INVALID_ARGUMENT` cases. C also counts the slot renders through the log callback (no row; two crops at 3 render once, one at 2 replaces the slot, another at 2 reuses it, after `release_render_cache` one at 2 renders again; a crop at the eager scale renders none); C++ and Python crop one page from two threads at two scales against the single-thread results |
 | `eager` | page, scale [, render options] | width, height, stride \| status | an eager render of the row's config (4c.1): `render(config)` returns the eager image (the same buffer twice), byte-equal to a render of the page from a run without eager render, and a crop of it equals that render's crop; another option renders anew; `TIMINGS` has `render_page` only with eager render; refused without `renderable`, with a crop, with both geometry forms |
 | `timing_sum` | page, eager scale \| `-` | `ok` | the page of a one-thread run, with an eager render at the scale or none (5c part 3, L231): its `TIMINGS` has `page_total` and `make_page_decoder`, every value is `>= 0`, and `page_total` is at least the sum of `make_page_decoder`, `decode_page`, `create_word_cells`, `create_line_cells` and `render_page` (within 1e-9 s for the rounding of the sum) |
-| `render_after_eager` | page, eager scale, render scale | `equal`\|`unequal` twice | the render rule (§7, L236): eager at the first scale, then a render at the second, against an eager render at the second; then a render at the second of a page without eager render against the same; a finer or a coarser second scale; a scale written `WxH` is the canvas form of that size, so `1 1 200x200` and `1 200x200 1` check that the canvas form equals the scale form of the same size (L242). Both `equal` (until part 3 the second was `unequal`, a full-resolution decode) |
+| `render_after_eager` | page, eager scale, render scale | `equal`\|`unequal` twice | the render rule (§7, L236): eager at the first scale, then a render at the second, against an eager render at the second; then a render at the second of a page without eager render against the same; a finer or a coarser second scale; a scale written `WxH` is the canvas form of that size, so `1 1 200x200` and `1 200x200 1` check that the canvas form equals the scale form of the same size (L242); `fractional.pdf`'s rows check that a size whose two forms draw at other scales does not reuse the eager image (L255). Both `equal` (until part 3 the second was `unequal`, a full-resolution decode) |
 | `render_unrenderable` | page, scale | status | `renderable = false` gives `missing_content` |
 | `encoded_name` (4f.1, `editor4f.tsv`) | page, `IMAGES` row | the resource name | `dpdf_encoded_image_name` |
 | `encoded` | page, `IMAGES` row | format, colour model, width, height, bits per component, byte count (within the tolerance), the first four bytes in hex \| status | `dpdf_page_encoded_image` (4c.2): the enums and the size; the byte count within the row's tolerance (only the Flate re-encode, whose size is the JPEG library's, has one); the box is the `IMAGES` row's; the count is the `IMAGES` row count; `missing_content` without `keep_image_bytes` or with `keep_bitmaps` off, `invalid_argument` past the last row |

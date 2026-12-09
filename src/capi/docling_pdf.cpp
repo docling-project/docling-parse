@@ -544,13 +544,20 @@ namespace
     return options(a) == options(b);
   }
 
-  // Whether `config` gives the eager image: the same canvas size and every option (b4).
+  // Whether `config` gives the eager image: the same canvas size, the same scale its images decode for and every
+  // option (b4, L255).
   bool is_eager(const dpdf_page& pg, const pdflib::render_config& config)
   {
     if(not pg.eager) { return false; }
     const auto crop = pg.storage->get_page_dimension().get_crop_bbox(); // the canvas (rotated)
     const double w = crop[2] - crop[0], h = crop[3] - crop[1];
-    return pdflib::resolve_canvas_size(w, h, config) == pdflib::resolve_canvas_size(w, h, *pg.eager)
+    const auto size = pdflib::resolve_canvas_size(w, h, config);
+    const auto eager_size = pdflib::resolve_canvas_size(w, h, *pg.eager);
+    // the scale the render decodes images for (blend2d_renderer.h decode_scale): a ulp off costs a reuse only
+    const auto decode_scale = [&](const pdflib::render_config& c, std::pair<int, int> s) {
+      return c.scale > 0.0f ? double(c.scale) : std::max(s.first / w, s.second / h);
+    };
+    return size == eager_size and decode_scale(config, size) == decode_scale(*pg.eager, eager_size)
       and same_options(config, *pg.eager);
   }
 

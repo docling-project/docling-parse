@@ -334,3 +334,41 @@ The rest of the corpus (the gate's parity run renders at a scale); the half-pixe
 aspect differs from the page's (the larger axis decides, as before §6); images in tiling patterns, whose tile
 renders use the canvas form and now decode for the tile's scale, as before §6; timing (an eager canvas page now
 decodes each reducible image twice, at parse and at render).
+
+## 8. Fix-up after the external review (F1, F2, Q105, L255)
+
+The review (`step5c-part3-external-review-codex.md`) and its validation (`…-validation.md`) found two gaps in §7.
+
+**F1, the reuse.** `is_eager` (`src/capi/docling_pdf.cpp`) reused the eager image for the same canvas size and
+options; two configs of one size can draw at other scales (§7's "theoretical exception"), so a request gave other
+pixels by route. It now also compares the scale the render decodes for (the scale, or the canvas size over the page
+size). `fractional.pdf` (31.99 pt noise on a 200 pt page: 2.0001, 2.001 and a 401 × 401 canvas all give 401 × 401,
+2.0001 decodes at 1/4, the others at 1/2): three `render_after_eager` rows, each failing before (3,935 pixels in the
+validation's probe), 0 after.
+
+**F2, images in tiling patterns.** A tile renders in the canvas form at its own scale, so from `46f05a1` / `b7f9acd`
+an image in a pattern scaled below 1 decoded coarser than at the eager scale, a difference from 7.28.0 on an eager
+render rendered at its own scale (L236 (3)). The tile renderer now gets a decode floor, the scale the page draws at
+(`decode_floor_`, carried into nested tiles), and decodes for the larger of the floor and its own scale: at the
+eager scale 7.28.0's choice (the stored samples in a coarser tile, a finer decode in a finer one, #429).
+`pattern_image.pdf` (the noise in a 160-unit cell under `/Matrix [0.5 0 0 0.5 0 0]`), 200 × 200 / 400 × 400:
+
+| route, then render | before (the tip) against 7.28.0's same call | after |
+|---|---|---|
+| eager 1 → 1 | 10,754 | **0** |
+| eager 2 → 2 | 47,283 | **0** |
+| eager 2 → 1 (class A) | 14,173 | 7,393 |
+| eager 1 → 2 (class E) | 0 | 47,283 |
+| lazy, eager 1, eager 2 at 1 and at 2, against each other | 0 | 0 |
+
+**Class E (Q105, accepted by the owner, L255):** inside a tiling pattern, a finer render after a coarser eager
+render decodes for the finer scale; 7.28.0 drew the coarser eager samples there, so 7.28.0 is itself
+route-dependent (its eager 1 → 2 and eager 2 → 2 differ by the same count). Counts: the validation's fixtures
+16,125 and 44,216 pixels at `/Matrix` 0.25 and 0.5 (mean 1, at most 4 of 255; pdfium agrees with docling-pdf);
+`pattern_image.pdf` 47,283 of 160,000 (mean 1.24, at most 9 of 255; its noise differs). Corpus: 45 pages in 8
+documents draw an image in a pattern, 0 differences on every route (L255).
+
+Tests: `tests/test_unit_pattern_image_render.py` (eager 1 → 1 and 2 → 2 against the SHA-256 of 7.28.0's pixels;
+both fail before), `pattern_image.pdf` `eager 1 1.0`, `eager 1 2.0`, `render_after_eager 1 1 2` and `1 2 1` in all
+four runners (the route guard; they pass before and after). Spec §7 states the reuse rule, the pattern rule and
+class E.
