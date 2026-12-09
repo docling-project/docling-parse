@@ -492,3 +492,49 @@ them.
   algorithm of the editor's `extract_text`"; that method is gone, the algorithm is `pdf_text_layout`
   (`src/edit/text_layout.h`). No other spec line names a deleted editor method or `page_storage::get` (the
   `render_page` hits are the timing key).
+
+## Agent 4 — the spec (scoping §3; L194, L195 (6), L197, L202, L236)
+
+### Commit
+
+| Commit | Content |
+|---|---|
+| (this commit) `docs(api)` | `docs/api/spec.md`: scoping §3's items, the render rule of L236, the stale lines; this section |
+
+Only `docs/api/spec.md` changes outside `docs/plans`. Nothing built; each statement checked against the code at
+`fb20722` (headers, stubs, Rust crate, `src/capi/docling_pdf.cpp`, the decoders). The corner order was probed with
+the in-tree Python module on `slice.pdf` page 2 and `tests/data/regression/right_to_left_01.pdf` page 1.
+
+### Where each item lives now
+
+| Item | Spec section |
+|---|---|
+| Frames, converters, `Rect` (L197, L202) | new **§1.11 Coordinates**: the page frame and PDF user space defined once; one table of which values are in which frame (destination points on the crop box, the editor in user space, `rect_*` as stored); the converters (rects and points, ordered results, **no matrix is exposed**, the 1e-13 round trip, the 180/270 float noise); the `Rect` type and which outputs are ordered. §7's "Frames" paragraph now points to it; §8.13's `x0` … `y1` row pointed to §4 (Source), now §1.11 |
+| Corner order, baseline edge, axis box (L195 (6)) | **§8.1 "The corners"**: `r0 → r1` the bottom edge at the font's descent in the glyph advance direction, `r0 → r3` up to the ascent, the angle `atan2(r_y1 − r_y0, r_x1 − r_x0)`, the height `‖r3 − r0‖`; word and line cells keep the order; `/Rotate` keeps it (probe: on `slice.pdf` p. 2 `r0 → r1` points down, `r0 → r3` right). The advance direction is not the reading direction: the right-to-left words of the probe have `r0` on their left |
+| Lazy-field table | **§1.4 "What a page computes on access"**: one row per accessor (when computed, what is kept, view or copy), with `crop`, `decoded_image`, `to_pil` and Python's per-call `list[str]`; "none of it needs the document" |
+| Text folds | **§6.1 "Text folds"** and the `char_normalization` row (from `src/parse/pdf_sanitators/constants.h`, `src/parse/page_item_sanitators/cells.h:2193-2222`) |
+| What a crop costs and holds (L194, Q72) | reviewed: §1.4's thread and memory text and §7's crop row are right; its row is in the §1.4 table |
+| The render rule (L236) | **§7 "Same pixels on every route"** (the contract, the 7.28.0 difference of L236 (3)); §6.1's eager row (D-N7 superseded, "a finer render" now "another scale, finer or coarser"); §1.4's one-page bullet; §10's `render_after_eager` row (both `equal`) and the fixture list (`jpx.pdf`) |
+| Stale lines | §6.1 "Not exposed" drops `do_thread_safe`; §6.1's "as the renderer engine does" and §8.6's "as the legacy renderer engine reports them" go; §7's `dpdf_page_text` row names `pdf_text_layout` (`src/edit/text_layout.h`) instead of the deleted `extract_text` |
+
+**Pending Q93:** §7's sentence "The canvas form (a config without a scale: a canvas size, or neither) decodes these
+images at full resolution on every route" describes the code at `46f05a1`, not an owner decision.
+
+### Found wrong against the code, not fixed
+
+1. **The eager-image reuse matches by canvas size, not by form** (`src/capi/docling_pdf.cpp:522-528`, `is_eager`;
+   b4). The canvas form decodes at full resolution (`src/render/blend2d_renderer.h:3809`;
+   `src/capi/docling_pdf.cpp:1823` sets the eager target only for a scale). So with an eager render in the canvas
+   form whose size equals a scale's (or with neither, which renders at scale 1), `render(s)` returns that eager
+   image, decoded at full resolution, where a lazy page decodes reduced; and the other way round for a canvas render
+   after an eager render at a scale of the same size. The fix's route matrix used a 1.5 × canvas, which matches no
+   scale, so it did not meet this. Also `render(RenderConfig())` (scale 1) and `render(1.0)` differ inside such
+   images on a lazy page. Written into §7 as it is; part of Q93.
+2. Scoping §3's line numbers were stale (the spec had grown); nothing else.
+
+### Hand-over for the idiom check (agents 5a, 5b)
+
+The finished API's spec is `docs/api/spec.md`: conventions and the four bindings' idioms in §1.8 (C++), §1.9
+(Python), §1.10 (Rust), with §1.2 (ownership), §1.3 (errors), §1.4 (threads, blocking, the lazy table), §1.11
+(frames); the per-call rows, one column per language, in §2–§9 and §11 (editor); §10 the conformance verbs. The
+C header and the stubs are the ground truth where a row and the code disagree.

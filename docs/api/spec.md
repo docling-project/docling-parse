@@ -131,8 +131,8 @@ and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; pla
 - Different pages may be read and rendered concurrently.
 - One page may be used by any number of threads at once (4c.1, b9): rendered at any configs, its text, tables and
   queries read. A render builds its own renderer and reads the page's render instructions without writing them (a
-  finer render decodes an image again into its own copy); the process-wide caches it uses (the system font
-  resolver and FreeType's system-font cache) take their locks; the eager image is shared read-only. Certified under
+  render at another scale than the page's decode decodes a JPEG or JPEG 2000 image again into its own copy, §7); the
+  process-wide caches it uses (the system font resolver and FreeType's system-font cache) take their locks; the eager image is shared read-only. Certified under
   TSan by `tests/cpp/test_run_lifecycle.cpp` (four threads on one page, after four workers rendered eagerly).
   Python follows it (4c.3, §1.9), and Rust's `Page` is `Clone + Send + Sync` (4c.4, §1.10). The page's one mutable
   state is `dpdf_page_crop`'s slot (5c part 2, L194): a lock in the page serialises the crops that render into it
@@ -194,6 +194,27 @@ kept until the next edit), and so does `dpdf_editor_source` of an edited documen
 document; the raw-object calls walk at most `depth` levels. Its cost is the legacy `get_annotations()`'s: on the regression corpus at most about 0.9 s, on
 `PDF32000_2008.pdf`, nearly all of it the structure tree (scoping F5).
 Every other call is O(1) or O(rows of one column).
+
+**What a page computes on access** (5c part 3; `audit-6b` §5). The worker does the whole decode before it delivers
+the page: the cells, shapes, image placements (with their samples when `renderable` or `keep_image_bytes`), widgets,
+links, annotations, the render instructions and the eager render. Everything else is computed on the call, from what
+the page holds; none of it needs the document, run, parser or source still loaded.
+
+| Call | Computed | Kept | Result |
+|---|---|---|---|
+| a page table (`cells`, `shapes`, `images`, `widgets`, `hyperlinks`, `annotations`) | on the call, O(1) | — | a table over the page's rows (it co-owns them) |
+| `timings()` | on the call | — | a copy of the page's timing rows |
+| a scalar column (`x0`, …) | on the call, O(1) | — | a view (strided for the cells; Python a zero-copy `memoryview`) |
+| a string column (`text`, `font_name`, …; C, C++, Rust) | its index on the first read | by the table | spans over the page's strings |
+| a string column in Python (`text()`, `font_name()`, …) | as above | by the table | a new `list[str]` on every call |
+| the shape bounds (`x0` … `y1` of `SHAPES`) | on the first read | by the table | four contiguous columns |
+| `shape_lines`, `connected_shape_bounds` | on every call | — | a new box table |
+| `text(mode)` | on the first call of the mode | by the page | C: a span the page owns; C++, Python, Rust: a copy per call |
+| `render(scale)`, `render(config)` | on every call, unless the config gives the eager image (§7) | — | a new image (the eager image shares the page's buffer) |
+| `crop(rect, scale)` | the eager image at the eager scale; else one render per new scale | the slot, by the page: one page image until `release_render_cache`, a crop at another scale or the page's last release | a copy of the region |
+| `encoded_images()`, `encoded_image(i)` | on every call (a Flate image is JPEG-encoded each time) | — | a new handle with its own bytes |
+| `decoded_image(i)` | on every call | — | a new image |
+| `Image.to_pil()` (Python) | on the call, no copy | — | a PIL image over the image's pixels, retaining it |
 
 **When memory is released.** Page content (cells, shapes, render instructions) lives while a page, table or
 column of it is retained; nothing a run delivered depends on the run, parser, source or document staying
@@ -464,6 +485,38 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   panic of the callback, which never unwinds into the library. From inside the callback, `set_log_callback` and
   `set_log_level` return `InvalidArgument` (L67 (1)).
 
+### 1.11 Coordinates
+
+Two frames (5c part 2, L197, L202), both in PDF points with y up; `/UserUnit` is applied in neither (a page reports
+it as `user_unit`).
+
+- **The page frame**: PDF user space turned by the page's `/Rotate` (clockwise, as the page is displayed), then
+  shifted so that the bottom-left corner of the turned `page_boundary` box (the crop box by default, §6.1) is
+  `(0, 0)`. Its size is `geometry.width` × `geometry.height`; `geometry.rotation` is the `/Rotate` applied, 0, 90, 180
+  or 270 (L195 (2)).
+- **PDF user space**: the page's raw coordinates as the file stores them, before `/Rotate`, with the origin where the
+  file puts it.
+
+| Frame | Values |
+|---|---|
+| page frame | every position a parsed page reports, from a run or the editor's `page(n)` (§7): the cell corners, axis and clip boxes (§8.1), the shape points and bounds, the image placement and visible boxes (and `EncodedImage.box`), the widget, link and annotation `x0` … `y1` boxes, the five `geometry` boxes, `shape_lines` and `connected_shape_bounds`, the `intersects` box, the render config's `crop` and `crop(rect, scale)`'s `rect` |
+| page frame on the **crop box** | the destination points (`x`, `y`) of the outline, named and open destinations, in `document_info` and the editor's `info()` alike, whatever box a page is decoded with (L202, Q73) |
+| PDF user space | the editor's own reads and edits (§11; L197 (2)): `set_page_box`, a page view's boxes and its `annotations()` JSON; the `rect_*` of both annotation tables (§8.13, as stored, not ordered); a destination's raw `arguments` (§8.7); `docling_pdf.compat.pypdf` |
+
+**Converters.** A page's `from_user_space` maps a rect or a point of PDF user space into that page's frame, with the
+`/Rotate` and `page_boundary` it was decoded with; `to_user_space` is the inverse (§7). They take rects and points;
+no matrix is exposed. Their rect result is ordered. To place a destination on a page decoded with another box, map
+its raw `arguments` with that page's `from_user_space` (L202 (2)). The turn goes through the sine and cosine the cells use, so
+`from_user_space` of a raw `/Rect` equals the parser's box for it; a round trip is within about 1e-13 (the
+conformance rows use 1e-9, L221), and a turn by 180 or 270 leaves float noise in turned values
+(`499.9999999999999` for a width of 500), as in 7.28.0.
+
+**`Rect`.** Four doubles: `x0`, `y0` (left, bottom), `x1`, `y1` (right, top). C passes them as four arguments; C++
+`Rect{x0, y0, x1, y1}` (default 0); Python `Rect(x0, y0, x1, y1)` with read-write attributes; Rust `Rect { x0, y0,
+x1, y1 }` (`Copy`, `Default`). The type names no frame: each use does. Ordered (`x0 ≤ x1`, `y0 ≤ y1`): the converters'
+results, the cell axis box, the shape bounds and the widget, link and page-frame annotation boxes. Inputs that must
+be ordered say so (the render `crop`, `crop(rect, scale)`, `set_page_box`).
+
 ## 2. Library
 
 | C | C++ | Python | Rust | Parameters | Errors |
@@ -579,7 +632,7 @@ the caller (no retain, like `dpdf_error_t`); `dpdf_run_create` copies it. In C++
 | `dpdf_request_set_pages(dpdf_request_t*, const int32_t* pages, size_t n, err)` | `static PageRequest pages(DocumentId, std::vector<std::int32_t>, DecodeOptions = {})` | `PageRequest.pages(doc, pages: Sequence[int], renderable=False)` | `PageRequest::pages(doc, &[i32])` | these pages, sorted and de-duplicated; `pages` may be NULL when `n == 0` | `INVALID_ARGUMENT` (a page `< 1`; at `dpdf_run_create`: a page beyond the document) |
 | `dpdf_request_set_renderable(dpdf_request_t*, bool renderable, err)` | `DecodeOptions{bool renderable = false; …}` | `renderable=` of the factories; `request.document` | `.renderable(bool)` (a builder; C++ `DecodeOptions`); `request.document()` | keep what `dpdf_page_render` needs (embedded font programs, image samples) for this request's pages; a parse-only page does not defilter the samples of image XObjects (b8); inline images, which come inside the content stream, are still defiltered (B34) | `INVALID_ARGUMENT` (NULL; at `dpdf_run_create`: `renderable` with `keep_shapes` or `keep_bitmaps` off, a render draws both, or with `keep_char_cells`, `create_word_cells` and `create_line_cells` all off, the text is drawn only when a cell table is built, L77) |
 | `dpdf_request_set_<option>(dpdf_request_t*, value, err)`, one per decode option below | the `DecodeOptions` field of the same name | the keyword argument of the same name of the factories, keyword-only (`keep_shapes=True`, …; `page_boundary: PageBoundary`) | the `DecodeOptions` field of the same name (public fields, `Default` = the defaults below, `renderable` included; `page_boundary: PageBoundary::Crop`, `Media`), set by `.options(DecodeOptions)`; `.renderable(bool)` sets that one field | the decode options of this request's pages; a request that sets none decodes as before 4b.2 | `INVALID_ARGUMENT` (NULL; a value outside its range) |
-| `dpdf_request_set_eager_render(dpdf_request_t*, const dpdf_render_config_t* config_or_null, err)` | `DecodeOptions::eager` (`std::optional<RenderConfig>`) | `eager: RenderConfig \| None = None` of the factories, keyword-only (copied into the request) | `DecodeOptions::eager` (`Option<RenderConfig>`) or `.eager(RenderConfig)` (a builder) | the request's pages are rendered with `config` (copied; NULL clears it) in the worker after decoding, from the finished page, before the page is queued (4c.1, b2); the page keeps that image (§7). Images are decoded for the eager scale: an oversampled JPEG or JPEG 2000 decodes at a reduced resolution, and a finer render later decodes it again (plan §14 4c, D-N7: derived, not an option); a config without a scale (a canvas size, or neither) decodes at full resolution, as the renderer engine does. The eager render's timings are in `TIMINGS` (§8.6) | `INVALID_ARGUMENT` (NULL request; `config` with a crop, the eager image is the page image; both a scale and a canvas size; at `dpdf_run_create`: an eager render without `renderable`, b3) |
+| `dpdf_request_set_eager_render(dpdf_request_t*, const dpdf_render_config_t* config_or_null, err)` | `DecodeOptions::eager` (`std::optional<RenderConfig>`) | `eager: RenderConfig \| None = None` of the factories, keyword-only (copied into the request) | `DecodeOptions::eager` (`Option<RenderConfig>`) or `.eager(RenderConfig)` (a builder) | the request's pages are rendered with `config` (copied; NULL clears it) in the worker after decoding, from the finished page, before the page is queued (4c.1, b2); the page keeps that image (§7). Images are decoded for the eager scale: an oversampled JPEG or JPEG 2000 decodes at a reduced resolution (derived, not an option), and a render at another scale, finer or coarser, decodes it again for that scale, so the pixels do not depend on the route (§7, L236; it supersedes D-N7's "none means full resolution"); a config without a scale (a canvas size, or neither) decodes at full resolution. The eager render's timings are in `TIMINGS` (§8.6) | `INVALID_ARGUMENT` (NULL request; `config` with a crop, the eager image is the page image; both a scale and a canvas size; at `dpdf_run_create`: an eager render without `renderable`, b3) |
 | `dpdf_request_release(dpdf_request_t*)` | (the SDK builds and releases the C requests inside `Parser::run`) | (as C++) | (as C++) | | |
 
 **Decode options** (L69–L71; the defaults are the engine's `decode_config` defaults). Content switched off reads
@@ -594,7 +647,7 @@ as `MISSING_CONTENT`, never as an empty result (plan §5).
 | `create_word_cells` | bool, true | off: `WORD_CELLS` and `dpdf_page_text(LAYOUT)` are `MISSING_CONTENT` |
 | `create_line_cells` | bool, true | off: `LINE_CELLS` and `dpdf_page_text(PLAIN)` are `MISSING_CONTENT` |
 | `keep_glyphs` | bool, false | on: a glyph without a Unicode mapping reads `GLYPH<…>` instead of U+FFFD |
-| `char_normalization` | bool, true | fold typographic dashes (U+2012–U+2015) and the minus sign (U+2212) to `-` |
+| `char_normalization` | bool, true | fold typographic dashes (U+2012–U+2015) and the minus sign (U+2212) to `-`, on top of the folds that always apply (below) |
 | `apply_actual_text` | bool, true | substitute `/ActualText` for the text drawn under it |
 | `remove_duplicate_cells` | bool, true | drop text drawn twice over itself |
 | `page_boundary` | `int32_t` box, `DPDF_BOX_CROP` (C++ `PageBoundary::crop`, `media`) | the page frame's origin and extent: the crop box or the media box; any other box is `INVALID_ARGUMENT` |
@@ -604,8 +657,15 @@ as `MISSING_CONTENT`, never as an empty result (plan §5).
 
 With every cell switch off, `intersects` with `CHARS` is `MISSING_CONTENT` (the chars are not built). Not exposed
 (L70): the deprecated contraction fields, `populate_json_objects`, the render-internal font-program, image-sample
-and resolution switches (`renderable`, `keep_image_bytes` and the eager scale set them, 4c.1, 4c.2), `do_thread_safe` (L60), `do_sanitization`,
+and resolution switches (`renderable`, `keep_image_bytes` and the eager scale set them, 4c.1, 4c.2), `do_sanitization`,
 and `keep_qpdf_warnings`.
+
+**Text folds** (always on; 7.28.0 had no opt-out either; `audit-6b` §4). Each char cell's text is folded before the word
+and line cells and `text()` are built from it: the ligatures U+FB00–U+FB04 (`ﬀ ﬁ ﬂ ﬃ ﬄ`) and the glyph names
+`f_f`, `f_i`, `f_l`, `f_f_i`, `f_f_l` (also with a leading `/` or `\`) become their letters; U+2000–U+200A become a
+space; U+200B–U+200F are removed; U+2010 and U+2011 become `-`; U+2018, U+2019 and U+201B become `'`, U+201C–U+201F
+`"`, U+201A `,`; a whole text `/A_B` or `/A_B_C` of single ASCII letters becomes `AB`, `ABC`. `char_normalization`
+adds the dashes and the minus above. The text before the folds is not kept.
 
 Several requests may name one document (for example pages 1–3 parse-only and page 5 renderable), but no two
 requests of one run may select the same (document, page): that run is refused with `INVALID_ARGUMENT` (L62).
@@ -647,13 +707,19 @@ There is no random access to one page of a parser: a page is read by running a r
 
 ## 7. Page
 
-**Frames (5c part 2, L197).** Every value a parsed page reports is in its **page frame**: PDF user space turned by
-`/Rotate` (clockwise, as the page is displayed), with the origin at the bottom-left corner of the turned
-`page_boundary` box (the crop box by default, §6.1), y up, in PDF points. That covers the cells, shapes, images,
-widgets, links, the shape queries, a render's crop and (5c part 2) the five page boxes. The editor (§11) reads and
-writes **PDF user space**, the page's raw coordinates, but for `info()`'s destination points (L202, Q73). The page's
-`from_user_space` and `to_user_space` (below) map between the two; a destination point of `document_info` (§8.7) is
-in the page frame on the crop box, whatever box a page was decoded with (L202).
+**Frames.** Every position a page reports is in its page frame; the editor (§11) reads and writes PDF user space
+(§1.11). The page's `from_user_space` and `to_user_space` (below) map between the two.
+
+**Same pixels on every route (5c part 3, L236).** For one page, one scale and one set of render options, `render(s)`
+and `crop(r, s)` (the region `r` of that render) give the same pixels however the page came and whenever it is
+rendered: decoded with an eager render at `s`, with one at another scale (finer or coarser), or without one;
+rendered at once or later; cut from the eager image, from the crop slot or from a new render. A render at a scale
+decodes each JPEG and JPEG 2000 image at the size an eager render at that scale decodes it (reduced when the image
+is oversampled, §6.1). Against 7.28.0 (L236 (3)): a coarser render after a finer eager render decodes the images
+again for its scale, where 7.28.0 drew it from the finer samples. The canvas form (a config without a scale: a
+canvas size, or neither) decodes these images at full resolution on every route (open, Q93). A render whose canvas
+size and options equal the eager render's returns the eager image (b4), so where a scale and a config without one
+give the same canvas size, the form the eager render used decides the pixels inside such images.
 
 | C | C++ (`Page`) | Python (`Page`) | Rust (`Page`, `Clone + Send + Sync`) | Parameters | Errors |
 |---|---|---|---|---|---|
@@ -666,7 +732,7 @@ in the page frame on the crop box, whatever box a page was decoded with (L202).
 | `dpdf_page_crop(const dpdf_page_t*, double x0, double y0, double x1, double y1, double scale, dpdf_image_t** out, err)`; `dpdf_page_release_render_cache(const dpdf_page_t*)` | `Image crop(const Rect&, double scale)`, `void release_render_cache()` | `crop(rect: Rect, scale: float) -> Image`, `release_render_cache()` (GIL released) | `crop(&self, Rect, f64) -> Result<Image>`, `release_render_cache(&self)` | 5c part 2 (L194, D12): the pixels of `dpdf_page_render_with_config` at `scale` with the crop `rect` (page frame) and the page's eager render options (the defaults on a page without one; the canvas size forms are not taken). At the eager canvas size it is cut from the eager image; at another scale the page is rendered once into the page's one slot and cut from it, later crops at that scale reuse the slot, a crop at a new scale replaces it; never interpolated. The slot is freed by `release_render_cache` and with the page (Q72; a `dpdf_parser_unload` does not reach it; §1.4). Thread-safe (§1.4). The returned image is a copy of the region. `release_render_cache` ignores NULL | `INVALID_ARGUMENT` (NULL; `scale` not finite or ≤ 0; a crop not finite or not `x0 < x1`, `y0 < y1`, or empty on the image), `MISSING_CONTENT` (not renderable) |
 | `dpdf_page_render_with_config(const dpdf_page_t*, const dpdf_render_config_t*, dpdf_image_t** out, err)` | `Image render(const RenderConfig&)` | `render(config: RenderConfig) -> Image` (GIL released; the config is copied first) | `render_with(&self, &RenderConfig) -> Result<Image>` | a render config (below). When the page was rendered eagerly and `config` resolves to the same canvas size and has every other option equal, the result is the eager image (the same buffer, no render; b4), cut when `config` has a crop; otherwise the page is rendered now from its instructions with fresh caches. A crop is a box in the page frame (§7 `intersects`); it is mapped onto the canvas, which is always the page's crop box after `/Rotate`, each edge rounded to the nearest pixel (half to even, as the legacy `round`) and clamped to the image; that region is copied into the new image (b8) | `INVALID_ARGUMENT` (NULL; both a scale and a canvas size; a crop empty on the image), `MISSING_CONTENT` (not renderable) |
 | `dpdf_page_intersects(const dpdf_page_t*, double x0, double y0, double x1, double y1, uint32_t content_mask, bool* out, err)` | `bool intersects(const Rect&, ContentMask)`; `Rect{x0, y0, x1, y1}`; `ContentMask::chars`, `shapes`, `bitmaps`, combined with `\|` | `intersects(box: Rect, mask: ContentMask) -> bool`; `Rect(x0, y0, x1, y1)`; `ContentMask` is a flag enum (`\|`) | `intersects(&self, Rect, ContentMask) -> Result<bool>`; `Rect { x0, y0, x1, y1 }`; `ContentMask::CHARS`, `SHAPES`, `BITMAPS`, combined with `\|` | a box in the page frame; `DPDF_CONTENT_CHARS 1`, `_SHAPES 2`, `_BITMAPS 4` | `INVALID_ARGUMENT` (mask 0 or unknown bits), `MISSING_CONTENT` (a masked content switched off, §6.1) |
-| `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | `text(mode: TextMode = TextMode.plain) -> str` (GIL released) | `text(&self, TextMode) -> Result<String>` (one copy); `TextMode::Plain`, `Layout`; a mode outside the enum cannot be expressed | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (the algorithm of the editor's `extract_text`, one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
+| `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | `text(mode: TextMode = TextMode.plain) -> str` (GIL released) | `text(&self, TextMode) -> Result<String>` (one copy); `TextMode::Plain`, `Layout`; a mode outside the enum cannot be expressed | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (`pdf_text_layout`, `src/edit/text_layout.h`, the one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
 | `dpdf_page_shape_lines(const dpdf_page_t*, bool horizontal, bool vertical, double tolerance, dpdf_table_t** out, err)` | `BoxTable shape_lines(const ShapeLineOptions& = {})`; `ShapeLineOptions{bool horizontal = true; bool vertical = true; double tolerance = 1e-3;}` | `shape_lines(horizontal=True, vertical=True, tolerance=0.001) -> BoxTable` (GIL released) | `shape_lines(&self, ShapeLineOptions) -> Result<BoxTable>`; `ShapeLineOptions { horizontal, vertical, tolerance }`, `Default` as C++ | the visible stroked segments within `tolerance` of horizontal or vertical (in the page frame, after `/Rotate`), clipped, as a **box table**: one row per segment, fields `x0`, `y0`, `x1`, `y1` (F64, contiguous, owned by the table; b9) | `INVALID_ARGUMENT` (NULL; `tolerance` not finite or `< 0`; neither direction), `MISSING_CONTENT` (`keep_shapes` off) |
 | `dpdf_page_connected_shape_bounds(const dpdf_page_t*, double tolerance, dpdf_table_t** out, err)` | `BoxTable connected_shape_bounds(double tolerance = 0)` | `connected_shape_bounds(tolerance=0.0) -> BoxTable` (GIL released) | `connected_shape_bounds(&self, tolerance: f64) -> Result<BoxTable>`; `BoxTable`: `x0()` … `y1() -> Result<Column<f64>>`, contiguous (`as_slice()` is `Some`) | the bounds of each group of visible shapes whose boxes touch within `tolerance`, as a box table | as `shape_lines`, without the direction case |
 | `dpdf_page_encoded_image_count(const dpdf_page_t*, size_t* count, err)`; `dpdf_page_encoded_image(const dpdf_page_t*, size_t index, dpdf_encoded_image_t** out, err)` | `std::vector<EncodedImage> encoded_images()`; `EncodedImage encoded_image(std::size_t index)` | `encoded_images() -> list[EncodedImage]`; `encoded_image(index: int) -> EncodedImage` (GIL kept, §1.9) | `encoded_images(&self) -> Result<Vec<EncodedImage>>`; `encoded_image(&self, usize) -> Result<EncodedImage>` | one encoded image per `IMAGES` row (§8.3), in its order, visible or not; `count` is that table's row count. Each call builds a new handle with its own copy of the bytes (§9), which outlives the page | `INVALID_ARGUMENT` (NULL; `index >= count`), `MISSING_CONTENT` (decoded without `keep_image_bytes`, or with `keep_bitmaps` off) |
@@ -755,6 +821,17 @@ copied.
 | `mcid` | I32 | `Column<std::int32_t> mcid()` | `memoryview` (`i`); row `int` | `mcid() -> Result<Column<i32>>` | the `/MCID` of the innermost marked-content sequence, −1 when untagged | 4b.1 |
 | `artifact_type`, `artifact_subtype` | SPAN_UTF8 | `TextColumn artifact_type()`, `artifact_subtype()` | `artifact_type()`, `artifact_subtype() -> list[str]`; row `str` | `artifact_type()`, `artifact_subtype() -> Result<TextColumn>` | the `/Type` and `/Subtype` of the enclosing `/Artifact` sequence (`/Pagination`, `/Footer`); empty when none. Marked content (legacy `get_marked_content()`) is the char rows with `mcid >= 0` or a non-empty `artifact_type` | 4b.1 |
 
+**The corners** (5c part 3, L195 (6); `audit-6c` §5). A char cell is the glyph's box in text
+space, mapped onto the page: `r0 → r1` is its bottom edge, at the font's descent below the baseline (moved by the
+text rise), in the direction the glyphs advance (the text space's x axis); `r1 → r2` and `r0 → r3` go up to the
+ascent; `r2` is opposite `r0`. So the text's angle in the page frame is `atan2(r_y1 − r_y0, r_x1 − r_x0)` and its height
+`‖r3 − r0‖`. The advance direction is not the reading direction: a right-to-left word drawn glyph by glyph to the
+right has `r0` on its left. A word or line cell keeps the order: its corners are the smallest rectangle around its
+glyphs' corners along its first glyph's `r0 → r1`. A widget's text cell (`widget` 1) is its box, `r0` bottom-left,
+`r1` bottom-right. The `/Rotate` turn moves the four points and keeps their order: on `slice.pdf`'s `/Rotate 90`
+page, `r0 → r1` of the word points down the page frame and `r0 → r3` to the right. The axis box `x0` … `y1` is the
+minimum and maximum of the four corners.
+
 ### 8.2 Shapes (`SHAPES`)
 
 One row per flattened subpath. The points stay per-row spans over the stored shapes; there is no flat point store
@@ -807,8 +884,8 @@ and colour model of row `i` are encoded image `i` (§9, 4c.2), and its pixels de
 ### 8.6 Timings (`TIMINGS`)
 
 The page's decode timings, summed per step, sorted by step. Copied when the table opens. A page rendered eagerly
-(§6.1) also has `render_page` (the whole eager render) and the renderer's `render_page.*` phases, as the legacy
-renderer engine reports them (b6); a caller-side render does not change the page.
+(§6.1) also has `render_page` (the whole eager render) and the renderer's `render_page.*` phases (b6); a
+caller-side render does not change the page.
 
 A parser page also has two steps of the worker that made it (5c part 3, L231; the values of `run_scaling`'s
 `make_page_decoder_s` and `total_s`): `make_page_decoder`, the making of the page's decoder (the one-page copy of
@@ -933,7 +1010,7 @@ same `index` as `"index"`.
 | `index` | I32 | `Column<std::int32_t> index()` | `memoryview` (`i`); row `int` | `index() -> Result<Column<i32>>` | the entry's position in `/Annots` | 5c part 2 |
 | `subtype` | SPAN_UTF8 | `TextColumn subtype()` | `subtype() -> list[str]`; row `str` | `subtype() -> Result<TextColumn>` | the `/Subtype` name as written (`/Link`, `/Widget`, `/Square`); empty when missing | 5c part 2 |
 | `rect_x0`, `rect_y0`, `rect_x1`, `rect_y1` | F64 | `Column<double> rect_x0()` … `rect_y1()` | `memoryview` (`d`); row `float` | `rect_x0()` … `rect_y1() -> Result<Column<f64>>` | the `/Rect` in PDF user space **as stored**, not ordered (what the editor reads and writes; L199 (2), L211, L212); NaN where an entry is missing or not a number | 5c part 2 |
-| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` (`AnnotationTable` only) | `memoryview` (`d`); row `float` (`AnnotationTable` only) | `x0()` … `y1() -> Result<Column<f64>>` (`AnnotationTable` only) | the parser's only: the `/Rect` in the page frame, ordered: `from_user_space` of the raw rect (§4), so a link or widget row's box equals its `HYPERLINKS` or `WIDGETS` box; NaN when a raw number is NaN (L199 (3)). The editor view has no page frame: these fields are `INVALID_ARGUMENT` there | 5c part 2 |
+| `x0`, `y0`, `x1`, `y1` | F64 | `Column<double> x0()` … `y1()` (`AnnotationTable` only) | `memoryview` (`d`); row `float` (`AnnotationTable` only) | `x0()` … `y1() -> Result<Column<f64>>` (`AnnotationTable` only) | the parser's only: the `/Rect` in the page frame, ordered: `from_user_space` of the raw rect (§1.11), so a link or widget row's box equals its `HYPERLINKS` or `WIDGETS` box; NaN when a raw number is NaN (L199 (3)). The editor view has no page frame: these fields are `INVALID_ARGUMENT` there | 5c part 2 |
 
 ## 9. Image
 
@@ -1018,7 +1095,8 @@ pages, crop box `50 60 550 700` in a 612 × 792 media box at `/Rotate` 0, 90, 18
 at user `100 300 200 320`, and an outline item, a named destination and the open action at user `(100, 500)`),
 `annotations.pdf` (5c part 2; two pages, page 1's `/Annots` mixing the cases of §8.13; with two pages the parser
 decodes a copy of the page, whose `/Annots` qpdf rewrites, and the table still reads the file's), `decoded.pdf` (5c
-part 2; an RGB image with an `/SMask`, a 16-bit gray image, a `/Lab` image) and `not_a_pdf.bin`,
+part 2; an RGB image with an `/SMask`, a 16-bit gray image, a `/Lab` image), `jpx.pdf` (5c part 3, L236; `images.pdf`
+page 1 with the noise as lossless `/JPXDecode`) and `not_a_pdf.bin`,
 written by `make_fixtures.py`. A verb
 enters this file only if it checks API behaviour (L63); results are compared sorted (L62).
 
@@ -1065,7 +1143,7 @@ to the row's parser. `c_consumer` also counts the releases through the log callb
 | `crop` | page, eager scale \| `-`, scale, x0, y0, x1, y1 | width, height, stride \| status | `crop(rect, scale)` twice, each byte-equal to `render(scale, crop=rect)` (5c part 2, L194); with an eager render at the second column's scale, cut from the eager image, else from the slot; the rotated page, `page_boundary=media`, and the `MISSING_CONTENT` and `INVALID_ARGUMENT` cases. C also counts the slot renders through the log callback (no row; two crops at 3 render once, one at 2 replaces the slot, another at 2 reuses it, after `release_render_cache` one at 2 renders again; a crop at the eager scale renders none); C++ and Python crop one page from two threads at two scales against the single-thread results |
 | `eager` | page, scale [, render options] | width, height, stride \| status | an eager render of the row's config (4c.1): `render(config)` returns the eager image (the same buffer twice), byte-equal to a render of the page from a run without eager render, and a crop of it equals that render's crop; another option renders anew; `TIMINGS` has `render_page` only with eager render; refused without `renderable`, with a crop, with both geometry forms |
 | `timing_sum` | page, eager scale \| `-` | `ok` | the page of a one-thread run, with an eager render at the scale or none (5c part 3, L231): its `TIMINGS` has `page_total` and `make_page_decoder`, every value is `>= 0`, and `page_total` is at least the sum of `make_page_decoder`, `decode_page`, `create_word_cells`, `create_line_cells` and `render_page` (within 1e-9 s for the rounding of the sum) |
-| `render_after_eager` | page, coarse scale, fine scale | `equal`\|`unequal` twice | the reduced-resolution contract (plan §14 4c): eager at `coarse` then a render at `fine`, against eager at `fine`; then a render at `fine` of a page without eager render (full-resolution decode) against eager at `fine` |
+| `render_after_eager` | page, eager scale, render scale | `equal`\|`unequal` twice | the render rule (§7, L236): eager at the first scale, then a render at the second, against an eager render at the second; then a render at the second of a page without eager render against the same; a finer or a coarser second scale. Both `equal` (until part 3 the second was `unequal`, a full-resolution decode) |
 | `render_unrenderable` | page, scale | status | `renderable = false` gives `missing_content` |
 | `encoded_name` (4f.1, `editor4f.tsv`) | page, `IMAGES` row | the resource name | `dpdf_encoded_image_name` |
 | `encoded` | page, `IMAGES` row | format, colour model, width, height, bits per component, byte count (within the tolerance), the first four bytes in hex \| status | `dpdf_page_encoded_image` (4c.2): the enums and the size; the byte count within the row's tolerance (only the Flate re-encode, whose size is the JPEG library's, has one); the box is the `IMAGES` row's; the count is the `IMAGES` row count; `missing_content` without `keep_image_bytes` or with `keep_bitmaps` off, `invalid_argument` past the last row |
