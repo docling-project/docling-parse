@@ -24,6 +24,9 @@ page, decoded with the crop box ("dest_points", one line per document after its 
 page's /Annots dictionaries by position (the editor's own JSON walk), the editor view's table has the same rows and raw
 /Rect, each page-frame rect is from_user_space() of the raw /Rect, and each widget and link row's `annotation` names a
 row of that subtype with the same box ("annotation_table" per page; "annotation_rows" counts the rows).
+
+5c part 2 (L194): on the scale-2 pages, page.crop(probe box 4, 1.0) and page.crop(probe box 4, 2.0) against 7.28.0's
+get_image(scale, cropbox) pixel for pixel ("page_crop", "page_crop2"); no difference is allowed.
 """
 
 from __future__ import annotations
@@ -364,6 +367,9 @@ def old_page_record(res, render, scale2):
                                                          coord_origin=CoordOrigin.BOTTOMLEFT)).convert("RGBA"))
         if scale2:
             rec["img2"] = np.asarray(res.get_image(scale=2.0).convert("RGBA"))
+            rec["crop2"] = np.asarray(
+                res.get_image(scale=2.0, cropbox=BoundingBox(l=crop[0], b=crop[1], r=crop[2], t=crop[3],
+                                                             coord_origin=CoordOrigin.BOTTOMLEFT)).convert("RGBA"))
     return rec
 
 
@@ -410,6 +416,8 @@ def new_page_record(page, render, scale2, with_bytes):
         rec["crop"] = np.asarray(page.render(dp.RenderConfig(scale=1.0, crop=dp.Rect(*c))).pixels)
         if scale2:
             rec["img2"] = np.asarray(page.render(2.0).pixels)
+            rec["pcrop1"] = np.asarray(page.crop(dp.Rect(*c), 1.0).pixels)
+            rec["pcrop2"] = np.asarray(page.crop(dp.Rect(*c), 2.0).pixels)
     return rec
 
 
@@ -453,6 +461,9 @@ def compare_page(o, n):
         out["crop"] = pixel_diff(o["crop"], n["crop"])
         if "img2" in o:
             out["render2"] = pixel_diff(o["img2"], n["img2"])
+            out["page_crop"] = pixel_diff(o["crop"], n["pcrop1"])
+            out["page_crop2"] = pixel_diff(o["crop2"], n["pcrop2"])
+            out["page_crops"] = 1  # compared
     return {k: v for k, v in out.items() if v is not None}
 
 

@@ -5,7 +5,7 @@ import sys
 from collections import Counter, defaultdict
 
 TABLES = ["char", "word", "line", "shapes", "images", "image_px", "widgets", "links", "shape_lines", "conn_bounds",
-          "marked", "intersects", "geom", "render", "crop", "render2"]
+          "marked", "intersects", "geom", "render", "crop", "render2", "page_crop", "page_crop2"]
 
 
 def main(path, n_examples=4):
@@ -57,11 +57,12 @@ def main(path, n_examples=4):
         print(f"== {t}: {len(bad)} pages in {len(ndoc)} documents differ; rows {rows}; fields {dict(fields)}")
         for p in bad[:n_examples]:
             print("   ", p["doc"], p["page"], json.dumps(p[t])[:700])
-        if t in ("render", "crop", "render2"):
+        if t in ("render", "crop", "render2", "page_crop", "page_crop2"):
             px = sorted((p[t].get("px_differ", -1), p[t].get("max_abs", -1), p["doc"], p["page"]) for p in bad)
             print("    px_differ max/median:", px[-1], px[len(px) // 2])
             shape = [p for p in bad if "shape_old" in p[t]]
             print("    shape differs:", len(shape))
+    print("page.crop at scale 1 and 2 compared on", sum(1 for p in pages if p.get("page_crops")), "pages")
     axis = [p for p in pages if p.get("axis_box")]
     axis_rows = defaultdict(Counter)
     for p in axis:

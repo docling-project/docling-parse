@@ -1030,6 +1030,19 @@ namespace docling_pdf
       return Image(image);
     }
 
+    // render(crop=rect) at `scale` with the page's eager options; at a scale other than the eager one the page is
+    // rendered once into the page's one slot, which later crops at that scale reuse (spec §7).
+    Image crop(const Rect& rect, double scale) const
+    {
+      dpdf_image_t* image = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_crop(get(), rect.x0, rect.y0, rect.x1, rect.y1, scale, &image, &err), err);
+      return Image(image);
+    }
+
+    // Frees crop()'s slot; images already cut stay.
+    void release_render_cache() const { dpdf_page_release_render_cache(get()); }
+
     bool intersects(const Rect& box, ContentMask mask) const
     {
       bool hit = false;

@@ -442,6 +442,16 @@ DPDF_API dpdf_status dpdf_page_render(const dpdf_page_t* page, double scale,
 DPDF_API dpdf_status dpdf_page_render_with_config(const dpdf_page_t* page,
                                                   const dpdf_render_config_t* config,
                                                   dpdf_image_t** out, dpdf_error_t** err);
+/* The pixels of dpdf_page_render_with_config at `scale` with the crop x0 y0 x1 y1 (page frame) and the page's
+ * eager render options (the defaults without an eager render). At the eager canvas size it is cut from the eager
+ * image; at another scale the page is rendered once into the page's one slot and cut from it, and later crops at
+ * that scale reuse it; a crop at a new scale replaces it (L194). The slot holds width x height x 4 bytes until
+ * dpdf_page_release_render_cache or the page's last release (Q72). Thread-safe; two threads at two scales re-render
+ * in turn. */
+DPDF_API dpdf_status dpdf_page_crop(const dpdf_page_t* page, double x0, double y0, double x1, double y1,
+                                    double scale, dpdf_image_t** out, dpdf_error_t** err);
+/* Frees dpdf_page_crop's slot (an image cut from it is a copy and stays); NULL is ignored. */
+DPDF_API void dpdf_page_release_render_cache(const dpdf_page_t* page);
 DPDF_API dpdf_status dpdf_page_intersects(const dpdf_page_t* page, double x0, double y0,
                                           double x1, double y1, uint32_t content_mask,
                                           bool* out, dpdf_error_t** err);

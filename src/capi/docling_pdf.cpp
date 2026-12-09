@@ -264,6 +264,12 @@ struct dpdf_page : refcounted
   std::shared_ptr<const pdflib::render_config> eager;
   std::shared_ptr<std::vector<std::uint8_t>> eager_pixels;
   std::int32_t eager_width = 0, eager_height = 0;
+  // dpdf_page_crop's one slot (L194): the page rendered at crop_scale, under crop_mutex; freed with the page
+  // or by dpdf_page_release_render_cache (Q72). Shared with every crop being cut from it.
+  mutable std::mutex crop_mutex;
+  mutable float crop_scale = 0.0f;
+  mutable std::shared_ptr<std::vector<std::uint8_t>> crop_pixels;
+  mutable std::int32_t crop_width = 0, crop_height = 0;
   // dpdf_page_text by mode - 1: built on the first call, under the once_flag (b2)
   mutable std::once_flag text_once[2];
   mutable std::string text[2];
@@ -512,22 +518,26 @@ namespace
     return options(a) == options(b);
   }
 
-  // The page image for `config`, uncut: the eager image when the canvas size and every option
-  // match (b4), else a render of the finished page with fresh caches.
+  // Whether `config` gives the eager image: the same canvas size and every option (b4).
+  bool is_eager(const dpdf_page& pg, const pdflib::render_config& config)
+  {
+    if(not pg.eager) { return false; }
+    const auto crop = pg.storage->get_page_dimension().get_crop_bbox(); // the canvas (rotated)
+    const double w = crop[2] - crop[0], h = crop[3] - crop[1];
+    return pdflib::resolve_canvas_size(w, h, config) == pdflib::resolve_canvas_size(w, h, *pg.eager)
+      and same_options(config, *pg.eager);
+  }
+
+  // The page image for `config`, uncut: the eager image when it matches, else a render of the
+  // finished page with fresh caches.
   void render_full(const dpdf_page& pg, const pdflib::render_config& config, dpdf_image& image)
   {
-    if(pg.eager)
+    if(is_eager(pg, config))
       {
-        const auto crop = pg.storage->get_page_dimension().get_crop_bbox(); // the canvas (rotated)
-        const double w = crop[2] - crop[0], h = crop[3] - crop[1];
-        if(pdflib::resolve_canvas_size(w, h, config) == pdflib::resolve_canvas_size(w, h, *pg.eager)
-           and same_options(config, *pg.eager))
-          {
-            image.pixels = pg.eager_pixels;
-            image.width = pg.eager_width;
-            image.height = pg.eager_height;
-            return;
-          }
+        image.pixels = pg.eager_pixels;
+        image.width = pg.eager_width;
+        image.height = pg.eager_height;
+        return;
       }
     pdflib::renderer<pdflib::BLEND2D> renderer(config);
     pg.storage->get_instructions().iterate_over_instructions(renderer);
@@ -572,6 +582,39 @@ namespace
     auto image = std::make_unique<dpdf_image>();
     render_full(pg, config.config, *image);
     if(config.crop) { cut(pg, *config.crop, *image); }
+    return image.release();
+  }
+
+  // dpdf_page_crop (L194): render(crop=box) with the page's eager options (defaults without one) at `scale`.
+  // The eager image when it matches, else the slot: rendered on a miss, replaced at a new scale. The cut runs
+  // outside the lock; the image's shared buffer keeps a replaced slot alive until the cut is done.
+  dpdf_image* crop_page_image(const dpdf_page& pg, float scale, const std::array<double, 4>& box)
+  {
+    if(not pg.renderable) { fail(DPDF_ERR_MISSING_CONTENT, "the page was parsed without renderable = true"); }
+    pdflib::render_config config = pg.eager ? *pg.eager : pdflib::render_config{};
+    config.scale = scale;
+    config.canvas_width = config.canvas_height = -1;
+    auto image = std::make_unique<dpdf_image>();
+    if(is_eager(pg, config)) { render_full(pg, config, *image); }
+    else
+      {
+        std::lock_guard<std::mutex> guard(pg.crop_mutex);
+        if(not pg.crop_pixels or pg.crop_scale != scale)
+          {
+            pg.crop_pixels.reset(); // the old slot goes before the new render
+            dpdf_image full;
+            render_full(pg, config, full);
+            LOG_S(INFO) << "rendered the crop slot at scale " << scale; // the render count test's record
+            pg.crop_pixels = std::move(full.pixels);
+            pg.crop_width = full.width;
+            pg.crop_height = full.height;
+            pg.crop_scale = scale;
+          }
+        image->pixels = pg.crop_pixels;
+        image->width = pg.crop_width;
+        image->height = pg.crop_height;
+      }
+    cut(pg, box, *image);
     return image.release();
   }
 }
@@ -2080,6 +2123,33 @@ DPDF_API dpdf_status dpdf_page_render_with_config(const dpdf_page_t* page, const
     *out = render_page_image(pg, cfg);
     return DPDF_OK;
   });
+}
+
+DPDF_API dpdf_status dpdf_page_crop(const dpdf_page_t* page, double x0, double y0, double x1, double y1,
+                                    double scale, dpdf_image_t** out, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(out, "out");
+    *out = nullptr;
+    const auto s = static_cast<float>(scale);
+    if(not(std::isfinite(s) and s > 0.0f)) { fail(DPDF_ERR_INVALID_ARGUMENT, "scale must be finite and > 0 as a float"); }
+    if(not(std::isfinite(x0) and std::isfinite(y0) and std::isfinite(x1) and std::isfinite(y1)) or x1 <= x0
+       or y1 <= y0)
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "a crop needs finite x0 < x1 and y0 < y1");
+      }
+    *out = crop_page_image(pg, s, {x0, y0, x1, y1});
+    return DPDF_OK;
+  });
+}
+
+DPDF_API void dpdf_page_release_render_cache(const dpdf_page_t* page)
+{
+  if(page == nullptr) { return; }
+  std::shared_ptr<std::vector<std::uint8_t>> slot; // freed outside the lock
+  std::lock_guard<std::mutex> guard(page->crop_mutex);
+  slot = std::move(page->crop_pixels);
 }
 
 DPDF_API dpdf_status dpdf_private_page_render_export(const dpdf_page_t* page, dpdf_span_t* instructions,

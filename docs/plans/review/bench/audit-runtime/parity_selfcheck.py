@@ -61,7 +61,8 @@ with np_.run([dp.PageRequest.range(d, pn, pn, renderable=True, keep_image_bytes=
                 assert defects == {"subset_" + kind[1:].lower(): 1}, defects; checks += 1
                 a["subsets"][kind][0] = s
 base = parity.compare_page(o, n)
-assert set(base) <= {"counts", "new_only", "render_rgb_equal", "geom_mapped", "rotation_vs_angle"}, base  # class 5
+assert set(base) <= {"counts", "new_only", "render_rgb_equal", "geom_mapped", "rotation_vs_angle",
+                     "page_crops"}, base  # class 5
 print("page", pn, "crop origin", o["geom"]["crop"][:2], "mapped" if "geom_mapped" in base else "not mapped")
 # 5c part 2, the geometry boxes after the page-frame mapping (L197)
 media = n["geom"]["media"]
@@ -96,4 +97,9 @@ if n["shapes"]:
 img = n["img"].copy(); img[3, 5, 1] ^= 1; n["img"] = img
 c = parity.compare_page(o, n)
 assert c["render"]["px_differ"] == 1 and c["render"]["bbox"] == [5, 3, 5, 3]; checks += 1
+# 5c part 2, page.crop against 7.28.0's get_image(scale, cropbox) (L194)
+for k, t in (("pcrop1", "page_crop"), ("pcrop2", "page_crop2")):
+    keep = n[k]; px = keep.copy(); px[1, 2, 0] ^= 1; n[k] = px
+    assert parity.compare_page(o, n)[t]["px_differ"] == 1; checks += 1
+    n[k] = keep
 print("self-check passed,", checks, "perturbations caught")

@@ -2024,8 +2024,15 @@ fn run_row(row: &Row) -> Check {
 
     // the verbs below read a fully parsed document; view_after_release's is rendered eagerly
     let threads = if v == "run_order" { row.argi(0) } else { 2 };
-    let eager = (v == "view_after_release").then_some(RenderConfig {
-        scale: Some(1.0),
+    let eager = if v == "view_after_release" {
+        Some(1.0)
+    } else if v == "crop" && row.args[1] != "-" {
+        Some(row.argn(1)) // crop's eager render
+    } else {
+        None
+    }
+    .map(|scale| RenderConfig {
+        scale: Some(scale),
         ..RenderConfig::default()
     });
     let d = open_doc(row, threads, v != "render_unrenderable", eager)?;
@@ -2347,6 +2354,37 @@ fn run_row(row: &Row) -> Check {
                     near(f64::from(px[at + c]), row.expn(c), row.tol)?;
                 }
             }
+        }
+        "crop" => {
+            // page eager|- scale x0 y0 x1 y1 (5c part 2, L194): crop(rect, scale) twice, each
+            // byte-equal to render_with(scale, crop=rect) -> width height stride
+            let page = page(row, &d)?;
+            let (scale, rect) = (
+                row.argn(2),
+                Rect {
+                    x0: row.argn(3),
+                    y0: row.argn(4),
+                    x1: row.argn(5),
+                    y1: row.argn(6),
+                },
+            );
+            let a = page.crop(rect, scale);
+            if is_status_name(row.want()) {
+                return expect_status(row, &a);
+            }
+            let (a, b) = (a?, page.crop(rect, scale)?);
+            let c = page.render_with(&RenderConfig {
+                scale: Some(scale),
+                crop: Some(rect),
+                ..RenderConfig::default()
+            })?;
+            ensure!(
+                a.pixels() == c.pixels() && b.pixels() == c.pixels(),
+                "crop differs from render_with(crop=)"
+            );
+            near(f64::from(a.width()), row.expn(0), 0.0)?;
+            near(f64::from(a.height()), row.expn(1), 0.0)?;
+            near(a.stride() as f64, row.expn(2), 0.0)?;
         }
         "render_unrenderable" => {
             let page = page(row, &d)?;

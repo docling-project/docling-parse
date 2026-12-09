@@ -260,6 +260,30 @@ impl Page {
         .map(Image)
     }
 
+    /// [`Page::render_with`] at `scale` with the crop `rect` (page frame) and the page's eager
+    /// options. At a scale other than the eager one the page is rendered once into the page's one
+    /// slot, which later crops at that scale reuse; a crop at a new scale replaces it.
+    pub fn crop(&self, rect: Rect, scale: f64) -> Result<Image> {
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_crop(
+                self.0.as_ptr(),
+                rect.x0,
+                rect.y0,
+                rect.x1,
+                rect.y1,
+                scale,
+                out,
+                err,
+            )
+        })
+        .map(Image)
+    }
+
+    /// Frees [`Page::crop`]'s slot; images already cut stay.
+    pub fn release_render_cache(&self) {
+        unsafe { sys::dpdf_page_release_render_cache(self.0.as_ptr()) }
+    }
+
     /// One encoded image per `IMAGES` row, in its order; each call builds the bytes anew.
     /// `MissingContent` without [`DecodeOptions::keep_image_bytes`](crate::DecodeOptions) or
     /// with `keep_bitmaps` off.

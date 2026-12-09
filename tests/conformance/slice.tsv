@@ -377,6 +377,18 @@ slice.pdf	pixel	2 - crop=690:530:760:560 12 21	14 14 14 255	2
 content.pdf	pixel	2 - crop=50:670:130:700 13 12	0 0 0 255	0
 content.pdf	pixel	page_boundary=media 2 - crop=60:690:140:720 13 12	0 0 0 255	0
 content.pdf	render	page_boundary=media 2 - crop=0:0:612:792	590 760 2360	-
+# 5c part 2 (L194): page.crop(rect, scale). crop page eager|- scale x0 y0 x1 y1 -> width height stride: two crops,
+# each byte-equal to render(scale, crop=rect); with an eager render (its scale; - none) at that scale, cut from it
+slice.pdf	crop	1 - 1.0 100 500 300 600	200 100 800	-
+slice.pdf	crop	1 - 2.0 100 500 300 600	400 200 1600	-
+slice.pdf	crop	1 1.0 1.0 100 500 300 600	200 100 800	-
+slice.pdf	crop	1 1.0 3.0 100 500 300 600	600 300 2400	-
+slice.pdf	crop	2 - 2.0 690 530 760 560	140 60 560	-
+content.pdf	crop	page_boundary=media 2 - 1.0 60 690 140 720	80 30 320	-
+slice.pdf	crop	renderable=0 1 - 1.0 100 500 300 600	missing_content	-
+slice.pdf	crop	1 - 0 100 500 300 600	invalid_argument	-
+slice.pdf	crop	1 - 1.0 300 500 100 600	invalid_argument	-
+slice.pdf	crop	1 - 1.0 700 0 800 10	invalid_argument	-
 # eager render (b2-b6): the request renders its pages in the worker (the row's scale and options);
 # render(same config) returns that image, equal to a render without eager render; TIMINGS has render_page
 slice.pdf	eager	1 1.0	612 792 2448	-

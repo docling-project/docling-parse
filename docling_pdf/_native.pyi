@@ -1644,6 +1644,15 @@ class Page:
         The eager image when its canvas size and every option match `config`, else a render.
         """
 
+    def crop(self, rect: Rect, scale: float) -> Image:
+        """
+        render(RenderConfig(scale=scale, crop=rect)) with the page's eager options; at a scale other than the
+        eager one the page is rendered once into the page's one slot, which later crops at that scale reuse.
+        """
+
+    def release_render_cache(self) -> None:
+        """Frees crop()'s slot; images already cut stay."""
+
     def encoded_images(self) -> list[EncodedImage]:
         """
         One per IMAGES row, the bytes built on the call; needs keep_image_bytes.

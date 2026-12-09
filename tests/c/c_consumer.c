@@ -2637,6 +2637,9 @@ static void run_row(const row_t* r)
         if (strcmp(v, "view_after_release") == 0) {
             eager_config = scale_config(r, 1.0);
         }
+        if (strcmp(v, "crop") == 0 && strcmp(r->args[1], "-") != 0) {
+            eager_config = scale_config(r, r->argn[1]); /* crop's eager render */
+        }
         if (!open_doc(r, threads, renderable, eager_config, &d)) {
             dpdf_render_config_release(eager_config);
             return;
@@ -3107,6 +3110,38 @@ static void run_row(const row_t* r)
             }
         }
         dpdf_table_release(table);
+    } else if (strcmp(v, "crop") == 0) {
+        /* page eager|- scale x0 y0 x1 y1 (5c part 2, L194): dpdf_page_crop twice, each byte-equal to
+           dpdf_page_render_with_config(scale, crop) -> width height stride */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_image_t *a = NULL, *b = NULL, *c = NULL;
+        dpdf_render_config_t* config = NULL;
+        dpdf_status s = DPDF_OK;
+        if (page) {
+            s = dpdf_page_crop(page, r->argn[3], r->argn[4], r->argn[5], r->argn[6], r->argn[2], &a, &err);
+        }
+        if (page && is_status_name(r->exp[0])) {
+            expect_status(r, s, &err);
+        } else if (page && ok(r, s, &err, "crop") && (config = scale_config(r, r->argn[2])) != NULL &&
+                   ok(r, dpdf_page_crop(page, r->argn[3], r->argn[4], r->argn[5], r->argn[6], r->argn[2], &b, &err),
+                      &err, "crop") &&
+                   ok(r, dpdf_render_config_set_crop(config, r->argn[3], r->argn[4], r->argn[5], r->argn[6], &err),
+                      &err, "set_crop") &&
+                   (c = render_with(r, page, config)) != NULL) {
+            int32_t w = 0, h = 0, format = 0;
+            int64_t stride = 0;
+            if (!same_pixels(a, c) || !same_pixels(b, c)) {
+                row_fail(r, "crop differs from render(crop=)");
+            }
+            dpdf_image_info(a, &w, &h, &stride, &format);
+            expect_near(r, w, r->expn[0], 0);
+            expect_near(r, h, r->expn[1], 0);
+            expect_near(r, (double)stride, r->expn[2], 0);
+        }
+        dpdf_image_release(a);
+        dpdf_image_release(b);
+        dpdf_image_release(c);
+        dpdf_render_config_release(config);
     } else if (strcmp(v, "render") == 0 || strcmp(v, "pixel") == 0) {
         /* with render options through a render config (4c.1), else dpdf_page_render(scale) */
         dpdf_page_t* page = page_of(r, &d, 0);
@@ -3389,6 +3424,72 @@ static void release_case(void)
     }
 }
 
+/* 5c part 2 (L194): dpdf_page_crop's slot. Each slot render logs one INFO record: on slice.pdf page 1, two crops at
+   3 render once, one at 2 replaces the slot (2), another at 2 reuses it, and after dpdf_page_release_render_cache
+   one at 2 renders again (3). With an eager render at 1 a crop at 1 is cut from the eager image (no record). */
+static int slot_records;
+static void count_slot(void* user_data, int32_t level, const char* message)
+{
+    (void)user_data;
+    (void)level;
+    if (strncmp(message, "rendered the crop slot", 22) == 0) {
+        ++slot_records;
+    }
+}
+
+static void crop_count_case(void)
+{
+    static const double scales[] = {3, 3, 2, 2, 0, 2}; /* 0: release the slot */
+    static const int want[] = {1, 1, 2, 2, 2, 3};
+    int eager;
+    dpdf_error_t* err = NULL;
+    for (eager = 0; eager < 2; ++eager) {
+        row_t r;
+        doc_t d;
+        dpdf_render_config_t* config = NULL;
+        dpdf_page_t* page;
+        size_t i;
+        memset(&r, 0, sizeof r);
+        snprintf(r.verb, sizeof r.verb, eager ? "crop count eager" : "crop count");
+        snprintf(r.file, sizeof r.file, "slice.pdf");
+        r.nargs = 1;
+        r.argn[0] = 1;
+        slot_records = 0;
+        if (!ok(&r, dpdf_set_log_level(DPDF_LOG_INFO, &err), &err, "set_log_level") ||
+            !ok(&r, dpdf_set_log_callback(count_slot, NULL, &err), &err, "set_log_callback")) {
+            return;
+        }
+        if (eager) {
+            config = scale_config(&r, 1.0);
+        }
+        if ((!eager || config) && open_doc(&r, 2, true, config, &d)) {
+            if ((page = page_of(&r, &d, 0)) != NULL) {
+                for (i = 0; i < (eager ? 1 : sizeof scales / sizeof scales[0]); ++i) {
+                    dpdf_image_t* image = NULL;
+                    if (eager) {
+                        ok(&r, dpdf_page_crop(page, 100, 500, 300, 600, 1.0, &image, &err), &err, "crop");
+                    } else if (scales[i] == 0) {
+                        dpdf_page_release_render_cache(page);
+                    } else {
+                        ok(&r, dpdf_page_crop(page, 100, 500, 300, 600, scales[i], &image, &err), &err, "crop");
+                    }
+                    dpdf_image_release(image);
+                    if (slot_records != (eager ? 0 : want[i])) {
+                        char what[64];
+                        snprintf(what, sizeof what, "step %d: %d slot renders", (int)i, slot_records);
+                        row_fail(&r, what);
+                    }
+                }
+            }
+            close_doc(&d);
+        }
+        dpdf_render_config_release(config);
+        ok(&r, dpdf_set_log_callback(NULL, NULL, &err), &err, "unset");
+        ok(&r, dpdf_set_log_level(DPDF_LOG_FATAL, &err), &err, "set_log_level");
+    }
+    dpdf_page_release_render_cache(NULL); /* ignored */
+}
+
 /* 4f.2 (b): what the C++ types cannot express, so no row: an outline item without DPDF_OUTLINE_TITLE, a NULL
    item, unknown DPDF_OUTLINE_* and DPDF_FIELD_* bits; each INVALID_ARGUMENT with the document unchanged. */
 static void typed_spec_case(void)
@@ -3565,6 +3666,7 @@ int main(int argc, char** argv)
     typed_spec_case();
     render_export_case();
     release_case();
+    crop_count_case();
 
     if (saved_locale[0] != '\0' && strcmp(setlocale(LC_ALL, NULL), saved_locale) != 0) {
         fprintf(stderr, "FAIL: the locale changed to %s\n", setlocale(LC_ALL, NULL));

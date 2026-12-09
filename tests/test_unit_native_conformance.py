@@ -643,6 +643,29 @@ def _annotations_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
     assert got == ("" if row.exp_raw == "-" else row.exp_raw)
 
 
+def _eager_of(row: Row) -> dp.RenderConfig | None:
+    """The eager render of the verbs that read a fully parsed document: view_after_release's at scale 1, crop's
+    at its args[1] scale ("-": none)."""
+    if row.verb == "view_after_release":
+        return dp.RenderConfig(scale=1.0)
+    if row.verb == "crop" and row.args[1] != "-":
+        return dp.RenderConfig(scale=float(row.args[1]))
+    return None
+
+
+def _crop_row(row: Row, page: dp.Page) -> None:
+    """page eager|- scale x0 y0 x1 y1 (5c part 2, L194): crop(rect, scale) twice, each byte-equal to
+    render(scale, crop=rect) -> width height stride."""
+    scale, rect = float(row.args[2]), dp.Rect(*(float(a) for a in row.args[3:7]))
+    if not row.exp[0].isdigit():
+        assert _status(lambda: page.crop(rect, scale)) == row.exp[0]
+        return
+    a, b = page.crop(rect, scale), page.crop(rect, scale)
+    c = page.render(dp.RenderConfig(scale=scale, crop=rect))
+    assert bytes(a.pixels) == bytes(c.pixels) and bytes(b.pixels) == bytes(c.pixels)
+    assert [a.width, a.height, a.stride] == [int(e) for e in row.exp]
+
+
 def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
     """The verbs that read one page's content (3b, 4b.1, 4b.2), or with "doc" a
     DocumentInfo table (4d.1, 4d.2)."""
@@ -792,6 +815,9 @@ def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
 def _image_row(row: Row, page: dp.Page) -> None:
     """The verbs that render a page or read its encoded images (3b, 4c.1, 4c.2)."""
     v, want = row.verb, (row.exp[0] if row.exp else "")
+    if v == "crop":
+        _crop_row(row, page)
+        return
     if v in ("render", "pixel") and _unbindable_format(row):
         # as log_level 9: a format outside the enum cannot reach the library
         assert want == "invalid_argument"
@@ -1871,7 +1897,7 @@ def test_conformance_row(row: Row) -> None:
             int(row.args[0]) if v == "run_order" else 2,
             v != "render_unrenderable",
             row.opts,
-            dp.RenderConfig(scale=1.0) if v == "view_after_release" else None,
+            _eager_of(row),
             None if password == "-" else password,
         )
     )
@@ -1901,7 +1927,7 @@ def test_conformance_row(row: Row) -> None:
     elif v == "encoded_name":  # 4f.1: page, IMAGES row -> the resource name
         assert page is not None
         assert page.encoded_image(int(row.args[1])).name == row.exp_raw
-    elif v in ("render", "pixel", "encoded"):
+    elif v in ("render", "pixel", "encoded", "crop"):
         assert page is not None
         _image_row(row, page)
     elif v == "render_unrenderable":
@@ -1937,6 +1963,32 @@ def test_conformance_row(row: Row) -> None:
 
 
 # ---- lifetime rules (plan §3 rule 2) -----------------------------------------
+
+
+def test_crop_on_two_threads(rounds: int = 20) -> None:
+    """5c part 2 (L194): two threads crop one page at two scales, each replacing the other's slot; every crop
+    equals the single-thread one at its scale; release_render_cache, then a crop renders again."""
+    page = _doc(CONFORMANCE / "slice.pdf").pages[1]
+    rect, scales = (
+        dp.Rect(100, 500, 300, 600),
+        (0.5, 0.75),
+    )  # small: the race window is wider against the render
+    want = [bytes(page.crop(rect, s).pixels) for s in scales]
+    wrong: list[int] = []
+
+    def loop(k: int) -> None:
+        for _ in range(rounds):
+            if bytes(page.crop(rect, scales[k]).pixels) != want[k]:
+                wrong.append(k)
+
+    threads = [threading.Thread(target=loop, args=(k,)) for k in (0, 1)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert wrong == []
+    page.release_render_cache()
+    assert bytes(page.crop(rect, scales[0]).pixels) == want[0]
 
 
 def test_view_after_release() -> None:

@@ -13,6 +13,7 @@
 #include <docling_pdf.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -27,6 +28,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace dp = docling_pdf;
@@ -1508,9 +1510,10 @@ namespace
       }
 
     // the verbs below read a fully parsed document; view_after_release's is rendered eagerly
-    const dp::RenderConfig eager{.scale = 1.0};
+    // crop's eager render: its args[1] scale, or none for "-"
+    const dp::RenderConfig eager{.scale = v == "crop" and r.args.size() > 1 and r.args[1] != "-" ? r.argn[1] : 1.0};
     doc_t d(r, v == "run_order" ? int(r.argn[0]) : 2, v != "render_unrenderable",
-            v == "view_after_release" ? std::optional(eager) : std::nullopt);
+            v == "view_after_release" or (v == "crop" and r.args[1] != "-") ? std::optional(eager) : std::nullopt);
 
     if(v == "run_total") { expect_near(r, double(d.total), r.expn[0], 0); }
     else if(v == "run_order")
@@ -1806,6 +1809,27 @@ namespace
             for(int c = 0; c < 4; ++c) { expect_near(r, px.at(y * image.stride() + x * 4 + c), r.expn[c], r.tol); }
           }
       }
+    else if(v == "crop")
+      {
+        // page eager|- scale x0 y0 x1 y1 (5c part 2, L194): crop(rect, scale) twice, each byte-equal to
+        // render(scale, crop=rect) -> width height stride
+        const auto page = d.page(r, 0);
+        const dp::Rect rect{r.argn[3], r.argn[4], r.argn[5], r.argn[6]};
+        if(is_status_name(want)) { expect_status(r, want, [&] { (void)page.crop(rect, r.argn[2]); }); }
+        else
+          {
+            const auto a = page.crop(rect, r.argn[2]), b = page.crop(rect, r.argn[2]);
+            const auto c = page.render(dp::RenderConfig{.scale = r.argn[2], .crop = rect});
+            const auto bytes = [](const dp::Image& i) {
+              const auto px = i.pixels();
+              return std::vector<std::uint8_t>(px.as_span().begin(), px.as_span().end());
+            };
+            expect(r, bytes(a) == bytes(c) and bytes(b) == bytes(c), "crop differs from render(crop=)");
+            expect_near(r, a.width(), r.expn[0], 0);
+            expect_near(r, a.height(), r.expn[1], 0);
+            expect_near(r, double(a.stride()), r.expn[2], 0);
+          }
+      }
     else if(v == "render_unrenderable")
       {
         const auto& page = d.page(r, 0);
@@ -1910,6 +1934,38 @@ namespace
   }
 
   // C++ only (plan §3 rule 2): close() releases that wrapper's reference; later calls throw closed.
+  // 5c part 2 (L194): two threads crop one page at two scales, so each crop may replace the other's slot; every
+  // crop equals the single-thread one at its scale.
+  void crop_thread_case()
+  {
+    row_t r;
+    r.file = "slice.pdf";
+    r.verb = "crop threads";
+    r.argn = {1};
+    doc_t d(r, 1, true);
+    const dp::Page page = d.page(r, 0);
+    const dp::Rect rect{100, 500, 300, 600};
+    const auto bytes = [](const dp::Image& i) {
+      const auto px = i.pixels();
+      return std::vector<std::uint8_t>(px.as_span().begin(), px.as_span().end());
+    };
+    const double scales[2] = {0.5, 0.75}; // small: the race window is wider against the render
+    const std::vector<std::uint8_t> want[2] = {bytes(page.crop(rect, scales[0])), bytes(page.crop(rect, scales[1]))};
+    std::atomic<int> wrong{0};
+    const auto loop = [&](int k) {
+      for(int i = 0; i < 20; ++i)
+        {
+          if(bytes(page.crop(rect, scales[k])) != want[k]) { ++wrong; }
+        }
+    };
+    std::thread a(loop, 0), b(loop, 1);
+    a.join();
+    b.join();
+    expect(r, wrong == 0, std::to_string(wrong.load()) + " crops differ from the single-thread ones");
+    page.release_render_cache();
+    expect(r, bytes(page.crop(rect, scales[0])) == want[0], "a crop after release_render_cache");
+  }
+
   void closed_case()
   {
     row_t r;
@@ -2107,6 +2163,7 @@ int main(int argc, char** argv)
   try
     {
       closed_case();
+      crop_thread_case();
       message_case();
       nul_password_case();
       nul_text_case();

@@ -1066,6 +1066,24 @@ NB_MODULE(_native, m)
         return local.render(c);
       },
       nb::arg("config"), "The eager image when its canvas size and every option match `config`, else a render.")
+    .def(
+      "crop",
+      [](const dp::Page& p, const dp::Rect& rect, double scale) {
+        dp::Page local = p;
+        release_gil r;
+        return local.crop(rect, scale);
+      },
+      nb::arg("rect"), nb::arg("scale"),
+      "render(RenderConfig(scale=scale, crop=rect)) with the page's eager options; at a scale other than the\n"
+      "eager one the page is rendered once into the page's one slot, which later crops at that scale reuse.")
+    .def(
+      "release_render_cache",
+      [](const dp::Page& p) {
+        dp::Page local = p;
+        release_gil r;
+        local.release_render_cache();
+      },
+      "Frees crop()'s slot; images already cut stay.")
     .def("encoded_images", &dp::Page::encoded_images,
          "One per IMAGES row, the bytes built on the call; needs keep_image_bytes.")
     .def("encoded_image", &dp::Page::encoded_image, nb::arg("index"), "The encoded image of IMAGES row `index`.")

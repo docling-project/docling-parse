@@ -856,6 +856,21 @@ extern "C" {
     ) -> dpdf_status;
 }
 extern "C" {
+    pub fn dpdf_page_crop(
+        page: *const dpdf_page_t,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        scale: f64,
+        out: *mut *mut dpdf_image_t,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_page_release_render_cache(page: *const dpdf_page_t);
+}
+extern "C" {
     pub fn dpdf_page_intersects(
         page: *const dpdf_page_t,
         x0: f64,
