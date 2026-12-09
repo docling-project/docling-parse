@@ -10,6 +10,8 @@
 #include <chrono>
 #include <cstring>
 #include <functional>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -66,10 +68,34 @@ namespace pdflib
       clock_type::time_point start_;
     };
 
+    // An allocation failure that names the option (IC8); a std::bad_alloc, so its category stays INTERNAL.
+    class capacity_error: public std::bad_alloc
+    {
+    public:
+      explicit capacity_error(std::size_t capacity):
+        message_("glyph_bbox_cache_capacity " + std::to_string(capacity) + " is too large: cannot reserve the cache")
+      {}
+      const char* what() const noexcept override { return message_.c_str(); }
+
+    private:
+      std::string message_;
+    };
+
     explicit glyph_bbox_cache(std::size_t capacity, bool diagnostics_enabled = false):
       capacity_(capacity), diagnostics_enabled_(diagnostics_enabled)
     {
-      heap_.reserve(capacity_);
+      try
+        {
+          heap_.reserve(capacity_);
+        }
+      catch(const std::length_error&) // beyond the vector's max_size ("vector" before)
+        {
+          throw capacity_error(capacity_);
+        }
+      catch(const std::bad_alloc&)
+        {
+          throw capacity_error(capacity_);
+        }
     }
 
     diagnostics snapshot_diagnostics() const { return diagnostics_; }

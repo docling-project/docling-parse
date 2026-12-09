@@ -1474,13 +1474,14 @@ namespace docling_pdf
     explicit operator bool() const noexcept { return not error_; }
     DocumentId document() const noexcept { return document_; }
     int page_number() const noexcept { return page_number_; } // 1-based
-    // Throws the page's error, as its category's type, for a failed page.
-    const Page& page() const
+    // Throws the page's error, as its category's type, for a failed page. Both return a copy (a retain), so
+    // `const Page& p = run.next()->page();` is safe: a reference into the temporary result would dangle (ICPP1).
+    Page page() const
     {
       if(error_) { detail::throw_error(*error_); }
       return page_;
     }
-    const std::optional<Error>& error() const noexcept { return error_; }
+    std::optional<Error> error() const { return error_; }
 
   private:
     DocumentId document_;
