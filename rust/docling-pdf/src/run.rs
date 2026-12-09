@@ -21,6 +21,7 @@ unsafe impl Sync for Source {}
 /// tried by the parser, `page_count` and an editor only after a wrong password), or bytes, used as
 /// given. A NUL byte in either is `InvalidArgument`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Password<'a> {
     Text(&'a str),
     Bytes(&'a [u8]),
@@ -250,6 +251,7 @@ enum Selection {
 
 /// The page frame of [`DecodeOptions::page_boundary`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum PageBoundary {
     Crop = sys::DPDF_BOX_CROP,

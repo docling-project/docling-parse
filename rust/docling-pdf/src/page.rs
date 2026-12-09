@@ -23,6 +23,7 @@ type MapFn = unsafe extern "C" fn(
 
 /// The cell tables of a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum CellKind {
     CharCells = sys::DPDF_TABLE_CHAR_CELLS,
@@ -61,6 +62,7 @@ pub struct Geometry {
 
 /// [`Page::text`]'s modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum TextMode {
     /// The line cells' text, joined by `\n`.

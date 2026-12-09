@@ -119,6 +119,7 @@ impl Default for OverlayOptions {
 /// [`PdfEditor::encrypt`]'s algorithm (4f.1): the engine's five, by the security revision they
 /// write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum EncryptionAlgorithm {
     /// R2
@@ -220,6 +221,7 @@ pub struct FieldChanges {
 
 /// A page box of [`PdfEditor::set_page_box`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum PageBox {
     Media = sys::DPDF_BOX_MEDIA,
@@ -231,6 +233,7 @@ pub enum PageBox {
 
 /// The catalog's `/PageLayout` ([`PdfEditor::set_page_layout`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum PageLayout {
     SinglePage = sys::DPDF_PAGE_LAYOUT_SINGLE_PAGE,
@@ -243,6 +246,7 @@ pub enum PageLayout {
 
 /// The catalog's `/PageMode` ([`PdfEditor::set_page_mode`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum PageMode {
     UseNone = sys::DPDF_PAGE_MODE_USE_NONE,
@@ -255,6 +259,7 @@ pub enum PageMode {
 
 /// A page label's numbering, `/S` `/D`, `/R`, `/r`, `/A`, `/a` ([`PdfEditor::set_page_label`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum PageLabelStyle {
     Decimal = sys::DPDF_LABEL_STYLE_DECIMAL,
@@ -266,6 +271,7 @@ pub enum PageLabelStyle {
 
 /// [`PdfEditor::set_output_options`]'s object streams.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum ObjectStreams {
     Preserve = sys::DPDF_OBJECT_STREAMS_PRESERVE,
@@ -275,6 +281,7 @@ pub enum ObjectStreams {
 
 /// A named page size ([`PageSize::Name`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum PageSizeName {
     /// 841.89 x 1190.55
@@ -291,6 +298,7 @@ pub enum PageSizeName {
 
 /// A [`Picture`]'s samples: 1, 3 or 4 components.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum Colorspace {
     Gray = sys::DPDF_COLORSPACE_GRAY,
@@ -301,6 +309,7 @@ pub enum Colorspace {
 /// One of the 12 standard fonts the editor writes Latin text in ([`PdfEditor::draw_text`],
 /// [`PdfEditor::add_table_of_contents`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum StandardFont {
     Helvetica = sys::DPDF_FONT_HELVETICA,

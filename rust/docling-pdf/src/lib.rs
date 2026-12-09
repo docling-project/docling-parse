@@ -146,6 +146,7 @@ pub(crate) fn c_path(path: &Path) -> Result<CString> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum LogLevel {
     Info = sys::DPDF_LOG_INFO,
