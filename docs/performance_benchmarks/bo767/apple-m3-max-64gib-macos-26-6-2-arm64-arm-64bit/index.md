@@ -61,7 +61,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
@@ -100,7 +100,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
@@ -151,7 +151,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift

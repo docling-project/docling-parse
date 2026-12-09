@@ -124,13 +124,13 @@ DOCLING_PARSE_BUILD_MEMORY_PROBE=ON. It belongs under tests/cpp, not app.
 
 Initial artifacts, local to the investigation machine:
 
-- [Detailed report](/private/tmp/docling-line-memory/report.txt).
-- [Summary CSV](/private/tmp/docling-line-memory/summary.csv).
-- [Raw measurements](/private/tmp/docling-line-memory/measurements.jsonl).
-- [Build and dependency identity](/private/tmp/docling-line-memory/metadata.json).
-- [Scaling plot](/private/tmp/docling-line-memory/line_memory.png).
+- [Detailed report](/tmp/docling-line-memory/report.txt).
+- [Summary CSV](/tmp/docling-line-memory/summary.csv).
+- [Raw measurements](/tmp/docling-line-memory/measurements.jsonl).
+- [Build and dependency identity](/tmp/docling-line-memory/metadata.json).
+- [Scaling plot](/tmp/docling-line-memory/line_memory.png).
 
-The /private/tmp paths are temporary artifacts, not durable repository fixtures.
+The /tmp paths are temporary artifacts, not durable repository fixtures.
 The initial experiment generated 16 PDF variant/size combinations and ran 108
 measurements: three fresh processes for each of 36 configurations. Generated
 PDFs were produced in separate processes, outside the measured parsing process.
@@ -842,9 +842,9 @@ cmake --build build --target test_memory_on_lines --parallel 2
 Create one deterministic grid, outside every measured process:
 
 ~~~sh
-mkdir -p /private/tmp/docling-memory-baseline
+mkdir -p /tmp/docling-memory-baseline
 ./build/test_memory_on_lines generate pathstorm 1000000 \
-  /private/tmp/docling-memory-baseline/grid.pdf
+  /tmp/docling-memory-baseline/grid.pdf
 ~~~
 
 Run each mode in a separate process, repeating each three times for reported
@@ -852,13 +852,13 @@ results and preserving stdout/stderr under distinct names:
 
 ~~~sh
 ./build/test_memory_on_lines measure tokens \
-  /private/tmp/docling-memory-baseline/grid.pdf
+  /tmp/docling-memory-baseline/grid.pdf
 ./build/test_memory_on_lines measure decode \
-  /private/tmp/docling-memory-baseline/grid.pdf
+  /tmp/docling-memory-baseline/grid.pdf
 ./build/test_memory_on_lines measure skip-shapes \
-  /private/tmp/docling-memory-baseline/grid.pdf
+  /tmp/docling-memory-baseline/grid.pdf
 ./build/test_memory_on_lines measure render \
-  /private/tmp/docling-memory-baseline/grid.pdf
+  /tmp/docling-memory-baseline/grid.pdf
 ~~~
 
 The current tokens mode uses our collecting callback. It is not the proposed
@@ -1023,7 +1023,7 @@ Then run the small matrix, using a fresh output directory:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step1-smoke \
+  --output /tmp/docling-memory-step1-smoke \
   --sizes 1000 \
   --repeats 1
 ~~~
@@ -1058,7 +1058,7 @@ repetitions for direct and single-Form cases at the previous grid sizes:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step1-scaling \
+  --output /tmp/docling-memory-step1-scaling \
   --sizes 125000,250000,500000,1000000 \
   --layouts direct,form \
   --repeats 3
@@ -1068,7 +1068,7 @@ Keep repeated/nested exploration at smaller sizes initially:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step1-form-reuse \
+  --output /tmp/docling-memory-step1-form-reuse \
   --sizes 1000,8000 \
   --layouts direct,form,form-repeat,form-nested \
   --repeats 3
@@ -1093,7 +1093,7 @@ output, then agree on the next run. Step 2 remains unstarted.
 ### User smoke results and console-format follow-up
 
 The user ran the documented --sizes 1000 --repeats 1 matrix. Local artifacts in
-/private/tmp/docling-memory-step1-smoke confirm status=passed, 20 measurements,
+/tmp/docling-memory-step1-smoke confirm status=passed, 20 measurements,
 and identical PNG bytes for direct versus single-Form and nested-Form output.
 The generator emitted 980 unique lines, 6,862 leaf tokens and 28,866
 decompressed leaf bytes. Repeated-Form full parsing emits 3,920 lines.
@@ -1121,7 +1121,7 @@ experiments or the changed launcher.
 ### User scaling results — QPDF retention and Form-copy attribution
 
 Date: 2026-11-11.
-Artifact directory: /private/tmp/docling-memory-step1-scaling.
+Artifact directory: /tmp/docling-memory-step1-scaling.
 User-run matrix: requested sizes 125k, 250k, 500k, 1M; layouts direct and form;
 five modes; three fresh subprocesses per configuration.
 Status: all 120 measurements passed. Direct and single-Form PNG bytes matched
@@ -1309,7 +1309,7 @@ Before rebuilding the current native binary, optionally preserve it for a fresh
 baseline timing run if the historical measurements later look noisy:
 
 ~~~sh
-cp -n build/test_memory_on_lines /private/tmp/docling-memory-before-step2
+cp -n build/test_memory_on_lines /tmp/docling-memory-before-step2
 ~~~
 
 The intended baseline binary is the one from the accepted step-1 scaling
@@ -1328,8 +1328,8 @@ Run the small existing fixture matrix and compare it with the saved smoke run:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step2-smoke \
-  --baseline /private/tmp/docling-memory-step1-smoke \
+  --output /tmp/docling-memory-step2-smoke \
+  --baseline /tmp/docling-memory-step1-smoke \
   --sizes 1000 \
   --repeats 1
 ~~~
@@ -1344,8 +1344,8 @@ Once the native sanity comparison passes, run the same scaling matrix as step 1:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step2-scaling \
-  --baseline /private/tmp/docling-memory-step1-scaling \
+  --output /tmp/docling-memory-step2-scaling \
+  --baseline /tmp/docling-memory-step1-scaling \
   --sizes 125000,250000,500000,1000000 \
   --layouts direct,form \
   --repeats 3 \
@@ -1429,8 +1429,8 @@ candidate measurements for this cycle.
 
 Date: 2026-11-11.
 Source of evidence: the user's comparison table and saved artifacts under
-/private/tmp/docling-memory-step2-smoke and
-/private/tmp/docling-memory-step2-scaling.
+/tmp/docling-memory-step2-smoke and
+/tmp/docling-memory-step2-scaling.
 
 The small 20-measurement matrix passed its input/counter/image comparisons
 against step 1. The scaling matrix passed all 120 measurements, comparing 40
@@ -1481,7 +1481,7 @@ the entire scaling matrix immediately.
 
 #### Next proposed user experiment: targeted fresh baseline and candidate
 
-The preserved binary at /private/tmp/docling-memory-before-step2 exists.
+The preserved binary at /tmp/docling-memory-before-step2 exists.
 Codex verified its file hash by read-only inspection: it matches the original
 step-1 binary hash e5c75a7c7eba3434c419bf47b5a1b71acd77ccddbd5e8c7868bb0527c742b57b.
 
@@ -1490,8 +1490,8 @@ shapes-disabled parsing as the case under review:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --exe /private/tmp/docling-memory-before-step2 \
-  --output /private/tmp/docling-memory-step2-recheck-baseline \
+  --exe /tmp/docling-memory-before-step2 \
+  --output /tmp/docling-memory-step2-recheck-baseline \
   --sizes 1000000 \
   --layouts direct \
   --modes qpdf-discard,skip-shapes \
@@ -1502,8 +1502,8 @@ Immediately follow with the current binary and compare the fresh results:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step2-recheck \
-  --baseline /private/tmp/docling-memory-step2-recheck-baseline \
+  --output /tmp/docling-memory-step2-recheck \
+  --baseline /tmp/docling-memory-step2-recheck-baseline \
   --sizes 1000000 \
   --layouts direct \
   --modes qpdf-discard,skip-shapes \
@@ -1715,7 +1715,7 @@ Create a fresh same-source buffered reference:
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered \
-  --output /private/tmp/docling-memory-step3-buffered-smoke \
+  --output /tmp/docling-memory-step3-buffered-smoke \
   --sizes 1000 \
   --repeats 1
 ~~~
@@ -1724,8 +1724,8 @@ Then run callback delivery and compare:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step3-smoke \
-  --baseline /private/tmp/docling-memory-step3-buffered-smoke \
+  --output /tmp/docling-memory-step3-smoke \
+  --baseline /tmp/docling-memory-step3-buffered-smoke \
   --sizes 1000 \
   --repeats 1
 ~~~
@@ -1747,8 +1747,8 @@ overall regression relative to the prior implementation:
 
 ~~~sh
 python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step3-scaling \
-  --baseline /private/tmp/docling-memory-step2-scaling \
+  --output /tmp/docling-memory-step3-scaling \
+  --baseline /tmp/docling-memory-step2-scaling \
   --sizes 125000,250000,500000,1000000 \
   --layouts direct,form \
   --repeats 3 \
@@ -1836,11 +1836,11 @@ Step 4 remains open for its other entry points and intentional-cache audit.
 The user ran the two 20-measurement smoke matrices, the 120-measurement scaling
 matrix, and two 56-measurement Form rechecks. Saved artifacts were inspected:
 
-- /private/tmp/docling-memory-step3-buffered-smoke
-- /private/tmp/docling-memory-step3-smoke
-- /private/tmp/docling-memory-step3-scaling
-- /private/tmp/docling-memory-step3-form-recheck-buffered
-- /private/tmp/docling-memory-step3-form-recheck
+- /tmp/docling-memory-step3-buffered-smoke
+- /tmp/docling-memory-step3-smoke
+- /tmp/docling-memory-step3-scaling
+- /tmp/docling-memory-step3-form-recheck-buffered
+- /tmp/docling-memory-step3-form-recheck
 
 Both smoke matrices passed; their four baseline/candidate PNG pairs were
 byte-identical. The 120 scaling measurements passed their fixture assertions
@@ -1957,7 +1957,7 @@ Normal production builds use streamed pages and streamed ordinary Forms.
 
 Codex preserved the original step-3 executable at:
 
-- /private/tmp/docling-memory-before-step4
+- /tmp/docling-memory-before-step4
 - SHA-256: 4222c234f884d09389da15e523f39911a193bd5700ae658144029580f2a3711b
 
 Its hash matches both the step-3 scaling and final Form-recheck metadata.
@@ -2041,12 +2041,12 @@ replace the generated Form comparison or extension semantic tests.
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_forms \
-  --output /private/tmp/docling-memory-step4-buffered-forms-smoke \
+  --output /tmp/docling-memory-step4-buffered-forms-smoke \
   --sizes 1000 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4-smoke \
-  --baseline /private/tmp/docling-memory-step4-buffered-forms-smoke \
+  --output /tmp/docling-memory-step4-smoke \
+  --baseline /tmp/docling-memory-step4-buffered-forms-smoke \
   --sizes 1000 --repeats 1
 ~~~
 
@@ -2064,8 +2064,8 @@ Keep the historical step-3 comparison to assess the complete change:
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4-scaling \
-  --baseline /private/tmp/docling-memory-step3-scaling \
+  --output /tmp/docling-memory-step4-scaling \
+  --baseline /tmp/docling-memory-step3-scaling \
   --sizes 125000,250000,500000,1000000 \
   --layouts direct,form --repeats 3 --slowdown-limit-pct 5
 ~~~
@@ -2088,13 +2088,13 @@ After reviewing that scaling result, a bounded repeated/nested sweep is availabl
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_forms \
-  --output /private/tmp/docling-memory-step4-buffered-forms-reuse \
+  --output /tmp/docling-memory-step4-buffered-forms-reuse \
   --sizes 125000,250000 --layouts form-repeat,form-nested \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4-reuse \
-  --baseline /private/tmp/docling-memory-step4-buffered-forms-reuse \
+  --output /tmp/docling-memory-step4-reuse \
+  --baseline /tmp/docling-memory-step4-buffered-forms-reuse \
   --sizes 125000,250000 --layouts form-repeat,form-nested \
   --modes decode,skip-shapes,render --repeats 3
 ~~~
@@ -2164,14 +2164,14 @@ all step-4 conversions or the broad step-5 validation.
 
 Evidence directories inspected:
 
-- /private/tmp/docling-memory-step4-buffered-forms-smoke: 20 measurements passed.
-- /private/tmp/docling-memory-step4-smoke: 20 measurements passed; all four
+- /tmp/docling-memory-step4-buffered-forms-smoke: 20 measurements passed.
+- /tmp/docling-memory-step4-smoke: 20 measurements passed; all four
   baseline/candidate PNG comparisons are byte-identical.
-- /private/tmp/docling-memory-step4-scaling: 120 measurements passed; all eight
+- /tmp/docling-memory-step4-scaling: 120 measurements passed; all eight
   baseline/candidate PNG comparisons are byte-identical. Direct/single-Form
   PNGs also match at all four sizes.
-- /private/tmp/docling-memory-step4-buffered-forms-reuse: 36 measurements passed.
-- /private/tmp/docling-memory-step4-reuse: 36 measurements passed; all four
+- /tmp/docling-memory-step4-buffered-forms-reuse: 36 measurements passed.
+- /tmp/docling-memory-step4-reuse: 36 measurements passed; all four
   baseline/candidate PNG comparisons are byte-identical; no timing flags.
 - The saved CTest log reports stream_callback_regression passed.
 
@@ -2341,7 +2341,7 @@ builds use callback appearances without probe aggregation.
 
 The original step-4a executable is preserved at:
 
-- /private/tmp/docling-memory-before-step4b
+- /tmp/docling-memory-before-step4b
 - SHA-256: 20193d8cace138734c51c32efe8488104f97131e8bf955717d845e17f76f6d72
 
 The hash matches the saved step-4 scaling metadata. It is useful for old-layout
@@ -2462,13 +2462,13 @@ AP fixtures and semantic tests.
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_appearances \
-  --output /private/tmp/docling-memory-step4b-buffered-appearances-smoke \
+  --output /tmp/docling-memory-step4b-buffered-appearances-smoke \
   --layouts direct,form,appearance,widget,appearance-repeat \
   --sizes 1000 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4b-smoke \
-  --baseline /private/tmp/docling-memory-step4b-buffered-appearances-smoke \
+  --output /tmp/docling-memory-step4b-smoke \
+  --baseline /tmp/docling-memory-step4b-buffered-appearances-smoke \
   --layouts direct,form,appearance,widget,appearance-repeat \
   --sizes 1000 --repeats 1
 ~~~
@@ -2517,13 +2517,13 @@ the earlier result matrices do not contain the new AP layouts:
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_appearances \
-  --output /private/tmp/docling-memory-step4b-buffered-appearances-scaling \
+  --output /tmp/docling-memory-step4b-buffered-appearances-scaling \
   --sizes 125000,250000 --layouts direct,appearance,widget \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4b-scaling \
-  --baseline /private/tmp/docling-memory-step4b-buffered-appearances-scaling \
+  --output /tmp/docling-memory-step4b-scaling \
+  --baseline /tmp/docling-memory-step4b-buffered-appearances-scaling \
   --sizes 125000,250000 --layouts direct,appearance,widget \
   --modes decode,skip-shapes,render --repeats 3 --slowdown-limit-pct 5
 ~~~
@@ -2573,10 +2573,10 @@ appearance/widget implementation checkpoint; retain the callback path.
 
 Saved artifacts were inspected under:
 
-- /private/tmp/docling-memory-step4b-buffered-appearances-smoke
-- /private/tmp/docling-memory-step4b-smoke
-- /private/tmp/docling-memory-step4b-buffered-appearances-scaling
-- /private/tmp/docling-memory-step4b-scaling
+- /tmp/docling-memory-step4b-buffered-appearances-smoke
+- /tmp/docling-memory-step4b-smoke
+- /tmp/docling-memory-step4b-buffered-appearances-scaling
+- /tmp/docling-memory-step4b-scaling
 
 Both smoke matrices passed 25 measurements. All five baseline PNG pairs matched
 byte-for-byte, including four selected appearances sharing one source. Direct,
@@ -2763,7 +2763,7 @@ comparison targets. There is no new public runtime/Python switch.
 
 The exact earlier executable is preserved at:
 
-- /private/tmp/docling-memory-before-step4c
+- /tmp/docling-memory-before-step4c
 - SHA-256: 19bc36ff06cb57a931c8a5730bdc1ee8744fe5c05560b2d6efa4d5725ec84203
 
 Its hash matches the step-4b scaling metadata. It can recheck historical
@@ -2867,12 +2867,12 @@ The generic callback regression does not replace Type 3 fixture/semantic checks.
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_type3 \
-  --output /private/tmp/docling-memory-step4c-buffered-type3-smoke \
+  --output /tmp/docling-memory-step4c-buffered-type3-smoke \
   --layouts direct,form,type3,type3-repeat --sizes 1000 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4c-smoke \
-  --baseline /private/tmp/docling-memory-step4c-buffered-type3-smoke \
+  --output /tmp/docling-memory-step4c-smoke \
+  --baseline /tmp/docling-memory-step4c-buffered-type3-smoke \
   --layouts direct,form,type3,type3-repeat --sizes 1000 --repeats 1
 ~~~
 
@@ -2919,13 +2919,13 @@ Start with a controlled same-source comparison at two sizes:
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_type3 \
-  --output /private/tmp/docling-memory-step4c-buffered-type3-scaling \
+  --output /tmp/docling-memory-step4c-buffered-type3-scaling \
   --sizes 125000,250000 --layouts direct,type3 \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-step4c-scaling \
-  --baseline /private/tmp/docling-memory-step4c-buffered-type3-scaling \
+  --output /tmp/docling-memory-step4c-scaling \
+  --baseline /tmp/docling-memory-step4c-buffered-type3-scaling \
   --sizes 125000,250000 --layouts direct,type3 \
   --modes decode,skip-shapes,render --repeats 3 --slowdown-limit-pct 5
 ~~~
@@ -3261,7 +3261,7 @@ source have not been built or executed by Codex.
 
 Preserved executable:
 
-- /private/tmp/docling-memory-before-type3-font-cleanup
+- /tmp/docling-memory-before-type3-font-cleanup
 - SHA-256: 24459b9fb6b9450e7d60ae774412d36cea15e03ebf49510b151672aa8b3aa2aa
 
 Its hash matches the user's step-4c scaling metadata. Both the preserved binary
@@ -3301,8 +3301,8 @@ Compare to the saved callback-Type3 smoke, not the buffered-Type3 reference:
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-type3-font-cleanup-smoke \
-  --baseline /private/tmp/docling-memory-step4c-smoke \
+  --output /tmp/docling-memory-type3-font-cleanup-smoke \
+  --baseline /tmp/docling-memory-step4c-smoke \
   --layouts direct,form,type3,type3-repeat \
   --sizes 1000 --repeats 1
 ~~~
@@ -3316,8 +3316,8 @@ process peak measurements establish this cleanup's effect.
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-type3-font-cleanup-scaling \
-  --baseline /private/tmp/docling-memory-step4c-scaling \
+  --output /tmp/docling-memory-type3-font-cleanup-scaling \
+  --baseline /tmp/docling-memory-step4c-scaling \
   --sizes 125000,250000 --layouts direct,type3 \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -3382,7 +3382,7 @@ it remains a separate acceptance gate.
 
 ### Item-1 intermediate result and comparison limitation
 
-The bundle `/private/tmp/docling-memory-type3-font-cleanup-smoke` contains all
+The bundle `/tmp/docling-memory-type3-font-cleanup-smoke` contains all
 20 requested measurements, but status.json reports `failed`: the baseline and
 candidate dependency_sha256 maps differ. The comparison stops before accepting
 cross-run output or memory equivalence. Single-repeat timing remains diagnostic.
@@ -3485,13 +3485,13 @@ ctest --test-dir build --output-on-failure -R '^stream_callback_regression$'
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_soft_masks \
-  --output /private/tmp/docling-memory-soft-mask-buffered-smoke \
+  --output /tmp/docling-memory-soft-mask-buffered-smoke \
   --layouts direct,form,soft-mask,soft-mask-repeat \
   --sizes 1000 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-soft-mask-smoke \
-  --baseline /private/tmp/docling-memory-soft-mask-buffered-smoke \
+  --output /tmp/docling-memory-soft-mask-smoke \
+  --baseline /tmp/docling-memory-soft-mask-buffered-smoke \
   --layouts direct,form,soft-mask,soft-mask-repeat \
   --sizes 1000 --repeats 1
 ~~~
@@ -3506,13 +3506,13 @@ Type3 reference for this experiment.
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_buffered_soft_masks \
-  --output /private/tmp/docling-memory-soft-mask-buffered-scaling \
+  --output /tmp/docling-memory-soft-mask-buffered-scaling \
   --sizes 125000,250000 --layouts direct,soft-mask,soft-mask-repeat \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-soft-mask-scaling \
-  --baseline /private/tmp/docling-memory-soft-mask-buffered-scaling \
+  --output /tmp/docling-memory-soft-mask-scaling \
+  --baseline /tmp/docling-memory-soft-mask-buffered-scaling \
   --sizes 125000,250000 --layouts direct,soft-mask,soft-mask-repeat \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -3703,13 +3703,13 @@ cmake --build build --parallel 2 --target \
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_copied_patterns \
-  --output /private/tmp/docling-memory-pattern-copied-smoke \
+  --output /tmp/docling-memory-pattern-copied-smoke \
   --layouts direct,pattern,pattern-repeat,pattern-lattice \
   --sizes 1000 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-pattern-smoke \
-  --baseline /private/tmp/docling-memory-pattern-copied-smoke \
+  --output /tmp/docling-memory-pattern-smoke \
+  --baseline /tmp/docling-memory-pattern-copied-smoke \
   --layouts direct,pattern,pattern-repeat,pattern-lattice \
   --sizes 1000 --repeats 1
 ~~~
@@ -3723,13 +3723,13 @@ PNG pairs. Single-repeat timing remains diagnostic.
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_copied_patterns \
-  --output /private/tmp/docling-memory-pattern-copied-scaling \
+  --output /tmp/docling-memory-pattern-copied-scaling \
   --sizes 125000,250000 --layouts direct,pattern,pattern-repeat \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-pattern-scaling \
-  --baseline /private/tmp/docling-memory-pattern-copied-scaling \
+  --output /tmp/docling-memory-pattern-scaling \
+  --baseline /tmp/docling-memory-pattern-copied-scaling \
   --sizes 125000,250000 --layouts direct,pattern,pattern-repeat \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -3747,13 +3747,13 @@ sizes to keep output geometry and runtime bounded:
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_copied_patterns \
-  --output /private/tmp/docling-memory-pattern-lattice-copied-scaling \
+  --output /tmp/docling-memory-pattern-lattice-copied-scaling \
   --sizes 32000,64000 --layouts direct,pattern-lattice \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-pattern-lattice-scaling \
-  --baseline /private/tmp/docling-memory-pattern-lattice-copied-scaling \
+  --output /tmp/docling-memory-pattern-lattice-scaling \
+  --baseline /tmp/docling-memory-pattern-lattice-copied-scaling \
   --sizes 32000,64000 --layouts direct,pattern-lattice \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -3921,7 +3921,7 @@ included here. Actual RSS/timing curves remain to be measured by the user.
 
 Before modifying the executable, Codex preserved the existing probe:
 
-- `/private/tmp/docling-memory-before-state-lifetimes`
+- `/tmp/docling-memory-before-state-lifetimes`
 - SHA-256: 959dbf38567d8d6873f50e27111ec2e6f088d4ee54db7876d35bc21fbe0c1994
 
 It exactly matches the executable in the successful pattern control-after
@@ -3935,8 +3935,8 @@ still match:
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --exe /private/tmp/docling-memory-before-state-lifetimes \
-  --output /private/tmp/docling-memory-state-lifetimes-before \
+  --exe /tmp/docling-memory-before-state-lifetimes \
+  --output /tmp/docling-memory-state-lifetimes-before \
   --sizes 125000 --layouts direct,form,type3,pattern \
   --modes decode,skip-shapes,render --repeats 3
 ~~~
@@ -3962,8 +3962,8 @@ After the tests pass, compare normal-path memory/runtime and images:
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-state-lifetimes-after \
-  --baseline /private/tmp/docling-memory-state-lifetimes-before \
+  --output /tmp/docling-memory-state-lifetimes-after \
+  --baseline /tmp/docling-memory-state-lifetimes-before \
   --sizes 125000 --layouts direct,form,type3,pattern \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -3977,11 +3977,11 @@ eager-cache cleanup whose historical dependency mismatch remains unresolved.
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-clip-history-smoke \
+  --output /tmp/docling-memory-clip-history-smoke \
   --layouts clip-chain,clip-scoped --sizes 100 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-clip-history-scaling \
+  --output /tmp/docling-memory-clip-history-scaling \
   --layouts clip-chain,clip-scoped --sizes 250,500,1000 \
   --modes decode,skip-shapes,render --repeats 3
 ~~~
@@ -4173,12 +4173,12 @@ ctest --test-dir build --output-on-failure \
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_copied_clips \
-  --output /private/tmp/docling-memory-shared-clips-copied-smoke \
+  --output /tmp/docling-memory-shared-clips-copied-smoke \
   --layouts direct,clip-chain,clip-scoped --sizes 100 --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-shared-clips-smoke \
-  --baseline /private/tmp/docling-memory-shared-clips-copied-smoke \
+  --output /tmp/docling-memory-shared-clips-smoke \
+  --baseline /tmp/docling-memory-shared-clips-copied-smoke \
   --layouts direct,clip-chain,clip-scoped --sizes 100 --repeats 1
 ~~~
 
@@ -4192,13 +4192,13 @@ and 100 in the shared candidate. Both expose 5,050 logical occurrences and
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_copied_clips \
-  --output /private/tmp/docling-memory-shared-clips-copied-scaling \
+  --output /tmp/docling-memory-shared-clips-copied-scaling \
   --layouts clip-chain,clip-scoped --sizes 250,500,1000 \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-shared-clips-scaling \
-  --baseline /private/tmp/docling-memory-shared-clips-copied-scaling \
+  --output /tmp/docling-memory-shared-clips-scaling \
+  --baseline /tmp/docling-memory-shared-clips-copied-scaling \
   --layouts clip-chain,clip-scoped --sizes 250,500,1000 \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -4214,18 +4214,18 @@ raise the existing fixture cap while the copied reference remains quadratic.
 
 Codex preserved the executable used for the successful state-lifetime comparison:
 
-- `/private/tmp/docling-memory-before-shared-clips`
+- `/tmp/docling-memory-before-shared-clips`
 - SHA-256: ca7fb602142ff954be45493930a3b09b854262d3f1728060fe3f3389294eeae6
 
-Its binary hash matches /private/tmp/docling-memory-state-lifetimes-after, and
+Its binary hash matches /tmp/docling-memory-state-lifetimes-after, and
 the dependency archive hashes were unchanged at preservation. Original compiled
 source provenance remains in that bundle; later current-source snapshots do
 not relabel the old executable. Compare ordinary pages after rebuilding:
 
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-shared-clips-controls \
-  --baseline /private/tmp/docling-memory-state-lifetimes-after \
+  --output /tmp/docling-memory-shared-clips-controls \
+  --baseline /tmp/docling-memory-state-lifetimes-after \
   --sizes 125000 --layouts direct,form,type3,pattern \
   --modes decode,skip-shapes,render --repeats 3 \
   --slowdown-limit-pct 5
@@ -4265,16 +4265,16 @@ Builds, native tests, Python semantic tests and experiments remain with the user
 
 The paired smoke bundles each passed 15 measurements:
 
-- `/private/tmp/docling-memory-shared-clips-copied-smoke`
-- `/private/tmp/docling-memory-shared-clips-smoke`
+- `/tmp/docling-memory-shared-clips-copied-smoke`
+- `/tmp/docling-memory-shared-clips-smoke`
 
 All three baseline PNG pairs matched. At 100 clips, both representations expose
 5,050 logical clip paths; unique retained paths drop from 5,050 to 100.
 
 The paired scaling bundles each passed 54 measurements:
 
-- `/private/tmp/docling-memory-shared-clips-copied-scaling`
-- `/private/tmp/docling-memory-shared-clips-scaling`
+- `/tmp/docling-memory-shared-clips-copied-scaling`
+- `/tmp/docling-memory-shared-clips-scaling`
 
 All six baseline PNG pairs matched. At 1,000 clips, chain decode peak RSS fell
 from 93.92 to 12.19 MiB (-87.02%), and render peak from 104.20 to 22.88 MiB
@@ -4290,8 +4290,8 @@ not establish linear rasterization work.
 The new bundles each passed 28 measurements, with all four baseline PNG pairs
 and both chain/scoped PNG equivalence checks matching:
 
-- `/private/tmp/docling-memory-shared-clips-render-recheck-before`
-- `/private/tmp/docling-memory-shared-clips-render-recheck-after`
+- `/tmp/docling-memory-shared-clips-render-recheck-before`
+- `/tmp/docling-memory-shared-clips-render-recheck-after`
 
 | Layout / clips | Peak MiB before → after | Process ms before → after | Render work ms before → after | Render work change |
 | --- | ---: | ---: | ---: | ---: |
@@ -4344,7 +4344,7 @@ owner release. These are written but have not been compiled or executed by Codex
 
 Codex preserved the measured shared-history executable before rebuilding:
 
-- `/private/tmp/docling-memory-before-clip-cursor`
+- `/tmp/docling-memory-before-clip-cursor`
 - SHA-256: `60e3984699ed1e23e72efc680412f6281f6a2d8015a72094d00cbf2f31fdf596`
 
 Its binary hash matches the recheck-after metadata. All nine dependency archive
@@ -4358,14 +4358,14 @@ cmake --build build --parallel 2 --target \
 ctest --test-dir build --output-on-failure -R '^clip_history_regression$'
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --exe /private/tmp/docling-memory-before-clip-cursor \
-  --output /private/tmp/docling-memory-clip-cursor-before \
+  --exe /tmp/docling-memory-before-clip-cursor \
+  --output /tmp/docling-memory-clip-cursor-before \
   --layouts clip-chain,clip-scoped --sizes 500,1000 \
   --modes render --repeats 7
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-clip-cursor-after \
-  --baseline /private/tmp/docling-memory-clip-cursor-before \
+  --output /tmp/docling-memory-clip-cursor-after \
+  --baseline /tmp/docling-memory-clip-cursor-before \
   --layouts clip-chain,clip-scoped --sizes 500,1000 \
   --modes render --repeats 7 --slowdown-limit-pct 5
 ~~~
@@ -4392,8 +4392,8 @@ the control table's overlapping timing recheck as a fluke.
 
 Both bundles contain 28 successful measurements:
 
-- `/private/tmp/docling-memory-clip-cursor-before`
-- `/private/tmp/docling-memory-clip-cursor-after`
+- `/tmp/docling-memory-clip-cursor-before`
+- `/tmp/docling-memory-clip-cursor-after`
 
 All four baseline PNG pairs and both chain/scoped equivalence checks match.
 Dependencies and probe settings match the original copied-history recheck too.
@@ -4422,8 +4422,8 @@ Codex read that log; Codex did not launch the native regression.
 
 ### Ordinary-page controls
 
-Bundle: `/private/tmp/docling-memory-shared-clips-controls`.
-Reference: `/private/tmp/docling-memory-state-lifetimes-after`.
+Bundle: `/tmp/docling-memory-shared-clips-controls`.
+Reference: `/tmp/docling-memory-state-lifetimes-after`.
 All 36 measurements completed, with matching dependencies/settings, unchanged
 logical output counters, and four byte-identical PNG pairs.
 
@@ -4550,13 +4550,13 @@ cmake --build build --parallel 2 --target \
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_eager_type3_fonts \
-  --output /private/tmp/docling-memory-type3-cleanup-controlled-before-smoke \
+  --output /tmp/docling-memory-type3-cleanup-controlled-before-smoke \
   --layouts direct,type3,type3-repeat --sizes 1000 \
   --modes decode,skip-shapes,render --repeats 1
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-type3-cleanup-controlled-after-smoke \
-  --baseline /private/tmp/docling-memory-type3-cleanup-controlled-before-smoke \
+  --output /tmp/docling-memory-type3-cleanup-controlled-after-smoke \
+  --baseline /tmp/docling-memory-type3-cleanup-controlled-before-smoke \
   --layouts direct,type3,type3-repeat --sizes 1000 \
   --modes decode,skip-shapes,render --repeats 1
 ~~~
@@ -4566,13 +4566,13 @@ After the smoke passes, collect 54 measurements on each side:
 ~~~sh
 uv run python3 tests/cpp/run_memory_on_lines.py \
   --exe build/test_memory_on_lines_eager_type3_fonts \
-  --output /private/tmp/docling-memory-type3-cleanup-controlled-before \
+  --output /tmp/docling-memory-type3-cleanup-controlled-before \
   --layouts direct,type3,type3-repeat --sizes 125000,250000 \
   --modes decode,skip-shapes,render --repeats 3
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-type3-cleanup-controlled-after \
-  --baseline /private/tmp/docling-memory-type3-cleanup-controlled-before \
+  --output /tmp/docling-memory-type3-cleanup-controlled-after \
+  --baseline /tmp/docling-memory-type3-cleanup-controlled-before \
   --layouts direct,type3,type3-repeat --sizes 125000,250000 \
   --modes decode,skip-shapes,render --repeats 3 --slowdown-limit-pct 5
 ~~~
@@ -4592,8 +4592,8 @@ dependency/settings identities, matching logical output counters, six identical
 PNG pairs and no timing-review cases. Both bundles record source HEAD 852d6b6
 and their working-tree/source/reference provenance:
 
-- `/private/tmp/docling-memory-type3-cleanup-controlled-before`
-- `/private/tmp/docling-memory-type3-cleanup-controlled-after`
+- `/tmp/docling-memory-type3-cleanup-controlled-before`
+- `/tmp/docling-memory-type3-cleanup-controlled-after`
 
 Representative medians at target 250,000 lines:
 
@@ -4710,7 +4710,7 @@ build; Form residual timing no longer subtracts an always-zero buffered-parse
 variable. Legacy timing keys and old experiment bundles remain readable.
 
 The measured run_scaling executable and Python extension were preserved under
-`/private/tmp/docling-before-comparison-cleanup`, with verified hashes matching
+`/tmp/docling-before-comparison-cleanup`, with verified hashes matching
 the new workload metadata. provenance.json includes the original metadata and
 archive hashes observed after that run. Those archive observations are not
 retroactive proof of an older binary's link inputs.
@@ -4741,7 +4741,7 @@ uv run --no-sync pytest tests/test_unit_*.py -q
 uv run --no-sync pytest -n 2 --dist loadfile tests/test_regression_*.py
 
 uv run python3 tests/cpp/run_memory_on_lines.py \
-  --output /private/tmp/docling-memory-final-cleanup-smoke \
+  --output /tmp/docling-memory-final-cleanup-smoke \
   --layouts direct,form,form-repeat,form-nested,appearance,widget,appearance-repeat,type3,type3-repeat,soft-mask,soft-mask-repeat,pattern,pattern-repeat,pattern-lattice,clip-chain,clip-scoped \
   --sizes 1000 --repeats 1
 ~~~
