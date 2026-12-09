@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L231; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L232; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -106,7 +106,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L232**, next question **Q89**, next backlog **B109**.
+   its date, reasoning, and source. Continue the numbering: next decision **L233**, next question **Q89**, next backlog **B109**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -270,7 +270,7 @@ that carries the privacy rule.
 2. **Next: 5c part 3, cleanup, the idiom check (L206) and the freeze list**, on one go; then part 3's review (L208). Plan: "Part 3".
    _Scoping done_ (`review/step5c-part3-scoping.md`, `11c323d`); Q79–Q83 answered (L231: Q79 adds the two run_scaling
    timings and a glyph-cache option as public API; Q81 drops the #357 test; Q82 keeps rendering mode and text direction in
-   the references). Q84–Q88 are asked with the idiom findings, before the freeze list. Next: implement per scoping §8.
+   the references). Q84–Q88 are asked with the idiom findings, before the freeze list. Implementation started on the owner's go (L232): agents 1a ∥ 3a first.
 3. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
    pull request lock and the archive (L191); then the ABI 1 freeze; the README rewrite (L209). Release prep owned by
    the owner (L175): the dataset publication (Q44, Q45, B53), then the pin in `tests/constants.py`. 5d inputs from
@@ -324,4 +324,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L232**, question **Q89**, backlog **B109**.
+Decision **L233**, question **Q89**, backlog **B109**.
