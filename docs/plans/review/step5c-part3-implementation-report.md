@@ -605,3 +605,128 @@ The finished API's spec is `docs/api/spec.md`: conventions and the four bindings
 (Python), §1.10 (Rust), with §1.2 (ownership), §1.3 (errors), §1.4 (threads, blocking, the lazy table), §1.11
 (frames); the per-call rows, one column per language, in §2–§9 and §11 (editor); §10 the conformance verbs. The
 C header and the stubs are the ground truth where a row and the code disagree.
+
+## Agent 7a — Q84's numbered constants in the C ABI and C++ (L244, L245)
+
+### Commits
+
+- `4ec1167` feat(api): numbered constants for the editor's eight value sets (Q84, L244)
+- the docs commit with this section
+
+### What changed
+
+- **C header.** Each of the eight value sets is a typedef'd `int32_t` with explicit, documented `DPDF_` numbers,
+  in a new block "editor value sets" after `DPDF_PERMIT_*`: `dpdf_page_layout` (`DPDF_PAGE_LAYOUT_NONE` 0 … 6),
+  `dpdf_page_mode` (`NONE` 0, `USE_NONE` 1 … 6), `dpdf_label_style` (`NONE` 0, `DECIMAL` 1 … `ALPHA_LOWER` 5),
+  `dpdf_object_streams` (1 … 3), `dpdf_page_size_name` (`NONE` 0, `A3` 1 … `LEGAL` 5), `dpdf_colorspace` (1 … 3,
+  the numbers of `DPDF_COLOR_MODEL_*`), `dpdf_standard_font` (`DPDF_FONT_*` 1 … 12). The box reuses `DPDF_BOX_*`
+  under a new `typedef int32_t dpdf_box`, also on `dpdf_page_box`, `dpdf_page_view_box` and
+  `dpdf_request_set_page_boundary` (same ABI). `_NONE` (0) stands for Python's None where a call had `_or_null`:
+  `layout_or_null`, `mode_or_null`, `style_or_null` and `page_size_name_or_null` are now `layout`, `mode`,
+  `style`, `page_size_name`. `dpdf_picture_t.colorspace` is a `dpdf_colorspace` (offsets unchanged: the `int32_t`
+  sits in the slot the pointer had, before the 8-aligned `data`).
+- **IC4, the category chosen:** a number outside its set is `DPDF_ERR_INVALID_ARGUMENT`, as an unknown `DPDF_BOX_*`
+  is for `dpdf_page_box`, and it is checked before the edit, after the read-only and page-number checks
+  (`value_name` in `src/capi/docling_pdf.cpp`, one table of engine names per set; the engine is unchanged).
+  Consequence in the rows: the refused draw_text, set_page_layout, set_page_mode and set_page_label of an unknown
+  value now leave `is_modified` 0 (the engine's refusal had set it). The table of contents checks the font after
+  the no-outline return and the size checks, where the engine checked it.
+- **The 14 standard fonts** of the header's `draw_text` comment were 12: the engine writes no Symbol or
+  ZapfDingbats (`src/edit/page_ops.h:666-672`). `DPDF_FONT_*` lists the 12; the header and C++ comments say so.
+- **C++** (`include/docling_pdf.hpp`): `enum class PageBox`, `PageLayout`, `PageMode`, `PageLabelStyle`,
+  `ObjectStreams`, `StandardFont` (lower-case enumerators as `PageBoundary`, values the C numbers); `set_page_box`,
+  `set_page_layout`, `set_page_mode` (`std::optional<…>`, nullopt removes), `set_page_label` (style
+  `std::optional<PageLabelStyle>`), `set_output_options`, `draw_text` and `add_table_of_contents` take them, with
+  the old defaults. **Not typed yet:** `Picture::colorspace` and the name in `PageSize` stay strings (mapped to the
+  numbers in `add_images` and `page_size_args`), because `native.cpp` builds a `Picture` by aggregate
+  initialisation with a `std::string` and takes `std::optional<dp::PageSize>` as a nanobind argument; typing
+  them would change `native.cpp`. 7b types both with it.
+- **Rust:** `rust/docling-pdf-sys/src/bindings.rs` by hand in bindgen's order (the 44 constants after
+  `DPDF_PERMIT_ALL`, the 8 type aliases after `dpdf_status`, the parameter types and names). The public API of
+  `rust/docling-pdf` is unchanged; `editor.rs` maps the strings to the numbers (`set_value`, `catalog_name_value`,
+  `FONT_NAMES`; an unknown name is -1, so `InvalidArgument`).
+- **Runners and rows:** `c_consumer.c` (`set_value`, the name tables) and `test_sdk_conformance.cpp` (`set_value`,
+  `font`) map a row's name to the number; `#n` passes the number n. The 9 unknown-name rows (`editor.tsv` 58, 213,
+  226, 340, 341, 346; `editor4f.tsv` 317, 341, 343, now shifted) expect `invalid_argument` and, where it changed,
+  `is_modified` 0. 14 new rows pass `#n` outside each set (past the end for all eight; 0 where 0 is not in the
+  set). No output row changed: every digest, text, geometry and info row passed unchanged on the first run.
+- **Python:** `native.cpp` and `docling_pdf/` unchanged; the stub regenerates equal. An unknown string now raises
+  `InvalidArgumentError` (was `InvalidEditError`), through the C++ string forms, with a message naming the number
+  (`unknown page layout -1`), not the name. Two tests asserted the old category and now assert the new one
+  (`test_unit_pdf_editor.py::test_viewer_settings`, `test_unit_native_editor.py::test_images_take_prepared_pictures`).
+- **Public functions:** 206 `DPDF_API` declarations in the header before and after (+1 private); no symbol added
+  or removed, `.exp` / `.map` unchanged (`check_exports` passes).
+
+### What ran
+
+Build dir `/tmp/step5c3/build-7a` (fresh: Release, C API, threaded tests, Python module), package copy
+`/tmp/step5c3/pkg-7a` (`/tmp/step5c3/pkg-7a.sh <repo>`), cargo target `/tmp/step5c3/cargo-target-7a`.
+
+| Check | Commit 1 |
+|---|---|
+| build | ok, no warning |
+| ctest (`-j1`, B110) | 14/14 |
+| C runner, its comma-locale run, C++ runner | **1,249 rows, 0 failures each** (1,235 before) |
+| `cargo test` 1.100.1 | 27 passed |
+| `test_unit_native_conformance.py` on `pkg-7a` (`PYTHONPATH`, `--import-mode=append`) | **1,275 passed** (1,261 before) |
+| Python editor tests (`test_unit_native_editor`, `test_unit_pdf_editor`, `_navigation`, `_safety`, `test_unit_python_editor`, `test_unit_pdf_compat`) | 235 passed, 3 failed: the three `_safety` subprocess tests, which fail the same way on `pkg-q93` (backlog 1 of agent 2b) |
+| stub regenerated (`nanobind.stubgen`), equal to the committed one | yes |
+| `pre-commit run --files` on the commit's files | clean |
+
+**Fails without the change:** with `value_name`'s category set back to `DPDF_ERR_INVALID_EDIT` (the old category),
+21 of the 23 value-set rows fail in both the C and the C++ runner (`status invalid_edit, expected
+invalid_argument`); the other two, a page size `#6`, are checked by `page_size_arg`'s own range.
+
+### Backlog candidates (L42: not fixed)
+
+1. `cargo clippy --all-targets` warns twice in `rust/docling-pdf/tests/conformance.rs` (negated comparisons on
+   floats); not touched here.
+2. B43 stands for the other draw_text refusals (size, colour): `is_modified` still turns 1.
+
+### Hand-over for agent 7b
+
+**C++ string forms kept** (`include/docling_pdf.hpp`, each commented "Q84: agent 7b removes"), all used by
+`src/python/native.cpp` only (the C++ runner and tests use the typed calls):
+
+| String form | Typed call |
+|---|---|
+| `set_output_options(bool, const std::string&, bool)` | `set_output_options(bool = true, ObjectStreams = preserve, bool = false)` |
+| `set_page_box(int, const std::string&, const Rect&)` | `set_page_box(int, PageBox, const Rect&)` |
+| `draw_text(int, const std::string&, double, double, double, const std::string& font, const std::array<double, 3>&)` | `draw_text(…, StandardFont = helvetica, …)` |
+| `set_page_layout(const std::optional<std::string>&)`, `set_page_mode(…)` ("/" optional, "" removes) | `set_page_layout(std::optional<PageLayout>)`, `set_page_mode(std::optional<PageMode>)` |
+| `set_page_label(int, int, const std::optional<std::string>&, const std::optional<std::string>&, std::optional<int>)` | `set_page_label(int, int, std::optional<PageLabelStyle> = nullopt, …)` |
+| `add_table_of_contents(int, const std::string&, const std::string& font, double, std::optional<int>, const std::optional<PageSize>&)` | `add_table_of_contents(…, StandardFont = helvetica, …)` |
+
+With them go `detail::value_of` and `PdfEditor::font_of`. Still strings, to type together with `native.cpp`:
+`Picture::colorspace` (add `enum class Colorspace` on `DPDF_COLORSPACE_*`) and `PageSize`'s `std::string`
+alternative (add `enum class PageSizeName` on `DPDF_PAGE_SIZE_*`; `page_size_args` lower-cases the name now);
+then the C++ runner's `picture()` and page-size token in `test_sdk_conformance.cpp` move to them. While both
+forms exist, `set_page_layout(std::nullopt)`, `set_page_mode(std::nullopt)` and a five-argument `set_page_label`
+with a literal `std::nullopt` style are ambiguous in C++; removing the string forms ends that.
+
+**Python call sites** (`src/python/native.cpp`): `Picture.__init__` 1413-1428 (colorspace `std::string`),
+`set_output_options` 1487-1491, `set_page_box` 1524-1526, `draw_text` 1579-1582, `set_page_layout` /
+`set_page_mode` 1640-1645, `set_page_label` 1652-1657, `add_table_of_contents` 1912-1917, `add_images` 1923-1926
+(`dp::PageSize`). Python layer: `docling_pdf/pdf_editor.py` 196-209 (`draw_text`), 307-325
+(`add_table_of_contents`), 350-357 (`add_image`'s pictures); `docling_pdf/_pdf_images.py` 28, 89-92, 133-136
+(`Picture.colorspace`); `docling_pdf/compat/pypdf/_page.py` 367 (`set_page_box`); `docling_pdf/compat/pypdf/_compat.py`
+696-707 (`set_page_layout`, `set_page_label`); the stub `docling_pdf/_native.pyi`; the runner
+`tests/test_unit_native_conformance.py`; the two tests above.
+
+**Rust call sites** (`rust/docling-pdf/src/editor.rs`): `PageSize::Name(&str)`, `Picture::colorspace: &str`,
+`set_output_options(object_streams: &str)`, `set_page_box(box_name: &str)`, `draw_text(font: &str)`,
+`set_page_layout(Option<&str>)`, `set_page_mode(Option<&str>)`, `set_page_label(style: Option<&str>)`,
+`add_table_of_contents(font: &str, …)`, `add_images` (page size, colorspace), and the helpers `set_value`,
+`catalog_name_value`, `FONT_NAMES`, `page_size_args`; the doc comment of `draw_text` still says "14 standard
+fonts". Runner `rust/docling-pdf/tests/conformance.rs` 937, 994, 1015, 1050, 1074-1078, 1234, 1252, 1449-1460,
+1817; `lib.rs` 75 re-exports `PageSize`.
+
+**The `#n` rows** (14, in `editor.tsv` and `editor4f.tsv`) pass a number outside a set. Python and Rust pass them
+today as an unknown name (-1, `InvalidArgument`); with typed enums neither binding can hold the number, so 7b
+decides how its runners read them (skip them, or expect the binding's own refusal) and says so in the rows'
+comment.
+
+**Spec** (`docs/api/spec.md` §11, 7b's enum tables): the rows still show strings and `INVALID_EDIT` for an
+unknown value, e.g. `set_output_options` (:1285), `set_page_box` (:1308), `draw_text` (:1315, "14 standard
+fonts"), and the layout, mode, label, contents and images rows; §1.3's "an option value it does not know" is now
+`INVALID_ARGUMENT` for every value set.
