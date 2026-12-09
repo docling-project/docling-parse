@@ -1023,3 +1023,77 @@ The spec must describe (all in agent 10's files; header comments of these declar
 - `spec.md:1196` and `:1266`: Rust now runs `format=2` (as `PixelFormat::Unrecognized(2)`).
 - IC8's message (§7 or §1.3, if the spec names render messages):
   `glyph_bbox_cache_capacity <n> is too large: cannot reserve the cache`, category `INTERNAL`.
+
+## Agent 10 — the spec and header text for IC2, IC7, IC10, Q85, Q86, Q94 and agent 8's changes (L244, L245, L250)
+
+### Commits
+
+- `fdf12cd` docs(api): JSON read tables, struct_size, output enum growth (Q85, Q86, Q94, L244)
+- the docs commit with this section
+
+Text only: `docs/api/spec.md`, comments in `include/docling_pdf.h` and `include/docling_pdf.hpp`. Each statement was
+checked against the code at `72d7821` (the code of `25dc0f7`).
+
+### Where each item lives
+
+| Item | Place |
+|---|---|
+| IC2 (the C rect forms) | spec §1.11 "`Rect`": the parser's four arguments (values in, pointers out), the editor's `double[4]` in and out, `set_page_box`'s four arguments |
+| IC7 (the count for `decoded_image`) | header `dpdf_page_encoded_image_count` and `dpdf_page_decoded_image` comments; C++ `Page::decoded_image` comment; spec §7 encoded-image row, §9 `decoded_image` row (the count in each language) |
+| IC10 | spec §1.2 first bullet (the two builders and `dpdf_error_t` have no retain); §1.3 (`dpdf_run_next`'s `OK` with `*err`); §1.8 wrapper list (`AnnotationTable`, `PdfEditorAnnotationTable`, `PdfEditorPage`); header: the handles' heading and `dpdf_error_t`'s comment |
+| Q85 `struct_size` | spec §1.6 (the rule once: caller sets `sizeof`, smaller `INVALID_ARGUMENT`, larger read up to the known members, `add_images`' stride); §11 typed-spec paragraph, the three struct listings and their error columns |
+| Q86 (b) the four JSON reads | spec §5.1 after the encryption-method table: "The JSON reads" (the common rules), `viewer_preferences`, the bounded view of a PDF value (shared with annotations), `structure_tree` (top level, element, kid); §11 after the editor reads table: `get_fields`; after the page views table: a view's `annotations`. Each row points to its table |
+| Q94 | spec §1.6 "Output value sets may grow" (C, C++, Python `unrecognized_<n>`, Rust `#[non_exhaustive]` with `Unrecognized(i32)`, the two `code()`s); §1.9 Names; §5.1 encryption row's Rust variant list |
+| IC1 overlay flags (Q96: UNDER kept) | spec §11 `overlay_page` row: the C signature, the four bits, 0 as every binding's default, the unknown-bit error |
+| ICPP1 (Q95) | spec §1.8 Run bullet: `page()` and `error()` return a copy, and why |
+| IC8 | spec §7 `glyph_bbox_cache_capacity` row: the message, category `INTERNAL` on both routes |
+| Rust `format=2` | spec §10 (both sentences); §7 render config: Rust's `PixelFormat::Unrecognized(n)` is refused by the C check, Python's `PixelFormat(99)` is a `TypeError` (agent 8's backlog 1) |
+| Stale lines | §1.6 "the only public structs" (stale since 4f.2); §7 "a format outside `PixelFormat` cannot be expressed" |
+
+**The JSON tables against real output.** Keys from the writers: `pdf_catalog_ops::read_settings`
+(`src/edit/catalog_ops.h:164-186`) and `pdf_object_json` (`src/edit/object_json.h:82-143`); `pdf_structure`
+(`src/parse/qpdf/structure.h:115-410`); `pdf_form_ops::read` (`src/edit/form_ops.h:365-430`) with
+`dpdf_editor_get_fields` (`src/capi/docling_pdf.cpp:3630`); `pdf_annotation_ops::read`
+(`src/edit/annotation_ops.h:60-105`) with `dpdf_page_view_annotations` (`:3796`). Checked on agent 8's package copy
+(`/tmp/step5c3/pkg-8`, a probe in `/tmp/step5c3/probe-10`): `docinfo.pdf` `info().viewer_preferences` and
+`structure_tree`; `editor.pdf` `get_fields()` (also after `add_text_field` and `add_checkbox`); `slice.pdf`
+`get_fields()` (`{}`) and `add_annotation`'s result; `destinations.pdf`, `annotations.pdf` and `content.pdf`
+`get_page(1).annotations`. Each output equals its example and uses only the keys and types of its table
+(`annotations.pdf` shows the `index` gap of a non-dictionary entry and a string kept inside `/Rect`). The structure
+tree's rarer keys were sampled on the first 400 files of `tests/data/regression` (62 with a tree): every key and
+type seen (`namespaces`, `bbox`, `ref`, `objref` kids, `attributes`, …) is in the tables; `expansion` is from the
+code only. Q94's Python behaviour probed on the same copy (`ImageFormat(99)`, `EncryptionMethod(7)`, the
+`RenderConfig` refusal).
+
+### What ran
+
+| Check | Result |
+|---|---|
+| build (`/tmp/step5c3/build-8` reused, incremental after the header comments) | ok, no warning |
+| `pre-commit run --files` on the three files, then this file | clean |
+| tests | none (text only) |
+
+### Found wrong against the code (L42: not fixed in code)
+
+1. The spec text fixed above: §1.6's struct list, §7's Rust format sentence, the `structure_tree` row
+   (`role_map_ns` only when a namespace maps a role), the view `annotations` row (`"page"` on any annotation with a
+   destination, not links only).
+2. `get_fields` keeps the later of two fields with one fully qualified name, silently (`by_name[name] = …`, today's
+   Python dict); written into the table. Backlog candidate if a duplicate name should be reported.
+3. `pdf_annotation_ops::read`'s comment (`src/edit/annotation_ops.h:32-36`) lists the left-out keys without `/IRT`,
+   which the code leaves out too; internal comment only.
+4. Nothing contradicted a ledger decision.
+
+### Hand-over for agent 6 (the freeze list)
+
+- The four JSON reads now have a specified shape (§5.1, §11): freezing `get_fields`, `page_view_annotations` and
+  the `DocumentInfo` reads freezes these keys. `add_annotation`'s returned JSON has the annotations shape; the raw
+  objects (`get_object`, `trailer`, `root_object`) have no table (provisional in scoping §5.2 (3)).
+- §1.6: the three input structs grow by appended members under `struct_size`, so the provisional ones
+  (`update_outline_item`'s use, `dpdf_field_changes_t`, `dpdf_picture_t`) can be frozen later without a new struct;
+  `dpdf_outline_item_t` is in the frozen `add_outline_item`.
+- §1.6: the four **output** value sets are open within ABI 1. The spec says nothing on whether an **input** set
+  (§11's eight, `PageBoundary`, `TextMode`, `LogLevel`, `DPDF_OVERLAY_*`) may gain a value within ABI 1 (an older
+  library refuses it as `INVALID_ARGUMENT`); the freeze list may need a line or an owner question.
+- Frozen as they stand: the two C rect forms (§1.11), the three handles without retain (§1.2), `dpdf_run_next`'s
+  `OK` with `*err` (§1.3), `overlay_page`'s flags word, C++ `PageResult::page()` / `error()` by value.
