@@ -283,3 +283,104 @@ fallback was added; the benchmarking README and both benchmark scripts already s
   Python and C API off). Corpus, scripts and outputs: `/tmp/step5c3/rs-corpus`, `rs-run.sh <binary> <outdir>`,
   `rs-compare.py <old> <new>`, `rs-old/`, `rs-new/`. After the deletions, `rs-run.sh` with the rebuilt
   `build-1b/run_scaling.exe` and `rs-compare.py rs-old <new>` re-checks that the benchmark's pages did not change.
+
+## Agent 2a — the old render engine, the load-time selection, the uncalled engine methods (L189 (3), L231 (2))
+
+### Commits
+
+| Commit | Content |
+|---|---|
+| (this commit) `refactor(engine)` | scoping §1.2.1, §1.2.2 and the engine part of §1.2.3; `pdf_timings::get_decode_page_keys` (Q80 (a)); the five C++ test ports and the probe; this section |
+
+One commit: 87 lines added, 569 removed outside `docs/plans` (scoping §8 estimated ~150 / ~600).
+
+### Deleted, with the reason and the grep
+
+Grep for live callers, before each deletion and again after all of them: `git grep -nw <name> -- src include app
+tests rust docling_pdf scripts '*CMakeLists.txt' '*.cmake'`. Before: the only hits were the item's own lines and the
+tests ported below (the scoping's list, unchanged since agent 1b). After: **no hit for any deleted name**
+(`docling_threaded_renderer`, `page_render_timings`, `page_render_result`, `get_decode_page_keys`, `scheduled_run`,
+`scheduled_number_of_pages`, `key2scheduled_pages`, `normalise_page_selection`, `load_document_from_bytesio`,
+`get_document_decoder`, `load_document`, `image_data`, `image_shape`). No CMake list names the header.
+
+| Item | Lines (about) | Reason |
+|---|---|---|
+| `src/engine/docling_threaded_renderer.h` (`docling_threaded_renderer`) | 204 | Its job, render during the parse, is the parser's eager render in every language (4c.1; 0 mismatches over 1,021 pages, 4c.3); no product path calls it |
+| `page_render_timings`, `page_render_result` (`docling_threaded_results.h`) | 18 | The renderer's result types |
+| `page_numbers`, `page_range` parameters of the load functions | — | Selection moved to the request in every language (spec §6.1); the C API passed `std::nullopt` twice |
+| `normalise_page_selection` | 87 | Only the load-time selection used it |
+| `key2scheduled_pages` | — | Each product load stored a full page list nothing read |
+| `scheduled_number_of_pages` | 13 | A load-time-selection query |
+| `scheduled_run()` | 14 | Turned the stored lists into a run; the C API builds its own requests |
+| `load_document(key, filename, …)` (and its `_WIN32` `<locale>` / `<codecvt>` includes) | 79 | Loading from a path is `Source::from_file` + `Parser::load` |
+| `load_document_from_bytesio` (and `<span>`) | 20 | A copy-then-forward wrapper of `load_document_from_buffer`; the tests call that one now |
+| `get_document_decoder` | 5 | Bound only by the deleted pybind11 module (`find_document` stays: the C API calls it) |
+| `pdf_timings::get_decode_page_keys` | 24 | A dead helper (`audit-6e` §3; Q80 (a)) |
+
+Behaviour-neutral edits with them (scoping §1.2.2): `cancel_document` checks `key2doc` alone (every product load had
+the stored list too); `unload_document` returns `removed_doc`. Stale comments reworded: `docling_threaded_parser.h`
+(two, now giving the reasons themselves), `docling_pdf.cpp` ("as the renderer engine does" → the reason), the
+`eager_image` comment in `docling_threaded_results.h` (named `run_scaling`), two in `docling_threaded_base.h` ("schedule
+zero pages", "(legacy selection)").
+
+**Kept, not orphaned here:** `src/edit/exported_image.h`. Its only user is `docling_editor::page_images` (agent 2b's
+editor method), so it goes with that method, not in this commit. `get_document_timings` and the JSON debug path stay
+(B108). `get_decode_config` stays: `test_locale.cpp` and the probe call it. Nothing in the list had a live caller.
+
+### Test ports (coverage kept, route changed)
+
+- `test_page_finalization.cpp` engine route: the threaded parser with one `run_request` (page 0,
+  `renderable_config()`, `eager = at_scale(eager_scale)`), reading `eager_image` / `eager_shape`. The old engine's
+  decode config was exactly `renderable_config()` (it forced the two extract flags and the scale hint), so the
+  snapshot and the eager digest are compared against the same reference as before. Header comments reworded.
+- `test_worker_containment.cpp`: the failing test engine keeps its own `run_request` vector (`add_schedule` replaces
+  a reloaded key's entry, as the cleared map did); `real_renderer_fails_constructing_worker_cache` became
+  `real_parser_fails_constructing_worker_cache`. **The outcome differs from the old one:** the parser builds the
+  glyph cache per request inside the page (agent 1a, L231 (1)), so a capacity that cannot be reserved is that page's
+  error (`page_error`, then `done`), not a fatal run. The test asserts that; the failure is still contained and the
+  workers join on destruction. The same difference agent 1b saw in `run_scaling` (capacity 2^61).
+- `test_threaded_cancellation.cpp`: the include dropped; the gated engine keeps its own request vector
+  (`first_key()` is its first request, the one the single worker takes first); the check during the unload's join
+  is now `find_document("cancelled")` not throwing (the document is still loaded), in place of the schedule count.
+- `test_locale.cpp`: `load_document_from_buffer` and a request for every page with the parser's config.
+- `probe_retained_memory.cpp` (manual, `DOCLING_PDF_BUILD_MEMORY_PROBE`): the parser with the gate's decode config
+  plus what the C API sets for an eager render at scale 1, and an eager request per sampled page. It loads each
+  document once (the old probe loaded twice, to select pages). Built and run once.
+
+### What ran
+
+| Check | Result |
+|---|---|
+| build `/tmp/step5c3/build-2a` (Release, C API, threaded tests, **memory probe on**, Python module) | ok, no warning from the touched files |
+| ctest (serial) | 17/17 (the 14 of agent 1b plus the three regressions the probe flag adds) |
+| C runner, its comma-locale run, C++ runner | 1,220 rows, 0 failures each |
+| `probe_retained_memory` on the 20 unencrypted conformance PDFs, every 3rd page, 2 threads | runs; 13 pages, 2 page errors (the deep-form fixtures) |
+| `run_scaling.exe --mode all --threads 1 --scale 1` on `tests/conformance/content.pdf` | 1 document, 3 pages, exit 0 |
+| Python, on `/tmp/step5c3/pkg-2a` (`PYTHONPATH`, `--import-mode=append`): `test_regression_threaded_render`, `test_unit_native_conformance`, `test_unit_rerender_reduced_bitmaps`, `test_unit_pdf_editor_render`, `test_regression_locale_safety` | 1,269 passed, 4 skipped |
+| `cargo test` | not run: no header, ABI or Rust change |
+| `pre-commit run --files` on the commit's files | clean |
+
+### Backlog candidates (L42: not fixed)
+
+1. `ctest -j` runs `c_consumer` and `c_consumer_comma_locale` at once, and both write `dpdf-write-row.pdf` in the build
+   folder: one run failed its `write_path` row ("PDF output target changed during the write"). Serial ctest passes.
+   Pre-existing (test harness only).
+2. `page_task_result` now has a single derived type (`page_decode_result`); merging them is cosmetic, not D4.
+3. `start_run`'s skip of keys cancelled before the run is reachable only by a direct engine call (the C API cancels
+   during a run); kept, behaviour-neutral.
+4. `docs/api/spec.md` lines 575 and 804 still say "as the renderer engine does" / "renderer engine reports them"
+   (the spec agent's, scoping §1.2.1).
+
+### Hand-over for agent 2b
+
+- Next: the editor methods of §1.2.3 (`open_file`, `open_source`, `document_settings`, `extract_text`, `render_page`,
+  `page_images`, `take_import_source`), then `src/edit/exported_image.h` with its `#include` in `src/edit.h` (orphaned
+  once `page_images` goes; Q80 (a)), `page_storage::get` with the test-local snapshot (§1.2.4: `test_page_finalization.cpp`
+  `snapshot()` and `test_locale.cpp` `parse()` call it; `tables()` in the finalization test can serve both), B26
+  (§1.2.5), then D6's docs (§1.3).
+- `test_locale.cpp` still calls `parser.get_decode_config()` for `page->get(…)`; once `get` goes, check whether
+  `get_decode_config` has a caller left (the probe prints it).
+- Build dir `/tmp/step5c3/build-2a` (configured as in the table above; current at this commit); package copy
+  `/tmp/step5c3/pkg-2a.sh <repo>` refreshes `/tmp/step5c3/pkg-2a`. Run pytest with `.venv/bin/pytest` from the repo
+  folder (data paths are relative) with `PYTHONPATH=/tmp/step5c3/pkg-2a --import-mode=append`; `python -m pytest`
+  from the repo puts the repo's `docling_pdf/` first. Run ctest serially (backlog 1).

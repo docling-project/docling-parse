@@ -15,7 +15,6 @@
 #include <map>
 #include <memory>
 #include <regex>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -124,12 +123,15 @@ namespace
   std::string parse(const std::string& pdf)
   {
     docling::docling_threaded_parser parser("fatal", 2, 4, {});
-    const auto bytes = std::as_bytes(std::span(pdf.data(), pdf.size()));
-    require(parser.load_document_from_bytesio("pdf", bytes, std::nullopt), "the PDF did not load");
-    const std::string pages = std::to_string(parser.number_of_pages("pdf"));
+    require(parser.load_document_from_buffer("pdf", std::make_shared<std::string>(pdf), std::nullopt),
+            "the PDF did not load");
+    const int count = parser.number_of_pages("pdf");
+    const std::string pages = std::to_string(count);
 
     std::map<int, std::string> results;
-    parser.start_run(parser.scheduled_run());
+    std::vector<int> every_page;
+    for(int page = 0; page < count; ++page) { every_page.push_back(page); }
+    parser.start_run({{"pdf", every_page, std::make_shared<const pdflib::decode_config>(parser.get_decode_config())}});
     while(true)
       {
         auto [state, result] = parser.next();

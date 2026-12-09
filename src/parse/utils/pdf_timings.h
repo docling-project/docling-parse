@@ -173,12 +173,6 @@ namespace pdflib
     static bool is_static_key(const std::string& key);
 
     /**
-     * @brief Get static timing keys used in decode_page method (excluding the global timer).
-     * @return Keys in the same order as they appear in decode_page.
-     */
-    static const std::vector<std::string>& get_decode_page_keys();
-
-    /**
      * @brief Get the parent timing key under which `key` is accounted.
      *
      * Returns the key that `key` is a sub-timing of (e.g.
@@ -649,24 +643,6 @@ namespace pdflib
   {
     const auto& static_keys = get_static_keys();
     return static_keys.find(key) != static_keys.end();
-  }
-
-  const std::vector<std::string>& pdf_timings::get_decode_page_keys()
-  {
-    // Keys in the same order as they appear in decode_page method
-    static std::vector<std::string> decode_page_keys = {
-      KEY_TO_JSON_PAGE,
-      KEY_EXTRACT_ANNOTS_JSON,
-      KEY_DECODE_DIMENSIONS,
-      KEY_DECODE_RESOURCES,
-      KEY_DECODE_CONTENTS,
-      KEY_DECODE_ANNOTS,
-      KEY_ROTATE_CONTENTS,
-      KEY_SANITIZE_ORIENTATION,
-      KEY_SANITIZE_CELLS,
-      KEY_SANITISE_CONTENTS
-    };
-    return decode_page_keys;
   }
 
   const std::vector<std::pair<std::string, std::string>>& pdf_timings::get_containment_pairs()

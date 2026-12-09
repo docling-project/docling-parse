@@ -1416,7 +1416,7 @@ DPDF_API dpdf_status dpdf_parser_load(dpdf_parser_t* parser, const dpdf_source_t
     }
     // Outside the bookkeeping lock: the load logs. No run can start meanwhile (one thread at a time).
     const std::string key = doc_key(id);
-    if(not p.engine.load_document_from_buffer(key, s.bytes, s.password, std::nullopt, std::nullopt, s.alternatives))
+    if(not p.engine.load_document_from_buffer(key, s.bytes, s.password, s.alternatives))
       {
         const auto reason = p.engine.take_load_error(key);
         const auto category = reason.find("category");
@@ -1818,8 +1818,8 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
             seen[page] = true;
           }
         run->total += static_cast<std::int64_t>(pages.size());
-        // decode oversampled images for the eager scale (D-N7; the canvas form keeps full resolution,
-        // as the renderer engine does)
+        // decode oversampled images for the eager scale (D-N7; the canvas form keeps full resolution:
+        // its pixels per PDF unit depend on each page's size)
         if(q.eager and q.eager->scale > 0.0f) { config->bitmap_target_pixels_per_unit = q.eager->scale; }
         run->renderable.push_back(q.renderable);
         run->keep_image_bytes.push_back(q.keep_image_bytes);

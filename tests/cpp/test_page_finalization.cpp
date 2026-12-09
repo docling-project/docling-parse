@@ -9,7 +9,7 @@
 // taken with everything alive (values and logged warnings). Each page is checked on two routes:
 //   direct: decode, finalize, destroy the decoder and document (weak_ptrs
 //           expire), then the first render and query;
-//   engine: the renderer engine decodes, renders eagerly and finalizes in its
+//   engine: the threaded parser decodes, finalizes and renders eagerly in its
 //           worker; the document is unloaded and the engine destroyed first.
 // Usage: page_finalization <tests/data>; skips when the corpus is missing.
 
@@ -18,11 +18,10 @@
 #include <filesystem>
 #include <iostream>
 #include <memory>
-#include <span>
 #include <string>
 #include <vector>
 
-#include <engine/docling_threaded_renderer.h>
+#include <engine/docling_threaded_parser.h>
 
 namespace
 {
@@ -78,7 +77,7 @@ namespace
 
   pdflib::decode_config renderable_config()
   {
-    // what docling_threaded_renderer sets for an eager render at eager_scale
+    // what the C API sets for a renderable request with an eager render at eager_scale
     pdflib::decode_config config;
     config.extract_font_programs = true;
     config.extract_bitmap_pixels = true;
@@ -338,19 +337,17 @@ namespace
     return page;
   }
 
-  // The renderer engine's worker decodes, renders and finalizes; then unload and destroy the engine.
+  // The parser's worker decodes, finalizes and renders eagerly; then unload and destroy the engine.
   std::pair<std::shared_ptr<pdflib::page_storage>, std::string> engine_route(const std::filesystem::path& path)
   {
     std::shared_ptr<pdflib::page_storage> page;
     std::shared_ptr<std::vector<unsigned char>> image;
     std::array<int, 3> shape{};
     {
-      docling::docling_threaded_renderer engine("fatal", 1, 1, pdflib::decode_config{}, at_scale(eager_scale));
-      auto bytes = read_file(path);
-      require(engine.load_document_from_bytesio("doc", std::as_bytes(std::span(bytes->data(), bytes->size())),
-                                                std::nullopt, std::nullopt, std::pair<std::int64_t, std::int64_t>{1, 1}),
-              "engine load " + path.string());
-      engine.start_run(engine.scheduled_run());
+      docling::docling_threaded_parser engine("fatal", 1, 1, renderable_config());
+      require(engine.load_document_from_buffer("doc", read_file(path), std::nullopt), "engine load " + path.string());
+      engine.start_run({{"doc", {0}, std::make_shared<const pdflib::decode_config>(renderable_config()),
+                         std::make_shared<const pdflib::render_config>(at_scale(eager_scale))}});
       while(true)
         {
           auto [state, result] = engine.next();
@@ -358,8 +355,8 @@ namespace
           require(state != docling::run_state::fatal, result.error_message);
           require(result.success, path.string() + ": " + result.error_message);
           page = result.page;
-          image = result.image_data;
-          shape = result.image_shape;
+          image = result.eager_image;
+          shape = result.eager_shape;
         }
       engine.unload_all_documents();
     }

@@ -13,7 +13,6 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -21,11 +20,6 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#include <locale>
-#include <codecvt>
-#endif
 
 #include <parse.h>
 #include <render/config.h>
@@ -108,30 +102,14 @@ namespace docling
 
     ~docling_threaded_base();
 
-    bool load_document(std::string key,
-                       std::string filename,
-                       std::optional<std::string> password,
-                       std::optional<std::vector<int>> page_numbers = std::nullopt,
-                       std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
-
-    // Copies `data` once into the decoder's own buffer; the caller keeps ownership.
-    bool load_document_from_bytesio(std::string key,
-                                    std::span<const std::byte> data,
-                                    std::optional<std::string> password,
-                                    std::optional<std::vector<int>> page_numbers = std::nullopt,
-                                    std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt);
-
     // Shares `buffer` with the decoder, no copy; nobody may modify it afterwards. After a wrong `password`,
     // the `alternatives` in order (as docling_editor::open_buffer).
     bool load_document_from_buffer(std::string key,
                                    std::shared_ptr<std::string> buffer,
                                    std::optional<std::string> password,
-                                   std::optional<std::vector<int>> page_numbers = std::nullopt,
-                                   std::optional<std::pair<std::int64_t, std::int64_t>> page_range = std::nullopt,
                                    const std::vector<std::string>& alternatives = {});
 
     int number_of_pages(std::string key) const;
-    int scheduled_number_of_pages(std::string key) const;
 
     // Return and clear why the last load of `key` failed:
     // {"category": ..., "message": ...}, or an empty map.
@@ -141,11 +119,6 @@ namespace docling
     // holds the pointer across a GIL release, so a document unloaded
     // meanwhile stays alive until the binding returns.
     doc_decoder_ptr_type find_document(const std::string& key) const;
-
-    doc_decoder_ptr_type get_document_decoder(const std::string& key) const
-    {
-      return find_document(key);
-    }
 
     bool unload_document(std::string key);
     void unload_all_documents();
@@ -159,8 +132,6 @@ namespace docling
     bool has_run() const;
     // True when the run can deliver nothing more (done, cancelled or fatal), or no run exists.
     bool run_is_terminal() const;
-    // One request per loaded document with its load-time page selection.
-    std::vector<run_request> scheduled_run() const;
     // Blocks for the next result or the end; a fatal run carries its cause in error_message.
     std::pair<run_state, ResultType> next();
     // From any thread: drops the run's undelivered pages; next() then returns cancelled.
@@ -174,11 +145,6 @@ namespace docling
   private:
 
     void set_loglevel_with_label(std::string level);
-    std::vector<int> normalise_page_selection(
-        const std::string& key,
-        int num_pages,
-        std::optional<std::vector<int>> page_numbers,
-        std::optional<std::pair<std::int64_t, std::int64_t>> page_range) const;
     // The caller holds queue_mutex for lifecycle validation and reset.
     bool validate_load_state(const std::string& key);
     void validate_unload_state() const;
@@ -219,7 +185,6 @@ namespace docling
     // Worker loops read key2doc without locking. It stays immutable from
     // startup until the workers have joined. Lifecycle callers use queue_mutex.
     std::unordered_map<std::string, doc_decoder_ptr_type> key2doc;
-    std::unordered_map<std::string, std::vector<int>> key2scheduled_pages;
 
     // Failed loads by key, until Python collects the reason.
     std::unordered_map<std::string, std::map<std::string, std::string>> load_errors;
@@ -268,8 +233,7 @@ namespace docling
     config(config),
     num_threads(num_threads),
     max_concurrent_results(max_concurrent_results),
-    key2doc({}),
-    key2scheduled_pages({})
+    key2doc({})
   {
     if(loglevel)
       {
@@ -341,101 +305,10 @@ namespace docling
   }
 
   template<typename Derived, typename ResultType>
-  bool docling_threaded_base<Derived, ResultType>::load_document(
-      std::string key,
-      std::string filename,
-      std::optional<std::string> password,
-      std::optional<std::vector<int>> page_numbers,
-      std::optional<std::pair<std::int64_t, std::int64_t>> page_range)
-  {
-    std::lock_guard<std::mutex> lock(queue_mutex);
-    if(not validate_load_state(key))
-      {
-        return false;
-      }
-
-    load_errors.erase(key);
-
-#ifdef _WIN32
-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-    std::wstring wide_filename = converter.from_bytes(filename);
-    std::filesystem::path path_filename(wide_filename);
-#else
-    std::filesystem::path path_filename(filename);
-#endif
-
-    if(std::filesystem::exists(path_filename))
-      {
-        try
-          {
-            key2doc[key] = std::make_shared<doc_decoder_type>();
-            bool success = key2doc.at(key)->process_document_from_file(filename,
-                                                                       password,
-                                                                       config.keep_qpdf_warnings);
-            if(not success)
-              {
-                // do not keep a decoder that never parsed the document: it
-                // would schedule zero pages and report a page count of -1
-                record_load_error(key,
-                                  key2doc.at(key)->get_load_error_category(),
-                                  key2doc.at(key)->get_load_error_message());
-                key2doc.erase(key);
-                LOG_S(ERROR) << "could not decode file object for key=" << key;
-                return false;
-              }
-          }
-        catch(const std::exception& exc)
-          {
-            record_load_error(key, pdflib::load_error::UNKNOWN, exc.what());
-            key2doc.erase(key);
-            LOG_S(ERROR) << "could not decode file object for key=" << key;
-            return false;
-          }
-
-        try
-          {
-            key2scheduled_pages[key] = normalise_page_selection(
-                key,
-                key2doc.at(key)->get_number_of_pages(),
-                page_numbers,
-                page_range);
-          }
-        catch(const std::exception& exc)
-          {
-            key2doc.erase(key);
-            key2scheduled_pages.erase(key);
-            throw;
-          }
-        cancelled_keys.erase(key);
-        return true;
-      }
-
-    record_load_error(key, pdflib::load_error::IO, "file not found: " + filename);
-    LOG_S(ERROR) << "File not found: " << filename;
-    return false;
-  }
-
-  template<typename Derived, typename ResultType>
-  bool docling_threaded_base<Derived, ResultType>::load_document_from_bytesio(
-      std::string key,
-      std::span<const std::byte> data,
-      std::optional<std::string> password,
-      std::optional<std::vector<int>> page_numbers,
-      std::optional<std::pair<std::int64_t, std::int64_t>> page_range)
-  {
-    auto data_buffer = std::make_shared<std::string>(reinterpret_cast<const char*>(data.data()),
-                                                     data.size());
-    return load_document_from_buffer(std::move(key), std::move(data_buffer), std::move(password),
-                                     std::move(page_numbers), std::move(page_range));
-  }
-
-  template<typename Derived, typename ResultType>
   bool docling_threaded_base<Derived, ResultType>::load_document_from_buffer(
       std::string key,
       std::shared_ptr<std::string> data_buffer,
       std::optional<std::string> password,
-      std::optional<std::vector<int>> page_numbers,
-      std::optional<std::pair<std::int64_t, std::int64_t>> page_range,
       const std::vector<std::string>& alternatives)
   {
     std::lock_guard<std::mutex> lock(queue_mutex);
@@ -467,12 +340,11 @@ namespace docling
         if(not success)
           {
             // do not keep a decoder that never parsed the document: it would
-            // schedule zero pages and report a page count of -1
+            // report a page count of -1
             record_load_error(key,
                               key2doc.at(key)->get_load_error_category(),
                               key2doc.at(key)->get_load_error_message());
             key2doc.erase(key);
-            key2scheduled_pages.erase(key);
             LOG_S(ERROR) << "could not decode bytesio object for key=" << key;
             return false;
           }
@@ -481,25 +353,10 @@ namespace docling
       {
         record_load_error(key, pdflib::load_error::UNKNOWN, exc.what());
         key2doc.erase(key);
-        key2scheduled_pages.erase(key);
         LOG_S(ERROR) << "could not decode bytesio object for key=" << key;
         return false;
       }
 
-    try
-      {
-        key2scheduled_pages[key] = normalise_page_selection(
-            key,
-            key2doc.at(key)->get_number_of_pages(),
-            page_numbers,
-            page_range);
-      }
-    catch(const std::exception& exc)
-      {
-        key2doc.erase(key);
-        key2scheduled_pages.erase(key);
-        throw;
-      }
     cancelled_keys.erase(key);
     return true;
   }
@@ -550,26 +407,12 @@ namespace docling
   }
 
   template<typename Derived, typename ResultType>
-  int docling_threaded_base<Derived, ResultType>::scheduled_number_of_pages(std::string key) const
-  {
-    std::lock_guard<std::mutex> lock(queue_mutex);
-    auto itr = key2scheduled_pages.find(key);
-    if(itr == key2scheduled_pages.end())
-      {
-        throw std::runtime_error("Document key not found: " + key);
-      }
-
-    return static_cast<int>(itr->second.size());
-  }
-
-  template<typename Derived, typename ResultType>
   bool docling_threaded_base<Derived, ResultType>::unload_document(std::string key)
   {
     std::unique_lock<std::mutex> lock(queue_mutex);
     join_workers_for_unload(lock);
 
     bool removed_doc = key2doc.erase(key) > 0;
-    bool removed_schedule = key2scheduled_pages.erase(key) > 0;
     cancelled_keys.erase(key);
     claimed_pages.erase(key);
 
@@ -578,7 +421,7 @@ namespace docling
         reset_after_completion();
       }
 
-    return removed_doc || removed_schedule;
+    return removed_doc;
   }
 
   template<typename Derived, typename ResultType>
@@ -587,7 +430,6 @@ namespace docling
     std::unique_lock<std::mutex> lock(queue_mutex);
     join_workers_for_unload(lock);
     key2doc.clear();
-    key2scheduled_pages.clear();
     reset_after_completion();
   }
 
@@ -597,8 +439,7 @@ namespace docling
     // Keep evicted payloads alive until after the queue lock is released.
     std::vector<ResultType> evicted;
     std::unique_lock<std::mutex> lock(queue_mutex);
-    if(fatal_error or not key2doc.contains(key) or not key2scheduled_pages.contains(key)
-       or cancelled_keys.contains(key))
+    if(fatal_error or not key2doc.contains(key) or cancelled_keys.contains(key))
       {
         return;
       }
@@ -635,90 +476,6 @@ namespace docling
     lock.unlock();
     cv_results_consumed.notify_all();
     cv_results_available.notify_all();
-  }
-
-  template<typename Derived, typename ResultType>
-  std::vector<int> docling_threaded_base<Derived, ResultType>::normalise_page_selection(
-      const std::string& key,
-      int num_pages,
-      std::optional<std::vector<int>> page_numbers,
-      std::optional<std::pair<std::int64_t, std::int64_t>> page_range) const
-  {
-    std::vector<int> scheduled_pages;
-
-    if(num_pages < 0)
-      {
-        // a negative count means the document was never parsed; scheduling
-        // from it would silently produce an empty task list
-        throw std::runtime_error("Invalid page count " + std::to_string(num_pages)
-                                 + " for document key " + key);
-      }
-
-    if(page_numbers.has_value() and page_range.has_value())
-      {
-        throw std::runtime_error("page_numbers and page_range are mutually exclusive");
-      }
-
-    if(page_range.has_value())
-      {
-        auto [start_page, end_page] = page_range.value();
-        if(start_page < 1)
-          {
-            throw std::runtime_error("Invalid page range start "
-                                     + std::to_string(start_page)
-                                     + " for document key " + key);
-          }
-        if(end_page < start_page)
-          {
-            throw std::runtime_error("Invalid page range ["
-                                     + std::to_string(start_page) + ", "
-                                     + std::to_string(end_page)
-                                     + "] for document key " + key);
-          }
-
-        std::int64_t clipped_end_page = std::min<std::int64_t>(end_page, num_pages);
-        if(start_page > clipped_end_page)
-          {
-            return scheduled_pages;
-          }
-
-        scheduled_pages.reserve(
-            static_cast<std::size_t>(clipped_end_page - start_page + 1));
-        for(std::int64_t page_number = start_page;
-            page_number <= clipped_end_page;
-            ++page_number)
-          {
-            scheduled_pages.push_back(static_cast<int>(page_number - 1));
-          }
-        return scheduled_pages;
-      }
-
-    if(not page_numbers.has_value())
-      {
-        scheduled_pages.reserve(num_pages);
-        for(int page = 0; page < num_pages; ++page)
-          {
-            scheduled_pages.push_back(page);
-          }
-        return scheduled_pages;
-      }
-
-    scheduled_pages.reserve(page_numbers->size());
-    for(int page_number : *page_numbers)
-      {
-        if(page_number < 1 or page_number > num_pages)
-          {
-            throw std::runtime_error("Invalid page number " + std::to_string(page_number)
-                                     + " for document key " + key
-                                     + " with " + std::to_string(num_pages) + " pages");
-          }
-        scheduled_pages.push_back(page_number - 1);
-      }
-
-    std::sort(scheduled_pages.begin(), scheduled_pages.end());
-    scheduled_pages.erase(std::unique(scheduled_pages.begin(), scheduled_pages.end()),
-                          scheduled_pages.end());
-    return scheduled_pages;
   }
 
   template<typename Derived, typename ResultType>
@@ -807,7 +564,7 @@ namespace docling
         for(std::uint32_t index = 0; index < run_requests.size(); ++index)
           {
             const auto& request = run_requests[index];
-            // cancel_document before the run drops the document (legacy selection)
+            // cancel_document before the run drops the document
             if(cancelled_keys.contains(request.key))
               {
                 continue;
@@ -878,20 +635,6 @@ namespace docling
   {
     std::lock_guard<std::mutex> lock(queue_mutex);
     return tasks_remaining == 0;
-  }
-
-  template<typename Derived, typename ResultType>
-  std::vector<run_request> docling_threaded_base<Derived, ResultType>::scheduled_run() const
-  {
-    std::lock_guard<std::mutex> lock(queue_mutex);
-    const auto shared_config = std::make_shared<const pdflib::decode_config>(config);
-    std::vector<run_request> requests;
-    requests.reserve(key2scheduled_pages.size());
-    for(const auto& [key, pages] : key2scheduled_pages)
-      {
-        requests.push_back({key, pages, shared_config});
-      }
-    return requests;
   }
 
   template<typename Derived, typename ResultType>

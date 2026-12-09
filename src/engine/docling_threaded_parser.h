@@ -36,8 +36,8 @@ namespace docling
 
   private:
 
-    // Eager render (4c.1): shared by the workers as in the renderer engine; entries are keyed
-    // by a content hash of the font bytes, so they are safe across documents.
+    // Eager render (4c.1): shared by the workers, so embedded font programs load once per parser;
+    // entries are keyed by a content hash of the font bytes, so they are safe across documents.
     std::shared_ptr<pdflib::blend2d_embedded_font_cache> embedded_font_cache_
       = std::make_shared<pdflib::blend2d_embedded_font_cache>();
   };
@@ -45,8 +45,9 @@ namespace docling
   inline void docling_threaded_parser::worker_loop()
   {
     using clock_type = std::chrono::steady_clock;
-    // Per worker, created on its first eager render (the renderer engine's reasons:
-    // FT_Face state, no shared lock; the canvas buffer reused across this worker's pages).
+    // Per worker, created on its first eager render: FT_Face objects change their size and
+    // charmap while building an outline, so no shared lock; the canvas buffer is reused across
+    // this worker's pages and owned here, not by a thread_local (docling-parse#357).
     std::shared_ptr<pdflib::freetype_font_cache> freetype_font_cache;
     std::shared_ptr<pdflib::glyph_bbox_cache> glyph_bbox_cache;
     std::shared_ptr<BLImage> canvas_pool;

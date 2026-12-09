@@ -15,7 +15,6 @@
 // Compile guard: the engine classes build without Python (step 2b exit).
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
-#include <engine/docling_threaded_renderer.h>
 
 namespace
 {
@@ -46,18 +45,20 @@ namespace
     void add_schedule(const std::string& key, std::vector<int> pages)
     {
       key2doc.emplace(key, nullptr);
-      key2scheduled_pages.emplace(key, std::move(pages));
+      schedule.push_back({key, std::move(pages), std::make_shared<const pdflib::decode_config>()});
     }
 
     std::string first_key() const
     {
-      return key2scheduled_pages.begin()->first;
+      return schedule.front().key;
     }
 
     void start()
     {
-      start_run(scheduled_run());
+      start_run(schedule);
     }
+
+    std::vector<docling::run_request> schedule;
 
     void worker_loop()
     {
@@ -140,7 +141,14 @@ namespace
     parser.unload_joining = [&] { joining.release(); };
     auto helper_thread = std::async(std::launch::async, [&] {
       require(joining.try_acquire_for(5s), "unload did not reach its join");
-      require(parser.scheduled_number_of_pages("cancelled") == 1, "unload erased the schedule before joining");
+      try
+        {
+          parser.find_document("cancelled");
+        }
+      catch(const std::runtime_error&)
+        {
+          require(false, "unload erased the document before joining");
+        }
       try
         {
           parser.start();

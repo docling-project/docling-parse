@@ -23,7 +23,7 @@
 #include <vector>
 
 #include <engine/docling_threaded_base.h>
-#include <engine/docling_threaded_renderer.h>
+#include <engine/docling_threaded_parser.h>
 #include <parse/qpdf/page_error.h>
 
 namespace
@@ -70,13 +70,16 @@ namespace
     void add_schedule(const std::string& key, std::vector<int> pages)
     {
       key2doc.emplace(key, nullptr);
-      key2scheduled_pages.emplace(key, std::move(pages));
+      std::erase_if(schedule, [&key](const auto& request) { return request.key == key; }); // a reload
+      schedule.push_back({key, std::move(pages), std::make_shared<const pdflib::decode_config>()});
     }
 
     void start()
     {
-      start_run(scheduled_run());
+      start_run(schedule);
     }
+
+    std::vector<docling::run_request> schedule;
 
     void worker_loop()
     {
@@ -189,21 +192,23 @@ namespace
       + std::to_string(startxref) + "\n%%EOF\n";
   }
 
-  void real_renderer_fails_constructing_worker_cache()
+  // The real parser's eager render builds the worker's glyph cache per request, inside the page: its
+  // failure is that page's error, the run goes on to its end.
+  void real_parser_fails_constructing_worker_cache()
   {
     pdflib::render_config render_config;
     // The per-worker glyph cache reserves its capacity: this throws std::length_error.
     render_config.glyph_bbox_cache_capacity = std::numeric_limits<std::size_t>::max();
-    docling::docling_threaded_renderer renderer("fatal", 2, 4, {}, render_config);
+    docling::docling_threaded_parser parser("fatal", 2, 4, {});
 
-    const auto pdf = minimal_pdf();
-    require(renderer.load_document_from_bytesio(
-              "document", std::as_bytes(std::span(pdf.data(), pdf.size())), std::nullopt),
+    require(parser.load_document_from_buffer("document", std::make_shared<std::string>(minimal_pdf()), std::nullopt),
             "the minimal PDF did not load");
-    renderer.start_run(renderer.scheduled_run());
-    const auto message = fatal_of(renderer.next());
-    require(message.starts_with(fatal_prefix), "unexpected fatal message: " + message);
-    // Destruction joins the failed workers without an unload.
+    parser.start_run({{"document", {0}, std::make_shared<const pdflib::decode_config>(),
+                       std::make_shared<const pdflib::render_config>(render_config)}});
+    const auto [state, result] = parser.next();
+    require(state == run_state::page_error and not result.success, "the failed cache did not fail the page");
+    require(parser.next().first == run_state::done, "the run did not end after the page error");
+    // Destruction joins the workers without an unload.
   }
 
   // L31: worker `failing` cannot start; the start fails loudly, joins what it
@@ -270,7 +275,7 @@ int main()
 
   throw_while_constructing_worker_cache();
   throw_non_std_exception_around_publish_with_full_queue();
-  real_renderer_fails_constructing_worker_cache();
+  real_parser_fails_constructing_worker_cache();
   thread_start_failure_rolls_back(0);
   thread_start_failure_rolls_back(1);
   page_error_categories();

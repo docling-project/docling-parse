@@ -5,12 +5,12 @@
 //        cmake --build build --target probe_retained_memory
 // Run:   DOCLING_PDF_RESOURCES=... probe_retained_memory <pdf-dir> [every_n=25] [threads=12]
 // Samples every n-th page of the sorted corpus (global page index % n == 0),
-// renders it with the gate's configuration (run_scaling render-with-text), keeps
-// each finished page (page storage since 3a.2, the page decoder before) and
-// drops its image, whose bytes are reported separately.
+// renders it eagerly in the parser with the gate's configuration (run_scaling
+// render-with-text), keeps each finished page (page storage since 3a.2, the page
+// decoder before) and drops its image, whose bytes are reported separately.
 // retained_bytes_per_page = (in use with all results kept - in use after they
 // are freed) / pages, so caches that outlive the pages are not counted.
-#include <engine/docling_threaded_renderer.h>
+#include <engine/docling_threaded_parser.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -18,7 +18,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <span>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -58,15 +58,24 @@ std::int64_t peak_rss_bytes()
 #endif
 }
 
-docling::docling_threaded_renderer make_engine(int threads)
+pdflib::render_config eager_render()
+{
+  pdflib::render_config render;
+  render.scale = 1.0f;
+  return render;
+}
+
+docling::docling_threaded_parser make_engine(int threads)
 {
   pdflib::decode_config decode;
   decode.create_word_cells = true;
   decode.create_line_cells = true;
   decode.release_native_memory_every_n_pages = 128;
-  pdflib::render_config render;
-  render.scale = 1.0f;
-  return docling::docling_threaded_renderer("fatal", threads, 32, decode, render);
+  // what the C API sets for a renderable request with an eager render at scale 1
+  decode.extract_font_programs = true;
+  decode.extract_bitmap_pixels = true;
+  decode.bitmap_target_pixels_per_unit = eager_render().scale;
+  return docling::docling_threaded_parser("fatal", threads, 32, decode);
 }
 }
 
@@ -102,34 +111,32 @@ int main(int argc, char* argv[])
   for(const auto& path : pdfs)
     {
       std::ifstream in(path, std::ios::binary);
-      const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      const auto data = std::make_shared<std::string>((std::istreambuf_iterator<char>(in)),
+                                                      std::istreambuf_iterator<char>());
       auto engine = make_engine(threads);
       const std::string key = path.string();
-      if(not engine.load_document_from_bytesio(key, std::as_bytes(std::span(data.data(), data.size())),
-                                               std::nullopt))
+      if(not engine.load_document_from_buffer(key, data, std::nullopt))
         {
           throw std::runtime_error("failed to load " + key);
         }
       const int pages = engine.number_of_pages(key);
-      engine.unload_document(key);
 
       std::vector<int> sample;
-      for(int page = 1; page <= pages; ++page, ++global_page)
+      for(int page = 0; page < pages; ++page, ++global_page)
         {
           if(global_page % every_n == 0) { sample.push_back(page); }
         }
       if(sample.empty()) { continue; }
 
-      engine.load_document_from_bytesio(key, std::as_bytes(std::span(data.data(), data.size())),
-                                        std::nullopt, sample);
-      engine.start_run(engine.scheduled_run());
+      engine.start_run({{key, sample, std::make_shared<const pdflib::decode_config>(engine.get_decode_config()),
+                         std::make_shared<const pdflib::render_config>(eager_render())}});
       while(true)
         {
           auto [state, result] = engine.next();
           if(state == docling::run_state::done) { break; }
           if(state == docling::run_state::fatal) { throw std::runtime_error(result.error_message); }
           if(not result.success) { ++errors; continue; }
-          image_bytes += static_cast<std::int64_t>(result.image_data->size());
+          image_bytes += static_cast<std::int64_t>(result.eager_image->size());
           kept.push_back(std::move(result.page));
         }
       engine.unload_document(key);
