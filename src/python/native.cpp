@@ -164,7 +164,7 @@ namespace
           {
             nb::object text = nb::steal(PyUnicode_DecodeUTF8(r.message.data(), Py_ssize_t(r.message.size()), "replace"));
             if(not text.is_valid()) { throw nb::python_error(); }
-            fn(r.level, text);
+            fn(output_enum(r.level), text); // Q98: a newer level keeps its number
           }
         catch(nb::python_error& e)
           {
@@ -810,7 +810,8 @@ NB_MODULE(_native, m)
   const nb::object missing =
     nb::module_::import_("builtins").attr("classmethod")(nb::cpp_function(&unrecognized_member));
   for(const nb::handle type : {nb::type<dp::PixelFormat>(), nb::type<dp::ImageFormat>(), nb::type<dp::ColorModel>(),
-                               nb::type<dp::EncryptionMethod>(), nb::type<dp::ErrorCategory>()})
+                               nb::type<dp::EncryptionMethod>(), nb::type<dp::ErrorCategory>(),
+                               nb::type<dp::LogLevel>()})
     {
       nb::setattr(type, "_missing_", missing);
     }

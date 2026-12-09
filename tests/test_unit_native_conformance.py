@@ -2121,7 +2121,13 @@ def test_image_to_pil() -> None:
 def test_a_newer_output_value_keeps_its_number() -> None:
     """Q94: an output enum value newer than the module (the getters convert through the enum) is a member that
     carries the number, the same member each time, not a ValueError."""
-    for enum in (dp.PixelFormat, dp.ImageFormat, dp.ColorModel, dp.EncryptionMethod):
+    for enum in (
+        dp.PixelFormat,
+        dp.ImageFormat,
+        dp.ColorModel,
+        dp.EncryptionMethod,
+        dp.LogLevel,
+    ):
         newer = enum(99)
         assert isinstance(newer, enum) and newer.value == 99 and enum(99) is newer
         assert newer.name == "unrecognized_99" and newer not in list(enum)
