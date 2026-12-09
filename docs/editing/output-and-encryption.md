@@ -54,13 +54,13 @@ caller-supplied output stream remains open in either case.
 ## Metadata and output options
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf import ObjectStreams, PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_metadata(infos={"Title": "Report", "Subject": None})
     editor.set_xmp_metadata(packet=None)
     editor.set_output_options(
-        compress_streams=True, object_streams="generate", linearize=False
+        compress_streams=True, object_streams=ObjectStreams.generate, linearize=False
     )
     editor.write(target="compact.pdf")
 ```
@@ -70,8 +70,8 @@ entry. XMP takes a text or byte packet. Text is written using its XML
 encoding declaration or UTF-8 by default. Reading recognizes a byte-order
 mark and the XML declaration. Pass `None` to remove the packet.
 
-Streams are compressed by default. `object_streams` is `"preserve"` (default),
-`"generate"` or `"disable"`. `linearize=True` enables fast-web-view ordering.
+Streams are compressed by default. `object_streams` is `ObjectStreams.preserve`
+(default), `generate` or `disable`. `linearize=True` enables fast-web-view ordering.
 Each `set_output_options` call supplies a complete option set; omitted
 parameters take their defaults. These options do not merge identical objects
 or recompress images, and they do not promise a smaller file for every input.

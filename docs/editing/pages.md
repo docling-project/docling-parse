@@ -78,11 +78,11 @@ Nonempty pypdf `excluded_fields` and `excluded_keys` arguments are unsupported.
 ## Clone and change an existing document
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf import PageBox, PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.rotate_page(page_no=1, angle=90)
-    editor.set_page_box(page_no=2, box="crop", bounds=(20, 20, 180, 280))
+    editor.set_page_box(page_no=2, box=PageBox.crop, bounds=(20, 20, 180, 280))
     editor.duplicate_page(page_no=1)
     editor.move_page(page_no=3, to_page_no=1)
     editor.remove_page(page_no=4)

@@ -130,6 +130,70 @@ def _refused(call: Any, *args: Any, **kwargs: Any) -> NoReturn:
     raise _BindingRefused
 
 
+# The editor's value sets (Q84): a row names a member by the engine's name, in C order (c_consumer.c's tables).
+_VALUE_SETS: dict[Any, tuple[str, ...]] = {
+    dp.PageBox: ("media", "crop", "bleed", "trim", "art"),
+    dp.PageLayout: (
+        "/SinglePage",
+        "/OneColumn",
+        "/TwoColumnLeft",
+        "/TwoColumnRight",
+        "/TwoPageLeft",
+        "/TwoPageRight",
+    ),
+    dp.PageMode: (
+        "/UseNone",
+        "/UseOutlines",
+        "/UseThumbs",
+        "/FullScreen",
+        "/UseOC",
+        "/UseAttachments",
+    ),
+    dp.PageLabelStyle: ("/D", "/R", "/r", "/A", "/a"),
+    dp.ObjectStreams: ("preserve", "generate", "disable"),
+    dp.PageSizeName: ("a3", "a4", "a5", "letter", "legal"),  # any case
+    dp.Colorspace: ("gray", "rgb", "cmyk"),
+    dp.StandardFont: (
+        "Helvetica",
+        "Helvetica-Bold",
+        "Helvetica-Oblique",
+        "Helvetica-BoldOblique",
+        "Times-Roman",
+        "Times-Bold",
+        "Times-Italic",
+        "Times-BoldItalic",
+        "Courier",
+        "Courier-Bold",
+        "Courier-Oblique",
+        "Courier-BoldOblique",
+    ),
+}
+
+
+class _Outside(str):
+    """A value-set token that names no member: a name outside the set, or "#n" (a number outside it). An
+    enum cannot hold it, so such a row runs in the C and C++ runners only (L247 (1)): here the binding
+    must refuse the token (TypeError), and the row is skipped."""
+
+
+def _value(enum: Any, token: str | None) -> Any:
+    """A row's value-set name as the member of `enum`; None for None."""
+    if token is None:
+        return None
+    members = dict(zip(_VALUE_SETS[enum], enum))
+    member = members.get(token.lower() if enum is dp.PageSizeName else token)
+    return _Outside(token) if member is None else member
+
+
+def _typed(call: Any, *args: Any, **kwargs: Any) -> Any:
+    """call(...), or, for a value-set argument that names no member, its refusal and a skip."""
+    if any(isinstance(v, _Outside) for v in (*args, *kwargs.values())):
+        with pytest.raises(TypeError):
+            call(*args, **kwargs)
+        pytest.skip("a value-set token outside the enum: C and C++ only (L247 (1))")
+    return call(*args, **kwargs)
+
+
 def _utf8(value: Any) -> bool:
     try:
         value.encode("utf-8")
@@ -1081,7 +1145,12 @@ def _page_edit(ed: dp.PdfEditor, t: Edit) -> int | None:
     elif t.op in ("rotate_page", "set_page_rotation"):
         getattr(ed, t.op)(page_no=t.n(1), angle=t.n(2))
     elif t.op == "set_page_box":
-        ed.set_page_box(page_no=t.n(1), box=t.e[2], bounds=t.a[3:7])
+        _typed(
+            ed.set_page_box,
+            page_no=t.n(1),
+            box=_value(dp.PageBox, t.e[2]),
+            bounds=t.a[3:7],
+        )
     elif t.op == "scale_page":
         ed.scale_page(page_no=t.n(1), sx=t.a[2], sy=t.a[3])
     elif t.op == "scale_page_to":
@@ -1103,13 +1172,14 @@ def _page_edit(ed: dp.PdfEditor, t: Edit) -> int | None:
             return ed.add_page(page=page).page_no
         return ed.insert_page(page=page, before_page_no=t.n(3)).page_no
     elif t.op == "draw_text":
-        ed.draw_text(
+        _typed(
+            ed.draw_text,
             page_no=t.n(1),
             text=t.e[2].replace("_", " "),
             x=t.a[3],
             y=t.a[4],
             size=t.a[5],
-            font=t.e[6],
+            font=_value(dp.StandardFont, t.e[6]),
             color=t.a[7:10],
         )
     elif t.op == "append":
@@ -1134,8 +1204,11 @@ def _page_edit(ed: dp.PdfEditor, t: Edit) -> int | None:
             ctm=t.a[8:14] if len(t.e) > 8 else None,
         )
     elif t.op == "set_output_options":
-        ed.set_output_options(
-            compress_streams=t.a[1] != 0, object_streams=t.e[2], linearize=t.a[3] != 0
+        _typed(
+            ed.set_output_options,
+            compress_streams=t.a[1] != 0,
+            object_streams=_value(dp.ObjectStreams, t.e[2]),
+            linearize=t.a[3] != 0,
         )
     else:
         return None
@@ -1161,16 +1234,17 @@ def _document_edit(ed: dp.PdfEditor, t: Edit) -> int:
         packet = t.text(1)
         ed.set_xmp_metadata(packet=None if packet is None else packet.encode())
     elif t.op == "set_page_layout":
-        ed.set_page_layout(layout=t.text(1))
+        _typed(ed.set_page_layout, layout=_value(dp.PageLayout, t.text(1)))
     elif t.op == "set_page_mode":
-        ed.set_page_mode(mode=t.text(1))
+        _typed(ed.set_page_mode, mode=_value(dp.PageMode, t.text(1)))
     elif t.op == "set_open_destination":
         ed.set_open_destination(page_no=t.at(1))
     elif t.op == "set_page_label":
-        ed.set_page_label(
+        _typed(
+            ed.set_page_label,
             first_page_no=t.n(1),
             last_page_no=t.n(2),
-            style=t.text(3),
+            style=_value(dp.PageLabelStyle, t.text(3)),
             prefix=t.text(4),
             start=t.at(5),
         )
@@ -1252,10 +1326,10 @@ def _json(call: Any, token: str, **kwargs: Any) -> Any:
     return call(value, **kwargs)
 
 
-def _page_size(t: Edit, i: int) -> str | list[float] | None:
+def _page_size(t: Edit, i: int) -> Any:
     if not _given(t, i):
         return None
-    return _numbers(t, i) if "/" in t.e[i] else t.e[i]
+    return _numbers(t, i) if "/" in t.e[i] else _value(dp.PageSizeName, t.e[i])
 
 
 def _picture(token: str) -> dp.Picture:
@@ -1265,10 +1339,11 @@ def _picture(token: str) -> dp.Picture:
     w, h, fill = int(f[0]), int(f[1]), int(f[3])
     components = {"gray": 1, "cmyk": 4}.get(f[2], 3)
     jpeg = f[4] == "1"
-    return dp.Picture(
+    return _typed(
+        dp.Picture,
         width=w,
         height=h,
-        colorspace=f[2],
+        colorspace=_value(dp.Colorspace, f[2]),
         data=bytes([fill]) * (16 if jpeg else max(w, 0) * max(h, 0) * components),
         is_jpeg=jpeg,
         invert=f[5] == "1",
@@ -1384,15 +1459,18 @@ def _edit_4f(ed: dp.PdfEditor, t: Edit) -> int | None:
             if _given(t, i):
                 kw[name] = (
                     t.text(i)
-                    if name in ("title", "font")
+                    if name == "title"
+                    else _value(dp.StandardFont, t.e[i])
+                    if name == "font"
                     else t.a[i]
                     if name == "size"
                     else t.n(i)
                 )
-        return _first_page(ed.add_table_of_contents(**kw))
+        return _first_page(_typed(ed.add_table_of_contents, **kw))
     elif t.op == "add_images":
         return _first_page(
-            ed.add_images(
+            _typed(
+                ed.add_images,
                 pictures=[_picture(x) for x in t.e[5:]],
                 before_page_no=t.n(1) if _given(t, 1) else None,
                 page_size=_page_size(t, 2),
@@ -1775,7 +1853,9 @@ def _editor_4f_row(row: Row) -> None:
     elif v == "digest":
         # the page count and FNV-1a 64 of to_bytes, uncompressed (W2), without the trailer's /ID array
         editor = _open_editor(row)
-        editor.set_output_options(compress_streams=False, object_streams="disable")
+        editor.set_output_options(
+            compress_streams=False, object_streams=dp.ObjectStreams.disable
+        )
         data = editor.to_bytes().tobytes()
         at = data.rfind(b"/ID [")
         if at >= 0:

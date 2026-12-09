@@ -201,8 +201,8 @@ def test_writer_merge_expands_transformed_media_box():
 def test_writer_merge_clips_to_transformed_crop_box():
     base = simple_page_pdf("")
     with PdfEditor(source=simple_page_pdf("0 0 1 rg 0 0 200 200 re f")) as stamp:
-        stamp.set_page_box(page_no=1, box="crop", bounds=(60, 60, 150, 150))
-        stamp.set_page_box(page_no=1, box="trim", bounds=(100, 100, 125, 125))
+        stamp.set_page_box(page_no=1, box=dp.PageBox.crop, bounds=(60, 60, 150, 150))
+        stamp.set_page_box(page_no=1, box=dp.PageBox.trim, bounds=(100, 100, 125, 125))
         source = bytes(stamp.to_bytes())
 
     for reader_class, writer_class in (
@@ -512,10 +512,10 @@ def test_compat_document_reads():
     with PdfEditor(THREE) as editor:
         editor.add_metadata(infos={"Title": "T", "Author": "A"})
         editor.set_xmp_metadata(packet="<x:xmpmeta xmlns:x='adobe:ns:meta/'/>")
-        editor.set_page_layout(layout="/TwoColumnLeft")
-        editor.set_page_mode(mode="/UseOutlines")
+        editor.set_page_layout(layout=dp.PageLayout.two_column_left)
+        editor.set_page_mode(mode=dp.PageMode.use_outlines)
         editor.set_viewer_preferences(preferences={"/HideToolbar": True})
-        editor.set_page_label(1, 3, style="/r")
+        editor.set_page_label(1, 3, style=dp.PageLabelStyle.roman_lower)
         editor.add_attachment(filename="a.txt", data=b"hello", description="d")
         editor.add_js(javascript="app.alert(1)", name="hi")
         editor.encrypt(user_password="pw", allow_modify=False)
@@ -585,6 +585,24 @@ def test_compat_writer_document_edits():
         writer.set_need_appearances_writer(True)
         form = pypdf.PdfReader(BytesIO(writer_bytes(writer))).trailer["/Root"]
         assert bool(form["/AcroForm"]["/NeedAppearances"])
+
+
+def test_compat_writer_maps_pypdf_names_to_the_editor_enums():
+    # Q84: the editor takes typed value sets; pypdf's names are mapped here, an
+    # unknown one refused by name (L247 (2))
+    with PdfWriter(THREE) as writer:
+        writer.set_page_layout("TwoPageLeft")  # the "/" optional, as before
+        writer.set_page_label(0, 0, "/a")
+        writer.pages[1].cropbox = (10, 10, 100, 100)
+        with pytest.raises(dp.InvalidArgumentError, match="'/Sideways'"):
+            writer.set_page_layout("/Sideways")
+        with pytest.raises(dp.InvalidArgumentError, match="'/X'"):
+            writer.set_page_label(0, 0, "/X")
+        data = writer_bytes(writer)
+    with PdfReader(data) as reader:
+        assert reader.page_layout == "/TwoPageLeft"
+        assert reader.page_labels[0] == "a"
+        assert reader.pages[1].cropbox == (10, 10, 100, 100)
 
 
 def test_compat_writer_annotations():

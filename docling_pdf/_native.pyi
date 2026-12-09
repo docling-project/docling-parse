@@ -138,6 +138,104 @@ class EncryptionAlgorithm(enum.Enum):
 
     aes_256 = 5
 
+class PageBox(enum.Enum):
+    media = 1
+
+    crop = 2
+
+    bleed = 3
+
+    trim = 4
+
+    art = 5
+
+class PageLayout(enum.Enum):
+    single_page = 1
+
+    one_column = 2
+
+    two_column_left = 3
+
+    two_column_right = 4
+
+    two_page_left = 5
+
+    two_page_right = 6
+
+class PageMode(enum.Enum):
+    use_none = 1
+
+    use_outlines = 2
+
+    use_thumbs = 3
+
+    full_screen = 4
+
+    use_oc = 5
+
+    use_attachments = 6
+
+class PageLabelStyle(enum.Enum):
+    decimal = 1
+
+    roman_upper = 2
+
+    roman_lower = 3
+
+    alpha_upper = 4
+
+    alpha_lower = 5
+
+class ObjectStreams(enum.Enum):
+    preserve = 1
+
+    generate = 2
+
+    disable = 3
+
+class PageSizeName(enum.Enum):
+    a3 = 1
+
+    a4 = 2
+
+    a5 = 3
+
+    letter = 4
+
+    legal = 5
+
+class Colorspace(enum.Enum):
+    gray = 1
+
+    rgb = 2
+
+    cmyk = 3
+
+class StandardFont(enum.Enum):
+    helvetica = 1
+
+    helvetica_bold = 2
+
+    helvetica_oblique = 3
+
+    helvetica_bold_oblique = 4
+
+    times_roman = 5
+
+    times_bold = 6
+
+    times_italic = 7
+
+    times_bold_italic = 8
+
+    courier = 9
+
+    courier_bold = 10
+
+    courier_oblique = 11
+
+    courier_bold_oblique = 12
+
 class Error(RuntimeError):
     """A docling-pdf error: str(e) is the message."""
 
@@ -2041,10 +2139,10 @@ class PdfEditorPage:
     def __deepcopy__(self, memo: object) -> PdfEditorPage: ...
 
 class Picture:
-    def __init__(self, *, width: int, height: int, colorspace: str = 'rgb', data: bytes, is_jpeg: bool = False, invert: bool = False, alpha: bytes | None = None, dpi: Sequence[float] | None = None, rotate: int = 0) -> None:
+    def __init__(self, *, width: int, height: int, colorspace: Colorspace = Colorspace.rgb, data: bytes, is_jpeg: bool = False, invert: bool = False, alpha: bytes | None = None, dpi: Sequence[float] | None = None, rotate: int = 0) -> None:
         """
-        data: a JPEG file (is_jpeg) or width x height x components samples of colorspace "gray", "rgb" or
-        "cmyk"; alpha: width x height opacity samples; dpi: (x, y); rotate: clockwise, to show it upright.
+        data: a JPEG file (is_jpeg) or width x height x components samples of colorspace (1, 3 or 4
+        components); alpha: width x height opacity samples; dpi: (x, y); rotate: clockwise, to show it upright.
         """
 
 class PdfEditor:
@@ -2085,8 +2183,7 @@ class PdfEditor:
         needs its password, or source()).
         """
 
-    def set_output_options(self, *, compress_streams: bool = True, object_streams: str = 'preserve', linearize: bool = False) -> None:
-        """object_streams: "preserve", "generate" or "disable"."""
+    def set_output_options(self, *, compress_streams: bool = True, object_streams: ObjectStreams = ObjectStreams.preserve, linearize: bool = False) -> None: ...
 
     def get_object(self, object_id: int, *, depth: int = 3) -> str:
         """JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32)."""
@@ -2107,10 +2204,8 @@ class PdfEditor:
 
     def set_page_rotation(self, page_no: int, angle: int) -> None: ...
 
-    def set_page_box(self, page_no: int, *, box: str, bounds: Rect | Sequence[float]) -> None:
-        """
-        box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.
-        """
+    def set_page_box(self, page_no: int, *, box: PageBox, bounds: Rect | Sequence[float]) -> None:
+        """bounds: left, bottom, right, top."""
 
     def scale_page(self, page_no: int, *, sx: float, sy: float) -> None: ...
 
@@ -2134,7 +2229,7 @@ class PdfEditor:
 
     def add_page(self, page: PdfEditorPage) -> PdfEditorPage: ...
 
-    def draw_text(self, page_no: int, *, text: str, x: float, y: float, size: float = 12.0, font: str = 'Helvetica', color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
+    def draw_text(self, page_no: int, *, text: str, x: float, y: float, size: float = 12.0, font: StandardFont = StandardFont.helvetica, color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
         """
         Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.
         """
@@ -2158,14 +2253,16 @@ class PdfEditor:
         ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.
         """
 
-    def set_page_layout(self, layout: str | None) -> None: ...
+    def set_page_layout(self, layout: PageLayout | None) -> None:
+        """None removes the entry."""
 
-    def set_page_mode(self, mode: str | None) -> None: ...
+    def set_page_mode(self, mode: PageMode | None) -> None:
+        """None removes the entry."""
 
     def set_open_destination(self, page_no: int | None) -> None:
         """None removes the open action."""
 
-    def set_page_label(self, first_page_no: int, last_page_no: int, *, style: str | None = None, prefix: str | None = None, start: int | None = None) -> None: ...
+    def set_page_label(self, first_page_no: int, last_page_no: int, *, style: PageLabelStyle | None = None, prefix: str | None = None, start: int | None = None) -> None: ...
 
     def add_named_destination(self, *, title: str, page_no: int) -> None: ...
 
@@ -2257,10 +2354,10 @@ class PdfEditor:
         Only the arguments given change (... is not given); tooltip=None removes the tooltip.
         """
 
-    def add_table_of_contents(self, before_page_no: int = 1, *, title: str = 'Contents', font: str = 'Helvetica', size: float = 11.0, max_depth: int | None = None, page_size: str | Sequence[float] | None = None) -> list[PdfEditorPage]:
+    def add_table_of_contents(self, before_page_no: int = 1, *, title: str = 'Contents', font: StandardFont = StandardFont.helvetica, size: float = 11.0, max_depth: int | None = None, page_size: PageSizeName | Sequence[float] | None = None) -> list[PdfEditorPage]:
         """Linked contents pages made from the outline; none without one."""
 
-    def add_images(self, *, pictures: Sequence[Picture], before_page_no: int | None = None, page_size: str | Sequence[float] | None = None, margin: float = 0.0, dpi: float | None = None) -> list[PdfEditorPage]:
+    def add_images(self, *, pictures: Sequence[Picture], before_page_no: int | None = None, page_size: PageSizeName | Sequence[float] | None = None, margin: float = 0.0, dpi: float | None = None) -> list[PdfEditorPage]:
         """
         One page per picture, in one edit (a refused picture adds none), before before_page_no (None: after the last).
         """

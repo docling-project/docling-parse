@@ -5,12 +5,12 @@
 ## Draw text
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf import PdfEditor, StandardFont
 
 with PdfEditor(source="document.pdf") as editor:
     editor.draw_text(
         page_no=1, text="CONFIDENTIAL", x=72, y=780, size=24,
-        font="Helvetica-Bold", color="#c00000"
+        font=StandardFont.helvetica_bold, color="#c00000"
     )
     editor.draw_text(page_no=1, text="Approved by:\nDate:", x=72, y=120)
     editor.write(target="labelled.pdf")
@@ -70,10 +70,10 @@ Failed decoding can produce an empty `data` value.
 ## Create PDFs from images
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf import PageSizeName, PdfEditor
 
 with PdfEditor.from_images(
-    images=["scan-1.jpg", "scan-2.png"], page_size="A4", margin=36
+    images=["scan-1.jpg", "scan-2.png"], page_size=PageSizeName.a4, margin=36
 ) as editor:
     editor.add_image(image="photo.jpg", before_page_no=1, dpi=300)
     editor.write(target="image-pages.pdf")
@@ -94,7 +94,8 @@ format Pillow can read. Pillow is imported when image operations need it.
 
 Without `page_size`, image dimensions use the requested `dpi`, the file's
 declared resolution, or 72 dpi. `margin` adds a border.
-With `page_size`, the image is centered and scaled to **fit within** the area
+With `page_size` (a `PageSizeName`: `a3`, `a4`, `a5`, `letter`, `legal`; or
+width and height in points), the image is centered and scaled to **fit within** the area
 inside the margins, preserving its proportions. It may leave unused space;
 it is not cropped to fill the page.
 

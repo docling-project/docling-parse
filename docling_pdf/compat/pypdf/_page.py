@@ -22,6 +22,7 @@ from docling_pdf import (
     ColorModel,
     ImageFormat,
     InvalidEditError,
+    PageBox,
     PdfEditorPage,
     Rect,
     TextMode,
@@ -365,7 +366,7 @@ class PdfEditablePage(PdfPage):
     def _compat_set_box(self, name: str, bounds: Sequence[float]) -> None:
         left, bottom, right, top = (float(value) for value in bounds)
         self._compat_editor.set_page_box(
-            self._compat_page_no, box=name, bounds=[left, bottom, right, top]
+            self._compat_page_no, box=PageBox[name], bounds=[left, bottom, right, top]
         )
 
     # The setters repeat the getters because a property is one object: a

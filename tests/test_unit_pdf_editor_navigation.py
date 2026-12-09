@@ -213,9 +213,15 @@ def test_closed_leaf_remembers_state_for_its_first_child_after_reopening():
 
 def test_editor_preserves_explicit_label_ranges_through_page_splices():
     with PdfEditor(source=make_pdf(["one", "two", "three", "four"])) as editor:
-        editor.set_page_label(first_page_no=1, last_page_no=2, style="/r")
         editor.set_page_label(
-            first_page_no=3, last_page_no=4, style="/D", prefix="B-", start=7
+            first_page_no=1, last_page_no=2, style=dp.PageLabelStyle.roman_lower
+        )
+        editor.set_page_label(
+            first_page_no=3,
+            last_page_no=4,
+            style=dp.PageLabelStyle.decimal,
+            prefix="B-",
+            start=7,
         )
         editor.append(source=THREE, page_nos=[1, 2], before_page_no=2)
         assert er.page_labels(editor) == ["i", "2", "3", "ii", "B-7", "B-8"]
@@ -230,12 +236,16 @@ def test_editor_preserves_explicit_label_ranges_through_page_splices():
 
 def test_toc_uses_retained_roman_and_decimal_target_labels():
     with PdfEditor(source=THREE) as editor:
-        editor.set_page_label(first_page_no=1, last_page_no=2, style="/r")
-        editor.set_page_label(first_page_no=3, last_page_no=3, style="/D", start=7)
+        editor.set_page_label(
+            first_page_no=1, last_page_no=2, style=dp.PageLabelStyle.roman_lower
+        )
+        editor.set_page_label(
+            first_page_no=3, last_page_no=3, style=dp.PageLabelStyle.decimal, start=7
+        )
         editor.add_outline_item(title="Front", page_no=1)
         editor.add_outline_item(title="Body", page_no=3)
 
-        [toc] = editor.add_table_of_contents(page_size="A4")
+        [toc] = editor.add_table_of_contents(page_size=dp.PageSizeName.a4)
         assert er.page_labels(editor) == ["1", "i", "ii", "7"]
         reader = pypdf.PdfReader(BytesIO(editor.to_bytes()))
         assert set(reader.pages[0].extract_text().splitlines()) >= {"Front i", "Body 7"}
@@ -244,7 +254,9 @@ def test_toc_uses_retained_roman_and_decimal_target_labels():
 
 def test_writer_page_labels_remain_position_based_like_pypdf():
     with PdfEditor(source=THREE) as editor:
-        editor.set_page_label(first_page_no=1, last_page_no=3, style="/r")
+        editor.set_page_label(
+            first_page_no=1, last_page_no=3, style=dp.PageLabelStyle.roman_lower
+        )
         source = bytes(editor.to_bytes())
     for writer in (PdfWriter(source), pypdf.PdfWriter(clone_from=BytesIO(source))):
         writer.insert_blank_page(width=200, height=200, index=0)

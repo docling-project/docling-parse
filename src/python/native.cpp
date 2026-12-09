@@ -794,6 +794,68 @@ NB_MODULE(_native, m)
     .value("aes_256_r5", dp::EncryptionAlgorithm::aes_256_r5)
     .value("aes_256", dp::EncryptionAlgorithm::aes_256);
 
+  // The editor's value sets (Q84, spec §11).
+  nb::enum_<dp::PageBox>(m, "PageBox")
+    .value("media", dp::PageBox::media)
+    .value("crop", dp::PageBox::crop)
+    .value("bleed", dp::PageBox::bleed)
+    .value("trim", dp::PageBox::trim)
+    .value("art", dp::PageBox::art);
+
+  nb::enum_<dp::PageLayout>(m, "PageLayout")
+    .value("single_page", dp::PageLayout::single_page)
+    .value("one_column", dp::PageLayout::one_column)
+    .value("two_column_left", dp::PageLayout::two_column_left)
+    .value("two_column_right", dp::PageLayout::two_column_right)
+    .value("two_page_left", dp::PageLayout::two_page_left)
+    .value("two_page_right", dp::PageLayout::two_page_right);
+
+  nb::enum_<dp::PageMode>(m, "PageMode")
+    .value("use_none", dp::PageMode::use_none)
+    .value("use_outlines", dp::PageMode::use_outlines)
+    .value("use_thumbs", dp::PageMode::use_thumbs)
+    .value("full_screen", dp::PageMode::full_screen)
+    .value("use_oc", dp::PageMode::use_oc)
+    .value("use_attachments", dp::PageMode::use_attachments);
+
+  nb::enum_<dp::PageLabelStyle>(m, "PageLabelStyle")
+    .value("decimal", dp::PageLabelStyle::decimal)
+    .value("roman_upper", dp::PageLabelStyle::roman_upper)
+    .value("roman_lower", dp::PageLabelStyle::roman_lower)
+    .value("alpha_upper", dp::PageLabelStyle::alpha_upper)
+    .value("alpha_lower", dp::PageLabelStyle::alpha_lower);
+
+  nb::enum_<dp::ObjectStreams>(m, "ObjectStreams")
+    .value("preserve", dp::ObjectStreams::preserve)
+    .value("generate", dp::ObjectStreams::generate)
+    .value("disable", dp::ObjectStreams::disable);
+
+  nb::enum_<dp::PageSizeName>(m, "PageSizeName")
+    .value("a3", dp::PageSizeName::a3)
+    .value("a4", dp::PageSizeName::a4)
+    .value("a5", dp::PageSizeName::a5)
+    .value("letter", dp::PageSizeName::letter)
+    .value("legal", dp::PageSizeName::legal);
+
+  nb::enum_<dp::Colorspace>(m, "Colorspace")
+    .value("gray", dp::Colorspace::gray)
+    .value("rgb", dp::Colorspace::rgb)
+    .value("cmyk", dp::Colorspace::cmyk);
+
+  nb::enum_<dp::StandardFont>(m, "StandardFont")
+    .value("helvetica", dp::StandardFont::helvetica)
+    .value("helvetica_bold", dp::StandardFont::helvetica_bold)
+    .value("helvetica_oblique", dp::StandardFont::helvetica_oblique)
+    .value("helvetica_bold_oblique", dp::StandardFont::helvetica_bold_oblique)
+    .value("times_roman", dp::StandardFont::times_roman)
+    .value("times_bold", dp::StandardFont::times_bold)
+    .value("times_italic", dp::StandardFont::times_italic)
+    .value("times_bold_italic", dp::StandardFont::times_bold_italic)
+    .value("courier", dp::StandardFont::courier)
+    .value("courier_bold", dp::StandardFont::courier_bold)
+    .value("courier_oblique", dp::StandardFont::courier_oblique)
+    .value("courier_bold_oblique", dp::StandardFont::courier_bold_oblique);
+
   // ---- Error -----------------------------------------------------------------
 
   error_type = PyErr_NewExceptionWithDoc("docling_pdf._native.Error",
@@ -1421,20 +1483,20 @@ NB_MODULE(_native, m)
   nb::class_<dp::Picture>(m, "Picture")
     .def(
       "__init__",
-      [](dp::Picture* self, int width, int height, std::string colorspace, nb::bytes data, bool is_jpeg, bool invert,
+      [](dp::Picture* self, int width, int height, dp::Colorspace colorspace, nb::bytes data, bool is_jpeg, bool invert,
          std::optional<nb::bytes> alpha, std::optional<std::array<double, 2>> dpi, int rotate) {
         const auto bytes = [](const nb::bytes& b) {
           const auto* p = static_cast<const std::uint8_t*>(b.data());
           return std::vector<std::uint8_t>(p, p + b.size());
         };
-        new(self) dp::Picture{width, height, std::move(colorspace), bytes(data), is_jpeg, invert,
+        new(self) dp::Picture{width, height, colorspace, bytes(data), is_jpeg, invert,
                               alpha ? bytes(*alpha) : std::vector<std::uint8_t>{}, dpi, rotate};
       },
-      nb::kw_only(), nb::arg("width"), nb::arg("height"), nb::arg("colorspace") = "rgb", nb::arg("data"),
+      nb::kw_only(), nb::arg("width"), nb::arg("height"), nb::arg("colorspace") = dp::Colorspace::rgb, nb::arg("data"),
       nb::arg("is_jpeg") = false, nb::arg("invert") = false, nb::arg("alpha").none() = nb::none(),
       nb::arg("dpi").none() = nb::none(), nb::arg("rotate") = 0,
-      "data: a JPEG file (is_jpeg) or width x height x components samples of colorspace \"gray\", \"rgb\" or\n"
-      "\"cmyk\"; alpha: width x height opacity samples; dpi: (x, y); rotate: clockwise, to show it upright.");
+      "data: a JPEG file (is_jpeg) or width x height x components samples of colorspace (1, 3 or 4\n"
+      "components); alpha: width x height opacity samples; dpi: (x, y); rotate: clockwise, to show it upright.");
 
   using py_editor = guarded<dp::PdfEditor>;
   nb::class_<py_editor> editor(m, "PdfEditor");
@@ -1493,11 +1555,11 @@ NB_MODULE(_native, m)
       "needs its password, or source()).")
     .def(
       "set_output_options",
-      [](py_editor& e, bool compress_streams, const std::string& object_streams, bool linearize) {
+      [](py_editor& e, bool compress_streams, dp::ObjectStreams object_streams, bool linearize) {
         e.call([&](dp::PdfEditor& o) { o.set_output_options(compress_streams, object_streams, linearize); });
       },
-      nb::kw_only(), nb::arg("compress_streams") = true, nb::arg("object_streams") = "preserve",
-      nb::arg("linearize") = false, "object_streams: \"preserve\", \"generate\" or \"disable\".")
+      nb::kw_only(), nb::arg("compress_streams") = true, nb::arg("object_streams") = dp::ObjectStreams::preserve,
+      nb::arg("linearize") = false)
     .def(
       "get_object",
       [](py_editor& e, int object_id, int depth) {
@@ -1530,11 +1592,11 @@ NB_MODULE(_native, m)
       nb::arg("page_no"), nb::arg("angle"))
     .def(
       "set_page_box",
-      [](py_editor& e, int page_no, const std::string& box, const rect_arg& bounds) {
+      [](py_editor& e, int page_no, dp::PageBox box, const rect_arg& bounds) {
         e.call([&](dp::PdfEditor& o) { o.set_page_box(page_no, box, rect_of(bounds)); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("box"), nb::arg("bounds"),
-      "box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.")
+      "bounds: left, bottom, right, top.")
     .def(
       "scale_page",
       [](py_editor& e, int page_no, double sx, double sy) { e.call([&](dp::PdfEditor& o) { o.scale_page(page_no, sx, sy); }); },
@@ -1585,12 +1647,12 @@ NB_MODULE(_native, m)
       nb::arg("page"))
     .def(
       "draw_text",
-      [](py_editor& e, int page_no, const std::string& text, double x, double y, double size, const std::string& font,
+      [](py_editor& e, int page_no, const std::string& text, double x, double y, double size, dp::StandardFont font,
          const std::array<double, 3>& color) {
         e.call([&](dp::PdfEditor& o) { o.draw_text(page_no, text, x, y, size, font, color); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("text"), nb::arg("x"), nb::arg("y"), nb::arg("size") = 12.0,
-      nb::arg("font") = "Helvetica", nb::arg("color") = std::array<double, 3>{0, 0, 0},
+      nb::arg("font") = dp::StandardFont::helvetica, nb::arg("color") = std::array<double, 3>{0, 0, 0},
       "Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.")
     .def(
       "append",
@@ -1646,19 +1708,19 @@ NB_MODULE(_native, m)
       "ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.")
     .def(
       "set_page_layout",
-      [](py_editor& e, std::optional<std::string> layout) { e.call([&](dp::PdfEditor& o) { o.set_page_layout(layout); }); },
-      nb::arg("layout").none())
+      [](py_editor& e, std::optional<dp::PageLayout> layout) { e.call([&](dp::PdfEditor& o) { o.set_page_layout(layout); }); },
+      nb::arg("layout").none(), "None removes the entry.")
     .def(
       "set_page_mode",
-      [](py_editor& e, std::optional<std::string> mode) { e.call([&](dp::PdfEditor& o) { o.set_page_mode(mode); }); },
-      nb::arg("mode").none())
+      [](py_editor& e, std::optional<dp::PageMode> mode) { e.call([&](dp::PdfEditor& o) { o.set_page_mode(mode); }); },
+      nb::arg("mode").none(), "None removes the entry.")
     .def(
       "set_open_destination",
       [](py_editor& e, std::optional<int> page_no) { e.call([&](dp::PdfEditor& o) { o.set_open_destination(page_no); }); },
       nb::arg("page_no").none(), "None removes the open action.")
     .def(
       "set_page_label",
-      [](py_editor& e, int first_page_no, int last_page_no, std::optional<std::string> style,
+      [](py_editor& e, int first_page_no, int last_page_no, std::optional<dp::PageLabelStyle> style,
          std::optional<std::string> prefix, std::optional<int> start) {
         e.call([&](dp::PdfEditor& o) { o.set_page_label(first_page_no, last_page_no, style, prefix, start); });
       },
@@ -1917,18 +1979,19 @@ NB_MODULE(_native, m)
               "tooltip: str | None = ..., options: collections.abc.Sequence[str] = ...) -> None"),
       "Only the arguments given change (... is not given); tooltip=None removes the tooltip.");
 
-  // Contents pages and images (4f.2): views of the new pages. page_size: a name (a3, a4, a5, letter, legal) or
-  // (width, height) in points.
+  // Contents pages and images (4f.2): views of the new pages. page_size: a PageSizeName or (width, height) in
+  // points.
   editor
     .def(
       "add_table_of_contents",
-      [](py_editor& e, int before_page_no, const std::string& title, const std::string& font, double size,
+      [](py_editor& e, int before_page_no, const std::string& title, dp::StandardFont font, double size,
          std::optional<int> max_depth, std::optional<dp::PageSize> page_size) {
         return e.call([&](dp::PdfEditor& o) {
           return o.add_table_of_contents(before_page_no, title, font, size, max_depth, page_size);
         });
       },
-      nb::arg("before_page_no") = 1, nb::kw_only(), nb::arg("title") = "Contents", nb::arg("font") = "Helvetica",
+      nb::arg("before_page_no") = 1, nb::kw_only(), nb::arg("title") = "Contents",
+      nb::arg("font") = dp::StandardFont::helvetica,
       nb::arg("size") = 11.0, nb::arg("max_depth").none() = nb::none(), nb::arg("page_size").none() = nb::none(),
       "Linked contents pages made from the outline; none without one.")
     .def(

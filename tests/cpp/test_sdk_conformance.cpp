@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -496,8 +497,9 @@ namespace
   {
     const auto f = list(token);
     dp::Picture p;
-    p.width = int(number(f.at(0))), p.height = int(number(f.at(1))), p.colorspace = f.at(2);
-    const std::size_t components = p.colorspace == "gray" ? 1 : p.colorspace == "cmyk" ? 4 : 3;
+    p.width = int(number(f.at(0))), p.height = int(number(f.at(1)));
+    p.colorspace = set_value(f.at(2), {"gray", "rgb", "cmyk"}, dp::Colorspace::gray);
+    const std::size_t components = f[2] == "gray" ? 1 : f[2] == "cmyk" ? 4 : 3;
     const std::size_t pixels = std::size_t(std::max(p.width, 0)) * std::size_t(std::max(p.height, 0));
     p.is_jpeg = f.at(4) == "1", p.invert = f.at(5) == "1";
     p.data.assign(p.is_jpeg ? 16 : pixels * components, std::uint8_t(number(f.at(3))));
@@ -733,7 +735,12 @@ namespace
           {
             const auto parts = list(e[size_at]);
             if(parts.size() == 2) { page_size = std::array<double, 2>{number(parts[0]), number(parts[1])}; }
-            else { page_size = e[size_at]; }
+            else
+              {
+                std::string name = e[size_at]; // any case, as c_consumer.c
+                for(char& c : name) { c = char(std::tolower(static_cast<unsigned char>(c))); }
+                page_size = set_value(name, {"a3", "a4", "a5", "letter", "legal"}, dp::PageSizeName::a3);
+              }
           }
         std::vector<dp::PdfEditorPage> pages;
         if(toc)

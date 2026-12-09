@@ -429,7 +429,7 @@ def test_remove_reorder_rotate():
 
 def test_page_boxes_and_absolute_rotation():
     document = PdfEditor(source=THREE)
-    document.set_page_box(page_no=3, box="crop", bounds=(10, 20, 110, 220))
+    document.set_page_box(page_no=3, box=dp.PageBox.crop, bounds=(10, 20, 110, 220))
     document.set_page_rotation(page_no=3, angle=270)
 
     with PdfReader(document.to_bytes()) as reader:
@@ -443,7 +443,7 @@ def test_page_boxes_and_absolute_rotation():
     assert excinfo.value.category is dp.ErrorCategory.invalid_edit
 
     with pytest.raises(dp.Error):
-        document.set_page_box(page_no=3, box="crop", bounds=(10, 10, 10, 50))
+        document.set_page_box(page_no=3, box=dp.PageBox.crop, bounds=(10, 10, 10, 50))
 
 
 def test_assemble_from_several_sources():
@@ -778,8 +778,8 @@ def test_viewer_settings():
     assert er.reader(document).viewer_preferences is None
     assert er.open_destination(document) is None
 
-    document.set_page_layout(layout="/TwoColumnLeft")
-    document.set_page_mode(mode="UseOutlines")
+    document.set_page_layout(layout=dp.PageLayout.two_column_left)
+    document.set_page_mode(mode=dp.PageMode.use_outlines)
     document.set_viewer_preferences(
         preferences={"/HideToolbar": True, "Direction": "/R2L"}
     )
@@ -791,9 +791,8 @@ def test_viewer_settings():
         assert reader.viewer_preferences == {"/HideToolbar": True, "/Direction": "/R2L"}
         assert reader.open_destination == {"page": 2, "kind": "/Fit", "arguments": []}
 
-    with pytest.raises(dp.Error) as excinfo:
+    with pytest.raises(TypeError):  # Q84: a typed value set
         document.set_page_layout(layout="/Sideways")
-    assert excinfo.value.category is dp.ErrorCategory.invalid_argument  # Q84 (IC4)
 
     document.set_page_layout(layout=None)
     document.set_page_mode(mode=None)
@@ -815,14 +814,14 @@ def test_page_labels():
     document.set_page_label(
         first_page_no=1,
         last_page_no=2,
-        style="/r",
+        style=dp.PageLabelStyle.roman_lower,
     )
     assert er.page_labels(document) == ["i", "ii", "3", "4", "5", "6"]
 
     document.set_page_label(
         first_page_no=3,
         last_page_no=4,
-        style="/D",
+        style=dp.PageLabelStyle.decimal,
         prefix="A-",
         start=5,
     )
@@ -831,7 +830,7 @@ def test_page_labels():
     document.set_page_label(
         first_page_no=6,
         last_page_no=6,
-        style="/A",
+        style=dp.PageLabelStyle.alpha_upper,
         start=27,
     )
     expected = ["i", "ii", "A-5", "A-6", "5", "AA"]
@@ -843,7 +842,7 @@ def test_page_labels():
     if pypdf is not None:
         assert pypdf.PdfReader(BytesIO(data)).page_labels == expected
 
-    with pytest.raises(dp.Error):
+    with pytest.raises(TypeError):
         document.set_page_label(
             first_page_no=1,
             last_page_no=2,
@@ -853,7 +852,7 @@ def test_page_labels():
         document.set_page_label(
             first_page_no=1,
             last_page_no=10,
-            style="/D",
+            style=dp.PageLabelStyle.decimal,
         )
 
 
@@ -1390,12 +1389,14 @@ def test_output_options():
     assert b"/Linearized" in linearized
     assert written_widths(linearized) == [200.0, 210.0, 220.0]
 
-    document.set_output_options(object_streams="generate")
+    document.set_output_options(object_streams=dp.ObjectStreams.generate)
     packed = bytes(document.to_bytes())
     assert b"/ObjStm" in packed
     assert written_widths(packed) == [200.0, 210.0, 220.0]
 
-    document.set_output_options(object_streams="disable", compress_streams=False)
+    document.set_output_options(
+        object_streams=dp.ObjectStreams.disable, compress_streams=False
+    )
     loose = bytes(document.to_bytes())
     assert b"/ObjStm" not in loose
     # the page content is stored as written
@@ -1403,7 +1404,7 @@ def test_output_options():
     with PdfReader(loose) as reader:
         assert reader.pages[0].extract_text() == "alpha"
 
-    with pytest.raises(dp.Error):
+    with pytest.raises(TypeError):
         document.set_output_options(object_streams="sometimes")
 
 
@@ -1522,7 +1523,7 @@ def test_merge_transformed_pages_as_rendered():
 
 def test_transfer_rotation_to_content_keeps_the_picture():
     document = PdfEditor(source=RED_SQUARE)
-    document.set_page_box(page_no=1, box="crop", bounds=(50, 50, 200, 150))
+    document.set_page_box(page_no=1, box=dp.PageBox.crop, bounds=(50, 50, 200, 150))
     document.rotate_page(page_no=1, angle=90)
     before = rendered(document.to_bytes())
 
@@ -1559,7 +1560,7 @@ def test_scale_and_transformation_as_rendered():
 
 def test_rotation_and_crop_as_rendered():
     document = PdfEditor(source=RED_SQUARE)
-    document.set_page_box(page_no=1, box="crop", bounds=(50, 50, 200, 150))
+    document.set_page_box(page_no=1, box=dp.PageBox.crop, bounds=(50, 50, 200, 150))
     document.rotate_page(page_no=1, angle=90)
 
     image = rendered(document.to_bytes())
@@ -1961,7 +1962,12 @@ def test_draw_text():
     document = PdfEditor(source=THREE)
 
     document.draw_text(
-        page_no=2, text="Stamped (1) \\ ok", x=20, y=50, size=14, font="Times-Bold"
+        page_no=2,
+        text="Stamped (1) \\ ok",
+        x=20,
+        y=50,
+        size=14,
+        font=dp.StandardFont.times_bold,
     )
     document.draw_text(page_no=2, text="Größe € one\nline two", x=20, y=100)
 
@@ -1972,7 +1978,7 @@ def test_draw_text():
 
     with pytest.raises(dp.UnsupportedError):
         document.draw_text(page_no=2, text="日本語", x=20, y=20)
-    with pytest.raises(dp.Error):
+    with pytest.raises(TypeError):
         document.draw_text(page_no=2, text="x", x=20, y=20, font="Comic Sans")
     with pytest.raises(dp.Error):
         document.draw_text(page_no=2, text="x", x=20, y=20, size=0)
@@ -1991,7 +1997,7 @@ def test_draw_text_color_as_rendered():
         x=10,
         y=40,
         size=120,
-        font="Helvetica-Bold",
+        font=dp.StandardFont.helvetica_bold,
         color="#0000ff",
     )
 
@@ -2016,7 +2022,7 @@ def test_table_of_contents_page():
     document.add_outline_item(title="Scope", page_no=2, parent=one)
     document.add_outline_item(title="Results", page_no=4)
 
-    pages = document.add_table_of_contents(page_size="A4")
+    pages = document.add_table_of_contents(page_size=dp.PageSizeName.a4)
     assert [page.page_no for page in pages] == [1]
     assert document.page_count() == 5
 
@@ -2050,7 +2056,7 @@ def test_table_of_contents_spans_pages_and_depth():
             parent=parent,
         )
 
-    pages = document.add_table_of_contents(page_size="A5", max_depth=0)
+    pages = document.add_table_of_contents(page_size=dp.PageSizeName.a5, max_depth=0)
     assert len(pages) > 1
 
     links = []
@@ -2110,7 +2116,7 @@ def test_image_on_a_fixed_page_size():
 
     document = PdfEditor(source=THREE)
     (page,) = document.add_image(
-        image=jpeg, page_size="A4", margin=36, before_page_no=2
+        image=jpeg, page_size=dp.PageSizeName.a4, margin=36, before_page_no=2
     )
     assert page.page_no == 2
     assert document.page_count() == 4
@@ -2125,10 +2131,10 @@ def test_image_on_a_fixed_page_size():
     (landscape,) = document.add_image(image=jpeg, page_size=(842, 595))
     assert er.box(landscape.mediabox) == pytest.approx((0, 0, 842, 595))
 
-    with pytest.raises(dp.InvalidArgumentError):
+    with pytest.raises(TypeError):
         document.add_image(image=jpeg, page_size="B7")
     with pytest.raises(dp.InvalidArgumentError):
-        document.add_image(image=jpeg, page_size="A4", margin=400)
+        document.add_image(image=jpeg, page_size=dp.PageSizeName.a4, margin=400)
 
 
 def test_page_size_takes_numeric_strings_and_refuses_a_wrong_length():
@@ -2345,7 +2351,9 @@ def test_clone_keeps_document_level_content(build, marker):
 
         # an edit that changes no geometry: make the default crop box explicit
         page = editor.get_page(page_no=1)
-        editor.set_page_box(page_no=1, box="crop", bounds=er.box(page.mediabox))
+        editor.set_page_box(
+            page_no=1, box=dp.PageBox.crop, bounds=er.box(page.mediabox)
+        )
         assert editor.is_modified is True
 
         assert document_level(editor) == before

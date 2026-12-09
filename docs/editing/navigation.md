@@ -74,14 +74,14 @@ unsupported. Use the named editor methods for URL targets and direct
 ## Generate contents pages
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf import PageSizeName, PdfEditor, StandardFont
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_outline_item(title="Introduction", page_no=1)
     editor.add_outline_item(title="Results", page_no=3)
     editor.add_table_of_contents(
         before_page_no=1, title="Contents", max_depth=1,
-        page_size="A4", font="Times-Roman", size=12
+        page_size=PageSizeName.a4, font=StandardFont.times_roman, size=12
     )
     editor.write(target="with-contents.pdf")
 ```
@@ -100,15 +100,19 @@ import a designed contents page and add links separately.
 This example uses a document with at least five pages.
 
 ```python
-from docling_pdf import PdfEditor
+from docling_pdf import PageLabelStyle, PageLayout, PageMode, PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
-    editor.set_page_label(first_page_no=1, last_page_no=2, style="/r", start=1)
-    editor.set_page_label(first_page_no=3, last_page_no=5, style="/D", start=1)
+    editor.set_page_label(
+        first_page_no=1, last_page_no=2, style=PageLabelStyle.roman_lower, start=1
+    )
+    editor.set_page_label(
+        first_page_no=3, last_page_no=5, style=PageLabelStyle.decimal, start=1
+    )
     editor.add_named_destination(title="summary", page_no=3)
     editor.set_open_destination(page_no=3)
-    editor.set_page_layout(layout="/TwoColumnLeft")
-    editor.set_page_mode(mode="/UseOutlines")
+    editor.set_page_layout(layout=PageLayout.two_column_left)
+    editor.set_page_mode(mode=PageMode.use_outlines)
     editor.set_viewer_preferences(preferences={"HideToolbar": True, "FitWindow": True})
     editor.write(target="navigation.pdf")
 ```

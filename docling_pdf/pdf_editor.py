@@ -83,13 +83,13 @@ def _color(value: Sequence[float] | str) -> list[float]:
 
 
 def _page_size(
-    value: str | Sequence[float] | None,
-) -> str | tuple[float, float] | None:
+    value: _native.PageSizeName | Sequence[float] | None,
+) -> _native.PageSizeName | tuple[float, float] | None:
     """A (width, height) page size as two floats, as `add_image` and
     `add_table_of_contents` have always taken it: numeric strings work and a
     sequence of the wrong length raises ValueError (L129)."""
-    if value is None or isinstance(value, str):
-        return value
+    if value is None or isinstance(value, (_native.PageSizeName, str)):
+        return value  # a str: the native call refuses it (TypeError)
     width, height = (float(number) for number in value)
     return (width, height)
 
@@ -201,7 +201,7 @@ class PdfEditor(_native.PdfEditor):
         x: float,
         y: float,
         size: float = 12,
-        font: str = "Helvetica",
+        font: _native.StandardFont = _native.StandardFont.helvetica,
         color: Sequence[float] | str = (0, 0, 0),
     ) -> None:
         """Draw Latin text in a standard font, its first baseline at (x, y);
@@ -310,7 +310,7 @@ class PdfEditor(_native.PdfEditor):
         self,
         before_page_no: int = 1,
         *,
-        page_size: str | Sequence[float] | None = None,
+        page_size: _native.PageSizeName | Sequence[float] | None = None,
         max_depth: int | None = None,
         **options: Any,
     ) -> list[_native.PdfEditorPage]:
@@ -336,7 +336,7 @@ class PdfEditor(_native.PdfEditor):
         image: _pdf_images.ImageSource,
         *,
         before_page_no: int | None = None,
-        page_size: str | Sequence[float] | None = None,
+        page_size: _native.PageSizeName | Sequence[float] | None = None,
         margin: float = 0,
         dpi: float | None = None,
     ) -> list[_native.PdfEditorPage]:
@@ -345,7 +345,7 @@ class PdfEditor(_native.PdfEditor):
         binary stream or a PIL image in any format Pillow reads; JPEG files
         are stored as they are, others losslessly. Without `page_size` a page
         is the image's size at its resolution (`dpi`, the file's, or 72) plus
-        `margin`; with it ("A4", "Letter", ... or (width, height) points) the
+        `margin`; with it (a `PageSizeName` or (width, height) points) the
         image is centered and scaled to fit inside the margin."""
         page_size = _page_size(page_size)
         # A bad size is refused before the image is decoded.
@@ -369,7 +369,7 @@ class PdfEditor(_native.PdfEditor):
         cls,
         images: Iterable[_pdf_images.ImageSource],
         *,
-        page_size: str | Sequence[float] | None = None,
+        page_size: _native.PageSizeName | Sequence[float] | None = None,
         margin: float = 0,
         dpi: float | None = None,
     ) -> PdfEditor:

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 from io import BytesIO
+from typing import Any
 
 import pypdf
 import pytest
@@ -156,19 +157,22 @@ def test_rejected_scale_leaves_boxes_and_content_unchanged():
 def test_rejected_contents_page_leaves_page_tree_and_handles_unchanged(invalid):
     with PdfEditor(source=THREE) as editor:
         editor.add_outline_item(title="Original", page_no=1)
-        font = "Helvetica"
+        font: Any = dp.StandardFont.helvetica
         if invalid == "font":
             font = "Invalid font"
         else:
             editor.set_page_label(
-                first_page_no=1, last_page_no=3, style="/D", prefix="李"
+                first_page_no=1,
+                last_page_no=3,
+                style=dp.PageLabelStyle.decimal,
+                prefix="李",
             )
         page = editor.get_page(page_no=1)
         original = bytes(editor.to_bytes())
         outline = er.outline(editor)
 
-        with pytest.raises(dp.Error):
-            editor.add_table_of_contents(font=font, page_size="A4")
+        with pytest.raises((dp.Error, TypeError)):  # a font outside the enum: TypeError
+            editor.add_table_of_contents(font=font, page_size=dp.PageSizeName.a4)
 
         assert editor.page_count() == 3
         assert er.outline(editor) == outline
@@ -568,7 +572,9 @@ def test_nonfinite_dimensions_and_rectangles_are_rejected():
         with pytest.raises(dp.Error, match="finite"):
             er.add_blank_page(editor, infinity, 100)
         with pytest.raises(dp.Error, match="finite"):
-            editor.set_page_box(page_no=1, box="crop", bounds=(0, 0, infinity, 100))
+            editor.set_page_box(
+                page_no=1, box=dp.PageBox.crop, bounds=(0, 0, infinity, 100)
+            )
         with pytest.raises(dp.Error, match="rectangle"):
             editor.add_text_field(page_no=1, name="bad", rect=(0, 0, 90, infinity))
         with pytest.raises(dp.InvalidArgumentError, match="finite"):

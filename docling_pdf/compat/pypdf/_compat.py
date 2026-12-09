@@ -23,6 +23,8 @@ from docling_pdf import (
     EncryptionAlgorithm,
     InvalidArgumentError,
     InvalidEditError,
+    PageLabelStyle,
+    PageLayout,
     PdfEditor,
     PdfEditorPage,
     StaleHandleError,
@@ -66,6 +68,33 @@ _ALGORITHMS = {
     "AES-256-R5": EncryptionAlgorithm.aes_256_r5,
     "AES-256": EncryptionAlgorithm.aes_256,
 }
+
+# pypdf's /PageLayout names (the leading "/" optional) and /S page label
+# styles (Q84).
+_PAGE_LAYOUTS = {
+    "/SinglePage": PageLayout.single_page,
+    "/OneColumn": PageLayout.one_column,
+    "/TwoColumnLeft": PageLayout.two_column_left,
+    "/TwoColumnRight": PageLayout.two_column_right,
+    "/TwoPageLeft": PageLayout.two_page_left,
+    "/TwoPageRight": PageLayout.two_page_right,
+}
+_LABEL_STYLES = {
+    "/D": PageLabelStyle.decimal,
+    "/R": PageLabelStyle.roman_upper,
+    "/r": PageLabelStyle.roman_lower,
+    "/A": PageLabelStyle.alpha_upper,
+    "/a": PageLabelStyle.alpha_lower,
+}
+
+
+def _named(values: dict[str, Any], what: str, name: str) -> Any:
+    """A pypdf-style name as the editor's enum; an unknown one is refused by
+    name."""
+    if name not in values:
+        raise InvalidArgumentError(f"unknown {what} {name!r}")
+    return values[name]
+
 
 # /P of an encryption dictionary: bit positions are 1-based (ISO 32000-1,
 # table 22).
@@ -694,7 +723,11 @@ class _PdfWriterCompat(_PdfReaderCompat):
         self._pdf_editor.add_metadata(infos=dict(infos))
 
     def set_page_layout(self, layout: str | None) -> None:
-        self._pdf_editor.set_page_layout(layout=layout or None)
+        self._pdf_editor.set_page_layout(
+            layout=_named(_PAGE_LAYOUTS, "page layout", "/" + layout.removeprefix("/"))
+            if layout
+            else None
+        )
 
     def set_page_label(
         self,
@@ -707,7 +740,7 @@ class _PdfWriterCompat(_PdfReaderCompat):
         self._pdf_editor.set_page_label(
             self._compat_existing(page_index_from) + 1,
             self._compat_existing(page_index_to) + 1,
-            style=style or None,
+            style=_named(_LABEL_STYLES, "page label style", style) if style else None,
             prefix=prefix or None,
             start=start or 1,
         )

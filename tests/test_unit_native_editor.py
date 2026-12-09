@@ -87,8 +87,8 @@ def test_overlay_expands_the_media_box():
 
 def test_overlay_clips_to_the_transformed_crop_box():
     stamp = editor(simple_page_pdf("0 0 1 rg 0 0 200 200 re f"))
-    stamp.set_page_box(page_no=1, box="crop", bounds=(60, 60, 150, 150))
-    stamp.set_page_box(page_no=1, box="trim", bounds=(100, 100, 125, 125))
+    stamp.set_page_box(page_no=1, box=dp.PageBox.crop, bounds=(60, 60, 150, 150))
+    stamp.set_page_box(page_no=1, box=dp.PageBox.trim, bounds=(100, 100, 125, 125))
     ed = editor(simple_page_pdf(""))
     # the view reads the stamp's current, edited document (4e.2c)
     ed.overlay_page(
@@ -386,18 +386,18 @@ def test_images_take_prepared_pictures():
     gray = dp.Picture(
         width=2,
         height=2,
-        colorspace="gray",
+        colorspace=dp.Colorspace.gray,
         data=bytes([0, 255, 255, 0]),
         dpi=(144, 144),
     )
     pages = ed.add_images(pictures=[gray, gray], margin=0)
     assert [p.page_no for p in pages] == [1, 2]
     assert box(pages[0].mediabox) == (0, 0, 1, 1)  # 2 px at 144 dpi: 1 pt
-    # a bad second picture adds no page; Q84 (IC4): an unknown colorspace is an argument error
-    with pytest.raises(dp.InvalidArgumentError):
-        ed.add_images(
-            pictures=[gray, dp.Picture(width=1, height=1, colorspace="lab", data=b"x")]
-        )
+    # a bad second picture adds no page
+    with pytest.raises(dp.InvalidEditError):
+        ed.add_images(pictures=[gray, dp.Picture(width=1, height=1, data=b"x")])
+    with pytest.raises(TypeError):  # Q84: a typed value set
+        dp.Picture(width=1, height=1, colorspace="lab", data=b"x")
     assert ed.page_count() == 2
 
 
@@ -418,7 +418,7 @@ def test_page_info_and_view_outlive_the_editor(edited):
     file = (CONFORMANCE / "slice.pdf").read_bytes()
     ed = editor(file)
     if edited:
-        ed.set_page_box(page_no=1, box="crop", bounds=(0, 0, 612, 792))
+        ed.set_page_box(page_no=1, box=dp.PageBox.crop, bounds=(0, 0, 612, 792))
     page = ed.page(1, renderable=True)
     x0 = page.cells(dp.CellKind.word_cells).r_x0
     pixels = page.render(1.0).pixels.tobytes()

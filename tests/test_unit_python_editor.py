@@ -94,7 +94,7 @@ def test_page_numbers_are_positional_and_one_based():
         assert editor.get_page(1).page_no == 1
         editor.rotate_page(1, angle=90)
         editor.set_page_rotation(2, angle=180)
-        editor.set_page_label(1, 3, style="/r")
+        editor.set_page_label(1, 3, style=dp.PageLabelStyle.roman_lower)
         editor.move_page(3, 1)
         assert texts(editor) == ["gamma", "alpha", "beta"]
         assert [editor.get_page(n).rotation for n in (1, 2, 3)] == [0, 90, 180]
@@ -124,8 +124,8 @@ def test_the_obvious_arguments_are_positional(tmp_path):
         assert editor.get_attachment("a.txt") == b"data"
         assert editor.remove_attachment("a.txt")
         editor.add_js("app.alert('hi');")
-        editor.set_page_layout("/TwoColumnLeft")
-        editor.set_page_mode("/UseOutlines")
+        editor.set_page_layout(dp.PageLayout.two_column_left)
+        editor.set_page_mode(dp.PageMode.use_outlines)
         editor.add_metadata({"/Subject": "s"})
         editor.set_xmp_metadata(None)
         editor.set_viewer_preferences({"/HideToolbar": True})
@@ -151,8 +151,8 @@ def test_rect_inputs_take_a_rect():
         return [a["/Rect"] for a in json.loads(editor.get_page(1).annotations)]
 
     with PdfEditor(THREE) as editor:
-        editor.set_page_box(1, box="crop", bounds=dp.Rect(10, 20, 150, 250))
-        editor.set_page_box(2, box="crop", bounds=editor.get_page(1).cropbox)
+        editor.set_page_box(1, box=dp.PageBox.crop, bounds=dp.Rect(10, 20, 150, 250))
+        editor.set_page_box(2, box=dp.PageBox.crop, bounds=editor.get_page(1).cropbox)
         box = editor.get_page(2).cropbox
         assert (box.x0, box.y0, box.x1, box.y1) == (10, 20, 150, 250)
         user = dp.Rect(10, 40, 60, 60)
@@ -206,9 +206,11 @@ def test_images_become_pages():
         assert isinstance(editor, PdfEditor) and editor.page_count() == 2
         box = editor.get_page(1).mediabox
         assert (box.x1 - box.x0, box.y1 - box.y0) == (50, 30)
-        views = editor.add_image(picture, before_page_no=1, page_size="A4")
+        views = editor.add_image(
+            picture, before_page_no=1, page_size=dp.PageSizeName.a4
+        )
         assert [view.page_no for view in views] == [1]
-        with pytest.raises(dp.InvalidArgumentError):
+        with pytest.raises(TypeError):
             editor.add_image(picture, page_size="no such size")
 
 

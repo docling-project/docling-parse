@@ -15,6 +15,8 @@ from contextlib import nullcontext
 from io import BytesIO
 from typing import Any, BinaryIO, NamedTuple, Union
 
+from docling_pdf._native import Colorspace
+
 ImageSource = Union[
     str, "os.PathLike[str]", bytes, bytearray, memoryview, BinaryIO, Any
 ]
@@ -30,7 +32,7 @@ class Picture(NamedTuple):
 
     width: int
     height: int
-    colorspace: str  # "gray", "rgb" or "cmyk"
+    colorspace: Colorspace
     data: bytes  # a JPEG file, or width x height x components samples
     is_jpeg: bool
     invert: bool  # samples stored inverted (Adobe CMYK JPEG)
@@ -74,7 +76,7 @@ def _dpi_of(info: Any) -> tuple[float, float] | None:
 
 def _from_jpeg(data: bytes, image: Any) -> Picture | None:
     """The JPEG file as it is, or None when it has to be decoded instead."""
-    colorspaces = {1: "gray", 3: "rgb", 4: "cmyk"}
+    colorspaces = {1: Colorspace.gray, 3: Colorspace.rgb, 4: Colorspace.cmyk}
 
     # PDF readers decode 8-bit DCT data only.
     if image.bits != 8 or image.layers not in colorspaces:
@@ -128,7 +130,11 @@ def _from_pil(image: Any, dpi: tuple[float, float] | None) -> Picture:
             alpha = opacity.tobytes()
         image = image.convert("L" if image.mode == "LA" else "RGB")
 
-    colorspace = {"L": "gray", "RGB": "rgb", "CMYK": "cmyk"}[image.mode]
+    colorspace = {
+        "L": Colorspace.gray,
+        "RGB": Colorspace.rgb,
+        "CMYK": Colorspace.cmyk,
+    }[image.mode]
 
     return Picture(
         width=image.width,
