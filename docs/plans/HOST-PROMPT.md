@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L248; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L249; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -65,10 +65,9 @@ git ignores; never commit it.
    not yet on `origin/docling-pdf` pass the scan for local paths and personal data (L186, L200). The upstream
    draft PR docling-project/docling-parse#513 shows the diff; it is for inspection, not for merge.
 3. **Commit identity.** Always commit as the user's own git identity (Christoph Auer, as configured in git),
-   with Signed-off-by for the user only, and end every commit message with
-   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Use
-   `git commit -s --trailer "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"` (a plain `-s` puts the
-   sign-off last; L15). Never use `--author`, `-c user.*` or a sign-off for anyone else.
+   with Signed-off-by for the user only: `git commit -s`. **No Claude attribution** (L249, superseding L15's trailer):
+   no `Co-Authored-By` trailer on commits, no "Generated with Claude Code" in PR texts; briefs say so. Never use
+   `--author`, `-c user.*` or a sign-off for anyone else.
 4. **External review gate.** No plan or implementation step counts as approved until an **independent coding
    agent outside your control** has reviewed it. You may run it yourself (L14), **read-only only**, from the
    repo root `<repo>`:
@@ -106,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L249**, next question **Q95**, next backlog **B114**.
+   its date, reasoning, and source. Continue the numbering: next decision **L250**, next question **Q97**, next backlog **B114**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -356,4 +355,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L249**, question **Q95**, backlog **B114**.
+Decision **L250**, question **Q97**, backlog **B114**.
