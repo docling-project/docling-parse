@@ -1129,3 +1129,73 @@ the spec names are frozen); **Q101** marking provisional items (a header, spec a
 function changes its parameters only under a new name); **Q102** the classes the owner has not seen
 (`dpdf_text_release`, `dpdf_bytes_release` shim; all parser functions core; types and constants with their
 functions: accept); **Q103** error message texts (not frozen).
+
+## Agent 12 — the freeze rules and the provisional marks (Q97–Q103, L252, L253)
+
+### Commits
+
+- `546a2c1` feat(rust): input enums may grow (Q97, L252)
+- the docs commit with this section: the freeze rules and the provisional marks (Q97–Q103, L252, L253)
+
+### What changed
+
+- **Q97 (a)** spec §1.6 "Input value sets may grow": every input set may gain values within ABI 1, an older library
+  refuses a new one as `INVALID_ARGUMENT` before any change. Rust: `#[non_exhaustive]` on the eight editor enums,
+  `PageBoundary`, `TextMode`, `LogLevel`, and also on the three other input enums `EncryptionAlgorithm`
+  (`DPDF_ENCRYPT_*`), `CellKind` (`DPDF_TABLE_*` 1–3) and `Password` (`DPDF_PASSWORD_*`), which Q97's decision
+  covers ("Rust's input enums") though the brief named eleven. No `match` needed a change (inside the crate a
+  `match` stays exhaustive; the tests and the runner match on none). C++ (`enum class`) and Python (`enum.Enum`)
+  need no change: a new member is source-compatible. Spec §1.10 "Inputs" says so.
+- **Q98 (a)** spec §1.6 "The other output sets": status codes may grow (each binding's base error); run states,
+  dtypes, destination kinds closed; the callback's log level as the input sets.
+- **Q99 (a)** spec §1.6 "Tables and JSON reads grow by addition"; `dpdf_column_t.reserved` stays 0.
+- **Q100 (a)** spec §8.6 and the `DPDF_TABLE_TIMINGS` header comment: the six step names frozen, the rest diagnostic.
+- **Q103 (a)** spec §1.3: message texts are not frozen.
+- **Q101 (a)** `PROVISIONAL` before each of the 31 provisional declarations of `docling_pdf.h`, in the comments of
+  the two structs, the five value sets and the `DPDF_FIELD_*` bits, and one sentence in the header's top comment;
+  spec §1.6 "Classes" (core, shim, provisional; the new-name rule; the release note; the baseline) and §11
+  "Classes" (the provisional and shim lists, core the rest); C++ `// PROVISIONAL:` on the 31 methods and seven types;
+  Python docstrings on the 30 `_native.PdfEditor` methods (`set_xmp_metadata` serves two C calls), `Picture` and the
+  five enums (stub regenerated), and on the three `docling_pdf.PdfEditor` overrides (`draw_text`,
+  `update_outline_item`, `add_table_of_contents`); Rust `/// Provisional:` on the 31 methods and seven types.
+- Freeze list: §0, §1 (the baseline sentence), §2's rows, §5's last column, §7 (each question answered with its row).
+- No document output changed: comments, docstrings and the Rust attribute only.
+
+### What ran
+
+Build dir `/tmp/step5c3/build-8` reused (it builds this tree), package copy `/tmp/step5c3/pkg-12`
+(`pkg-12.sh <repo>`, the q93 recipe on build-8), cargo targets `/tmp/step5c3/cargo-target-12` and `-12-175`.
+
+| Check | Commit 1 | Commit 2 |
+|---|---|---|
+| build | up to date (no C or C++ change) | ok, no warning (the header comments compile) |
+| `cargo test` 1.100.1 | 30; the runner: 1,249 rows, 0 failures, 6 refused inputs, 26 C and C++ only | 30 |
+| `cargo test` 1.75 | 30 | — |
+| `cargo fmt --check`, `clippy --all-targets` | clean but the two known runner warnings | same |
+| stub regenerated | — | equal to the committed one (twice) |
+| `test_unit_native_conformance.py` | — | 1,250 passed, 26 skipped |
+| `pre-commit run --files` | clean | clean |
+| provisional marks (`/tmp/step5c3/agent12/check_provisional.py <repo>`) | — | OK |
+| agent 6's `/tmp/step5c3/freeze/check.py` on the edited list | — | OK (206 + 1, classes 148/27/31) |
+
+The marks check reads the freeze list's provisional set (31 functions, 7 types, 37 constants) and compares it, by
+name, with what is marked in each place: the header (31, 7, 37), spec §11 (31, 7, the sets naming 37), C++ (31
+methods, 7 types), the Python stub (30 methods, 6 classes; `FieldChanges` is keywords in Python), the
+`pdf_editor.py` overrides of provisional methods (3), Rust (31, 7): none missing, none extra. A negative run (one
+mark dropped in five places, one added in the header) reports each of the six.
+
+### Backlog candidates (L42: not fixed)
+
+1. Rust's log callback reports an unknown level as `LogLevel::Fatal` (`lib.rs`, the `_ => LogLevel::Fatal` arm of
+   `log_trampoline`): a wrong level rather than the number; map it to the nearest known level or carry the number.
+2. Python's log callback with an unknown level was not probed (no library sends one).
+3. The binding-only `docling_pdf.PdfEditor.add_image` and `from_images` stand on the provisional `add_images` and
+   are not marked (freeze list §1: binding-only items follow the package version); mark them if the owner prefers.
+
+### Hand-over for agent 11 (the gate)
+
+- Q97–Q103 are landed; nothing of L252 or L253 is open. The full suite runs at the gate; the marks check and agent
+  6's check both pass on this tree.
+- For the owner: the three extra `#[non_exhaustive]` enums (`EncryptionAlgorithm`, `CellKind`, `Password`) above.
+- The ABI baseline (4.9) is 5d's; freeze list §1 now says it holds all 206 with their class and fails only on a
+  change to a core or shim item.

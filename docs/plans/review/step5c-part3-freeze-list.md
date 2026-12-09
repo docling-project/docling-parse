@@ -60,7 +60,8 @@ added or removed).
 **Open points for the owner:** Q97 (may an input value set gain values within ABI 1?), Q98 (the output value sets
 Q94 did not name), Q99 (may a table gain a field, a JSON read a key?), Q100 (which `TIMINGS` step names are frozen),
 Q101 (how a provisional item is marked and may change), Q102 (the classes this list drafted that the owner has not
-seen), Q103 (are error message texts frozen?). Section 7.
+seen), Q103 (are error message texts frozen?). Section 7. **All answered** as recommended (Q97–Q100, Q102, Q103:
+L252; Q101: L253); agent 12 landed them (spec §1.3, §1.6, §8.6, §11; the header; the binding docs).
 
 ## 1. What "frozen" means here
 
@@ -76,8 +77,9 @@ For a core or shim item, ABI 1 keeps, for as long as `DPDF_ABI_VERSION` is 1:
 - **A constant:** its name and number (section 5). A set's growth: section 2.
 - **A table** (`DPDF_TABLE_*`): its kind number, and each field's name, dtype and meaning in spec §8.1–§8.13.
 - **A JSON read:** the keys the library writes, their types and when they are present (section 6).
-- **Strings the spec names:** the `TIMINGS` steps of Q89 and spec §8.6 (which ones: Q100), and the PDF names
-  the editor writes for each value-set number. Error messages: Q103 (the categories are frozen with each status).
+- **Strings the spec names:** the six `TIMINGS` steps of Q89 and spec §8.6 (Q100: the other step names are
+  diagnostic), and the PDF names the editor writes for each value-set number. Error messages are not frozen (Q103;
+  the categories are frozen with each status).
 
 The C++ SDK, the Python module and the Rust crate follow the class of the C function under each call: a frozen C call
 gives a frozen binding call (its name and parameters, in that language's idiom, spec §1.8–§1.10). Binding-only
@@ -85,7 +87,11 @@ items that have no C call of their own (Python's `open`, `write`, `add_uri`, `re
 `get_form_text_fields`, `add_image`, `from_images`, `encrypt`'s `allow_*`, `"#rrggbb"`; `docling_pdf.compat.pypdf`;
 C++ and Rust option structs such as `OverlayOptions`) follow their package's version, not the ABI (scoping §5.1).
 
-Provisional items are in the same library and the same ABI number; how they may change is Q101.
+Provisional items are in the same library and the same ABI number (Q101, L253): marked `PROVISIONAL` in the header
+and "Provisional" in the binding docs, listed in spec §11; they may change after the freeze, a C function's
+parameters only under a new name (an older caller fails to load instead of passing wrong arguments), its behaviour
+with a release note. **The ABI baseline dump (4.9) holds all 206 public functions with their class and fails only on
+a change to a core or shim item.**
 
 ## 2. What may change within ABI 1, and what may not
 
@@ -94,10 +100,10 @@ Provisional items are in the same library and the same ABI number; how they may 
 | a new function | yes | spec §1.6 |
 | a new member at the end of `dpdf_outline_item_t`, `dpdf_field_changes_t`, `dpdf_picture_t` | yes: the caller sets `struct_size`; a smaller size is `INVALID_ARGUMENT`, a larger one is read up to the members the library knows | Q85, spec §1.6 |
 | a new value in `DPDF_PIXEL_*`, `DPDF_IMAGE_FORMAT_*`, `DPDF_COLOR_MODEL_*`, `DPDF_CRYPT_*` (output sets) | yes: no binding fails on one (C++ the number, Python `unrecognized_<n>`, Rust `Unrecognized(i32)` on a `#[non_exhaustive]` enum) | Q94, spec §1.6 |
-| a new value in an input set (the eight editor sets, `PageBoundary`, `TextMode`, `LogLevel`, `DPDF_OVERLAY_*`, …) | **the spec is silent** | Q97 |
-| a new value in the other output sets (status codes, `DPDF_RUN_*`, `DPDF_DTYPE_*`, `DPDF_DESTINATION_*`, a log level in the callback) | **the spec is silent** | Q98 |
-| a new field in a table, a new key in a JSON read | **the spec is silent** | Q99 |
-| a provisional item changed or removed | L187: yes, after the freeze; how is open | Q101 |
+| a new value in an input set (the eight editor sets, `PageBoundary`, `TextMode`, `LogLevel`, `DPDF_OVERLAY_*`, …) | yes: an older library refuses it as `INVALID_ARGUMENT` before any change; Rust's input enums are `#[non_exhaustive]` | Q97 (a), L252, spec §1.6 |
+| a new value in the other output sets (status codes, `DPDF_RUN_*`, `DPDF_DTYPE_*`, `DPDF_DESTINATION_*`, a log level in the callback) | status codes yes (each binding's base error); run states, dtypes, destination kinds no; a log level as the input sets | Q98 (a), L252, spec §1.6 |
+| a new field in a table, a new key in a JSON read | yes, by addition only (nothing removed, renamed, retyped or changed in meaning) | Q99 (a), L252, spec §1.6 |
+| a provisional item changed or removed | yes, after the freeze: a C function's parameters only under a new name, its behaviour with a release note | L187, Q101 (a), L253, spec §1.6 |
 | renaming, removing or retyping a frozen function, parameter or struct member; renumbering a constant; a frozen JSON key or table field renamed, retyped or dropped; a status code changed for a condition the spec names | no (a new ABI number) | L187 |
 | `dpdf_column_t` or `dpdf_span_t` growing; `dpdf_column_t.reserved` other than 0 | no (the library fills them in the caller's memory; no size field) | spec §8; Q99 |
 
@@ -468,31 +474,31 @@ spec §1.6) and `DPDF_API` (core; the export decoration).
 
 | Set | Constants and numbers | Class | In/out | C++ | Python | Rust | Within ABI 1 |
 |---|---|---|---|---|---|---|---|
-| status codes (`dpdf_status`) | `DPDF_OK` 0, `DPDF_ERR_PASSWORD` 1, `DPDF_ERR_DAMAGED` 2, `DPDF_ERR_UNSUPPORTED` 3, `DPDF_ERR_IO` 4, `DPDF_ERR_UNKNOWN` 5, `DPDF_ERR_OVER_LIMIT` 6, `DPDF_ERR_INVALID_EDIT` 10, `DPDF_ERR_STALE_HANDLE` 11, `DPDF_ERR_WRITE` 12, `DPDF_ERR_INVALID_ARGUMENT` 20, `DPDF_ERR_MISSING_CONTENT` 21, `DPDF_ERR_CLOSED` 22, `DPDF_ERR_FATAL` 24, `DPDF_ERR_INTERNAL` 25 | core | out | `ErrorCategory`; one `…Error` class each | `ErrorCategory`; one `…Error` class each | `ErrorKind` | open point Q98 (23 is unused) |
-| log levels | `DPDF_LOG_INFO` 0, `DPDF_LOG_WARNING` 1, `DPDF_LOG_ERROR` 2, `DPDF_LOG_FATAL` 3 | core | in and out (the callback) | `LogLevel` | `LogLevel` | `LogLevel` | Q97, Q98 |
-| run states | `DPDF_RUN_PAGE` 1, `DPDF_RUN_PAGE_ERROR` 2, `DPDF_RUN_DONE` 3, `DPDF_RUN_FATAL` 4, `DPDF_RUN_CANCELLED` 5 | core | out | `Run::next()` (`std::optional<PageResult>`) | `Run.next()` (`PageResult \| None`) | `Iterator for Run` | Q98 |
-| table kinds | `DPDF_TABLE_CHAR_CELLS` 1, `DPDF_TABLE_WORD_CELLS` 2, `DPDF_TABLE_LINE_CELLS` 3, `DPDF_TABLE_SHAPES` 4, `DPDF_TABLE_IMAGES` 5, `DPDF_TABLE_WIDGETS` 6, `DPDF_TABLE_HYPERLINKS` 7, `DPDF_TABLE_TIMINGS` 8, `DPDF_TABLE_OUTLINE` 9, `DPDF_TABLE_INFO` 10, `DPDF_TABLE_NAMED_DESTINATIONS` 11, `DPDF_TABLE_OPEN_DESTINATION` 12, `DPDF_TABLE_ATTACHMENTS` 13, `DPDF_TABLE_SCRIPTS` 14, `DPDF_TABLE_ANNOTATIONS` 15 | core | in | `CellKind` (1–3); one accessor per kind | `CellKind` (1–3); one method per kind | `CellKind` (1–3); one method per kind | Q97 |
-| page boxes (`dpdf_box`) | `DPDF_BOX_MEDIA` 1, `DPDF_BOX_CROP` 2, `DPDF_BOX_BLEED` 3, `DPDF_BOX_TRIM` 4, `DPDF_BOX_ART` 5 | core | in | `PageBox`; `PageBoundary` (crop, media); `Geometry`'s fields | `PageBox`; `PageBoundary` | `PageBox`; `PageBoundary` | Q97 |
-| text modes | `DPDF_TEXT_PLAIN` 1, `DPDF_TEXT_LAYOUT` 2 | core | in | `TextMode` | `TextMode` | `TextMode` | Q97 |
-| column dtypes | `DPDF_DTYPE_F64` 1, `DPDF_DTYPE_I32` 2, `DPDF_DTYPE_U8` 3, `DPDF_DTYPE_SPAN_UTF8` 4, `DPDF_DTYPE_SPAN_F64` 5, `DPDF_DTYPE_I64` 6 | core | out | `Column<T>`, `TextColumn`, `SpanColumn<T>` | `memoryview` formats, `list[str]` | `Column<T>`, `TextColumn`, `SpanColumn` | Q98 |
-| content mask bits | `DPDF_CONTENT_CHARS` 1u, `DPDF_CONTENT_SHAPES` 2u, `DPDF_CONTENT_BITMAPS` 4u | core | in | `ContentMask` | `ContentMask` (`enum.Flag`) | `ContentMask` | Q97 |
-| pixel formats | `DPDF_PIXEL_RGBA8` 1 | core | out (and in: `set_format`) | `PixelFormat` | `PixelFormat` | `PixelFormat` | may grow (Q94); as an input, Q97 |
+| status codes (`dpdf_status`) | `DPDF_OK` 0, `DPDF_ERR_PASSWORD` 1, `DPDF_ERR_DAMAGED` 2, `DPDF_ERR_UNSUPPORTED` 3, `DPDF_ERR_IO` 4, `DPDF_ERR_UNKNOWN` 5, `DPDF_ERR_OVER_LIMIT` 6, `DPDF_ERR_INVALID_EDIT` 10, `DPDF_ERR_STALE_HANDLE` 11, `DPDF_ERR_WRITE` 12, `DPDF_ERR_INVALID_ARGUMENT` 20, `DPDF_ERR_MISSING_CONTENT` 21, `DPDF_ERR_CLOSED` 22, `DPDF_ERR_FATAL` 24, `DPDF_ERR_INTERNAL` 25 | core | out | `ErrorCategory`; one `…Error` class each | `ErrorCategory`; one `…Error` class each | `ErrorKind` | may grow (Q98; 23 is unused) |
+| log levels | `DPDF_LOG_INFO` 0, `DPDF_LOG_WARNING` 1, `DPDF_LOG_ERROR` 2, `DPDF_LOG_FATAL` 3 | core | in and out (the callback) | `LogLevel` | `LogLevel` | `LogLevel` | may grow (Q97, Q98) |
+| run states | `DPDF_RUN_PAGE` 1, `DPDF_RUN_PAGE_ERROR` 2, `DPDF_RUN_DONE` 3, `DPDF_RUN_FATAL` 4, `DPDF_RUN_CANCELLED` 5 | core | out | `Run::next()` (`std::optional<PageResult>`) | `Run.next()` (`PageResult \| None`) | `Iterator for Run` | closed (Q98) |
+| table kinds | `DPDF_TABLE_CHAR_CELLS` 1, `DPDF_TABLE_WORD_CELLS` 2, `DPDF_TABLE_LINE_CELLS` 3, `DPDF_TABLE_SHAPES` 4, `DPDF_TABLE_IMAGES` 5, `DPDF_TABLE_WIDGETS` 6, `DPDF_TABLE_HYPERLINKS` 7, `DPDF_TABLE_TIMINGS` 8, `DPDF_TABLE_OUTLINE` 9, `DPDF_TABLE_INFO` 10, `DPDF_TABLE_NAMED_DESTINATIONS` 11, `DPDF_TABLE_OPEN_DESTINATION` 12, `DPDF_TABLE_ATTACHMENTS` 13, `DPDF_TABLE_SCRIPTS` 14, `DPDF_TABLE_ANNOTATIONS` 15 | core | in | `CellKind` (1–3); one accessor per kind | `CellKind` (1–3); one method per kind | `CellKind` (1–3); one method per kind | may grow (Q97) |
+| page boxes (`dpdf_box`) | `DPDF_BOX_MEDIA` 1, `DPDF_BOX_CROP` 2, `DPDF_BOX_BLEED` 3, `DPDF_BOX_TRIM` 4, `DPDF_BOX_ART` 5 | core | in | `PageBox`; `PageBoundary` (crop, media); `Geometry`'s fields | `PageBox`; `PageBoundary` | `PageBox`; `PageBoundary` | may grow (Q97) |
+| text modes | `DPDF_TEXT_PLAIN` 1, `DPDF_TEXT_LAYOUT` 2 | core | in | `TextMode` | `TextMode` | `TextMode` | may grow (Q97) |
+| column dtypes | `DPDF_DTYPE_F64` 1, `DPDF_DTYPE_I32` 2, `DPDF_DTYPE_U8` 3, `DPDF_DTYPE_SPAN_UTF8` 4, `DPDF_DTYPE_SPAN_F64` 5, `DPDF_DTYPE_I64` 6 | core | out | `Column<T>`, `TextColumn`, `SpanColumn<T>` | `memoryview` formats, `list[str]` | `Column<T>`, `TextColumn`, `SpanColumn` | closed (Q98) |
+| content mask bits | `DPDF_CONTENT_CHARS` 1u, `DPDF_CONTENT_SHAPES` 2u, `DPDF_CONTENT_BITMAPS` 4u | core | in | `ContentMask` | `ContentMask` (`enum.Flag`) | `ContentMask` | may grow (Q97) |
+| pixel formats | `DPDF_PIXEL_RGBA8` 1 | core | out (and in: `set_format`) | `PixelFormat` | `PixelFormat` | `PixelFormat` | may grow (Q94, Q97) |
 | encoded image formats | `DPDF_IMAGE_FORMAT_JPEG` 1, `DPDF_IMAGE_FORMAT_JPX` 2, `DPDF_IMAGE_FORMAT_JBIG2` 3, `DPDF_IMAGE_FORMAT_CCITT` 4, `DPDF_IMAGE_FORMAT_RAW` 5 | core | out | `ImageFormat` | `ImageFormat` | `ImageFormat` | may grow (Q94) |
 | colour models | `DPDF_COLOR_MODEL_GRAY` 1, `DPDF_COLOR_MODEL_RGB` 2, `DPDF_COLOR_MODEL_CMYK` 3, `DPDF_COLOR_MODEL_BILEVEL` 4, `DPDF_COLOR_MODEL_OTHER` 5 | core | out | `ColorModel` | `ColorModel` | `ColorModel` | may grow (Q94) |
-| destination kinds | `DPDF_DESTINATION_NONE` 0, `DPDF_DESTINATION_XYZ` 1, `DPDF_DESTINATION_FIT` 2, `DPDF_DESTINATION_FIT_H` 3, `DPDF_DESTINATION_FIT_V` 4, `DPDF_DESTINATION_FIT_R` 5, `DPDF_DESTINATION_FIT_B` 6, `DPDF_DESTINATION_FIT_BH` 7, `DPDF_DESTINATION_FIT_BV` 8, `DPDF_DESTINATION_UNKNOWN` 9 | core | out (table column `kind`) | `DestinationKind` | `DestinationKind` | `DestinationKind` | Q98 (has `UNKNOWN`) |
+| destination kinds | `DPDF_DESTINATION_NONE` 0, `DPDF_DESTINATION_XYZ` 1, `DPDF_DESTINATION_FIT` 2, `DPDF_DESTINATION_FIT_H` 3, `DPDF_DESTINATION_FIT_V` 4, `DPDF_DESTINATION_FIT_R` 5, `DPDF_DESTINATION_FIT_B` 6, `DPDF_DESTINATION_FIT_BH` 7, `DPDF_DESTINATION_FIT_BV` 8, `DPDF_DESTINATION_UNKNOWN` 9 | core | out (table column `kind`) | `DestinationKind` | `DestinationKind` | `DestinationKind` | closed (Q98; has `UNKNOWN`) |
 | encryption methods | `DPDF_CRYPT_NONE` 0, `DPDF_CRYPT_RC4` 1, `DPDF_CRYPT_AES` 2, `DPDF_CRYPT_AESV3` 3, `DPDF_CRYPT_UNKNOWN` 4 | core | out | `EncryptionMethod` | `EncryptionMethod` | `EncryptionMethod` | may grow (Q94) |
-| password kinds | `DPDF_PASSWORD_TEXT` 1, `DPDF_PASSWORD_BYTES` 2 | core | in | `Password::text`, `Password::bytes` | `str`, `bytes` | `Password::Text`, `Password::Bytes` | Q97 |
-| output encryption algorithms | `DPDF_ENCRYPT_RC4_40` 1, `DPDF_ENCRYPT_RC4_128` 2, `DPDF_ENCRYPT_AES_128` 3, `DPDF_ENCRYPT_AES_256_R5` 4, `DPDF_ENCRYPT_AES_256` 5 | core | in | `EncryptionAlgorithm` | `EncryptionAlgorithm` | `EncryptionAlgorithm` | Q97 |
+| password kinds | `DPDF_PASSWORD_TEXT` 1, `DPDF_PASSWORD_BYTES` 2 | core | in | `Password::text`, `Password::bytes` | `str`, `bytes` | `Password::Text`, `Password::Bytes` | may grow (Q97) |
+| output encryption algorithms | `DPDF_ENCRYPT_RC4_40` 1, `DPDF_ENCRYPT_RC4_128` 2, `DPDF_ENCRYPT_AES_128` 3, `DPDF_ENCRYPT_AES_256_R5` 4, `DPDF_ENCRYPT_AES_256` 5 | core | in | `EncryptionAlgorithm` | `EncryptionAlgorithm` | `EncryptionAlgorithm` | may grow (Q97) |
 | permission bits (ISO 32000-1 table 22) | `DPDF_PERMIT_PRINT` 0x004u, `DPDF_PERMIT_MODIFY` 0x008u, `DPDF_PERMIT_EXTRACT` 0x010u, `DPDF_PERMIT_ANNOTATE` 0x020u, `DPDF_PERMIT_FILL_FORMS` 0x100u, `DPDF_PERMIT_ACCESSIBILITY` 0x200u, `DPDF_PERMIT_ASSEMBLE` 0x400u, `DPDF_PERMIT_PRINT_HIGH_QUALITY` 0x800u, `DPDF_PERMIT_ALL` 0xF3Cu | core | in (`encrypt`) and out (`/P` as stored) | the C constants | an `int` of bits (`docling_pdf.PdfEditor`: `allow_*`) | `PERMIT_*` | fixed by the PDF standard |
-| `dpdf_page_layout` | `DPDF_PAGE_LAYOUT_NONE` 0, `DPDF_PAGE_LAYOUT_SINGLE_PAGE` 1, `DPDF_PAGE_LAYOUT_ONE_COLUMN` 2, `DPDF_PAGE_LAYOUT_TWO_COLUMN_LEFT` 3, `DPDF_PAGE_LAYOUT_TWO_COLUMN_RIGHT` 4, `DPDF_PAGE_LAYOUT_TWO_PAGE_LEFT` 5, `DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT` 6 | shim | in | `PageLayout` | `PageLayout` | `PageLayout` | Q97 |
-| `dpdf_page_mode` | `DPDF_PAGE_MODE_NONE` 0, `DPDF_PAGE_MODE_USE_NONE` 1, `DPDF_PAGE_MODE_USE_OUTLINES` 2, `DPDF_PAGE_MODE_USE_THUMBS` 3, `DPDF_PAGE_MODE_FULL_SCREEN` 4, `DPDF_PAGE_MODE_USE_OC` 5, `DPDF_PAGE_MODE_USE_ATTACHMENTS` 6 | prov. | in | `PageMode` | `PageMode` | `PageMode` | Q97 |
-| `dpdf_label_style` | `DPDF_LABEL_STYLE_NONE` 0, `DPDF_LABEL_STYLE_DECIMAL` 1, `DPDF_LABEL_STYLE_ROMAN_UPPER` 2, `DPDF_LABEL_STYLE_ROMAN_LOWER` 3, `DPDF_LABEL_STYLE_ALPHA_UPPER` 4, `DPDF_LABEL_STYLE_ALPHA_LOWER` 5 | shim | in | `PageLabelStyle` | `PageLabelStyle` | `PageLabelStyle` | Q97 |
-| `dpdf_object_streams` | `DPDF_OBJECT_STREAMS_PRESERVE` 1, `DPDF_OBJECT_STREAMS_GENERATE` 2, `DPDF_OBJECT_STREAMS_DISABLE` 3 | prov. | in | `ObjectStreams` | `ObjectStreams` | `ObjectStreams` | Q97 |
-| `dpdf_page_size_name` | `DPDF_PAGE_SIZE_NONE` 0, `DPDF_PAGE_SIZE_A3` 1, `DPDF_PAGE_SIZE_A4` 2, `DPDF_PAGE_SIZE_A5` 3, `DPDF_PAGE_SIZE_LETTER` 4, `DPDF_PAGE_SIZE_LEGAL` 5 | prov. | in | `PageSizeName` | `PageSizeName` | `PageSizeName` | Q97 |
-| `dpdf_colorspace` | `DPDF_COLORSPACE_GRAY` 1, `DPDF_COLORSPACE_RGB` 2, `DPDF_COLORSPACE_CMYK` 3 | prov. | in | `Colorspace` | `Colorspace` | `Colorspace` | Q97 |
-| `dpdf_standard_font` | `DPDF_FONT_HELVETICA` 1, `DPDF_FONT_HELVETICA_BOLD` 2, `DPDF_FONT_HELVETICA_OBLIQUE` 3, `DPDF_FONT_HELVETICA_BOLD_OBLIQUE` 4, `DPDF_FONT_TIMES_ROMAN` 5, `DPDF_FONT_TIMES_BOLD` 6, `DPDF_FONT_TIMES_ITALIC` 7, `DPDF_FONT_TIMES_BOLD_ITALIC` 8, `DPDF_FONT_COURIER` 9, `DPDF_FONT_COURIER_BOLD` 10, `DPDF_FONT_COURIER_OBLIQUE` 11, `DPDF_FONT_COURIER_BOLD_OBLIQUE` 12 | prov. | in | `StandardFont` | `StandardFont` | `StandardFont` | Q97 |
-| editor open flags | `DPDF_EDITOR_STRICT` 0x1u, `DPDF_EDITOR_READ_ONLY` 0x2u, `DPDF_EDITOR_PRESERVE_PAGE_LABELS` 0x4u | core | in | `EditorOptions` | `PdfEditor(strict=, read_only=, preserve_page_labels=)` | `EditorOptions` | Q97 |
-| overlay flags (IC1) | `DPDF_OVERLAY_UNDER` 0x1u, `DPDF_OVERLAY_FIT` 0x2u, `DPDF_OVERLAY_CROP` 0x4u, `DPDF_OVERLAY_EXPAND` 0x8u | shim | in | `OverlayOptions` (`over` is not UNDER) | `overlay_page(over=, fit=, crop=, expand=)` | `OverlayOptions` | Q97 |
+| `dpdf_page_layout` | `DPDF_PAGE_LAYOUT_NONE` 0, `DPDF_PAGE_LAYOUT_SINGLE_PAGE` 1, `DPDF_PAGE_LAYOUT_ONE_COLUMN` 2, `DPDF_PAGE_LAYOUT_TWO_COLUMN_LEFT` 3, `DPDF_PAGE_LAYOUT_TWO_COLUMN_RIGHT` 4, `DPDF_PAGE_LAYOUT_TWO_PAGE_LEFT` 5, `DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT` 6 | shim | in | `PageLayout` | `PageLayout` | `PageLayout` | may grow (Q97) |
+| `dpdf_page_mode` | `DPDF_PAGE_MODE_NONE` 0, `DPDF_PAGE_MODE_USE_NONE` 1, `DPDF_PAGE_MODE_USE_OUTLINES` 2, `DPDF_PAGE_MODE_USE_THUMBS` 3, `DPDF_PAGE_MODE_FULL_SCREEN` 4, `DPDF_PAGE_MODE_USE_OC` 5, `DPDF_PAGE_MODE_USE_ATTACHMENTS` 6 | prov. | in | `PageMode` | `PageMode` | `PageMode` | may grow (Q97) |
+| `dpdf_label_style` | `DPDF_LABEL_STYLE_NONE` 0, `DPDF_LABEL_STYLE_DECIMAL` 1, `DPDF_LABEL_STYLE_ROMAN_UPPER` 2, `DPDF_LABEL_STYLE_ROMAN_LOWER` 3, `DPDF_LABEL_STYLE_ALPHA_UPPER` 4, `DPDF_LABEL_STYLE_ALPHA_LOWER` 5 | shim | in | `PageLabelStyle` | `PageLabelStyle` | `PageLabelStyle` | may grow (Q97) |
+| `dpdf_object_streams` | `DPDF_OBJECT_STREAMS_PRESERVE` 1, `DPDF_OBJECT_STREAMS_GENERATE` 2, `DPDF_OBJECT_STREAMS_DISABLE` 3 | prov. | in | `ObjectStreams` | `ObjectStreams` | `ObjectStreams` | may grow (Q97) |
+| `dpdf_page_size_name` | `DPDF_PAGE_SIZE_NONE` 0, `DPDF_PAGE_SIZE_A3` 1, `DPDF_PAGE_SIZE_A4` 2, `DPDF_PAGE_SIZE_A5` 3, `DPDF_PAGE_SIZE_LETTER` 4, `DPDF_PAGE_SIZE_LEGAL` 5 | prov. | in | `PageSizeName` | `PageSizeName` | `PageSizeName` | may grow (Q97) |
+| `dpdf_colorspace` | `DPDF_COLORSPACE_GRAY` 1, `DPDF_COLORSPACE_RGB` 2, `DPDF_COLORSPACE_CMYK` 3 | prov. | in | `Colorspace` | `Colorspace` | `Colorspace` | may grow (Q97) |
+| `dpdf_standard_font` | `DPDF_FONT_HELVETICA` 1, `DPDF_FONT_HELVETICA_BOLD` 2, `DPDF_FONT_HELVETICA_OBLIQUE` 3, `DPDF_FONT_HELVETICA_BOLD_OBLIQUE` 4, `DPDF_FONT_TIMES_ROMAN` 5, `DPDF_FONT_TIMES_BOLD` 6, `DPDF_FONT_TIMES_ITALIC` 7, `DPDF_FONT_TIMES_BOLD_ITALIC` 8, `DPDF_FONT_COURIER` 9, `DPDF_FONT_COURIER_BOLD` 10, `DPDF_FONT_COURIER_OBLIQUE` 11, `DPDF_FONT_COURIER_BOLD_OBLIQUE` 12 | prov. | in | `StandardFont` | `StandardFont` | `StandardFont` | may grow (Q97) |
+| editor open flags | `DPDF_EDITOR_STRICT` 0x1u, `DPDF_EDITOR_READ_ONLY` 0x2u, `DPDF_EDITOR_PRESERVE_PAGE_LABELS` 0x4u | core | in | `EditorOptions` | `PdfEditor(strict=, read_only=, preserve_page_labels=)` | `EditorOptions` | may grow (Q97) |
+| overlay flags (IC1) | `DPDF_OVERLAY_UNDER` 0x1u, `DPDF_OVERLAY_FIT` 0x2u, `DPDF_OVERLAY_CROP` 0x4u, `DPDF_OVERLAY_EXPAND` 0x8u | shim | in | `OverlayOptions` (`over` is not UNDER) | `overlay_page(over=, fit=, crop=, expand=)` | `OverlayOptions` | may grow (Q97) |
 | outline item members given (`fields`) | `DPDF_OUTLINE_TITLE` 0x001u, `DPDF_OUTLINE_PAGE` 0x002u, `DPDF_OUTLINE_URL` 0x004u, `DPDF_OUTLINE_LEFT` 0x008u, `DPDF_OUTLINE_TOP` 0x010u, `DPDF_OUTLINE_ZOOM` 0x020u, `DPDF_OUTLINE_COLOR` 0x040u, `DPDF_OUTLINE_BOLD` 0x080u, `DPDF_OUTLINE_ITALIC` 0x100u, `DPDF_OUTLINE_OPEN` 0x200u | shim | in | `OutlineItem`, `OutlineChanges` (filled inside) | keywords (filled inside) | `OutlineItem`, `OutlineChanges` (filled inside) | grow with the struct (Q85) |
 | field change members given (`fields`) | `DPDF_FIELD_NAME` 0x01u, `DPDF_FIELD_RECT` 0x02u, `DPDF_FIELD_READ_ONLY` 0x04u, `DPDF_FIELD_REQUIRED` 0x08u, `DPDF_FIELD_TOOLTIP` 0x10u, `DPDF_FIELD_OPTIONS` 0x20u | prov. | in | `FieldChanges` (filled inside) | keywords (filled inside) | `FieldChanges` (filled inside) | grow with the struct (Q85) |
 
@@ -524,7 +530,9 @@ the number.
 
 ## 7. Open points for the owner (Q97 onward)
 
-**Q97. May an input value set gain values within ABI 1?** (agent 10's hand-over.) The sets a caller passes in: the
+**Q97. May an input value set gain values within ABI 1?**
+**Answered (L252): (a), as recommended.**
+(agent 10's hand-over.) The sets a caller passes in: the
 eight editor sets (`dpdf_box` for `set_page_box`, `dpdf_page_layout`, `dpdf_page_mode`, `dpdf_label_style`,
 `dpdf_object_streams`, `dpdf_page_size_name`, `dpdf_colorspace`, `dpdf_standard_font`), `PageBoundary` (crop,
 media of `dpdf_box`), `TextMode`, `LogLevel`, the bit sets `DPDF_OVERLAY_*`, `DPDF_EDITOR_*`, `DPDF_CONTENT_*`,
@@ -553,7 +561,9 @@ for the editor sets and bit sets, closed for `TextMode`, `PageBoundary`, `LogLev
 refusal is already the rule and already tested, so a new value behaves like a new function on an old library; only
 the Rust attribute costs anything, and only now.
 
-**Q98. The output value sets Q94 did not name.** Q94 opened the pixel format, image format, colour model and
+**Q98. The output value sets Q94 did not name.**
+**Answered (L252): (a), as recommended.**
+Q94 opened the pixel format, image format, colour model and
 encryption method. Other numbers the library returns: the status codes (`dpdf_status`, `ErrorCategory`), the run
 states (`DPDF_RUN_*`), the column dtypes (`DPDF_DTYPE_*`), the destination kinds (`DPDF_DESTINATION_*`, a table
 column), and the log level the callback receives. The spec says nothing on them. Facts: a status code the binding
@@ -571,7 +581,9 @@ closed; (c) all open, with Q94's treatment in every binding. **Recommendation: (
 fallback to the backlog (map an unknown level to the nearest known one or carry the number; L42: not introduced
 here, not exit-blocking).
 
-**Q99. May a table gain a field, or a JSON read a key, within ABI 1?** Facts: a field is read by name
+**Q99. May a table gain a field, or a JSON read a key, within ABI 1?**
+**Answered (L252): (a), as recommended.**
+Facts: a field is read by name
 (`dpdf_table_column(table, "field")`), so a new field is invisible to an old C caller; C++, Python and Rust add an
 accessor or a property, which is additive; the spec's field tables already carry a "Since" column, and fields have
 been added this way through 4b–5c. The JSON reads are "a shape the library sets and keeps" and "each table lists
@@ -583,7 +595,9 @@ retyped or changed in meaning), `reserved` stays 0, one spec §1.6 sentence; (b)
 key needs a new table kind or read; (c) tables may grow, JSON keys may not. **Recommendation: (a)**: it is how the
 API has grown so far, and an old reader is not affected.
 
-**Q100. Which `TIMINGS` step names are frozen?** Facts: Q89 keeps `page_total` and `make_page_decoder`; the header
+**Q100. Which `TIMINGS` step names are frozen?**
+**Answered (L252): (a), as recommended.**
+Facts: Q89 keeps `page_total` and `make_page_decoder`; the header
 (`DPDF_TABLE_TIMINGS`'s comment) and spec §8.6 name those two and `decode_page`, `create_word_cells`,
 `create_line_cells`, `render_page`. A parser page holds 28 to 37 steps on `content.pdf` (idioms IC9), most of them
 engine-internal and dotted (`create_word_cells.erase_spaces`, `font: font-chars`, `decode_fonts_total`,
@@ -593,7 +607,9 @@ the set of steps, is diagnostic and may change in any release; spec §8.6 says s
 is frozen; (c) no step name is frozen. **Recommendation: (a)**: the six are what `run_scaling` and the spec read;
 freezing the rest would freeze the engine's internals.
 
-**Q101. How a provisional item is marked, and how it may change.** Facts: L187 keeps 31 functions, 2 structs, 5
+**Q101. How a provisional item is marked, and how it may change.**
+**Answered (L253): (a), as recommended.**
+Facts: L187 keeps 31 functions, 2 structs, 5
 typedefs and 6 constant sets provisional: they may change after the freeze. Nothing marks them today: the header,
 the spec, the stub and the Rust docs never say "provisional" (a `grep -i provisional` finds none). They share the
 library and `DPDF_ABI_VERSION` with the frozen part, and the ABI check is one number, so a provisional C function
@@ -609,7 +625,9 @@ behind an opt-in (a C macro, a Rust feature, a Python submodule), breaking for t
 (a)**: it keeps the promise of L187 without a second version number, and the rename rule turns a silent memory
 error into a clear load error.
 
-**Q102. Classes this list drafted that the owner has not seen.** Q88 settled the inventory's 83 editor functions.
+**Q102. Classes this list drafted that the owner has not seen.**
+**Answered (L252): accepted.**
+Q88 settled the inventory's 83 editor functions.
 This list also classes: (1) `dpdf_text_release` and `dpdf_bytes_release` as shim (they free the JSON of `get_fields`,
 a view's `annotations` and `add_annotation`, and the bytes of `get_attachment`; the provisional raw reads use the
 first too); (2) all 121 parser-side functions as core, including the render options that are debug overlays
@@ -620,7 +638,9 @@ first too); (2) all 121 parser-side functions as core, including the render opti
 **Recommendation: accept.** (2) is L187's wording; moving the debug overlays to provisional would be the one
 choice worth weighing, and they cost nothing to keep.
 
-**Q103. Are error message texts frozen?** Facts: the status code and the page number are the structured part of an
+**Q103. Are error message texts frozen?**
+**Answered (L252): (a), as recommended.**
+Facts: the status code and the page number are the structured part of an
 error (spec §1.3, §3); the message is UTF-8 text for people. The spec quotes some messages: the page-error prefix
 "Error decoding page N of …" (since 4a.1, plan §10), the `struct_size` refusal (§1.6) and IC8's glyph-cache message
 (§7). `app/run_scaling.cpp` finds the SDK's page-error prefix by its text (agent 9a's backlog 4: a changed prefix

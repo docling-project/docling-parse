@@ -4,6 +4,8 @@
 // ABI in docling_pdf.h. No STL type and no exception crosses the library
 // boundary: every non-OK status becomes a docling_pdf::Error on this side.
 // Status: UNFROZEN (DPDF_ABI_VERSION 0); docs/api/spec.md is normative.
+// An entry marked PROVISIONAL stands on a provisional C call and may change
+// after the freeze (spec §1.6); every other entry is frozen with ABI 1.
 
 #ifndef DOCLING_PDF_HPP
 #define DOCLING_PDF_HPP
@@ -811,6 +813,7 @@ namespace docling_pdf
     two_page_right = DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT,
   };
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   enum class PageMode : std::int32_t // /PageMode
   {
     use_none = DPDF_PAGE_MODE_USE_NONE,
@@ -830,6 +833,7 @@ namespace docling_pdf
     alpha_lower = DPDF_LABEL_STYLE_ALPHA_LOWER,
   };
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   enum class ObjectStreams : std::int32_t // PdfEditor::set_output_options
   {
     preserve = DPDF_OBJECT_STREAMS_PRESERVE,
@@ -837,6 +841,7 @@ namespace docling_pdf
     disable = DPDF_OBJECT_STREAMS_DISABLE,
   };
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   enum class StandardFont : std::int32_t // PdfEditor::draw_text, add_table_of_contents
   {
     helvetica = DPDF_FONT_HELVETICA,
@@ -853,6 +858,7 @@ namespace docling_pdf
     courier_bold_oblique = DPDF_FONT_COURIER_BOLD_OBLIQUE,
   };
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   enum class PageSizeName : std::int32_t // PdfEditor::add_table_of_contents, add_images
   {
     a3 = DPDF_PAGE_SIZE_A3,
@@ -862,6 +868,7 @@ namespace docling_pdf
     legal = DPDF_PAGE_SIZE_LEGAL,
   };
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   enum class Colorspace : std::int32_t // Picture::colorspace
   {
     gray = DPDF_COLORSPACE_GRAY,
@@ -872,6 +879,7 @@ namespace docling_pdf
   // A page size (4f.2): a name or (width, height) in points.
   using PageSize = std::variant<PageSizeName, std::array<double, 2>>;
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   // An image prepared for a page (4f.2, PdfEditor::add_images; Python's _pdf_images.Picture, no decoding):
   // `data` a JPEG file (is_jpeg) or width x height x components samples of `colorspace` (1, 3 or 4 components);
   // `alpha` width x height opacity samples or empty; `dpi` its resolution; rotate: clockwise, to show it upright.
@@ -886,6 +894,7 @@ namespace docling_pdf
     int rotate = 0;
   };
 
+  // PROVISIONAL: may change after the ABI freeze (spec §1.6).
   // PdfEditor::update_form_field's changes: an unset member is not changed; a tooltip of nullopt removes it.
   struct FieldChanges
   {
@@ -1928,6 +1937,7 @@ namespace docling_pdf
       detail::check(dpdf_editor_write_to_path(get(), utf8_path.c_str(), &err), err);
     }
 
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void set_output_options(bool compress_streams = true, ObjectStreams object_streams = ObjectStreams::preserve,
                             bool linearize = false)
     {
@@ -1938,14 +1948,17 @@ namespace docling_pdf
     }
 
     // Bounded JSON views (depth 1..32) of an object (number >= 1), the trailer and the catalog.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     std::string get_object(int object_id, int depth = 3) const
     {
       return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_get_object(get(), object_id, depth, json, err); });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     std::string trailer(int depth = 2) const
     {
       return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_trailer(get(), depth, json, err); });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     std::string root_object(int depth = 3) const
     {
       return text([&](char** json, dpdf_error_t** err) { return dpdf_editor_root_object(get(), depth, json, err); });
@@ -1958,6 +1971,7 @@ namespace docling_pdf
       edit([&](dpdf_error_t** err) { return dpdf_editor_remove_page(get(), page_no, clean, detach_references, err); });
     }
     // to_page_no: the page's position afterwards.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void move_page(int page_no, int to_page_no)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_move_page(get(), page_no, to_page_no, err); });
@@ -1983,6 +1997,7 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_scale_page(get(), page_no, sx, sy, err); });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void scale_page_to(int page_no, double width, double height)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_scale_page_to(get(), page_no, width, height, err); });
@@ -1997,6 +2012,7 @@ namespace docling_pdf
     }
     // Returns a view of the copy. before_page_no: nullopt is after the last page (C's 0, resolved under the
     // editor's lock).
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     PdfEditorPage duplicate_page(int page_no, std::optional<int> before_page_no = std::nullopt)
     {
       return new_page([&](dpdf_page_view_t** out, dpdf_error_t** err) {
@@ -2023,6 +2039,7 @@ namespace docling_pdf
       });
     }
     // Latin text in a standard font, baseline at (x, y); color r, g, b in 0 … 1.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void draw_text(int page_no, const std::string& text, double x, double y, double size = 12,
                    StandardFont font = StandardFont::helvetica, const std::array<double, 3>& color = {0, 0, 0})
     {
@@ -2071,6 +2088,7 @@ namespace docling_pdf
       edit([&](dpdf_error_t** err) { return dpdf_editor_add_metadata(get(), keys.data(), values.data(), keys.size(), err); });
     }
     // The XMP packet's bytes; nullopt removes it.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void set_xmp_metadata(std::optional<std::span<const std::byte>> packet)
     {
       static constexpr std::uint8_t none = 0; // an empty packet is not NULL (remove)
@@ -2078,6 +2096,7 @@ namespace docling_pdf
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_xmp_metadata(get(), data, packet ? packet->size() : 0, err); });
     }
     // The packet as UTF-8 text, written in the encoding its XML declaration names (4f.1; Python's str form).
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void set_xmp_metadata_text(std::string_view text)
     {
       const char* data = text.data() != nullptr ? text.data() : "";
@@ -2089,12 +2108,14 @@ namespace docling_pdf
       const auto value = layout ? static_cast<dpdf_page_layout>(*layout) : DPDF_PAGE_LAYOUT_NONE;
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_layout(get(), value, err); });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void set_page_mode(std::optional<PageMode> mode)
     {
       const auto value = mode ? static_cast<dpdf_page_mode>(*mode) : DPDF_PAGE_MODE_NONE;
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_page_mode(get(), value, err); });
     }
     // nullopt removes the open action.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void set_open_destination(std::optional<int> page_no)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_open_destination(get(), absent(page_no), err); });
@@ -2115,6 +2136,7 @@ namespace docling_pdf
     }
     // item_id: the OUTLINE table's object. parent nullopt: the top level; index (0-based among the new
     // siblings) nullopt: last.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void remove_outline_item(int item_id)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_remove_outline_item(get(), item_id, err); });
@@ -2125,6 +2147,7 @@ namespace docling_pdf
         return dpdf_editor_move_outline_item(get(), item_id, parent.value_or(0), index.value_or(-1), err);
       });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void clear_outline()
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_clear_outline(get(), err); });
@@ -2149,6 +2172,7 @@ namespace docling_pdf
       edit([&](dpdf_error_t** err) { return dpdf_editor_add_outline_item(get(), &c, parent.value_or(0), &id, err); });
       return id;
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void update_outline_item(int item_id, const OutlineChanges& changes)
     {
       dpdf_outline_item_t c{};
@@ -2174,6 +2198,7 @@ namespace docling_pdf
     }
 
     // Returns the number of fields set; a checkbox takes "true", "false" or a state.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     int update_form_field_values(const std::map<std::string, std::string>& fields, bool flatten = false)
     {
       std::vector<const char*> names, values;
@@ -2192,16 +2217,19 @@ namespace docling_pdf
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_need_appearances_writer(get(), state, err); });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void flatten_annotations()
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_flatten_annotations(get(), err); });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void remove_form_field(const std::string& name)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_remove_form_field(get(), c_text(name), err); });
     }
     // Linked contents pages made from the outline, before before_page_no (4f.2, b11; today's Python defaults);
     // returns views of them, none without an outline. max_depth: bookmarks deeper are left out.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     std::vector<PdfEditorPage> add_table_of_contents(int before_page_no = 1, const std::string& title = "Contents",
                                                      StandardFont font = StandardFont::helvetica, double size = 11,
                                                      std::optional<int> max_depth = std::nullopt,
@@ -2217,6 +2245,7 @@ namespace docling_pdf
     }
     // One page per picture in one edit (4f.2, b12; Python's add_image after its decoding), before before_page_no
     // (nullopt: after the last page); returns views of them.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     std::vector<PdfEditorPage> add_images(const std::vector<Picture>& pictures,
                                           std::optional<int> before_page_no = std::nullopt,
                                           const std::optional<PageSize>& page_size = std::nullopt, double margin = 0,
@@ -2240,6 +2269,7 @@ namespace docling_pdf
     }
 
     // New form fields (4f.2, L111), today's Python add_* methods and defaults; rect: left, bottom, right, top.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void add_text_field(int page_no, const std::string& name, const Rect& rect,
                         const std::optional<std::string>& value = std::nullopt, bool multiline = false,
                         double font_size = 12, bool read_only = false, bool required = false,
@@ -2251,6 +2281,7 @@ namespace docling_pdf
                                           read_only, required, c_text(tooltip), err);
       });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void add_checkbox(int page_no, const std::string& name, const Rect& rect, bool checked = false,
                       bool read_only = false, bool required = false,
                       const std::optional<std::string>& tooltip = std::nullopt)
@@ -2261,6 +2292,7 @@ namespace docling_pdf
                                         c_text(tooltip), err);
       });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void add_choice_field(int page_no, const std::string& name, const Rect& rect,
                           const std::vector<std::string>& options,
                           const std::optional<std::string>& value = std::nullopt, bool editable = false,
@@ -2276,6 +2308,7 @@ namespace docling_pdf
       });
     }
     // buttons: each button's state and rectangle, in order (states distinct).
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void add_radio_group(int page_no, const std::string& name,
                          const std::vector<std::pair<std::string, Rect>>& buttons,
                          const std::optional<std::string>& selected = std::nullopt, bool read_only = false,
@@ -2293,6 +2326,7 @@ namespace docling_pdf
                                            c_text(selected), read_only, required, c_text(tooltip), err);
       });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void add_signature_field(int page_no, const std::string& name, const Rect& rect, bool required = false,
                              const std::optional<std::string>& tooltip = std::nullopt)
     {
@@ -2301,6 +2335,7 @@ namespace docling_pdf
         return dpdf_editor_add_signature_field(get(), page_no, c_text(name), r, required, c_text(tooltip), err);
       });
     }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void update_form_field(const std::string& name, const FieldChanges& changes)
     {
       dpdf_field_changes_t c{};
@@ -2328,6 +2363,7 @@ namespace docling_pdf
     }
 
     // A link over rect on page_no to page target_page_no of this document.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void add_link(int page_no, const Rect& rect, int target_page_no)
     {
       const double r[4] = {rect.x0, rect.y0, rect.x1, rect.y1};
@@ -2336,6 +2372,7 @@ namespace docling_pdf
     // JSON dictionaries (4f.2, L111; docs/api/schemas/pdf-dictionary.v1.schema.json): a JSON object keyed by PDF
     // name, written as today's Python writes a dict (a "/" string is a name, except under a text key). Text that is
     // not such an object is InvalidArgumentError. nullopt removes the viewer preferences.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     void set_viewer_preferences(const std::optional<std::string>& json)
     {
       edit([&](dpdf_error_t** err) { return dpdf_editor_set_viewer_preferences(get(), c_text(json), err); });
@@ -2369,6 +2406,7 @@ namespace docling_pdf
       });
     }
     // False when there was none.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     bool remove_attachment(const std::string& name)
     {
       bool removed = false;
@@ -2392,6 +2430,7 @@ namespace docling_pdf
       });
     }
     // Returns the number of scripts and scripted actions removed.
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     int remove_javascript()
     {
       std::int32_t n = 0;
@@ -2428,6 +2467,7 @@ namespace docling_pdf
     }
     bool has_form() const { return flag(&dpdf_editor_has_form); }
     bool has_xfa() const { return flag(&dpdf_editor_has_xfa); }
+    // PROVISIONAL: may change after the ABI freeze (spec §1.6).
     bool has_form_on_page(int page_no) const
     {
       bool has = false;

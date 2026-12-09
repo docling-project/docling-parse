@@ -163,6 +163,8 @@ class PageLayout(enum.Enum):
     two_page_right = 6
 
 class PageMode(enum.Enum):
+    """Provisional: may change after the ABI freeze (spec §1.6)."""
+
     use_none = 1
 
     use_outlines = 2
@@ -187,6 +189,8 @@ class PageLabelStyle(enum.Enum):
     alpha_lower = 5
 
 class ObjectStreams(enum.Enum):
+    """Provisional: may change after the ABI freeze (spec §1.6)."""
+
     preserve = 1
 
     generate = 2
@@ -194,6 +198,8 @@ class ObjectStreams(enum.Enum):
     disable = 3
 
 class PageSizeName(enum.Enum):
+    """Provisional: may change after the ABI freeze (spec §1.6)."""
+
     a3 = 1
 
     a4 = 2
@@ -205,6 +211,8 @@ class PageSizeName(enum.Enum):
     legal = 5
 
 class Colorspace(enum.Enum):
+    """Provisional: may change after the ABI freeze (spec §1.6)."""
+
     gray = 1
 
     rgb = 2
@@ -212,6 +220,8 @@ class Colorspace(enum.Enum):
     cmyk = 3
 
 class StandardFont(enum.Enum):
+    """Provisional: may change after the ABI freeze (spec §1.6)."""
+
     helvetica = 1
 
     helvetica_bold = 2
@@ -2139,6 +2149,8 @@ class PdfEditorPage:
     def __deepcopy__(self, memo: object) -> PdfEditorPage: ...
 
 class Picture:
+    """Provisional: may change after the ABI freeze (spec §1.6)."""
+
     def __init__(self, *, width: int, height: int, colorspace: Colorspace = Colorspace.rgb, data: bytes, is_jpeg: bool = False, invert: bool = False, alpha: bytes | None = None, dpi: Sequence[float] | None = None, rotate: int = 0) -> None:
         """
         data: a JPEG file (is_jpeg) or width x height x components samples of colorspace (1, 3 or 4
@@ -2183,22 +2195,33 @@ class PdfEditor:
         needs its password, or source()).
         """
 
-    def set_output_options(self, *, compress_streams: bool = True, object_streams: ObjectStreams = ObjectStreams.preserve, linearize: bool = False) -> None: ...
+    def set_output_options(self, *, compress_streams: bool = True, object_streams: ObjectStreams = ObjectStreams.preserve, linearize: bool = False) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def get_object(self, object_id: int, *, depth: int = 3) -> str:
-        """JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32)."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32).
+        """
 
     @property
     def trailer(self) -> str:
-        """JSON text of the trailer, 2 levels."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        JSON text of the trailer, 2 levels.
+        """
 
     @property
     def root_object(self) -> str:
-        """JSON text of the catalog, 3 levels."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        JSON text of the catalog, 3 levels.
+        """
 
     def remove_page(self, page_no: int, *, clean: bool = False, detach_references: bool = True) -> None: ...
 
-    def move_page(self, page_no: int, to_page_no: int) -> None: ...
+    def move_page(self, page_no: int, to_page_no: int) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def rotate_page(self, page_no: int, angle: int) -> None: ...
 
@@ -2209,7 +2232,8 @@ class PdfEditor:
 
     def scale_page(self, page_no: int, *, sx: float, sy: float) -> None: ...
 
-    def scale_page_to(self, page_no: int, *, width: float, height: float) -> None: ...
+    def scale_page_to(self, page_no: int, *, width: float, height: float) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def transform_page(self, page_no: int, *, ctm: Sequence[float]) -> None: ...
 
@@ -2217,6 +2241,7 @@ class PdfEditor:
 
     def duplicate_page(self, page_no: int, *, before_page_no: int | None = None) -> PdfEditorPage:
         """
+        Provisional: may change after the ABI freeze (spec §1.6).
         A copy before before_page_no (None: after the last page); returns its view.
         """
 
@@ -2231,6 +2256,7 @@ class PdfEditor:
 
     def draw_text(self, page_no: int, *, text: str, x: float, y: float, size: float = 12.0, font: StandardFont = StandardFont.helvetica, color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
         """
+        Provisional: may change after the ABI freeze (spec §1.6).
         Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.
         """
 
@@ -2249,6 +2275,7 @@ class PdfEditor:
 
     def set_xmp_metadata(self, packet: bytes | str | None) -> None:
         """
+        Provisional: may change after the ABI freeze (spec §1.6).
         The XMP packet: bytes as given; a str (4f.1) encoded as its XML declaration says (UTF-8/16/32, Latin-1,
         ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.
         """
@@ -2257,34 +2284,48 @@ class PdfEditor:
         """None removes the entry."""
 
     def set_page_mode(self, mode: PageMode | None) -> None:
-        """None removes the entry."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        None removes the entry.
+        """
 
     def set_open_destination(self, page_no: int | None) -> None:
-        """None removes the open action."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        None removes the open action.
+        """
 
     def set_page_label(self, first_page_no: int, last_page_no: int, *, style: PageLabelStyle | None = None, prefix: str | None = None, start: int | None = None) -> None: ...
 
     def add_named_destination(self, *, title: str, page_no: int) -> None: ...
 
-    def remove_outline_item(self, item_id: int) -> None: ...
+    def remove_outline_item(self, item_id: int) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def move_outline_item(self, *, item_id: int, parent: int | None = None, index: int | None = None) -> None:
         """
         Under parent (None: the top level) at the 0-based index among its new siblings (None: last).
         """
 
-    def clear_outline(self) -> None: ...
+    def clear_outline(self) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def update_form_field_values(self, fields: Mapping[str, bool | str], *, flatten: bool = False) -> int:
-        """Returns the number of fields set."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        Returns the number of fields set.
+        """
 
     def set_need_appearances_writer(self, *, state: bool = True) -> None: ...
 
-    def flatten_annotations(self) -> None: ...
+    def flatten_annotations(self) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
-    def remove_form_field(self, name: str) -> None: ...
+    def remove_form_field(self, name: str) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
-    def add_link(self, page_no: int, *, rect: Rect | Sequence[float], target_page_no: int) -> None: ...
+    def add_link(self, page_no: int, *, rect: Rect | Sequence[float], target_page_no: int) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def remove_annotations(self, subtypes: str | Sequence[str] | None = None) -> int:
         """
@@ -2294,14 +2335,20 @@ class PdfEditor:
     def add_attachment(self, filename: str, data: bytes, *, description: str | None = None, mime_type: str | None = None) -> None: ...
 
     def remove_attachment(self, name: str) -> bool:
-        """False when there was none."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        False when there was none.
+        """
 
     def get_attachment(self, name: str) -> bytes: ...
 
     def add_js(self, javascript: str, *, name: str | None = None) -> None: ...
 
     def remove_javascript(self) -> int:
-        """Returns the number of scripts and scripted actions removed."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        Returns the number of scripts and scripted actions removed.
+        """
 
     def encrypt(self, user_password: bytes | str, owner_password: bytes | str | None = None, *, algorithm: EncryptionAlgorithm = EncryptionAlgorithm.aes_256, permissions: int = 3900) -> None:
         """
@@ -2319,7 +2366,10 @@ class PdfEditor:
         """
 
     def set_viewer_preferences(self, preferences: dict | None) -> None:
-        """Replaces /ViewerPreferences; None removes it."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        Replaces /ViewerPreferences; None removes it.
+        """
 
     def add_annotation(self, page_no: int, annotation: dict) -> str:
         """
@@ -2333,32 +2383,47 @@ class PdfEditor:
 
     def update_outline_item(self, *, item_id: int, title: str = ..., page_no: int | None = ..., url: str | None = ..., left: float | None = ..., top: float | None = ..., zoom: float | None = ..., color: Sequence[float] | None = ..., bold: bool = ..., italic: bool = ..., is_open: bool = ...) -> None:
         """
+        Provisional: may change after the ABI freeze (spec §1.6).
         Only the arguments given change (... is not given); a page_no or url replaces the target, None for it
         removes it.
         """
 
     def add_text_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], value: str | None = None, multiline: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
-        """rect: left, bottom, right, top."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        rect: left, bottom, right, top.
+        """
 
-    def add_checkbox(self, page_no: int, *, name: str, rect: Rect | Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_checkbox(self, page_no: int, *, name: str, rect: Rect | Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
-    def add_choice_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_choice_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def add_radio_group(self, page_no: int, *, name: str, buttons: Mapping[str, Rect | Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
-        """buttons: each state's rect, in order."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        buttons: each state's rect, in order.
+        """
 
-    def add_signature_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_signature_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], required: bool = False, tooltip: str | None = None) -> None:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def update_form_field(self, *, name: str, new_name: str = ..., rect: Rect | Sequence[float] = ..., read_only: bool = ..., required: bool = ..., tooltip: str | None = ..., options: Sequence[str] = ...) -> None:
         """
+        Provisional: may change after the ABI freeze (spec §1.6).
         Only the arguments given change (... is not given); tooltip=None removes the tooltip.
         """
 
     def add_table_of_contents(self, before_page_no: int = 1, *, title: str = 'Contents', font: StandardFont = StandardFont.helvetica, size: float = 11.0, max_depth: int | None = None, page_size: PageSizeName | Sequence[float] | None = None) -> list[PdfEditorPage]:
-        """Linked contents pages made from the outline; none without one."""
+        """
+        Provisional: may change after the ABI freeze (spec §1.6).
+        Linked contents pages made from the outline; none without one.
+        """
 
     def add_images(self, *, pictures: Sequence[Picture], before_page_no: int | None = None, page_size: PageSizeName | Sequence[float] | None = None, margin: float = 0.0, dpi: float | None = None) -> list[PdfEditorPage]:
         """
+        Provisional: may change after the ABI freeze (spec §1.6).
         One page per picture, in one edit (a refused picture adds none), before before_page_no (None: after the last).
         """
 
@@ -2369,7 +2434,8 @@ class PdfEditor:
 
     def has_xfa(self) -> bool: ...
 
-    def has_form_on_page(self, page_no: int) -> bool: ...
+    def has_form_on_page(self, page_no: int) -> bool:
+        """Provisional: may change after the ABI freeze (spec §1.6)."""
 
     def get_page(self, page_no: int) -> PdfEditorPage:
         """A view of page page_no as it is now."""

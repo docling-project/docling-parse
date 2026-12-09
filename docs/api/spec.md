@@ -94,7 +94,9 @@ argument have no `err` parameter.
 | 24 | `DPDF_ERR_FATAL` | the run failed outside a page; it is over | `fatal` | `ErrorCategory.fatal` | `Fatal` |
 | 25 | `DPDF_ERR_INTERNAL` | anything unclassified, including out of memory | `internal` | `ErrorCategory.internal` | `Internal` |
 
-An error carries a category (its status code), a UTF-8 message, and a page number when it names a page.
+An error carries a category (its status code), a UTF-8 message, and a page number when it names a page. The
+message texts are not frozen (5c part 3, Q103, L252): they may change in any release, also those this spec quotes;
+a caller tells errors apart by the category and the page number.
 
 **C++.** Every non-OK status becomes an exception of its category's type, all derived from
 `docling_pdf::Error : std::exception`, which has `category()` (`ErrorCategory`, the codes above), `what()` (the
@@ -271,6 +273,30 @@ Before 4f the Python editor kept the NUL.
   `ImageFormat.unrecognized_99`, value 99, the same object every time, not in `list(ImageFormat)`). Rust's four
   enums are `#[non_exhaustive]` (a `match` needs a `_` arm) with `Unrecognized(i32)`, the number;
   `PixelFormat::code()` and `EncryptionMethod::code()` give the number of any value.
+- **Input value sets may grow** (5c part 3, Q97, L252). The sets a caller passes in may gain values within ABI 1:
+  the eight editor sets (§11), `DPDF_BOX_*` as a page boundary, the text modes, the log levels, the bit sets
+  `DPDF_EDITOR_*`, `DPDF_OVERLAY_*`, `DPDF_CONTENT_*`, `DPDF_OUTLINE_*` and `DPDF_FIELD_*`, and `DPDF_TABLE_*`,
+  `DPDF_PASSWORD_*`, `DPDF_ENCRYPT_*` and `DPDF_PIXEL_*` as inputs (the `DPDF_PERMIT_*` bits are the PDF standard's).
+  A new value leaves the meaning of the old values and of 0 as it was. A library older than the value refuses it as `INVALID_ARGUMENT` before any
+  change, as any number outside its set; nothing reports which values a library knows. C++'s `enum class`es and
+  Python's enums gain a member; Rust's input enums are `#[non_exhaustive]`, so a `match` on one needs a `_` arm.
+- **The other output sets** (5c part 3, Q98, L252). The status codes may gain values within ABI 1: a code a binding
+  does not know is its base error (C++ and Python `Error`, Rust `ErrorKind::Internal`). The run states
+  (`DPDF_RUN_*`), the column dtypes (`DPDF_DTYPE_*`) and the destination kinds (`DPDF_DESTINATION_*`, whose
+  `UNKNOWN` is a kind the reader does not know) are closed within ABI 1. The level the log callback receives follows
+  the input sets: a callback must expect a level it does not know (Rust's callback gets one as `LogLevel::Fatal`).
+- **Tables and JSON reads grow by addition** (5c part 3, Q99, L252). A table (§8) may gain fields, and a JSON read
+  (§5.1, §11) keys, within ABI 1, by addition only: no field or key is removed, renamed, retyped or changed in
+  meaning. A field is read by name, so an older caller does not see a new one; a JSON consumer ignores the keys it
+  does not know. `dpdf_column_t.reserved` stays 0, and neither descriptor grows.
+- **Classes** (L187 D2; 5c part 3, Q88, Q102, L244, L252; Q101, L253). Every public C item is **core** (the parser
+  and the core edits), **shim** (a `docling_pdf.compat.pypdf` call needs it) or **provisional**; the C++, Python and
+  Rust calls over a C function have its class. Core and shim items are frozen with ABI 1 as this section and §2–§11
+  describe them. A **provisional** item (§11 lists them; `PROVISIONAL` in `docling_pdf.h`, "Provisional" in the C++,
+  Python and Rust docs) is shipped and tested but may change after the freeze. A provisional C function changes its
+  parameters only under a new name (the old name removed or kept), so an older caller fails to link or load instead
+  of passing wrong arguments; its behaviour may change with a release note. The ABI baseline dump (4.9) holds all 206
+  public functions with their class and fails only on a change to a core or shim item.
 - `DPDF_ABI_VERSION` (compile time) and `dpdf_abi_version()` (run time). 0 means unfrozen; a wrapper requires
   equality.
 - The shared library exports `dpdf_*` and nothing else (hidden visibility plus a linker export list;
@@ -499,7 +525,7 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   `page.cells(CellKind::WordCells)?.r_x0()?.as_slice()` kept beyond its statement does not compile (`compile_fail`
   doctests): keep the column first.
 - **Inputs (4f.5).** The editor's eight value sets are enums (§11, Q84; `#[derive(Clone, Copy, Debug,
-  PartialEq, Eq, Hash)]`, `#[repr(i32)]` with the C numbers), `Option` where C has a `_NONE`; a page size is
+  PartialEq, Eq, Hash)]`, `#[repr(i32)]` with the C numbers; `#[non_exhaustive]`, as every input enum, §1.6, Q97), `Option` where C has a `_NONE`; a page size is
   `PageSize::Name(PageSizeName)` or `PageSize::Points(f64, f64)`. A password is `Password::Text(&str)` or `Password::Bytes(&[u8])`; JSON dictionaries are `&str`
   (L111, no serde dependency); the typed outline and form specs are structs whose `Option` fields are "not given"
   (Python's `...`/`_UNSET`), `Option<Option<T>>` where Python's `None` clears a member; `Picture` borrows its samples (`colorspace: Colorspace`);
@@ -1020,6 +1046,11 @@ render. The steps run one after another inside that time, so `page_total` is at 
 `make_page_decoder`, `decode_page`, `create_word_cells`, `create_line_cells` and `render_page`; the rest is the
 work between them, such as the page's finalization. An editor page (§11) has neither: it decodes the document's own page.
 
+The six step names this section names, `page_total`, `make_page_decoder`, `decode_page`, `create_word_cells`,
+`create_line_cells` and `render_page`, are frozen with what they measure (5c part 3, Q89, Q100, L252). Every other
+step name (the engine's dotted steps such as `create_word_cells.erase_spaces`, the font steps, `render_page.*`), and
+which steps a page has, is diagnostic and may change in any release. The times are never frozen.
+
 | Field | dtype | C++ (`TimingTable`) | Python (`TimingTable`; row view `Timing`) | Rust (`TimingTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
 | `step` | SPAN_UTF8 | `TextColumn step()` | `step() -> list[str]`; row `str` | `step() -> Result<TextColumn>` | the step (`decode_page`, …); `key` before 5c | 4b.1 |
@@ -1397,6 +1428,25 @@ box, L211, L212.) Rust (4e.4): `docling_pdf::PdfEditor` and `PdfEditorPage` with
 every call takes `&self` (the editor is `Send + Sync`, serialised by its lock), C++'s defaulted parameters are
 explicit, `std::optional` is `Option`, a JSON text is a `String`, a `Result` carries every error; 4f.5 adds the
 4f calls with the input shapes of §1.10.
+
+**Classes** (§1.6; L187 D2, 5c part 3 L244 Q88, L252 Q102, L253 Q101). Every call of this section is core (frozen with
+ABI 1) but for these. **Provisional** (may change after the freeze, §1.6; their C++, Python and Rust calls too): 31
+`dpdf_editor_` functions, `set_output_options`, `get_object`, `trailer`, `root_object`, `move_page`, `scale_page_to`,
+`duplicate_page`, `draw_text`, `set_xmp_metadata`, `set_xmp_metadata_text`, `set_page_mode`, `set_open_destination`,
+`remove_outline_item`, `clear_outline`, `update_outline_item`, `update_form_field_values`, `flatten_annotations`,
+`remove_form_field`, `add_text_field`, `add_checkbox`, `add_choice_field`, `add_radio_group`, `add_signature_field`,
+`update_form_field`, `add_table_of_contents`, `add_images`, `set_viewer_preferences`, `add_link`, `remove_attachment`,
+`remove_javascript`, `has_form_on_page`; the struct types `dpdf_field_changes_t` and `dpdf_picture_t`; the value sets
+`dpdf_page_mode`, `dpdf_object_streams`, `dpdf_page_size_name`, `dpdf_colorspace` and `dpdf_standard_font` with their
+constants; and the `DPDF_FIELD_*` bits. **Shim** (frozen, with tests: a `docling_pdf.compat.pypdf` call needs it): 21
+`dpdf_editor_` functions, `set_page_box`, `scale_page`, `transform_page`, `transfer_page_rotation_to_content`,
+`overlay_page`, `add_metadata`, `set_page_layout`, `set_page_label`, `add_named_destination`, `move_outline_item`,
+`add_outline_item`, `set_need_appearances_writer`, `add_annotation`, `remove_annotations`, `add_attachment`,
+`get_attachment`, `add_js`, `get_fields`, `has_form`, `has_xfa`, `get_pages_showing_field`; 4 `dpdf_page_view_`
+functions, `box`, `rotation`, `user_unit`, `annotations`; `dpdf_text_release` and `dpdf_bytes_release` (27 functions);
+the struct type `dpdf_outline_item_t`, the value sets `dpdf_page_layout` and `dpdf_label_style`, and the
+`DPDF_OVERLAY_*` and `DPDF_OUTLINE_*` bits. Everything else here is core: the open, the reads, the page edits of L187,
+the write, the encryption, the page views' handles and `annotation_table` (Q88), and the `DPDF_EDITOR_*` flags.
 
 **Value sets** (Q84, L244). Each closed set of values an editor call takes is a typedef'd `int32_t` in C with
 numbered constants, and an enum of the same name in C++ (`enum class … : std::int32_t`, the C numbers), Python

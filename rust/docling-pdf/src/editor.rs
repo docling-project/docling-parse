@@ -204,6 +204,8 @@ pub struct OutlineChanges {
 
 /// [`PdfEditor::update_form_field`]'s changes (4f.2): `None` is "not given"; `tooltip:
 /// Some(None)` removes the tooltip. `Default`: nothing given.
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldChanges {
     /// Renames the field's last name part.
@@ -245,6 +247,8 @@ pub enum PageLayout {
 }
 
 /// The catalog's `/PageMode` ([`PdfEditor::set_page_mode`]).
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(i32)]
@@ -270,6 +274,8 @@ pub enum PageLabelStyle {
 }
 
 /// [`PdfEditor::set_output_options`]'s object streams.
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(i32)]
@@ -280,6 +286,8 @@ pub enum ObjectStreams {
 }
 
 /// A named page size ([`PageSize::Name`]).
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(i32)]
@@ -297,6 +305,8 @@ pub enum PageSizeName {
 }
 
 /// A [`Picture`]'s samples: 1, 3 or 4 components.
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(i32)]
@@ -308,6 +318,8 @@ pub enum Colorspace {
 
 /// One of the 12 standard fonts the editor writes Latin text in ([`PdfEditor::draw_text`],
 /// [`PdfEditor::add_table_of_contents`]).
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[repr(i32)]
@@ -335,6 +347,8 @@ pub enum PageSize {
 
 /// An image prepared for a page ([`PdfEditor::add_images`], Python's `_pdf_images.Picture`; no
 /// decoding here), borrowing its samples (no copy). `Default`: an empty RGB picture.
+///
+/// Provisional: may change after the ABI freeze (spec §1.6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Picture<'a> {
     pub width: i32,
@@ -659,6 +673,8 @@ impl PdfEditor {
     }
 
     /// An edit.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn set_output_options(
         &self,
         compress_streams: bool,
@@ -672,6 +688,8 @@ impl PdfEditor {
     }
 
     /// A bounded JSON view (depth 1..=32) of object `object_id` (>= 1).
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn get_object(&self, object_id: i32, depth: i32) -> Result<String> {
         json(|text, err| {
             // SAFETY: a live editor; out-variables of `json`.
@@ -680,6 +698,8 @@ impl PdfEditor {
     }
 
     /// The trailer as JSON text (Python's depth: 2).
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn trailer(&self, depth: i32) -> Result<String> {
         json(|text, err| {
             // SAFETY: a live editor; out-variables of `json`.
@@ -688,6 +708,8 @@ impl PdfEditor {
     }
 
     /// The catalog as JSON text (Python's depth: 3).
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn root_object(&self, depth: i32) -> Result<String> {
         json(|text, err| {
             // SAFETY: a live editor; out-variables of `json`.
@@ -706,6 +728,8 @@ impl PdfEditor {
     }
 
     /// `to_page_no`: the page's position afterwards.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn move_page(&self, page_no: i32, to_page_no: i32) -> Result<()> {
         c_call!(self.ptr(), dpdf_editor_move_page(page_no, to_page_no))
     }
@@ -732,6 +756,8 @@ impl PdfEditor {
     }
 
     /// Scales the page so that its media box gets this size in points.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn scale_page_to(&self, page_no: i32, width: f64, height: f64) -> Result<()> {
         c_call!(
             self.ptr(),
@@ -762,6 +788,8 @@ impl PdfEditor {
     }
 
     /// A copy before `before_page_no` (`None`: after the last page, under the lock); a view of it.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn duplicate_page(
         &self,
         page_no: i32,
@@ -815,6 +843,8 @@ impl PdfEditor {
 
     /// Latin text in a standard font, baseline at (x, y); `color` r, g, b in 0..=1. Python's
     /// defaults: `size` 12, `font` `Helvetica`, black.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     #[allow(clippy::too_many_arguments)] // Python's parameters
     pub fn draw_text(
         &self,
@@ -909,6 +939,8 @@ impl PdfEditor {
     }
 
     /// The XMP packet's bytes; `None` removes the `/Metadata` stream.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn set_xmp_metadata(&self, packet: Option<&[u8]>) -> Result<()> {
         // an empty packet is not NULL (remove): an empty slice's pointer is never NULL
         let (data, size) = packet.map_or((ptr::null(), 0), |p| (p.as_ptr(), p.len()));
@@ -922,12 +954,16 @@ impl PdfEditor {
     }
 
     /// `None` removes the entry.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn set_page_mode(&self, mode: Option<PageMode>) -> Result<()> {
         let mode = mode.map_or(sys::DPDF_PAGE_MODE_NONE, |m| m as i32);
         c_call!(self.ptr(), dpdf_editor_set_page_mode(mode))
     }
 
     /// Opens the document at the page, fitted; `None` removes the open action.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn set_open_destination(&self, page_no: Option<i32>) -> Result<()> {
         let page_no = absent(page_no)?;
         c_call!(self.ptr(), dpdf_editor_set_open_destination(page_no))
@@ -965,6 +1001,8 @@ impl PdfEditor {
     }
 
     /// `item_id`: the [`OutlineTable`](crate::OutlineTable)'s `object`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn remove_outline_item(&self, item_id: i32) -> Result<()> {
         c_call!(self.ptr(), dpdf_editor_remove_outline_item(item_id))
     }
@@ -983,12 +1021,15 @@ impl PdfEditor {
         )
     }
 
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn clear_outline(&self) -> Result<()> {
         c_call!(self.ptr(), dpdf_editor_clear_outline())
     }
 
     /// Field names and values (a checkbox takes `"true"`, `"false"` or a state); returns the
     /// number of fields set.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn update_form_field_values(&self, fields: &[(&str, &str)], flatten: bool) -> Result<i32> {
         let names = c_strings(&fields.iter().map(|(n, _)| *n).collect::<Vec<_>>())?;
         let values = c_strings(&fields.iter().map(|(_, v)| *v).collect::<Vec<_>>())?;
@@ -1013,16 +1054,21 @@ impl PdfEditor {
     }
 
     /// Paints every visible annotation, form widgets included, into its page and removes it.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn flatten_annotations(&self) -> Result<()> {
         c_call!(self.ptr(), dpdf_editor_flatten_annotations())
     }
 
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn remove_form_field(&self, name: &str) -> Result<()> {
         let name = c_string(name)?;
         c_call!(self.ptr(), dpdf_editor_remove_form_field(name.as_ptr()))
     }
 
     /// A link over `rect` on `page_no` to page `target_page_no` of this document.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn add_link(&self, page_no: i32, rect: Rect, target_page_no: i32) -> Result<()> {
         let r = [rect.x0, rect.y0, rect.x1, rect.y1];
         c_call!(
@@ -1072,6 +1118,8 @@ impl PdfEditor {
     }
 
     /// `false` when there was none.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn remove_attachment(&self, name: &str) -> Result<bool> {
         let name = c_string(name)?;
         let mut removed = false;
@@ -1111,6 +1159,8 @@ impl PdfEditor {
     }
 
     /// Returns the number of scripts and scripted actions removed.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn remove_javascript(&self) -> Result<i32> {
         let mut removed = 0;
         c_call!(self.ptr(), dpdf_editor_remove_javascript(&mut removed))?;
@@ -1139,6 +1189,7 @@ impl PdfEditor {
         Ok(has)
     }
 
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn has_form_on_page(&self, page_no: i32) -> Result<bool> {
         let mut has = false;
         c_call!(self.ptr(), dpdf_editor_has_form_on_page(page_no, &mut has))?;
@@ -1232,6 +1283,8 @@ impl PdfEditor {
     /// text is written in the encoding its XML declaration names (UTF-8 without one; UTF-16 and
     /// UTF-32 with a little-endian BOM). `InvalidArgument`: another declared encoding, a
     /// character the encoding cannot hold.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn set_xmp_metadata_text(&self, text: &str) -> Result<()> {
         c_call!(
             self.ptr(),
@@ -1242,6 +1295,8 @@ impl PdfEditor {
     /// `/ViewerPreferences` from a JSON object keyed by PDF name (L111,
     /// `docs/api/schemas/pdf-dictionary.v1.schema.json`); `None` removes it. Text that is not
     /// such an object is `InvalidArgument`, before any change.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn set_viewer_preferences(&self, json: Option<&str>) -> Result<()> {
         let json = c_opt(json)?;
         c_call!(
@@ -1308,6 +1363,8 @@ impl PdfEditor {
     }
 
     /// Changes the members of bookmark `item_id` that `changes` gives.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn update_outline_item(&self, item_id: i32, changes: &OutlineChanges) -> Result<()> {
         let mut fields = 0;
         let mut mark = |given: bool, bit: i32| {
@@ -1354,6 +1411,8 @@ impl PdfEditor {
     /// `value` in Helvetica at `font_size`. Python's defaults: `value` `None`, `multiline` false,
     /// `font_size` 12, `read_only` and `required` false, `tooltip` `None`. What the form refuses
     /// (a used name) is `InvalidEdit`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     #[allow(clippy::too_many_arguments)] // Python's parameters
     pub fn add_text_field(
         &self,
@@ -1388,6 +1447,8 @@ impl PdfEditor {
 
     /// A new checkbox (its on state `"/Yes"`). Python's defaults: `checked`, `read_only`,
     /// `required` false, `tooltip` `None`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     #[allow(clippy::too_many_arguments)] // Python's parameters
     pub fn add_checkbox(
         &self,
@@ -1418,6 +1479,8 @@ impl PdfEditor {
     /// A new choice field listing `options`; `value` must be one of them unless `editable`.
     /// Python's defaults: `value` `None`, `editable` false, `font_size` 12, `read_only`,
     /// `required` false, `tooltip` `None`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     #[allow(clippy::too_many_arguments)] // Python's parameters
     pub fn add_choice_field(
         &self,
@@ -1458,6 +1521,8 @@ impl PdfEditor {
     /// A new radio group: one button per `(state, rect)`, in order (states distinct, else
     /// `InvalidArgument`), `selected` on. Python's defaults: `selected` `None`, `read_only`,
     /// `required` false, `tooltip` `None`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     #[allow(clippy::too_many_arguments)] // Python's parameters
     pub fn add_radio_group(
         &self,
@@ -1494,6 +1559,8 @@ impl PdfEditor {
     }
 
     /// A new, empty signature field. Python's defaults: `required` false, `tooltip` `None`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn add_signature_field(
         &self,
         page_no: i32,
@@ -1517,6 +1584,8 @@ impl PdfEditor {
     }
 
     /// Changes the members of form field `name` that `changes` gives.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn update_form_field(&self, name: &str, changes: &FieldChanges) -> Result<()> {
         let name = c_string(name)?;
         let new_name = c_opt(changes.new_name.as_deref())?;
@@ -1561,6 +1630,8 @@ impl PdfEditor {
     /// else that of the page they precede, else A4. No outline: no pages. Returns views of the new
     /// pages. Python's defaults: `before_page_no` 1, `title` `"Contents"`, `font`
     /// `Helvetica`, `size` 11, `max_depth` and `page_size` `None`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn add_table_of_contents(
         &self,
         before_page_no: i32,
@@ -1596,6 +1667,8 @@ impl PdfEditor {
     /// picture's, else 72) plus `margin` on every side; with one the image is centred and scaled
     /// to fill the page inside the margin. Returns views of the new pages. Python's defaults:
     /// `margin` 0, `dpi` `None`. What the engine refuses in a picture is `InvalidEdit`.
+    ///
+    /// Provisional: may change after the ABI freeze (spec §1.6).
     pub fn add_images(
         &self,
         pictures: &[Picture<'_>],

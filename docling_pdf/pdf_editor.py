@@ -205,7 +205,10 @@ class PdfEditor(_native.PdfEditor):
         color: Sequence[float] | str = (0, 0, 0),
     ) -> None:
         """Draw Latin text in a standard font, its first baseline at (x, y);
-        `color` is (r, g, b) in 0..1 or "#rrggbb"."""
+        `color` is (r, g, b) in 0..1 or "#rrggbb".
+
+        Provisional: may change after the ABI freeze (spec §1.6).
+        """
         super().draw_text(
             page_no, text=text, x=x, y=y, size=size, font=font, color=_color(color)
         )
@@ -219,7 +222,10 @@ class PdfEditor(_native.PdfEditor):
         )
 
     def update_outline_item(self, *, item_id: int, **changes: Any) -> None:
-        """The native `update_outline_item`; `color` may also be "#rrggbb"."""
+        """The native `update_outline_item`; `color` may also be "#rrggbb".
+
+        Provisional: may change after the ABI freeze (spec §1.6).
+        """
         if changes.get("color") is not None:
             changes["color"] = _color(changes["color"])
         super().update_outline_item(item_id=item_id, **changes)
@@ -314,7 +320,10 @@ class PdfEditor(_native.PdfEditor):
         max_depth: int | None = None,
         **options: Any,
     ) -> list[_native.PdfEditorPage]:
-        """The native `add_table_of_contents`; `page_size` as `add_image`'s."""
+        """The native `add_table_of_contents`; `page_size` as `add_image`'s.
+
+        Provisional: may change after the ABI freeze (spec §1.6).
+        """
         try:
             size = _page_size(page_size)
         except (ValueError, TypeError):

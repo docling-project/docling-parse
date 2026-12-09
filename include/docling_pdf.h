@@ -2,7 +2,10 @@
 
 /* docling-pdf C ABI: the single stable boundary (plan §3). Plain C99.
  * Status: UNFROZEN (DPDF_ABI_VERSION 0); see docs/api/spec.md, the normative
- * description of every entry below. */
+ * description of every entry below. An entry marked PROVISIONAL may change
+ * after the freeze (spec §1.6): a function's parameters only under a new
+ * name, its behaviour with a release note. Every other entry is frozen with
+ * ABI 1. */
 
 #ifndef DOCLING_PDF_H
 #define DOCLING_PDF_H
@@ -76,7 +79,8 @@ typedef int32_t dpdf_status;
 #define DPDF_TABLE_HYPERLINKS 7
 /* TIMINGS (spec §8.6): seconds summed per step. A parser page also has make_page_decoder and page_total: the worker's
  * whole time on the page, from making its decoder to the end of its eager render, >= the sum of make_page_decoder,
- * decode_page, create_word_cells, create_line_cells and render_page. */
+ * decode_page, create_word_cells, create_line_cells and render_page. These six step names are frozen (Q100); every
+ * other step name, and which steps a page has, is diagnostic and may change in any release. */
 #define DPDF_TABLE_TIMINGS    8
 /* DocumentInfo tables (dpdf_document_info_table; spec §8.7-§8.11). A destination's x, y are in the page frame on the
  * crop box (L202); its arguments stay in PDF user space, as stored. */
@@ -187,7 +191,7 @@ typedef int32_t dpdf_page_layout;
 #define DPDF_PAGE_LAYOUT_TWO_PAGE_LEFT    5 /* /TwoPageLeft */
 #define DPDF_PAGE_LAYOUT_TWO_PAGE_RIGHT   6 /* /TwoPageRight */
 
-/* dpdf_editor_set_page_mode: the catalog's /PageMode; NONE removes it (USE_NONE writes /UseNone). */
+/* PROVISIONAL. dpdf_editor_set_page_mode: the catalog's /PageMode; NONE removes it (USE_NONE writes /UseNone). */
 typedef int32_t dpdf_page_mode;
 #define DPDF_PAGE_MODE_NONE            0
 #define DPDF_PAGE_MODE_USE_NONE        1 /* /UseNone */
@@ -206,14 +210,14 @@ typedef int32_t dpdf_label_style;
 #define DPDF_LABEL_STYLE_ALPHA_UPPER 4 /* /A: A ... Z, AA */
 #define DPDF_LABEL_STYLE_ALPHA_LOWER 5 /* /a: a ... z, aa */
 
-/* dpdf_editor_set_output_options: object streams in the written file. */
+/* PROVISIONAL. dpdf_editor_set_output_options: object streams in the written file. */
 typedef int32_t dpdf_object_streams;
 #define DPDF_OBJECT_STREAMS_PRESERVE 1 /* as the source has them */
 #define DPDF_OBJECT_STREAMS_GENERATE 2 /* smaller files */
 #define DPDF_OBJECT_STREAMS_DISABLE  3 /* none */
 
-/* dpdf_editor_add_table_of_contents, dpdf_editor_add_images: a named page size, width x height in points; NONE:
- * no name given. */
+/* PROVISIONAL. dpdf_editor_add_table_of_contents, dpdf_editor_add_images: a named page size, width x height in
+ * points; NONE: no name given. */
 typedef int32_t dpdf_page_size_name;
 #define DPDF_PAGE_SIZE_NONE   0
 #define DPDF_PAGE_SIZE_A3     1 /* 841.89 x 1190.55 */
@@ -222,14 +226,15 @@ typedef int32_t dpdf_page_size_name;
 #define DPDF_PAGE_SIZE_LETTER 4 /* 612 x 792 */
 #define DPDF_PAGE_SIZE_LEGAL  5 /* 612 x 1008 */
 
-/* dpdf_picture_t.colorspace: the colour space of an image's samples (the numbers of DPDF_COLOR_MODEL_*). */
+/* PROVISIONAL. dpdf_picture_t.colorspace: the colour space of an image's samples (the numbers of
+ * DPDF_COLOR_MODEL_*). */
 typedef int32_t dpdf_colorspace;
 #define DPDF_COLORSPACE_GRAY 1 /* 1 component */
 #define DPDF_COLORSPACE_RGB  2 /* 3 components */
 #define DPDF_COLORSPACE_CMYK 3 /* 4 components */
 
-/* dpdf_editor_draw_text, dpdf_editor_add_table_of_contents: the standard Type 1 fonts the editor writes (not
- * Symbol or ZapfDingbats), by their /BaseFont names. */
+/* PROVISIONAL. dpdf_editor_draw_text, dpdf_editor_add_table_of_contents: the standard Type 1 fonts the editor
+ * writes (not Symbol or ZapfDingbats), by their /BaseFont names. */
 typedef int32_t dpdf_standard_font;
 #define DPDF_FONT_HELVETICA              1 /* Helvetica */
 #define DPDF_FONT_HELVETICA_BOLD         2 /* Helvetica-Bold */
@@ -686,15 +691,19 @@ DPDF_API dpdf_status dpdf_editor_to_bytes(const dpdf_editor_t* editor, dpdf_sour
  * an empty path is DPDF_ERR_INVALID_ARGUMENT. */
 DPDF_API dpdf_status dpdf_editor_write_to_path(const dpdf_editor_t* editor, const char* utf8_path, dpdf_error_t** err);
 /* object_streams: a DPDF_OBJECT_STREAMS_* value. An edit (the editor then works on its copy). */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_set_output_options(dpdf_editor_t* editor, bool compress_streams,
                                                     dpdf_object_streams object_streams, bool linearize,
                                                     dpdf_error_t** err);
 /* A bounded JSON view (depth 1..32) of object `object_id` (>= 1), the trailer, the catalog: UTF-8,
  * NUL-terminated, owned by the caller (dpdf_text_release). */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_get_object(const dpdf_editor_t* editor, int32_t object_id, int32_t depth,
                                             char** json, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_trailer(const dpdf_editor_t* editor, int32_t depth, char** json,
                                          dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_root_object(const dpdf_editor_t* editor, int32_t depth, char** json,
                                              dpdf_error_t** err);
 DPDF_API void dpdf_text_release(char* text);
@@ -706,6 +715,7 @@ DPDF_API void dpdf_text_release(char* text);
 DPDF_API dpdf_status dpdf_editor_remove_page(dpdf_editor_t* editor, int32_t page_no, bool clean,
                                              bool detach_references, dpdf_error_t** err);
 /* to_page_no: the page's position afterwards. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_move_page(dpdf_editor_t* editor, int32_t page_no, int32_t to_page_no,
                                            dpdf_error_t** err);
 /* Clockwise, a multiple of 90: rotate_page adds to the page's rotation, set_page_rotation sets it. */
@@ -720,6 +730,7 @@ DPDF_API dpdf_status dpdf_editor_set_page_box(dpdf_editor_t* editor, int32_t pag
 DPDF_API dpdf_status dpdf_editor_scale_page(dpdf_editor_t* editor, int32_t page_no, double sx, double sy,
                                             dpdf_error_t** err);
 /* Scales the page so that its media box gets this size in points. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_scale_page_to(dpdf_editor_t* editor, int32_t page_no, double width,
                                                double height, dpdf_error_t** err);
 /* ctm: a b c d e f, applied to the content and annotations (the boxes stay). */
@@ -729,6 +740,7 @@ DPDF_API dpdf_status dpdf_editor_transfer_page_rotation_to_content(dpdf_editor_t
                                                                    dpdf_error_t** err);
 /* The copy goes before before_page_no (0: after the last page, under the lock); *out is a view of it (4e.2c),
  * released by dpdf_page_view_release. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_duplicate_page(dpdf_editor_t* editor, int32_t page_no, int32_t before_page_no,
                                                 dpdf_page_view_t** out, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_insert_blank_page(dpdf_editor_t* editor, int32_t before_page_no, double width,
@@ -740,6 +752,7 @@ DPDF_API dpdf_status dpdf_editor_insert_page(dpdf_editor_t* editor, const dpdf_p
 DPDF_API dpdf_status dpdf_editor_add_page(dpdf_editor_t* editor, const dpdf_page_view_t* page,
                                           dpdf_page_view_t** out, dpdf_error_t** err);
 /* text: UTF-8, Latin text in a DPDF_FONT_* font; baseline at (x, y); r, g, b in 0 … 1. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_draw_text(dpdf_editor_t* editor, int32_t page_no, const char* text, double x,
                                            double y, double size, dpdf_standard_font font, double r, double g,
                                            double b, dpdf_error_t** err);
@@ -771,18 +784,22 @@ DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t pag
 DPDF_API dpdf_status dpdf_editor_add_metadata(dpdf_editor_t* editor, const char* const* keys,
                                               const char* const* values, size_t count, dpdf_error_t** err);
 /* The XMP packet's bytes; NULL removes the /Metadata stream. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_set_xmp_metadata(dpdf_editor_t* editor, const uint8_t* packet_or_null,
                                                   size_t size, dpdf_error_t** err);
 /* The XMP packet as UTF-8 text (4f.1, Python's str form): a leading U+FEFF is dropped and the text is written in
  * the encoding its XML declaration names (UTF-8 without one; UTF-16 and UTF-32 with a little-endian BOM).
  * INVALID_ARGUMENT: text that is not UTF-8, another declared encoding, a character the encoding cannot hold. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_set_xmp_metadata_text(dpdf_editor_t* editor, const char* text, size_t size,
                                                        dpdf_error_t** err);
 /* A DPDF_PAGE_LAYOUT_* value; set_page_mode: a DPDF_PAGE_MODE_* value. */
 DPDF_API dpdf_status dpdf_editor_set_page_layout(dpdf_editor_t* editor, dpdf_page_layout layout,
                                                  dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_set_page_mode(dpdf_editor_t* editor, dpdf_page_mode mode, dpdf_error_t** err);
 /* Opens the document at page page_no, fitted; page_no 0 (Python's None) removes the open action. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_set_open_destination(dpdf_editor_t* editor, int32_t page_no, dpdf_error_t** err);
 /* Labels pages first_page_no ... last_page_no: style a DPDF_LABEL_STYLE_* value, numbered from start (>= 1;
  * Python's None is 1). Pages after the range keep their labels. */
@@ -793,9 +810,11 @@ DPDF_API dpdf_status dpdf_editor_add_named_destination(dpdf_editor_t* editor, co
                                                        dpdf_error_t** err);
 /* Outline items by id (the OUTLINE table's object column). move: under parent (0: the top level) at the
  * 0-based index among its new siblings (negative: last); its children move with it. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_remove_outline_item(dpdf_editor_t* editor, int32_t item_id, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_move_outline_item(dpdf_editor_t* editor, int32_t item_id, int32_t parent,
                                                    int32_t index, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_clear_outline(dpdf_editor_t* editor, dpdf_error_t** err);
 /* Typed outline items (4f.2, L111), today's Python add_outline_item and update_outline_item. `fields` is the set
  * of DPDF_OUTLINE_* members given (another bit: INVALID_ARGUMENT); a NULL pointer or page_no 0 given is Python's
@@ -832,18 +851,22 @@ typedef struct dpdf_outline_item_t
 } dpdf_outline_item_t;
 DPDF_API dpdf_status dpdf_editor_add_outline_item(dpdf_editor_t* editor, const dpdf_outline_item_t* item,
                                                   int32_t parent, int32_t* item_id, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_update_outline_item(dpdf_editor_t* editor, int32_t item_id,
                                                      const dpdf_outline_item_t* changes, dpdf_error_t** err);
 
 /* Forms: values[i] for field names[i] (fully qualified, or an unambiguous partial name); a checkbox takes
  * "true", "false" or a state, a radio group a state or "/Off". flatten: the widgets become page content.
  * *updated: the number of fields set. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_update_form_field_values(dpdf_editor_t* editor, const char* const* names,
                                                           const char* const* values, size_t count, bool flatten,
                                                           int32_t* updated, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_set_need_appearances_writer(dpdf_editor_t* editor, bool state, dpdf_error_t** err);
 /* Paints every visible annotation, form widgets included, into its page and removes it. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_flatten_annotations(dpdf_editor_t* editor, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_remove_form_field(dpdf_editor_t* editor, const char* name, dpdf_error_t** err);
 /* New form fields (4f.2, L111), today's Python add_* methods; Python's defaults are font_size 12, read_only,
  * required, multiline, editable and checked false. name: new in the form, no period; rect: left, bottom, right,
@@ -852,28 +875,34 @@ DPDF_API dpdf_status dpdf_editor_remove_form_field(dpdf_editor_t* editor, const 
  * checkbox's on state is "/Yes". A radio group has one button per state, states[i] over rects[4i ... 4i + 3]
  * (states distinct: else INVALID_ARGUMENT), selected_or_null (NULL: none) on. A signature field is empty and not
  * read-only. What the form refuses (a used name, an unknown value) is INVALID_EDIT. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_text_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
                                                 const double rect[4], const char* value_or_null, bool multiline,
                                                 double font_size, bool read_only, bool required,
                                                 const char* tooltip_or_null, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_checkbox(dpdf_editor_t* editor, int32_t page_no, const char* name,
                                               const double rect[4], bool checked, bool read_only, bool required,
                                               const char* tooltip_or_null, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_choice_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
                                                   const double rect[4], const char* const* options, size_t count,
                                                   const char* value_or_null, bool editable, double font_size,
                                                   bool read_only, bool required, const char* tooltip_or_null,
                                                   dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_radio_group(dpdf_editor_t* editor, int32_t page_no, const char* name,
                                                  const char* const* states, const double* rects, size_t count,
                                                  const char* selected_or_null, bool read_only, bool required,
                                                  const char* tooltip_or_null, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_signature_field(dpdf_editor_t* editor, int32_t page_no, const char* name,
                                                      const double rect[4], bool required,
                                                      const char* tooltip_or_null, dpdf_error_t** err);
-/* Changes the members of form field `name` given in `fields` (DPDF_FIELD_* bits; another: INVALID_ARGUMENT), as
- * today's Python update_form_field: new_name renames its last name part; rect moves or resizes a field with one
- * widget; tooltip_or_null NULL removes the tooltip; options[0 ... option_count - 1] replace a choice field's. */
+/* PROVISIONAL: the DPDF_FIELD_* bits and dpdf_field_changes_t. Changes the members of form field `name` given in
+ * `fields` (DPDF_FIELD_* bits; another: INVALID_ARGUMENT), as today's Python update_form_field: new_name renames
+ * its last name part; rect moves or resizes a field with one widget; tooltip_or_null NULL removes the tooltip;
+ * options[0 ... option_count - 1] replace a choice field's. */
 #define DPDF_FIELD_NAME 0x01u
 #define DPDF_FIELD_RECT 0x02u
 #define DPDF_FIELD_READ_ONLY 0x04u
@@ -892,6 +921,7 @@ typedef struct dpdf_field_changes_t
   const char* const* options;
   size_t option_count;
 } dpdf_field_changes_t;
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const char* name,
                                                    const dpdf_field_changes_t* changes, dpdf_error_t** err);
 
@@ -905,13 +935,14 @@ DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const 
  * DPDF_FONT_* font (Python's Helvetica) at size (Python's 11). Characters outside WinAnsi are "?"; long titles are
  * cut with U+2026. The pages take the page size given, else that of the page they precede (the last, at the end),
  * else A4. No outline: no pages, before the size and page size are checked (as Python). */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, int32_t before_page_no,
                                                        const char* title, dpdf_standard_font font, double size,
                                                        const int32_t* max_depth_or_null,
                                                        dpdf_page_size_name page_size_name,
                                                        const double* page_size_or_null, dpdf_page_view_t*** views,
                                                        size_t* count, dpdf_error_t** err);
-/* An image prepared for a page (Python's _pdf_images.Picture; no decoding here): width x height pixels in
+/* PROVISIONAL. An image prepared for a page (Python's _pdf_images.Picture; no decoding here): width x height pixels in
  * colorspace (a DPDF_COLORSPACE_* value); data a JPEG file (is_jpeg) or width x height x components samples; invert:
  * samples stored inverted (Adobe CMYK JPEG); alpha_or_null width x height opacity samples; dpi_or_null its x and y
  * resolution (NULL, or not finite and positive: 72); rotate the clockwise page rotation that shows it upright. */
@@ -936,6 +967,7 @@ typedef struct dpdf_picture_t
  * dpi are checked (as Python). INVALID_ARGUMENT: a margin not finite and nonnegative, a dpi not finite and
  * positive, a margin that leaves no room, a colorspace outside DPDF_COLORSPACE_*; what the engine refuses in a
  * picture (its sizes) is INVALID_EDIT. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_picture_t* pictures, size_t count,
                                             int32_t before_page_no, dpdf_page_size_name page_size_name,
                                             const double* page_size_or_null, double margin,
@@ -950,12 +982,14 @@ DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_pi
  * it). add_annotation adds an annotation to page_no ("/Subtype" and "/Rect" required: DPDF_ERR_INVALID_EDIT
  * without); *created_or_null (NULL: not read) is the created annotation as JSON text (dpdf_text_release), in the
  * shape of dpdf_page_view_annotations. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_set_viewer_preferences(dpdf_editor_t* editor, const char* json_or_null,
                                                         dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_add_annotation(dpdf_editor_t* editor, int32_t page_no, const char* json,
                                                 char** created_or_null, dpdf_error_t** err);
 
 /* Annotations: a link over rect (left, bottom, right, top) on page_no to page target_page_no. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_add_link(dpdf_editor_t* editor, int32_t page_no, const double rect[4],
                                           int32_t target_page_no, dpdf_error_t** err);
 /* Removes, from every page (one page per lock, as Python), the annotations of these subtypes ("/Link" or
@@ -968,6 +1002,7 @@ DPDF_API dpdf_status dpdf_editor_add_attachment(dpdf_editor_t* editor, const cha
                                                 size_t size, const char* description_or_null,
                                                 const char* mime_type_or_null, dpdf_error_t** err);
 /* *removed false: there was none. */
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_remove_attachment(dpdf_editor_t* editor, const char* name, bool* removed,
                                                    dpdf_error_t** err);
 /* The content of the attachment `name`, owned by the caller (dpdf_bytes_release). */
@@ -991,6 +1026,7 @@ DPDF_API dpdf_status dpdf_editor_remove_encryption(dpdf_editor_t* editor, dpdf_e
 /* Scripts: a document-level script (stored, never run); *removed: scripts and scripted actions removed. */
 DPDF_API dpdf_status dpdf_editor_add_js(dpdf_editor_t* editor, const char* javascript, const char* name_or_null,
                                         dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_remove_javascript(dpdf_editor_t* editor, int32_t* removed, dpdf_error_t** err);
 
 /* Form reads: the fields by fully qualified name as JSON text (dpdf_text_release), today's shape with
@@ -998,6 +1034,7 @@ DPDF_API dpdf_status dpdf_editor_remove_javascript(dpdf_editor_t* editor, int32_
 DPDF_API dpdf_status dpdf_editor_get_fields(const dpdf_editor_t* editor, char** json, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_has_form(const dpdf_editor_t* editor, bool* has_form, dpdf_error_t** err);
 DPDF_API dpdf_status dpdf_editor_has_xfa(const dpdf_editor_t* editor, bool* has_xfa, dpdf_error_t** err);
+/* PROVISIONAL. */
 DPDF_API dpdf_status dpdf_editor_has_form_on_page(const dpdf_editor_t* editor, int32_t page_no, bool* has_form,
                                                   dpdf_error_t** err);
 

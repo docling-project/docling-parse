@@ -838,7 +838,7 @@ NB_MODULE(_native, m)
     .value("two_page_left", dp::PageLayout::two_page_left)
     .value("two_page_right", dp::PageLayout::two_page_right);
 
-  nb::enum_<dp::PageMode>(m, "PageMode")
+  nb::enum_<dp::PageMode>(m, "PageMode", "Provisional: may change after the ABI freeze (spec §1.6).")
     .value("use_none", dp::PageMode::use_none)
     .value("use_outlines", dp::PageMode::use_outlines)
     .value("use_thumbs", dp::PageMode::use_thumbs)
@@ -853,24 +853,24 @@ NB_MODULE(_native, m)
     .value("alpha_upper", dp::PageLabelStyle::alpha_upper)
     .value("alpha_lower", dp::PageLabelStyle::alpha_lower);
 
-  nb::enum_<dp::ObjectStreams>(m, "ObjectStreams")
+  nb::enum_<dp::ObjectStreams>(m, "ObjectStreams", "Provisional: may change after the ABI freeze (spec §1.6).")
     .value("preserve", dp::ObjectStreams::preserve)
     .value("generate", dp::ObjectStreams::generate)
     .value("disable", dp::ObjectStreams::disable);
 
-  nb::enum_<dp::PageSizeName>(m, "PageSizeName")
+  nb::enum_<dp::PageSizeName>(m, "PageSizeName", "Provisional: may change after the ABI freeze (spec §1.6).")
     .value("a3", dp::PageSizeName::a3)
     .value("a4", dp::PageSizeName::a4)
     .value("a5", dp::PageSizeName::a5)
     .value("letter", dp::PageSizeName::letter)
     .value("legal", dp::PageSizeName::legal);
 
-  nb::enum_<dp::Colorspace>(m, "Colorspace")
+  nb::enum_<dp::Colorspace>(m, "Colorspace", "Provisional: may change after the ABI freeze (spec §1.6).")
     .value("gray", dp::Colorspace::gray)
     .value("rgb", dp::Colorspace::rgb)
     .value("cmyk", dp::Colorspace::cmyk);
 
-  nb::enum_<dp::StandardFont>(m, "StandardFont")
+  nb::enum_<dp::StandardFont>(m, "StandardFont", "Provisional: may change after the ABI freeze (spec §1.6).")
     .value("helvetica", dp::StandardFont::helvetica)
     .value("helvetica_bold", dp::StandardFont::helvetica_bold)
     .value("helvetica_oblique", dp::StandardFont::helvetica_oblique)
@@ -1515,7 +1515,7 @@ NB_MODULE(_native, m)
   handle_idioms(editor_page);
 
   // An image prepared for a page (4f.2, spec §11; today's _pdf_images.Picture): the caller decodes (Pillow).
-  nb::class_<dp::Picture>(m, "Picture")
+  nb::class_<dp::Picture>(m, "Picture", "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "__init__",
       [](dp::Picture* self, int width, int height, dp::Colorspace colorspace, nb::bytes data, bool is_jpeg, bool invert,
@@ -1594,17 +1594,21 @@ NB_MODULE(_native, m)
         e.call([&](dp::PdfEditor& o) { o.set_output_options(compress_streams, object_streams, linearize); });
       },
       nb::kw_only(), nb::arg("compress_streams") = true, nb::arg("object_streams") = dp::ObjectStreams::preserve,
-      nb::arg("linearize") = false)
+      nb::arg("linearize") = false,
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "get_object",
       [](py_editor& e, int object_id, int depth) {
         return e.call([&](dp::PdfEditor& o) { return o.get_object(object_id, depth); });
       },
       nb::arg("object_id"), nb::kw_only(), nb::arg("depth") = 3,
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32).")
     .def_prop_ro("trailer", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.trailer(); }); },
+                 "Provisional: may change after the ABI freeze (spec §1.6).\n"
                  "JSON text of the trailer, 2 levels.")
     .def_prop_ro("root_object", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.root_object(); }); },
+                 "Provisional: may change after the ABI freeze (spec §1.6).\n"
                  "JSON text of the catalog, 3 levels.");
 
   // Page edits (spec §11).
@@ -1617,7 +1621,8 @@ NB_MODULE(_native, m)
       nb::arg("page_no"), nb::kw_only(), nb::arg("clean") = false, nb::arg("detach_references") = true)
     .def(
       "move_page", [](py_editor& e, int page_no, int to_page_no) { e.call([&](dp::PdfEditor& o) { o.move_page(page_no, to_page_no); }); },
-      nb::arg("page_no"), nb::arg("to_page_no"))
+      nb::arg("page_no"), nb::arg("to_page_no"),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "rotate_page", [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.rotate_page(page_no, angle); }); },
       nb::arg("page_no"), nb::arg("angle"))
@@ -1641,7 +1646,8 @@ NB_MODULE(_native, m)
       [](py_editor& e, int page_no, double width, double height) {
         e.call([&](dp::PdfEditor& o) { o.scale_page_to(page_no, width, height); });
       },
-      nb::arg("page_no"), nb::kw_only(), nb::arg("width"), nb::arg("height"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("width"), nb::arg("height"),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "transform_page",
       [](py_editor& e, int page_no, const std::array<double, 6>& ctm) {
@@ -1658,6 +1664,7 @@ NB_MODULE(_native, m)
         return e.call([&](dp::PdfEditor& o) { return o.duplicate_page(page_no, before_page_no); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("before_page_no").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "A copy before before_page_no (None: after the last page); returns its view.")
     .def(
       "insert_blank_page",
@@ -1688,6 +1695,7 @@ NB_MODULE(_native, m)
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("text"), nb::arg("x"), nb::arg("y"), nb::arg("size") = 12.0,
       nb::arg("font") = dp::StandardFont::helvetica, nb::arg("color") = std::array<double, 3>{0, 0, 0},
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "Latin text in a standard font, baseline at (x, y); color r, g, b in 0 ... 1.")
     .def(
       "append",
@@ -1739,6 +1747,7 @@ NB_MODULE(_native, m)
         e.call([&](dp::PdfEditor& o) { o.set_xmp_metadata(bytes); });
       },
       nb::arg("packet").none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "The XMP packet: bytes as given; a str (4f.1) encoded as its XML declaration says (UTF-8/16/32, Latin-1,\n"
       "ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.")
     .def(
@@ -1748,11 +1757,15 @@ NB_MODULE(_native, m)
     .def(
       "set_page_mode",
       [](py_editor& e, std::optional<dp::PageMode> mode) { e.call([&](dp::PdfEditor& o) { o.set_page_mode(mode); }); },
-      nb::arg("mode").none(), "None removes the entry.")
+      nb::arg("mode").none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
+      "None removes the entry.")
     .def(
       "set_open_destination",
       [](py_editor& e, std::optional<int> page_no) { e.call([&](dp::PdfEditor& o) { o.set_open_destination(page_no); }); },
-      nb::arg("page_no").none(), "None removes the open action.")
+      nb::arg("page_no").none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
+      "None removes the open action.")
     .def(
       "set_page_label",
       [](py_editor& e, int first_page_no, int last_page_no, std::optional<dp::PageLabelStyle> style,
@@ -1769,7 +1782,8 @@ NB_MODULE(_native, m)
       nb::kw_only(), nb::arg("title"), nb::arg("page_no"))
     .def(
       "remove_outline_item", [](py_editor& e, int item_id) { e.call([&](dp::PdfEditor& o) { o.remove_outline_item(item_id); }); },
-      nb::arg("item_id"))
+      nb::arg("item_id"),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "move_outline_item",
       [](py_editor& e, int item_id, std::optional<int> parent, std::optional<int> index) {
@@ -1777,7 +1791,8 @@ NB_MODULE(_native, m)
       },
       nb::kw_only(), nb::arg("item_id"), nb::arg("parent").none() = nb::none(), nb::arg("index").none() = nb::none(),
       "Under parent (None: the top level) at the 0-based index among its new siblings (None: last).")
-    .def("clear_outline", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.clear_outline(); }); })
+    .def("clear_outline", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.clear_outline(); }); },
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "update_form_field_values",
       [](py_editor& e, const std::map<std::string, std::variant<bool, std::string>>& fields, bool flatten) {
@@ -1789,21 +1804,26 @@ NB_MODULE(_native, m)
           }
         return e.call([&](dp::PdfEditor& o) { return o.update_form_field_values(values, flatten); });
       },
-      nb::arg("fields"), nb::kw_only(), nb::arg("flatten") = false, "Returns the number of fields set.")
+      nb::arg("fields"), nb::kw_only(), nb::arg("flatten") = false,
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
+      "Returns the number of fields set.")
     .def(
       "set_need_appearances_writer",
       [](py_editor& e, bool state) { e.call([&](dp::PdfEditor& o) { o.set_need_appearances_writer(state); }); },
       nb::kw_only(), nb::arg("state") = true)
-    .def("flatten_annotations", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.flatten_annotations(); }); })
+    .def("flatten_annotations", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.flatten_annotations(); }); },
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "remove_form_field", [](py_editor& e, const std::string& name) { e.call([&](dp::PdfEditor& o) { o.remove_form_field(name); }); },
-      nb::arg("name"))
+      nb::arg("name"),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "add_link",
       [](py_editor& e, int page_no, const rect_arg& rect, int target_page_no) {
         e.call([&](dp::PdfEditor& o) { o.add_link(page_no, rect_of(rect), target_page_no); });
       },
-      nb::arg("page_no"), nb::kw_only(), nb::arg("rect"), nb::arg("target_page_no"))
+      nb::arg("page_no"), nb::kw_only(), nb::arg("rect"), nb::arg("target_page_no"),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "remove_annotations",
       [](py_editor& e, std::optional<std::variant<std::string, std::vector<std::string>>> subtypes) {
@@ -1826,7 +1846,9 @@ NB_MODULE(_native, m)
     .def(
       "remove_attachment",
       [](py_editor& e, const std::string& name) { return e.call([&](dp::PdfEditor& o) { return o.remove_attachment(name); }); },
-      nb::arg("name"), "False when there was none.")
+      nb::arg("name"),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
+      "False when there was none.")
     .def(
       "get_attachment",
       [](py_editor& e, const std::string& name) {
@@ -1841,6 +1863,7 @@ NB_MODULE(_native, m)
       },
       nb::arg("javascript"), nb::kw_only(), nb::arg("name").none() = nb::none())
     .def("remove_javascript", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.remove_javascript(); }); },
+         "Provisional: may change after the ABI freeze (spec §1.6).\n"
          "Returns the number of scripts and scripted actions removed.");
 
   // Output encryption (4f.1, spec §11): permissions are the DPDF_PERMIT_* bits (the /P bits; b7).
@@ -1879,7 +1902,9 @@ NB_MODULE(_native, m)
         if(preferences) { json = json_text(*preferences); }
         e.call([&](dp::PdfEditor& o) { o.set_viewer_preferences(json); });
       },
-      nb::arg("preferences").none(), "Replaces /ViewerPreferences; None removes it.")
+      nb::arg("preferences").none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
+      "Replaces /ViewerPreferences; None removes it.")
     .def(
       "add_annotation",
       [](py_editor& e, int page_no, const nb::dict& annotation) {
@@ -1929,6 +1954,7 @@ NB_MODULE(_native, m)
               "url: str | None = ..., left: float | None = ..., top: float | None = ..., zoom: float | None = ..., "
               "color: collections.abc.Sequence[float] | None = ..., bold: bool = ..., italic: bool = ..., "
               "is_open: bool = ...) -> None"),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "Only the arguments given change (... is not given); a page_no or url replaces the target, None for it\n"
       "removes it.")
     .def(
@@ -1942,7 +1968,9 @@ NB_MODULE(_native, m)
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("value").none() = nb::none(),
       nb::arg("multiline") = false, nb::arg("font_size") = 12.0, nb::arg("read_only") = false,
-      nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(), "rect: left, bottom, right, top.")
+      nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
+      "rect: left, bottom, right, top.")
     .def(
       "add_checkbox",
       [](py_editor& e, int page_no, const std::string& name, const rect_arg& rect, bool checked,
@@ -1950,7 +1978,8 @@ NB_MODULE(_native, m)
         e.call([&](dp::PdfEditor& o) { o.add_checkbox(page_no, name, rect_of(rect), checked, read_only, required, tooltip); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("checked") = false,
-      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
+      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "add_choice_field",
       [](py_editor& e, int page_no, const std::string& name, const rect_arg& rect,
@@ -1963,7 +1992,8 @@ NB_MODULE(_native, m)
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("options"),
       nb::arg("value").none() = nb::none(), nb::arg("editable") = false, nb::arg("font_size") = 12.0,
-      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
+      nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "add_radio_group",
       [](py_editor& e, int page_no, const std::string& name, const nb::mapping& buttons,
@@ -1984,6 +2014,7 @@ NB_MODULE(_native, m)
               "buttons: collections.abc.Mapping[str, Rect | collections.abc.Sequence[float]], "
               "selected: str | None = None, read_only: bool = False, required: bool = False, "
               "tooltip: str | None = None) -> None"),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "buttons: each state's rect, in order.")
     .def(
       "add_signature_field",
@@ -1992,7 +2023,8 @@ NB_MODULE(_native, m)
         e.call([&](dp::PdfEditor& o) { o.add_signature_field(page_no, name, rect_of(rect), required, tooltip); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("rect"), nb::arg("required") = false,
-      nb::arg("tooltip").none() = nb::none())
+      nb::arg("tooltip").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "update_form_field",
       [](py_editor& e, const std::string& name, nb::handle new_name, nb::handle rect, nb::handle read_only,
@@ -2012,6 +2044,7 @@ NB_MODULE(_native, m)
       nb::sig("def update_form_field(self, *, name: str, new_name: str = ..., "
               "rect: Rect | collections.abc.Sequence[float] = ..., read_only: bool = ..., required: bool = ..., "
               "tooltip: str | None = ..., options: collections.abc.Sequence[str] = ...) -> None"),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "Only the arguments given change (... is not given); tooltip=None removes the tooltip.");
 
   // Contents pages and images (4f.2): views of the new pages. page_size: a PageSizeName or (width, height) in
@@ -2028,6 +2061,7 @@ NB_MODULE(_native, m)
       nb::arg("before_page_no") = 1, nb::kw_only(), nb::arg("title") = "Contents",
       nb::arg("font") = dp::StandardFont::helvetica,
       nb::arg("size") = 11.0, nb::arg("max_depth").none() = nb::none(), nb::arg("page_size").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "Linked contents pages made from the outline; none without one.")
     .def(
       "add_images",
@@ -2037,6 +2071,7 @@ NB_MODULE(_native, m)
       },
       nb::kw_only(), nb::arg("pictures"), nb::arg("before_page_no").none() = nb::none(),
       nb::arg("page_size").none() = nb::none(), nb::arg("margin") = 0.0, nb::arg("dpi").none() = nb::none(),
+      "Provisional: may change after the ABI freeze (spec §1.6).\n"
       "One page per picture, in one edit (a refused picture adds none), before before_page_no (None: after the last).");
 
   // Editor reads and page views (spec §11).
@@ -2048,7 +2083,8 @@ NB_MODULE(_native, m)
     .def(
       "has_form_on_page",
       [](py_editor& e, int page_no) { return e.call([&](dp::PdfEditor& o) { return o.has_form_on_page(page_no); }); },
-      nb::arg("page_no"))
+      nb::arg("page_no"),
+      "Provisional: may change after the ABI freeze (spec §1.6).")
     .def(
       "get_page", [](py_editor& e, int page_no) { return e.call([&](dp::PdfEditor& o) { return o.get_page(page_no); }); },
       nb::arg("page_no"), "A view of page page_no as it is now.")
