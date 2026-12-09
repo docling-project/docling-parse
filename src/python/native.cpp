@@ -698,7 +698,14 @@ namespace
     if(h.is_none()) { return std::nullopt; }
     return arg_of<T>(h, name);
   }
-  dp::Rect rect_of(const std::array<double, 4>& r) { return {r[0], r[1], r[2], r[3]}; }
+  // An editor rect: a Rect (IPY1) or four numbers, left, bottom, right, top; by value, read without the GIL.
+  using rect_arg = std::variant<dp::Rect, std::array<double, 4>>;
+  dp::Rect rect_of(const rect_arg& r)
+  {
+    if(const auto* rect = std::get_if<dp::Rect>(&r)) { return *rect; }
+    const auto& a = std::get<std::array<double, 4>>(r);
+    return {a[0], a[1], a[2], a[3]};
+  }
 }
 
 NB_MODULE(_native, m)
@@ -978,6 +985,7 @@ NB_MODULE(_native, m)
           .attr("frombuffer")("RGBA", nb::make_tuple(img.width(), img.height()), self.attr("pixels"), "raw", "RGBA",
                               img.stride(), 1);
       },
+      nb::sig("def to_pil(self) -> PIL.Image.Image"),
       "A PIL.Image in mode RGBA over the pixels, no copy; it retains the image.");
   handle_idioms(image);
 
@@ -1379,9 +1387,9 @@ NB_MODULE(_native, m)
   move_only_idioms(parser, "Parser");
 
   // ---- PdfEditor (spec §11, 4e.3) ----------------------------------------------
-  // L99 Q22: today's Python PdfEditor names and keyword-only parameters, 1-based page numbers. The
-  // editor is behind a call mutex (as Parser): close() from one thread waits for a call another thread
-  // runs without the GIL (scoping §10 risk 6). A view is a handle of its own: a read copies it, then
+  // L99 Q22: today's Python PdfEditor names and keyword-only parameters (but the obvious ones, L244 IPY2),
+  // 1-based page numbers. The editor is behind a call mutex (as Parser): close() from one thread waits for a
+  // call another thread runs without the GIL (scoping §10 risk 6). A view is a handle of its own: a read copies it, then
   // releases the GIL (another editor call may hold the engine's lock for a whole page decode).
 
   nb::class_<dp::PdfEditorPage> editor_page(m, "PdfEditorPage");
@@ -1495,7 +1503,7 @@ NB_MODULE(_native, m)
       [](py_editor& e, int object_id, int depth) {
         return e.call([&](dp::PdfEditor& o) { return o.get_object(object_id, depth); });
       },
-      nb::kw_only(), nb::arg("object_id"), nb::arg("depth") = 3,
+      nb::arg("object_id"), nb::kw_only(), nb::arg("depth") = 3,
       "JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32).")
     .def_prop_ro("trailer", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.trailer(); }); },
                  "JSON text of the trailer, 2 levels.")
@@ -1515,15 +1523,15 @@ NB_MODULE(_native, m)
       nb::arg("page_no"), nb::arg("to_page_no"))
     .def(
       "rotate_page", [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.rotate_page(page_no, angle); }); },
-      nb::arg("page_no"), nb::kw_only(), nb::arg("angle"))
+      nb::arg("page_no"), nb::arg("angle"))
     .def(
       "set_page_rotation",
       [](py_editor& e, int page_no, int angle) { e.call([&](dp::PdfEditor& o) { o.set_page_rotation(page_no, angle); }); },
-      nb::arg("page_no"), nb::kw_only(), nb::arg("angle"))
+      nb::arg("page_no"), nb::arg("angle"))
     .def(
       "set_page_box",
-      [](py_editor& e, int page_no, const std::string& box, const std::array<double, 4>& bounds) {
-        e.call([&](dp::PdfEditor& o) { o.set_page_box(page_no, box, {bounds[0], bounds[1], bounds[2], bounds[3]}); });
+      [](py_editor& e, int page_no, const std::string& box, const rect_arg& bounds) {
+        e.call([&](dp::PdfEditor& o) { o.set_page_box(page_no, box, rect_of(bounds)); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("box"), nb::arg("bounds"),
       "box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.")
@@ -1574,7 +1582,7 @@ NB_MODULE(_native, m)
         const dp::PdfEditorPage local = page;
         return e.call([&](dp::PdfEditor& o) { return o.add_page(local); });
       },
-      nb::kw_only(), nb::arg("page"))
+      nb::arg("page"))
     .def(
       "draw_text",
       [](py_editor& e, int page_no, const std::string& text, double x, double y, double size, const std::string& font,
@@ -1615,7 +1623,7 @@ NB_MODULE(_native, m)
       [](py_editor& e, const std::map<std::string, std::optional<std::string>>& infos) {
         e.call([&](dp::PdfEditor& o) { o.add_metadata(infos); });
       },
-      nb::kw_only(), nb::arg("infos"), "/Info entries; None removes one.")
+      nb::arg("infos"), "/Info entries; None removes one.")
     .def(
       "set_xmp_metadata",
       [](py_editor& e, std::optional<std::variant<nb::bytes, std::string>> packet) {
@@ -1633,17 +1641,17 @@ NB_MODULE(_native, m)
           }
         e.call([&](dp::PdfEditor& o) { o.set_xmp_metadata(bytes); });
       },
-      nb::kw_only(), nb::arg("packet").none(),
+      nb::arg("packet").none(),
       "The XMP packet: bytes as given; a str (4f.1) encoded as its XML declaration says (UTF-8/16/32, Latin-1,\n"
       "ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.")
     .def(
       "set_page_layout",
       [](py_editor& e, std::optional<std::string> layout) { e.call([&](dp::PdfEditor& o) { o.set_page_layout(layout); }); },
-      nb::kw_only(), nb::arg("layout").none())
+      nb::arg("layout").none())
     .def(
       "set_page_mode",
       [](py_editor& e, std::optional<std::string> mode) { e.call([&](dp::PdfEditor& o) { o.set_page_mode(mode); }); },
-      nb::kw_only(), nb::arg("mode").none())
+      nb::arg("mode").none())
     .def(
       "set_open_destination",
       [](py_editor& e, std::optional<int> page_no) { e.call([&](dp::PdfEditor& o) { o.set_open_destination(page_no); }); },
@@ -1664,7 +1672,7 @@ NB_MODULE(_native, m)
       nb::kw_only(), nb::arg("title"), nb::arg("page_no"))
     .def(
       "remove_outline_item", [](py_editor& e, int item_id) { e.call([&](dp::PdfEditor& o) { o.remove_outline_item(item_id); }); },
-      nb::kw_only(), nb::arg("item_id"))
+      nb::arg("item_id"))
     .def(
       "move_outline_item",
       [](py_editor& e, int item_id, std::optional<int> parent, std::optional<int> index) {
@@ -1684,7 +1692,7 @@ NB_MODULE(_native, m)
           }
         return e.call([&](dp::PdfEditor& o) { return o.update_form_field_values(values, flatten); });
       },
-      nb::kw_only(), nb::arg("fields"), nb::arg("flatten") = false, "Returns the number of fields set.")
+      nb::arg("fields"), nb::kw_only(), nb::arg("flatten") = false, "Returns the number of fields set.")
     .def(
       "set_need_appearances_writer",
       [](py_editor& e, bool state) { e.call([&](dp::PdfEditor& o) { o.set_need_appearances_writer(state); }); },
@@ -1692,11 +1700,11 @@ NB_MODULE(_native, m)
     .def("flatten_annotations", [](py_editor& e) { e.call([](dp::PdfEditor& o) { o.flatten_annotations(); }); })
     .def(
       "remove_form_field", [](py_editor& e, const std::string& name) { e.call([&](dp::PdfEditor& o) { o.remove_form_field(name); }); },
-      nb::kw_only(), nb::arg("name"))
+      nb::arg("name"))
     .def(
       "add_link",
-      [](py_editor& e, int page_no, const std::array<double, 4>& rect, int target_page_no) {
-        e.call([&](dp::PdfEditor& o) { o.add_link(page_no, {rect[0], rect[1], rect[2], rect[3]}, target_page_no); });
+      [](py_editor& e, int page_no, const rect_arg& rect, int target_page_no) {
+        e.call([&](dp::PdfEditor& o) { o.add_link(page_no, rect_of(rect), target_page_no); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("rect"), nb::arg("target_page_no"))
     .def(
@@ -1707,7 +1715,7 @@ NB_MODULE(_native, m)
         else if(subtypes) { names = std::get<std::vector<std::string>>(*subtypes); }
         return e.call([&](dp::PdfEditor& o) { return o.remove_annotations(names); });
       },
-      nb::kw_only(), nb::arg("subtypes").none() = nb::none(),
+      nb::arg("subtypes").none() = nb::none(),
       "From every page; None: all but form widgets. Returns the number removed.")
     .def(
       "add_attachment",
@@ -1716,25 +1724,25 @@ NB_MODULE(_native, m)
         const std::span<const std::byte> bytes(static_cast<const std::byte*>(data.data()), data.size());
         e.call([&](dp::PdfEditor& o) { o.add_attachment(filename, bytes, description, mime_type); });
       },
-      nb::kw_only(), nb::arg("filename"), nb::arg("data"), nb::arg("description").none() = nb::none(),
+      nb::arg("filename"), nb::arg("data"), nb::kw_only(), nb::arg("description").none() = nb::none(),
       nb::arg("mime_type").none() = nb::none())
     .def(
       "remove_attachment",
       [](py_editor& e, const std::string& name) { return e.call([&](dp::PdfEditor& o) { return o.remove_attachment(name); }); },
-      nb::kw_only(), nb::arg("name"), "False when there was none.")
+      nb::arg("name"), "False when there was none.")
     .def(
       "get_attachment",
       [](py_editor& e, const std::string& name) {
         const auto data = e.call([&](dp::PdfEditor& o) { return o.get_attachment(name); });
         return nb::bytes(data.data(), data.size());
       },
-      nb::kw_only(), nb::arg("name"))
+      nb::arg("name"))
     .def(
       "add_js",
       [](py_editor& e, const std::string& javascript, std::optional<std::string> name) {
         e.call([&](dp::PdfEditor& o) { o.add_js(javascript, name); });
       },
-      nb::kw_only(), nb::arg("javascript"), nb::arg("name").none() = nb::none())
+      nb::arg("javascript"), nb::kw_only(), nb::arg("name").none() = nb::none())
     .def("remove_javascript", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.remove_javascript(); }); },
          "Returns the number of scripts and scripted actions removed.");
 
@@ -1749,7 +1757,7 @@ NB_MODULE(_native, m)
         if(owner_password) { owner = password_of(*owner_password); }
         e.call([&](dp::PdfEditor& o) { o.encrypt(user, owner, algorithm, permissions); });
       },
-      nb::kw_only(), nb::arg("user_password"), nb::arg("owner_password").none() = nb::none(),
+      nb::arg("user_password"), nb::arg("owner_password").none() = nb::none(), nb::kw_only(),
       nb::arg("algorithm") = dp::EncryptionAlgorithm::aes_256, nb::arg("permissions") = std::uint32_t(DPDF_PERMIT_ALL),
       "Everything written from now on is encrypted. A str password is prepared for the algorithm, bytes are\n"
       "written as given; no owner password: the user password. permissions: /P bits (0xF3C: all).")
@@ -1761,7 +1769,7 @@ NB_MODULE(_native, m)
         const std::string utf8 = utf8_path(path);
         e.call([&](dp::PdfEditor& o) { o.write_to_path(utf8); });
       },
-      nb::kw_only(), nb::arg("path"),
+      nb::arg("path"),
       "to_bytes()'s document written atomically to the file (4f.3): WriteError leaves the target unchanged; an\n"
       "empty path is InvalidArgumentError.");
 
@@ -1774,14 +1782,14 @@ NB_MODULE(_native, m)
         if(preferences) { json = json_text(*preferences); }
         e.call([&](dp::PdfEditor& o) { o.set_viewer_preferences(json); });
       },
-      nb::kw_only(), nb::arg("preferences").none(), "Replaces /ViewerPreferences; None removes it.")
+      nb::arg("preferences").none(), "Replaces /ViewerPreferences; None removes it.")
     .def(
       "add_annotation",
       [](py_editor& e, int page_no, const nb::dict& annotation) {
         const std::string json = json_text(annotation);
         return e.call([&](dp::PdfEditor& o) { return o.add_annotation(page_no, json); });
       },
-      nb::arg("page_no"), nb::kw_only(), nb::arg("annotation"),
+      nb::arg("page_no"), nb::arg("annotation"),
       "Adds the annotation (\"/Subtype\" and \"/Rect\" required); returns it as JSON text, as a view's annotations.");
 
   // Typed outline items and form fields (4f.2, L111): today's Python parameters and defaults.
@@ -1828,7 +1836,7 @@ NB_MODULE(_native, m)
       "removes it.")
     .def(
       "add_text_field",
-      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect,
+      [](py_editor& e, int page_no, const std::string& name, const rect_arg& rect,
          std::optional<std::string> value, bool multiline, double font_size, bool read_only, bool required,
          std::optional<std::string> tooltip) {
         e.call([&](dp::PdfEditor& o) {
@@ -1840,7 +1848,7 @@ NB_MODULE(_native, m)
       nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(), "rect: left, bottom, right, top.")
     .def(
       "add_checkbox",
-      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect, bool checked,
+      [](py_editor& e, int page_no, const std::string& name, const rect_arg& rect, bool checked,
          bool read_only, bool required, std::optional<std::string> tooltip) {
         e.call([&](dp::PdfEditor& o) { o.add_checkbox(page_no, name, rect_of(rect), checked, read_only, required, tooltip); });
       },
@@ -1848,7 +1856,7 @@ NB_MODULE(_native, m)
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
     .def(
       "add_choice_field",
-      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect,
+      [](py_editor& e, int page_no, const std::string& name, const rect_arg& rect,
          const std::vector<std::string>& options, std::optional<std::string> value, bool editable, double font_size,
          bool read_only, bool required, std::optional<std::string> tooltip) {
         e.call([&](dp::PdfEditor& o) {
@@ -1861,24 +1869,28 @@ NB_MODULE(_native, m)
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none())
     .def(
       "add_radio_group",
-      [](py_editor& e, int page_no, const std::string& name, const nb::dict& buttons, std::optional<std::string> selected,
-         bool read_only, bool required, std::optional<std::string> tooltip) {
+      [](py_editor& e, int page_no, const std::string& name, const nb::mapping& buttons,
+         std::optional<std::string> selected, bool read_only, bool required, std::optional<std::string> tooltip) {
+        // PyMapping_Check passes a list or a str too: refuse them as a wrong type, as a dict parameter did.
+        if(not nb::hasattr(buttons, "items")) { throw nb::type_error("buttons: a mapping of state to rect"); }
         std::vector<std::pair<std::string, dp::Rect>> b; // a dict keeps its order: the buttons in order
-        for(const auto& [state, rect] : buttons)
+        for(nb::handle item : buttons.items())
           {
-            b.emplace_back(arg_of<std::string>(state, "state"), rect_of(arg_of<std::array<double, 4>>(rect, "rect")));
+            const nb::object state = item[0], rect = item[1];
+            b.emplace_back(arg_of<std::string>(state, "state"), rect_of(arg_of<rect_arg>(rect, "rect")));
           }
         e.call([&](dp::PdfEditor& o) { o.add_radio_group(page_no, name, b, selected, read_only, required, tooltip); });
       },
       nb::arg("page_no"), nb::kw_only(), nb::arg("name"), nb::arg("buttons"), nb::arg("selected").none() = nb::none(),
       nb::arg("read_only") = false, nb::arg("required") = false, nb::arg("tooltip").none() = nb::none(),
-      nb::sig("def add_radio_group(self, page_no: int, *, name: str, buttons: dict[str, collections.abc.Sequence[float]], "
+      nb::sig("def add_radio_group(self, page_no: int, *, name: str, "
+              "buttons: collections.abc.Mapping[str, Rect | collections.abc.Sequence[float]], "
               "selected: str | None = None, read_only: bool = False, required: bool = False, "
               "tooltip: str | None = None) -> None"),
       "buttons: each state's rect, in order.")
     .def(
       "add_signature_field",
-      [](py_editor& e, int page_no, const std::string& name, const std::array<double, 4>& rect, bool required,
+      [](py_editor& e, int page_no, const std::string& name, const rect_arg& rect, bool required,
          std::optional<std::string> tooltip) {
         e.call([&](dp::PdfEditor& o) { o.add_signature_field(page_no, name, rect_of(rect), required, tooltip); });
       },
@@ -1890,7 +1902,7 @@ NB_MODULE(_native, m)
          nb::handle required, nb::handle tooltip, nb::handle options) {
         dp::FieldChanges c;
         if(given(new_name)) { c.new_name = arg_of<std::string>(new_name, "new_name"); }
-        if(given(rect)) { c.rect = rect_of(arg_of<std::array<double, 4>>(rect, "rect")); }
+        if(given(rect)) { c.rect = rect_of(arg_of<rect_arg>(rect, "rect")); }
         if(given(read_only)) { c.read_only = arg_of<bool>(read_only, "read_only"); }
         if(given(required)) { c.required = arg_of<bool>(required, "required"); }
         if(given(tooltip)) { c.tooltip = maybe<std::string>(tooltip, "tooltip"); }
@@ -1901,7 +1913,7 @@ NB_MODULE(_native, m)
       nb::arg("read_only").none() = nb::ellipsis(), nb::arg("required").none() = nb::ellipsis(),
       nb::arg("tooltip").none() = nb::ellipsis(), nb::arg("options").none() = nb::ellipsis(),
       nb::sig("def update_form_field(self, *, name: str, new_name: str = ..., "
-              "rect: collections.abc.Sequence[float] = ..., read_only: bool = ..., required: bool = ..., "
+              "rect: Rect | collections.abc.Sequence[float] = ..., read_only: bool = ..., required: bool = ..., "
               "tooltip: str | None = ..., options: collections.abc.Sequence[str] = ...) -> None"),
       "Only the arguments given change (... is not given); tooltip=None removes the tooltip.");
 

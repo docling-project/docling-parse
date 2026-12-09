@@ -370,10 +370,19 @@ with `py.typed`.
 - **Editor** (4e.3, §11). `PdfEditor(*, source=None, strict=False, read_only=False, preserve_page_labels=True)`
   (no source: the empty document) and `PdfEditorPage` bind §11 under the C++ names, which are today's Python
   `PdfEditor` names (L99 Q22): the leading page-number parameters (`page_no`, `before_page_no`, `first_page_no`,
-  `last_page_no`, `to_page_no`) are positional or keyword (D5, L190), every other parameter after `page(n)`'s
-  first two (as the `PageRequest` factories) is keyword-only, pages are 1-based, `None` is an `std::optional`'s empty value, an array is any sequence of numbers.
+  `last_page_no`, `to_page_no`) are positional or keyword (D5, L190), and so are the one or two obvious arguments
+  after them (L244, IPY2): `rotate_page(page_no, angle)`, `set_page_rotation(page_no, angle)`, `add_page(page)`,
+  `add_annotation(page_no, annotation)`, `remove_annotations(subtypes=None)`, `get_object(object_id)`,
+  `add_metadata(infos)`, `set_xmp_metadata(packet)`, `set_page_layout(layout)`, `set_page_mode(mode)`,
+  `set_viewer_preferences(preferences)`, `remove_outline_item(item_id)`, `update_form_field_values(fields)`,
+  `remove_form_field(name)`, `add_attachment(filename, data)`, `get_attachment(name)`, `remove_attachment(name)`,
+  `add_js(javascript)`, `encrypt(user_password, owner_password=None)` and `write_to_path(path)`; every other
+  parameter after `page(n)`'s first two (as the `PageRequest` factories) is keyword-only, pages are 1-based, `None`
+  is an `std::optional`'s empty value, an array is any sequence of numbers, and a rect (`set_page_box`'s `bounds`,
+  `add_link`'s and the form adds' `rect`, `add_radio_group`'s buttons, `update_form_field`'s `rect`) is a `Rect` or
+  four numbers, left, bottom, right, top (L244, IPY1).
   `is_modified`, `trailer` and `root_object` are properties (the last two the C++ `trailer(2)` and
-  `root_object(3)`, today's Python depths); `get_object(*, object_id, depth=3)`, `get_fields()`, the view's
+  `root_object(3)`, today's Python depths); `get_object(object_id, *, depth=3)`, `get_fields()`, the view's
   `annotations` and the raw objects are JSON text (`json.loads`), as `viewer_preferences` (L99 Q26), not
   dicts as today's Python. `to_bytes()` is a 1-D contiguous `memoryview` (`B`) over the written document (no
   copy). `update_form_field_values(fields)` takes a `dict[str, bool | str]` (a `bool` is `"true"`/`"false"`);
@@ -381,18 +390,18 @@ with `py.typed`.
   `get_attachment` returns `bytes`. A view's reads are properties (`page_no`, the five boxes as `Rect`,
   `rotation`, `user_unit`, `annotations`) and raise `StaleHandleError` once the editor's page list changed.
   4f.4 binds 4f.1–4f.3 the same way, under today's Python names where they differ from C++'s: passwords are
-  `str` (text, prepared) or `bytes` (used as given); `set_xmp_metadata(packet=)` takes `bytes`, a `str` (the C++
-  `set_xmp_metadata_text`) or `None`; `encrypt(*, user_password, owner_password=None,
+  `str` (text, prepared) or `bytes` (used as given); `set_xmp_metadata(packet)` takes `bytes`, a `str` (the C++
+  `set_xmp_metadata_text`) or `None`; `encrypt(user_password, owner_password=None, *,
   algorithm=EncryptionAlgorithm.aes_256, permissions=0xF3C)` takes the `/P` bits (`DPDF_PERMIT_*`; the
-  `allow_*` names stay in the Python layer, b7); `set_viewer_preferences(preferences=)` and
-  `add_annotation(page_no=, annotation=)` take a `dict`, serialized by `json.dumps` (L111; another type is
+  `allow_*` names stay in the Python layer, b7); `set_viewer_preferences(preferences)` and
+  `add_annotation(page_no, annotation)` take a `dict`, serialized by `json.dumps` (L111; another type is
   `TypeError`), and `add_annotation` returns the created annotation as JSON text; `add_outline_item`, the five
-  form adds, `add_table_of_contents` and `add_images` take today's keyword arguments (`rect` and `color` as
-  sequences, `add_radio_group`'s `buttons` a `dict` of state to rect, in order; no `"#rrggbb"` colour);
+  form adds, `add_table_of_contents` and `add_images` take today's keyword arguments (`color` as a
+  sequence, `add_radio_group`'s `buttons` a `dict` of state to rect, in order; no `"#rrggbb"` colour);
   `update_outline_item` and `update_form_field` take only the changes given: `...` (the default) is not given,
   `None` is Python's `None` (today's `_UNSET`); `add_images(pictures=)` takes `Picture`s
   (`Picture(*, width, height, colorspace="rgb", data, is_jpeg=False, invert=False, alpha=None, dpi=None,
-  rotate=0)`, the decoded image: Pillow stays in the Python layer); `write_to_path(path=)` takes a `str` or an
+  rotate=0)`, the decoded image: Pillow stays in the Python layer); `write_to_path(path)` takes a `str` or an
   `os.PathLike`. Every one releases the GIL for the native call.
 - **The Python editor** (5c part 2, L184 (2), L219). `docling_pdf.PdfEditor` is `_native.PdfEditor` plus the
   Python idioms: `PdfEditor(source, *, password=None, …)`, `open(source, *, password=None)` (the reopen, §12) and
@@ -400,7 +409,8 @@ with `py.typed`.
   password) or another editor (its current state); `write(target)` takes a path (`write_to_path`) or a binary
   stream; `add_image` / `from_images` read images with Pillow (`add_images`); `encrypt` also takes the `allow_*`
   names (b7; `permissions=` or the names, not both); `draw_text`, `add_outline_item` and `update_outline_item`
-  also take a `"#rrggbb"` colour; `add_uri`, `remove_links` and `get_form_text_fields` are conveniences on
+  also take a `"#rrggbb"` colour; `add_uri` (its `rect` a `Rect` or four numbers, as the native rects),
+  `remove_links` and `get_form_text_fields` are conveniences on
   `add_annotation`, `remove_annotations` and `get_fields`; a page size may be numeric strings (L129). Every other
   call is the native method as it is. pypdf-shaped reads are `docling_pdf.compat.pypdf`'s.
 - **Run.** `for r in run` yields every `PageResult` once; `next()` returns `None` at `DONE` and after `cancel()`

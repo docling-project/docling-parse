@@ -5,7 +5,7 @@ from docling_pdf import PdfEditor
 
 with PdfEditor("document.pdf") as editor:
     print(editor.page(1).text())
-    editor.rotate_page(1, angle=90)
+    editor.rotate_page(1, 90)
     editor.append("appendix.pdf")
     editor.write("out.pdf")
 ```
@@ -229,11 +229,13 @@ class PdfEditor(_native.PdfEditor):
         page_no: int,
         *,
         uri: str,
-        rect: Sequence[float],
+        rect: _native.Rect | Sequence[float],
         border: Sequence[float] | None = None,
     ) -> None:
-        """Add a link over `rect` (left, bottom, right, top) that opens a
-        URL. Without `border` the link has no visible frame."""
+        """Add a link over `rect` (a `Rect` or left, bottom, right, top) that
+        opens a URL. Without `border` the link has no visible frame."""
+        if isinstance(rect, _native.Rect):
+            rect = (rect.x0, rect.y0, rect.x1, rect.y1)
         self.add_annotation(
             page_no,
             annotation={
@@ -258,9 +260,9 @@ class PdfEditor(_native.PdfEditor):
 
     def encrypt(
         self,
-        *,
         user_password: str | bytes,
         owner_password: str | bytes | None = None,
+        *,
         algorithm: _native.EncryptionAlgorithm = _native.EncryptionAlgorithm.aes_256,
         permissions: int | None = None,
         allow_print: bool | str = True,

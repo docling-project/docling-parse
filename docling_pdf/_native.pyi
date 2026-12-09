@@ -5,6 +5,8 @@ import enum
 import os
 from typing import Annotated, overload
 
+import PIL.Image
+
 
 class ErrorCategory(enum.Enum):
     password = 1
@@ -1392,7 +1394,7 @@ class Image:
     def pixels(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None, None, 4), device='cpu', writable=False)]:
         """Read-only (height, width, 4) RGBA view; it retains the image."""
 
-    def to_pil(self) -> object:
+    def to_pil(self) -> PIL.Image.Image:
         """
         A PIL.Image in mode RGBA over the pixels, no copy; it retains the image.
         """
@@ -2086,7 +2088,7 @@ class PdfEditor:
     def set_output_options(self, *, compress_streams: bool = True, object_streams: str = 'preserve', linearize: bool = False) -> None:
         """object_streams: "preserve", "generate" or "disable"."""
 
-    def get_object(self, *, object_id: int, depth: int = 3) -> str:
+    def get_object(self, object_id: int, *, depth: int = 3) -> str:
         """JSON text of object `object_id` (>= 1), `depth` levels (1 ... 32)."""
 
     @property
@@ -2101,11 +2103,11 @@ class PdfEditor:
 
     def move_page(self, page_no: int, to_page_no: int) -> None: ...
 
-    def rotate_page(self, page_no: int, *, angle: int) -> None: ...
+    def rotate_page(self, page_no: int, angle: int) -> None: ...
 
-    def set_page_rotation(self, page_no: int, *, angle: int) -> None: ...
+    def set_page_rotation(self, page_no: int, angle: int) -> None: ...
 
-    def set_page_box(self, page_no: int, *, box: str, bounds: Sequence[float]) -> None:
+    def set_page_box(self, page_no: int, *, box: str, bounds: Rect | Sequence[float]) -> None:
         """
         box: media, crop, bleed, trim or art; bounds: left, bottom, right, top.
         """
@@ -2130,7 +2132,7 @@ class PdfEditor:
         A copy of a view's page (this or another editor) before before_page_no; returns its view.
         """
 
-    def add_page(self, *, page: PdfEditorPage) -> PdfEditorPage: ...
+    def add_page(self, page: PdfEditorPage) -> PdfEditorPage: ...
 
     def draw_text(self, page_no: int, *, text: str, x: float, y: float, size: float = 12.0, font: str = 'Helvetica', color: Sequence[float] = [0.0, 0.0, 0.0]) -> None:
         """
@@ -2147,18 +2149,18 @@ class PdfEditor:
         Draws a view's page on page page_no as vector content; fit or ctm places it.
         """
 
-    def add_metadata(self, *, infos: Mapping[str, str | None]) -> None:
+    def add_metadata(self, infos: Mapping[str, str | None]) -> None:
         """/Info entries; None removes one."""
 
-    def set_xmp_metadata(self, *, packet: bytes | str | None) -> None:
+    def set_xmp_metadata(self, packet: bytes | str | None) -> None:
         """
         The XMP packet: bytes as given; a str (4f.1) encoded as its XML declaration says (UTF-8/16/32, Latin-1,
         ASCII; a leading U+FEFF dropped), else UTF-8; None removes it.
         """
 
-    def set_page_layout(self, *, layout: str | None) -> None: ...
+    def set_page_layout(self, layout: str | None) -> None: ...
 
-    def set_page_mode(self, *, mode: str | None) -> None: ...
+    def set_page_mode(self, mode: str | None) -> None: ...
 
     def set_open_destination(self, page_no: int | None) -> None:
         """None removes the open action."""
@@ -2167,7 +2169,7 @@ class PdfEditor:
 
     def add_named_destination(self, *, title: str, page_no: int) -> None: ...
 
-    def remove_outline_item(self, *, item_id: int) -> None: ...
+    def remove_outline_item(self, item_id: int) -> None: ...
 
     def move_outline_item(self, *, item_id: int, parent: int | None = None, index: int | None = None) -> None:
         """
@@ -2176,35 +2178,35 @@ class PdfEditor:
 
     def clear_outline(self) -> None: ...
 
-    def update_form_field_values(self, *, fields: Mapping[str, bool | str], flatten: bool = False) -> int:
+    def update_form_field_values(self, fields: Mapping[str, bool | str], *, flatten: bool = False) -> int:
         """Returns the number of fields set."""
 
     def set_need_appearances_writer(self, *, state: bool = True) -> None: ...
 
     def flatten_annotations(self) -> None: ...
 
-    def remove_form_field(self, *, name: str) -> None: ...
+    def remove_form_field(self, name: str) -> None: ...
 
-    def add_link(self, page_no: int, *, rect: Sequence[float], target_page_no: int) -> None: ...
+    def add_link(self, page_no: int, *, rect: Rect | Sequence[float], target_page_no: int) -> None: ...
 
-    def remove_annotations(self, *, subtypes: str | Sequence[str] | None = None) -> int:
+    def remove_annotations(self, subtypes: str | Sequence[str] | None = None) -> int:
         """
         From every page; None: all but form widgets. Returns the number removed.
         """
 
-    def add_attachment(self, *, filename: str, data: bytes, description: str | None = None, mime_type: str | None = None) -> None: ...
+    def add_attachment(self, filename: str, data: bytes, *, description: str | None = None, mime_type: str | None = None) -> None: ...
 
-    def remove_attachment(self, *, name: str) -> bool:
+    def remove_attachment(self, name: str) -> bool:
         """False when there was none."""
 
-    def get_attachment(self, *, name: str) -> bytes: ...
+    def get_attachment(self, name: str) -> bytes: ...
 
-    def add_js(self, *, javascript: str, name: str | None = None) -> None: ...
+    def add_js(self, javascript: str, *, name: str | None = None) -> None: ...
 
     def remove_javascript(self) -> int:
         """Returns the number of scripts and scripted actions removed."""
 
-    def encrypt(self, *, user_password: bytes | str, owner_password: bytes | str | None = None, algorithm: EncryptionAlgorithm = EncryptionAlgorithm.aes_256, permissions: int = 3900) -> None:
+    def encrypt(self, user_password: bytes | str, owner_password: bytes | str | None = None, *, algorithm: EncryptionAlgorithm = EncryptionAlgorithm.aes_256, permissions: int = 3900) -> None:
         """
         Everything written from now on is encrypted. A str password is prepared for the algorithm, bytes are
         written as given; no owner password: the user password. permissions: /P bits (0xF3C: all).
@@ -2213,16 +2215,16 @@ class PdfEditor:
     def remove_encryption(self) -> None:
         """The output is written unencrypted again."""
 
-    def write_to_path(self, *, path: str | os.PathLike) -> None:
+    def write_to_path(self, path: str | os.PathLike) -> None:
         """
         to_bytes()'s document written atomically to the file (4f.3): WriteError leaves the target unchanged; an
         empty path is InvalidArgumentError.
         """
 
-    def set_viewer_preferences(self, *, preferences: dict | None) -> None:
+    def set_viewer_preferences(self, preferences: dict | None) -> None:
         """Replaces /ViewerPreferences; None removes it."""
 
-    def add_annotation(self, page_no: int, *, annotation: dict) -> str:
+    def add_annotation(self, page_no: int, annotation: dict) -> str:
         """
         Adds the annotation ("/Subtype" and "/Rect" required); returns it as JSON text, as a view's annotations.
         """
@@ -2238,19 +2240,19 @@ class PdfEditor:
         removes it.
         """
 
-    def add_text_field(self, page_no: int, *, name: str, rect: Sequence[float], value: str | None = None, multiline: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+    def add_text_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], value: str | None = None, multiline: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
         """rect: left, bottom, right, top."""
 
-    def add_checkbox(self, page_no: int, *, name: str, rect: Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_checkbox(self, page_no: int, *, name: str, rect: Rect | Sequence[float], checked: bool = False, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
 
-    def add_choice_field(self, page_no: int, *, name: str, rect: Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_choice_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], options: Sequence[str], value: str | None = None, editable: bool = False, font_size: float = 12.0, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None: ...
 
-    def add_radio_group(self, page_no: int, *, name: str, buttons: dict[str, Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
+    def add_radio_group(self, page_no: int, *, name: str, buttons: Mapping[str, Rect | Sequence[float]], selected: str | None = None, read_only: bool = False, required: bool = False, tooltip: str | None = None) -> None:
         """buttons: each state's rect, in order."""
 
-    def add_signature_field(self, page_no: int, *, name: str, rect: Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...
+    def add_signature_field(self, page_no: int, *, name: str, rect: Rect | Sequence[float], required: bool = False, tooltip: str | None = None) -> None: ...
 
-    def update_form_field(self, *, name: str, new_name: str = ..., rect: Sequence[float] = ..., read_only: bool = ..., required: bool = ..., tooltip: str | None = ..., options: Sequence[str] = ...) -> None:
+    def update_form_field(self, *, name: str, new_name: str = ..., rect: Rect | Sequence[float] = ..., read_only: bool = ..., required: bool = ..., tooltip: str | None = ..., options: Sequence[str] = ...) -> None:
         """
         Only the arguments given change (... is not given); tooltip=None removes the tooltip.
         """

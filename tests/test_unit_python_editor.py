@@ -110,7 +110,68 @@ def test_page_numbers_are_positional_and_one_based():
             with pytest.raises(dp.InvalidArgumentError):
                 call()
         with pytest.raises(TypeError):
-            editor.rotate_page(1, 90)  # only the page number is positional
+            editor.set_page_label(1, 3, "/r")  # the style stays keyword-only
+
+
+def test_the_obvious_arguments_are_positional(tmp_path):
+    """IPY2 (L244): the one or two obvious arguments go by position too."""
+    path = tmp_path / "out.pdf"
+    with PdfEditor(THREE) as editor:
+        editor.rotate_page(1, 90)
+        editor.set_page_rotation(2, 180)
+        assert [editor.get_page(n).rotation for n in (1, 2)] == [90, 180]
+        editor.add_attachment("a.txt", b"data")
+        assert editor.get_attachment("a.txt") == b"data"
+        assert editor.remove_attachment("a.txt")
+        editor.add_js("app.alert('hi');")
+        editor.set_page_layout("/TwoColumnLeft")
+        editor.set_page_mode("/UseOutlines")
+        editor.add_metadata({"/Subject": "s"})
+        editor.set_xmp_metadata(None)
+        editor.set_viewer_preferences({"/HideToolbar": True})
+        editor.add_annotation(1, {"/Subtype": "/Text", "/Rect": [0, 0, 9, 9]})
+        assert editor.remove_annotations("/Text") == 1
+        editor.add_text_field(1, name="f", rect=(20, 250, 180, 270))
+        assert editor.update_form_field_values({"f": "v"}) == 1
+        editor.remove_form_field("f")
+        editor.add_page(editor.get_page(1))
+        editor.remove_outline_item(editor.add_outline_item(title="x", page_no=1))
+        assert json.loads(editor.get_object(1))
+        editor.encrypt("pw", "owner")
+        dp._native.PdfEditor.encrypt(editor, "pw", "owner")
+        editor.write_to_path(path)
+    with PdfEditor(path, password="pw") as editor:
+        assert editor.page_count() == 4
+
+
+def test_rect_inputs_take_a_rect():
+    """IPY1 (L244): a Rect goes wherever the editor takes a rect."""
+
+    def rects(editor) -> list[list[float]]:
+        return [a["/Rect"] for a in json.loads(editor.get_page(1).annotations)]
+
+    with PdfEditor(THREE) as editor:
+        editor.set_page_box(1, box="crop", bounds=dp.Rect(10, 20, 150, 250))
+        editor.set_page_box(2, box="crop", bounds=editor.get_page(1).cropbox)
+        box = editor.get_page(2).cropbox
+        assert (box.x0, box.y0, box.x1, box.y1) == (10, 20, 150, 250)
+        user = dp.Rect(10, 40, 60, 60)
+        editor.add_link(1, rect=user, target_page_no=2)
+        editor.add_uri(1, uri="https://example.org", rect=user)
+        assert rects(editor) == [[10, 40, 60, 60]] * 2
+        assert editor.remove_links() == 2
+        editor.add_text_field(1, name="t", rect=user)
+        editor.add_checkbox(1, name="c", rect=user)
+        editor.add_choice_field(1, name="ch", rect=user, options=["a"])
+        editor.add_radio_group(
+            1, name="r", buttons={"on": user, "off": (70, 40, 90, 60)}
+        )
+        editor.add_signature_field(1, name="s", rect=user)
+        editor.update_form_field(name="t", rect=dp.Rect(0, 0, 50, 20))
+        assert rects(editor) == [[0, 0, 50, 20]] + [[10, 40, 60, 60]] * 3 + [
+            [70, 40, 90, 60],
+            [10, 40, 60, 60],
+        ]
 
 
 def test_write_to_a_path_and_to_a_stream(tmp_path):
