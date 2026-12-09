@@ -2049,8 +2049,10 @@ namespace docling_pdf
     void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& options = {})
     {
       edit([&](dpdf_error_t** err) {
-        return dpdf_editor_overlay_page(get(), page_no, source_page.get(), options.over, options.fit,
-                                        options.ctm ? options.ctm->data() : nullptr, options.crop, options.expand, err);
+        const std::uint32_t flags = (options.over ? 0u : DPDF_OVERLAY_UNDER) | (options.fit ? DPDF_OVERLAY_FIT : 0u) |
+                                    (options.crop ? DPDF_OVERLAY_CROP : 0u) | (options.expand ? DPDF_OVERLAY_EXPAND : 0u);
+        return dpdf_editor_overlay_page(get(), page_no, source_page.get(), flags,
+                                        options.ctm ? options.ctm->data() : nullptr, err);
       });
     }
 
@@ -2131,6 +2133,7 @@ namespace docling_pdf
     int add_outline_item(const OutlineItem& item, std::optional<int> parent = std::nullopt)
     {
       dpdf_outline_item_t c{};
+      c.struct_size = sizeof c;
       c.fields = DPDF_OUTLINE_TITLE | DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL | DPDF_OUTLINE_LEFT | DPDF_OUTLINE_TOP
                  | DPDF_OUTLINE_ZOOM | DPDF_OUTLINE_COLOR | DPDF_OUTLINE_BOLD | DPDF_OUTLINE_ITALIC | DPDF_OUTLINE_OPEN;
       c.title = c_text(item.title);
@@ -2148,6 +2151,7 @@ namespace docling_pdf
     void update_outline_item(int item_id, const OutlineChanges& changes)
     {
       dpdf_outline_item_t c{};
+      c.struct_size = sizeof c;
       const auto mark = [&](const auto& member, std::uint32_t bit) {
         if(member) { c.fields |= bit; }
       };
@@ -2223,9 +2227,10 @@ namespace docling_pdf
       for(std::size_t i = 0; i < pictures.size(); ++i)
         {
           const Picture& p = pictures[i];
-          c[i] = dpdf_picture_t{p.width, p.height, static_cast<dpdf_colorspace>(p.colorspace), p.data.data(),
-                                p.data.size(), p.is_jpeg, p.invert, p.alpha.empty() ? nullptr : p.alpha.data(),
-                                p.alpha.size(), p.dpi ? p.dpi->data() : nullptr, p.rotate};
+          c[i] = dpdf_picture_t{sizeof(dpdf_picture_t), p.width, p.height, static_cast<dpdf_colorspace>(p.colorspace),
+                                p.data.data(), p.data.size(), p.is_jpeg, p.invert,
+                                p.alpha.empty() ? nullptr : p.alpha.data(), p.alpha.size(),
+                                p.dpi ? p.dpi->data() : nullptr, p.rotate};
         }
       return new_pages([&](dpdf_page_view_t*** views, std::size_t* count, dpdf_error_t** err) {
         return dpdf_editor_add_images(get(), c.data(), c.size(), before_page_no.value_or(0), name, dimensions, margin,
@@ -2298,6 +2303,7 @@ namespace docling_pdf
     void update_form_field(const std::string& name, const FieldChanges& changes)
     {
       dpdf_field_changes_t c{};
+      c.struct_size = sizeof c;
       if(changes.new_name) { c.fields |= DPDF_FIELD_NAME, c.new_name = c_text(*changes.new_name); }
       if(changes.rect)
         {

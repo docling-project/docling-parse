@@ -3249,19 +3249,23 @@ DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source
 }
 
 DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no,
-                                              const dpdf_page_view_t* source_page, bool over, bool fit,
-                                              const double* ctm_or_null, bool crop, bool expand, dpdf_error_t** err)
+                                              const dpdf_page_view_t* source_page, uint32_t flags,
+                                              const double* ctm_or_null, dpdf_error_t** err)
 {
   return guarded(err, [&]() {
     auto& ed = editable(editor);
     require(source_page, "source_page");
+    constexpr uint32_t known = DPDF_OVERLAY_UNDER | DPDF_OVERLAY_FIT | DPDF_OVERLAY_CROP | DPDF_OVERLAY_EXPAND;
+    if(flags & ~known) { fail(DPDF_ERR_INVALID_ARGUMENT, "flags holds a bit that is no DPDF_OVERLAY_* flag"); }
+    const bool under = (flags & DPDF_OVERLAY_UNDER) != 0, fit = (flags & DPDF_OVERLAY_FIT) != 0;
+    const bool crop = (flags & DPDF_OVERLAY_CROP) != 0, expand = (flags & DPDF_OVERLAY_EXPAND) != 0;
     // as Python's overlay_page: a ValueError there
     if(fit and ctm_or_null != nullptr) { fail(DPDF_ERR_INVALID_ARGUMENT, "choose either fit or ctm for overlay placement"); }
     const int page = page_index(ed, page_no);
     std::array<double, 6> matrix{1, 0, 0, 1, 0, 0};
     if(ctm_or_null != nullptr) { std::copy(ctm_or_null, ctm_or_null + 6, matrix.begin()); }
     const auto [other, other_page] = view_source(source_page, "source_page");
-    editor_call([&] { ed.engine.overlay_page(page, any_generation, other, other_page, not over, fit, matrix, crop, expand); });
+    editor_call([&] { ed.engine.overlay_page(page, any_generation, other, other_page, under, fit, matrix, crop, expand); });
     return DPDF_OK;
   });
 }
@@ -3888,6 +3892,20 @@ namespace
     if((fields & ~all) != 0) { fail(DPDF_ERR_INVALID_ARGUMENT, std::string("unknown ") + what + " bits"); }
   }
 
+  // Q85: the caller sets struct_size to sizeof(T); a smaller size is refused, a larger one (members a later header
+  // appends) is read up to the members this library knows.
+  template<typename T>
+  const T& sized(const T* input, const char* what)
+  {
+    const T& value = require(input, what);
+    if(value.struct_size < sizeof(T))
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, std::string(what) + "->struct_size is " + std::to_string(value.struct_size) +
+                                            ", less than sizeof (" + std::to_string(sizeof(T)) + ")");
+      }
+    return value;
+  }
+
   nlohmann::json number_or_null(const double* value)
   {
     return value == nullptr ? nlohmann::json(nullptr) : nlohmann::json(*value);
@@ -3976,7 +3994,7 @@ DPDF_API dpdf_status dpdf_editor_add_outline_item(dpdf_editor_t* editor, const d
 {
   return guarded(err, [&]() {
     auto& ed = editable(editor);
-    const auto& it = require(item, "item");
+    const auto& it = sized(item, "item");
     require_out(item_id, "item_id");
     known_fields(it.fields, all_outline_fields, "DPDF_OUTLINE_*");
     const uint32_t given = it.fields | DPDF_OUTLINE_PAGE | DPDF_OUTLINE_URL; // Python's add passes both (None)
@@ -4002,7 +4020,7 @@ DPDF_API dpdf_status dpdf_editor_update_outline_item(dpdf_editor_t* editor, int3
 {
   return guarded(err, [&]() {
     auto& ed = editable(editor);
-    const auto& it = require(changes, "changes");
+    const auto& it = sized(changes, "changes");
     const uint32_t given = it.fields;
     known_fields(given, all_outline_fields, "DPDF_OUTLINE_*");
     nlohmann::json spec = nlohmann::json::object();
@@ -4104,7 +4122,7 @@ DPDF_API dpdf_status dpdf_editor_update_form_field(dpdf_editor_t* editor, const 
   return guarded(err, [&]() {
     auto& ed = editable(editor);
     const std::string field = text_arg(name, "name");
-    const auto& c = require(changes, "changes");
+    const auto& c = sized(changes, "changes");
     known_fields(c.fields, all_field_changes, "DPDF_FIELD_*");
     nlohmann::json spec = nlohmann::json::object();
     if(c.fields & DPDF_FIELD_NAME) { spec["name"] = text_arg(c.new_name, "new_name"); }
@@ -4309,13 +4327,16 @@ DPDF_API dpdf_status dpdf_editor_add_images(dpdf_editor_t* editor, const dpdf_pi
     *view_count = 0;
     auto& ed = editable(editor);
     const int at = position(ed, before_page_no);
-    if(count > 0) { require(pictures, "pictures"); }
+    // the array's stride is the callers' struct_size (Q85), so a later header's larger struct is walked right
+    const std::size_t stride = count > 0 ? sized(pictures, "pictures").struct_size : 0;
     // Python's _add_image: the page size, then each picture's layout (_pdf_images.layout)
     const auto size = page_size_arg(page_size_name, page_size_or_null);
     std::vector<docling::docling_editor::image_page> prepared;
     for(size_t i = 0; i < count; ++i)
       {
-        const dpdf_picture_t& picture = pictures[i];
+        const dpdf_picture_t& picture =
+          sized(reinterpret_cast<const dpdf_picture_t*>(reinterpret_cast<const char*>(pictures) + i * stride), "pictures");
+        if(picture.struct_size != stride) { fail(DPDF_ERR_INVALID_ARGUMENT, "pictures differ in struct_size"); }
         if(not (margin >= 0 and std::isfinite(margin))) { fail(DPDF_ERR_INVALID_ARGUMENT, "the margin must be finite and nonnegative"); }
         double x_dpi = 72.0, y_dpi = 72.0;
         if(dpi_or_null != nullptr)

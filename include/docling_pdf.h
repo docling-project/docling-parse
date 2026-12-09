@@ -750,13 +750,20 @@ DPDF_API dpdf_status dpdf_editor_append(dpdf_editor_t* editor, const dpdf_source
                                         const int32_t* page_nos_or_null, size_t count, int32_t before_page_no,
                                         bool import_outline, const char* outline_item_or_null,
                                         dpdf_error_t** err);
+/* The flags of dpdf_editor_overlay_page (5c, IC1); 0: over the page, placed with the ctm, not clipped, the media
+ * box kept. UNDER: under the page's content; FIT: fitted to the page (not with a ctm); CROP: clipped to the source
+ * page's crop box; EXPAND: the media box grows to hold it. An unknown bit is DPDF_ERR_INVALID_ARGUMENT. */
+#define DPDF_OVERLAY_UNDER  0x1u
+#define DPDF_OVERLAY_FIT    0x2u
+#define DPDF_OVERLAY_CROP   0x4u
+#define DPDF_OVERLAY_EXPAND 0x8u
+
 /* Draws the page of source_page (a view of this or another editor, as insert_page) on page page_no as vector
- * content, over or under it: fitted (fit), or placed with ctm_or_null (a b c d e f; NULL: identity; not with
- * fit). crop: clipped to the source page's crop box; expand: the media box grows to hold it. */
+ * content, with DPDF_OVERLAY_* flags: fitted (DPDF_OVERLAY_FIT), or placed with ctm_or_null (a b c d e f; NULL:
+ * identity; not with DPDF_OVERLAY_FIT). */
 DPDF_API dpdf_status dpdf_editor_overlay_page(dpdf_editor_t* editor, int32_t page_no,
-                                              const dpdf_page_view_t* source_page, bool over, bool fit,
-                                              const double* ctm_or_null, bool crop, bool expand,
-                                              dpdf_error_t** err);
+                                              const dpdf_page_view_t* source_page, uint32_t flags,
+                                              const double* ctm_or_null, dpdf_error_t** err);
 
 /* Document edits (4e.2b; spec §11), today's Python names; NULL for an _or_null argument is Python's None. */
 /* /Info entries: keys[i] ("Title" or "/Title") gets values[i]; a NULL value removes the entry. */
@@ -809,6 +816,7 @@ DPDF_API dpdf_status dpdf_editor_clear_outline(dpdf_editor_t* editor, dpdf_error
 #define DPDF_OUTLINE_OPEN 0x200u
 typedef struct dpdf_outline_item_t
 {
+  uint32_t struct_size; /* sizeof(dpdf_outline_item_t), set by the caller; less: INVALID_ARGUMENT (Q85) */
   uint32_t fields;           /* DPDF_OUTLINE_* bits */
   const char* title;         /* UTF-8 */
   int32_t page_no;           /* 1-based; 0: None */
@@ -873,6 +881,7 @@ DPDF_API dpdf_status dpdf_editor_add_signature_field(dpdf_editor_t* editor, int3
 #define DPDF_FIELD_OPTIONS 0x20u
 typedef struct dpdf_field_changes_t
 {
+  uint32_t struct_size; /* sizeof(dpdf_field_changes_t), set by the caller; less: INVALID_ARGUMENT (Q85) */
   uint32_t fields; /* DPDF_FIELD_* bits */
   const char* new_name;
   double rect[4];
@@ -907,6 +916,7 @@ DPDF_API dpdf_status dpdf_editor_add_table_of_contents(dpdf_editor_t* editor, in
  * resolution (NULL, or not finite and positive: 72); rotate the clockwise page rotation that shows it upright. */
 typedef struct dpdf_picture_t
 {
+  uint32_t struct_size; /* sizeof(dpdf_picture_t), set by the caller; less: INVALID_ARGUMENT (Q85) */
   int32_t width;
   int32_t height;
   dpdf_colorspace colorspace;

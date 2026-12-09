@@ -6,6 +6,7 @@ use crate::run::{DecodeOptions, DocumentId, PageRequest, Password, Source};
 use crate::{c_path, c_string, require_abi};
 use docling_pdf_sys as sys;
 use std::ffi::{c_char, CStr, CString};
+use std::mem::size_of;
 use std::path::Path;
 use std::ptr;
 
@@ -866,17 +867,18 @@ impl PdfEditor {
         options: &OverlayOptions,
     ) -> Result<()> {
         let ctm = options.ctm.as_ref().map_or(ptr::null(), |m| m.as_ptr());
+        let flags = [
+            (!options.over, sys::DPDF_OVERLAY_UNDER),
+            (options.fit, sys::DPDF_OVERLAY_FIT),
+            (options.crop, sys::DPDF_OVERLAY_CROP),
+            (options.expand, sys::DPDF_OVERLAY_EXPAND),
+        ]
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |flags, (_, bit)| flags | *bit as u32);
         c_call!(
             self.ptr(),
-            dpdf_editor_overlay_page(
-                page_no,
-                source_page.ptr(),
-                options.over,
-                options.fit,
-                ctm,
-                options.crop,
-                options.expand
-            )
+            dpdf_editor_overlay_page(page_no, source_page.ptr(), flags, ctm)
         )
     }
 
@@ -1266,6 +1268,7 @@ impl PdfEditor {
         let title = c_string(&item.title)?;
         let url = c_opt(item.url.as_deref())?;
         let c = sys::dpdf_outline_item_t {
+            struct_size: size_of::<sys::dpdf_outline_item_t>() as u32,
             fields: (sys::DPDF_OUTLINE_TITLE
                 | sys::DPDF_OUTLINE_PAGE
                 | sys::DPDF_OUTLINE_URL
@@ -1322,6 +1325,7 @@ impl PdfEditor {
         );
         let color = changes.color.flatten();
         let c = sys::dpdf_outline_item_t {
+            struct_size: size_of::<sys::dpdf_outline_item_t>() as u32,
             fields,
             title: opt_ptr(&title),
             page_no: absent(changes.page_no.flatten())?,
@@ -1515,6 +1519,7 @@ impl PdfEditor {
             .transpose()?;
         let option_ptrs = options.as_deref().map(ptrs).unwrap_or_default();
         let mut c = sys::dpdf_field_changes_t {
+            struct_size: size_of::<sys::dpdf_field_changes_t>() as u32,
             fields: 0,
             new_name: opt_ptr(&new_name),
             rect: [0.0; 4],
@@ -1595,6 +1600,7 @@ impl PdfEditor {
         let c: Vec<sys::dpdf_picture_t> = pictures
             .iter()
             .map(|p| sys::dpdf_picture_t {
+                struct_size: size_of::<sys::dpdf_picture_t>() as u32,
                 width: p.width,
                 height: p.height,
                 colorspace: p.colorspace as i32,

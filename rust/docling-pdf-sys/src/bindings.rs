@@ -145,6 +145,10 @@ pub const DPDF_FONT_COURIER_BOLD_OBLIQUE: i32 = 12;
 pub const DPDF_EDITOR_STRICT: i32 = 1;
 pub const DPDF_EDITOR_READ_ONLY: i32 = 2;
 pub const DPDF_EDITOR_PRESERVE_PAGE_LABELS: i32 = 4;
+pub const DPDF_OVERLAY_UNDER: i32 = 1;
+pub const DPDF_OVERLAY_FIT: i32 = 2;
+pub const DPDF_OVERLAY_CROP: i32 = 4;
+pub const DPDF_OVERLAY_EXPAND: i32 = 8;
 pub const DPDF_OUTLINE_TITLE: i32 = 1;
 pub const DPDF_OUTLINE_PAGE: i32 = 2;
 pub const DPDF_OUTLINE_URL: i32 = 4;
@@ -1413,11 +1417,8 @@ extern "C" {
         editor: *mut dpdf_editor_t,
         page_no: i32,
         source_page: *const dpdf_page_view_t,
-        over: bool,
-        fit: bool,
+        flags: u32,
         ctm_or_null: *const f64,
-        crop: bool,
-        expand: bool,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }
@@ -1511,6 +1512,7 @@ extern "C" {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct dpdf_outline_item_t {
+    pub struct_size: u32,
     pub fields: u32,
     pub title: *const ::std::os::raw::c_char,
     pub page_no: i32,
@@ -1538,8 +1540,18 @@ fn bindgen_test_layout_dpdf_outline_item_t() {
         concat!("Alignment of ", stringify!(dpdf_outline_item_t))
     );
     assert_eq!(
-        unsafe { ::std::ptr::addr_of!((*ptr).fields) as usize - ptr as usize },
+        unsafe { ::std::ptr::addr_of!((*ptr).struct_size) as usize - ptr as usize },
         0usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_outline_item_t),
+            "::",
+            stringify!(struct_size)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).fields) as usize - ptr as usize },
+        4usize,
         concat!(
             "Offset of field: ",
             stringify!(dpdf_outline_item_t),
@@ -1770,6 +1782,7 @@ extern "C" {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct dpdf_field_changes_t {
+    pub struct_size: u32,
     pub fields: u32,
     pub new_name: *const ::std::os::raw::c_char,
     pub rect: [f64; 4usize],
@@ -1794,8 +1807,18 @@ fn bindgen_test_layout_dpdf_field_changes_t() {
         concat!("Alignment of ", stringify!(dpdf_field_changes_t))
     );
     assert_eq!(
-        unsafe { ::std::ptr::addr_of!((*ptr).fields) as usize - ptr as usize },
+        unsafe { ::std::ptr::addr_of!((*ptr).struct_size) as usize - ptr as usize },
         0usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_field_changes_t),
+            "::",
+            stringify!(struct_size)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).fields) as usize - ptr as usize },
+        4usize,
         concat!(
             "Offset of field: ",
             stringify!(dpdf_field_changes_t),
@@ -1900,6 +1923,7 @@ extern "C" {
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct dpdf_picture_t {
+    pub struct_size: u32,
     pub width: i32,
     pub height: i32,
     pub colorspace: dpdf_colorspace,
@@ -1927,8 +1951,18 @@ fn bindgen_test_layout_dpdf_picture_t() {
         concat!("Alignment of ", stringify!(dpdf_picture_t))
     );
     assert_eq!(
-        unsafe { ::std::ptr::addr_of!((*ptr).width) as usize - ptr as usize },
+        unsafe { ::std::ptr::addr_of!((*ptr).struct_size) as usize - ptr as usize },
         0usize,
+        concat!(
+            "Offset of field: ",
+            stringify!(dpdf_picture_t),
+            "::",
+            stringify!(struct_size)
+        )
+    );
+    assert_eq!(
+        unsafe { ::std::ptr::addr_of!((*ptr).width) as usize - ptr as usize },
+        4usize,
         concat!(
             "Offset of field: ",
             stringify!(dpdf_picture_t),
@@ -1938,7 +1972,7 @@ fn bindgen_test_layout_dpdf_picture_t() {
     );
     assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).height) as usize - ptr as usize },
-        4usize,
+        8usize,
         concat!(
             "Offset of field: ",
             stringify!(dpdf_picture_t),
@@ -1948,7 +1982,7 @@ fn bindgen_test_layout_dpdf_picture_t() {
     );
     assert_eq!(
         unsafe { ::std::ptr::addr_of!((*ptr).colorspace) as usize - ptr as usize },
-        8usize,
+        12usize,
         concat!(
             "Offset of field: ",
             stringify!(dpdf_picture_t),

@@ -725,6 +725,7 @@ static void picture_token(char* token, dpdf_picture_t* p, uint8_t* samples, size
     size_t n, components;
     list_token(token, NULL, f, 10);
     memset(p, 0, sizeof *p);
+    p->struct_size = sizeof *p;
     p->width = atoi(f[0]);
     p->height = atoi(f[1]);
     p->colorspace = SET_VALUE(f[2], colorspace_names, DPDF_COLORSPACE_GRAY);
@@ -761,6 +762,7 @@ static void outline_item(const char* const* texts, int first, int count, dpdf_ou
     const double** pointers[] = {&item->left_or_null, &item->top_or_null, &item->zoom_or_null};
     int i;
     memset(item, 0, sizeof *item);
+    item->struct_size = sizeof *item;
     for (i = 0; i < 10 && first + i < count; ++i) {
         const char* t = texts[first + i];
         int none = t && strcmp(t, "none") == 0;
@@ -909,8 +911,10 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         s = dpdf_editor_append(ed, other, n || none ? pages : NULL, (size_t)n, texts[2] ? (int32_t)a[2] : 0,
                                a[3] != 0, texts[4], err);
     } else if (strcmp(op, "overlay_page") == 0) {
-        s = dpdf_editor_overlay_page(ed, p, view, a[4] != 0, a[5] != 0, e->n > 8 ? &a[8] : NULL,
-                                     a[6] != 0, a[7] != 0, err);
+        s = dpdf_editor_overlay_page(ed, p, view,
+                                     (a[4] != 0 ? 0u : DPDF_OVERLAY_UNDER) | (a[5] != 0 ? DPDF_OVERLAY_FIT : 0u) |
+                                         (a[6] != 0 ? DPDF_OVERLAY_CROP : 0u) | (a[7] != 0 ? DPDF_OVERLAY_EXPAND : 0u),
+                                     e->n > 8 ? &a[8] : NULL, err);
     } else if (strcmp(op, "set_output_options") == 0) {
         s = dpdf_editor_set_output_options(ed, a[1] != 0,
                                            SET_VALUE(e->tok[2], object_streams_names, DPDF_OBJECT_STREAMS_PRESERVE),
@@ -1061,6 +1065,7 @@ static dpdf_status apply_edit(dpdf_editor_t* ed, const edit_t* e, int32_t* resul
         dpdf_field_changes_t c;
         const char* options[MAX_TOKENS];
         memset(&c, 0, sizeof c);
+        c.struct_size = sizeof c;
         if (texts[2]) {
             c.fields |= DPDF_FIELD_NAME, c.new_name = texts[2];
         }
@@ -3652,11 +3657,27 @@ static void typed_spec_case(void)
     dpdf_editor_t* editor = NULL;
     dpdf_outline_item_t item;
     dpdf_field_changes_t changes;
+    dpdf_page_view_t* view = NULL;
+    dpdf_page_view_t** views = NULL;
+    size_t count = 0;
+    struct {
+        dpdf_picture_t p;
+        double later_member; /* as a later header's larger struct */
+    } picture, pictures[2];
+    const uint8_t sample = 128;
     int32_t id = 0;
     bool modified = true;
     memset(&r, 0, sizeof r);
     memset(&item, 0, sizeof item);
     memset(&changes, 0, sizeof changes);
+    memset(&picture, 0, sizeof picture);
+    item.struct_size = sizeof item;
+    changes.struct_size = sizeof changes;
+    picture.p.struct_size = sizeof picture.p;
+    picture.p.width = picture.p.height = 1;
+    picture.p.colorspace = DPDF_COLORSPACE_GRAY;
+    picture.p.data = &sample;
+    picture.p.data_size = 1;
     snprintf(r.verb, sizeof r.verb, "typed spec");
     snprintf(r.exp[0], sizeof r.exp[0], "invalid_argument");
     snprintf(path, sizeof path, "%s/editor.pdf", conformance_dir);
@@ -3672,6 +3693,12 @@ static void typed_spec_case(void)
             row_fail(&r, "a refused editor flags word gave an editor");
             dpdf_editor_release(other);
         }
+        /* 5c (IC1): an unknown bit of the overlay flags */
+        if (ok(&r, dpdf_editor_get_page(editor, 1, &view, &err), &err, "get_page")) {
+            expect_status(&r, dpdf_editor_overlay_page(editor, 1, view, 0x10u, NULL, &err), &err);
+            err = NULL;
+            dpdf_page_view_release(view);
+        }
         item.title = "X"; /* given, but DPDF_OUTLINE_TITLE is not set */
         expect_status(&r, dpdf_editor_add_outline_item(editor, &item, 0, &id, &err), &err);
         err = NULL;
@@ -3686,9 +3713,34 @@ static void typed_spec_case(void)
         changes.fields = DPDF_FIELD_REQUIRED | 0x40u;
         expect_status(&r, dpdf_editor_update_form_field(editor, "agree", &changes, &err), &err);
         err = NULL;
+        /* Q85: a struct_size less than sizeof, on inputs that are valid otherwise */
+        item.fields = DPDF_OUTLINE_TITLE;
+        item.struct_size = sizeof item - 1;
+        expect_status(&r, dpdf_editor_add_outline_item(editor, &item, 0, &id, &err), &err);
+        err = NULL;
+        expect_status(&r, dpdf_editor_update_outline_item(editor, 1, &item, &err), &err);
+        err = NULL;
+        changes.fields = DPDF_FIELD_REQUIRED;
+        changes.struct_size = 0;
+        expect_status(&r, dpdf_editor_update_form_field(editor, "agree", &changes, &err), &err);
+        err = NULL;
+        pictures[0] = picture;
+        pictures[0].p.struct_size = sizeof picture.p - 1;
+        expect_status(&r, dpdf_editor_add_images(editor, &pictures[0].p, 1, 0, DPDF_PAGE_SIZE_NONE, NULL, 0, NULL,
+                                                 &views, &count, &err), &err);
+        err = NULL;
         if (ok(&r, dpdf_editor_is_modified(editor, &modified), NULL, "is_modified") && modified) {
             row_fail(&r, "a refused typed spec modified the document");
         }
+        /* Q85: a larger struct_size (a later header's members) is walked at its stride, read up to the known ones */
+        picture.p.struct_size = sizeof picture;
+        pictures[0] = pictures[1] = picture;
+        if (ok(&r, dpdf_editor_add_images(editor, &pictures[0].p, 2, 0, DPDF_PAGE_SIZE_NONE, NULL, 0, NULL, &views,
+                                          &count, &err), &err, "add_images, a larger struct_size") &&
+            count != 2) {
+            row_fail(&r, "a larger struct_size did not give two pages");
+        }
+        dpdf_page_views_release(views, count);
     }
     dpdf_editor_release(editor);
     dpdf_source_release(source);
