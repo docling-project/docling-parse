@@ -1392,6 +1392,11 @@ class Image:
     def pixels(self) -> Annotated[memoryview, dict(dtype='uint8', shape=(None, None, 4), device='cpu', writable=False)]:
         """Read-only (height, width, 4) RGBA view; it retains the image."""
 
+    def to_pil(self) -> object:
+        """
+        A PIL.Image in mode RGBA over the pixels, no copy; it retains the image.
+        """
+
     def close(self) -> None:
         """Releases this wrapper's reference; later calls raise Error(closed)."""
 
@@ -1652,6 +1657,12 @@ class Page:
 
     def release_render_cache(self) -> None:
         """Frees crop()'s slot; images already cut stay."""
+
+    def decoded_image(self, index: int) -> Image:
+        """
+        IMAGES row `index` decoded now at its stored resolution, RGBA with straight alpha (its soft mask or /Mask;
+        a stencil in its fill colour); nothing is cached. Needs renderable or keep_image_bytes.
+        """
 
     def encoded_images(self) -> list[EncodedImage]:
         """

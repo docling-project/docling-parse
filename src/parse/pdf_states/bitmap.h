@@ -196,6 +196,13 @@ namespace pdflib
     // they are tagged as glyph bitmaps.
     bool paints_type3_glyph = false;
 
+    // Decodes the image's samples, at 1/2^decode_reduction_shift of the
+    // stored resolution where the codec supports it. Depends on nothing but
+    // the image, so a bitmap_instruction can call it again at render time,
+    // and dpdf_page_decoded_image at full resolution (5c part 2).
+    static bitmap_samples decode_samples(const page_item<PAGE_IMAGE>& image,
+                                         int decode_reduction_shift);
+
   private:
 
     enum visible_bbox_state
@@ -208,12 +215,6 @@ namespace pdflib
     void add_bitmap_instruction(const page_item<PAGE_IMAGE>& image,
                                 clip_state_instruction clip_state,
                                 bitmap_source source);
-
-    // Decodes the image's samples, at 1/2^decode_reduction_shift of the
-    // stored resolution where the codec supports it. Depends on nothing but
-    // the image, so a bitmap_instruction can call it again at render time.
-    static bitmap_samples decode_samples(const page_item<PAGE_IMAGE>& image,
-                                         int decode_reduction_shift);
 
     void populate_geometry(page_item<PAGE_IMAGE>& image,
                            const clip_state_instruction& clip_state) const;

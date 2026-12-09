@@ -1012,6 +1012,15 @@ namespace docling_pdf
       return EncodedImage(image);
     }
 
+    // IMAGES row `index` decoded now at its stored resolution, RGBA with straight alpha; nothing is cached.
+    Image decoded_image(std::size_t index) const
+    {
+      dpdf_image_t* image = nullptr;
+      dpdf_error_t* err = nullptr;
+      detail::check(dpdf_page_decoded_image(get(), index, &image, &err), err);
+      return Image(image);
+    }
+
     Image render(double scale) const
     {
       dpdf_image_t* image = nullptr;

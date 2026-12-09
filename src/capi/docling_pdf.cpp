@@ -2316,6 +2316,69 @@ DPDF_API dpdf_status dpdf_page_encoded_image(const dpdf_page_t* page, size_t ind
   });
 }
 
+namespace
+{
+  // dpdf_page_decoded_image (L195 (5), D20): the placement's samples at full resolution through the renderer's
+  // colour step, straight alpha; a soft mask or /Mask is the alpha, a stencil the placement's fill colour. Nothing
+  // is kept.
+  dpdf_image* decode_page_image(const pdflib::page_item<pdflib::PAGE_IMAGE>& item)
+  {
+    if(item.bits_per_component == 16) { fail(DPDF_ERR_UNSUPPORTED, "16-bit images are not decoded yet (B95, Q71)"); }
+    // an array colour space is stored as its JSON text, ["/Lab", {...}]
+    if(item.color_space == "/Lab" or item.color_space.rfind("[\"/Lab\"", 0) == 0)
+      {
+        fail(DPDF_ERR_UNSUPPORTED, "/Lab images are not decoded (B94)");
+      }
+    const auto samples = pdflib::pdf_state<pdflib::BITMAP>::decode_samples(item, 0);
+    const int h = samples.shape[0], w = samples.shape[1], sc = samples.shape[2];
+    const std::size_t n = static_cast<std::size_t>(std::max(h, 0)) * static_cast<std::size_t>(std::max(w, 0));
+    if(not samples.data or n == 0 or sc < 1 or samples.data->size() < n * static_cast<std::size_t>(sc))
+      {
+        fail(DPDF_ERR_DAMAGED, "the image's samples could not be decoded");
+      }
+    // as the renderer: a soft mask on another grid is ignored
+    const std::vector<std::uint8_t>* alpha =
+      item.soft_mask_data and not item.image_mask and item.soft_mask_data->size() >= n ? item.soft_mask_data.get()
+                                                                                        : nullptr;
+    auto image = std::make_unique<dpdf_image>();
+    image->pixels = std::make_shared<std::vector<std::uint8_t>>(n * 4);
+    image->width = w;
+    image->height = h;
+    auto* px = image->pixels->data();
+    for(std::size_t p = 0; p < n; ++p)
+      {
+        const auto rgba = pdflib::renderer<pdflib::BLEND2D>::bitmap_sample_rgba(
+          *samples.data, p * static_cast<std::size_t>(sc), sc, samples.fmt, samples.cmyk_conv, item.image_mask,
+          item.rgb_filling_ops, alpha, p);
+        std::copy(rgba.begin(), rgba.end(), px + 4 * p);
+      }
+    return image.release();
+  }
+}
+
+DPDF_API dpdf_status dpdf_page_decoded_image(const dpdf_page_t* page, size_t index, dpdf_image_t** out,
+                                             dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    const auto& pg = require(page, "page");
+    require_out(out, "out");
+    *out = nullptr;
+    require_bitmaps(pg);
+    if(not(pg.renderable or pg.keep_image_bytes))
+      {
+        fail(DPDF_ERR_MISSING_CONTENT, "the page was parsed without renderable = true or keep_image_bytes = true");
+      }
+    auto& images = pg.storage->get_page_images(); // size() and [] are not const
+    if(index >= images.size())
+      {
+        fail(DPDF_ERR_INVALID_ARGUMENT, "image " + std::to_string(index) + " is out of range ("
+             + std::to_string(images.size()) + " images)");
+      }
+    *out = decode_page_image(images[index]);
+    return DPDF_OK;
+  });
+}
+
 DPDF_API void dpdf_page_retain(dpdf_page_t* page) { retain(page); }
 DPDF_API void dpdf_page_release(dpdf_page_t* page) { release(page); }
 

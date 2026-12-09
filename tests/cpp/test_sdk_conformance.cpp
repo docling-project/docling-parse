@@ -1809,6 +1809,28 @@ namespace
             for(int c = 0; c < 4; ++c) { expect_near(r, px.at(y * image.stride() + x * 4 + c), r.expn[c], r.tol); }
           }
       }
+    else if(v == "decoded_image")
+      {
+        // page index (5c part 2, L195 (5)) -> width height and the FNV-1a 64 of the pixels ("-": not compared)
+        const auto page = d.page(r, 0);
+        if(is_status_name(want) or want == "unsupported")
+          {
+            expect_status(r, want, [&] { (void)page.decoded_image(std::size_t(r.argn[1])); });
+          }
+        else
+          {
+            const auto image = page.decoded_image(std::size_t(r.argn[1]));
+            const auto px = image.pixels();
+            std::uint64_t h = 0xcbf29ce484222325ULL;
+            for(const auto b : px.as_span()) { h = (h ^ b) * 0x100000001b3ULL; }
+            char hex[17];
+            std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
+            expect_near(r, image.width(), r.expn[0], 0);
+            expect_near(r, image.height(), r.expn[1], 0);
+            expect(r, image.stride() == std::int64_t(image.width()) * 4, "stride");
+            expect(r, r.exp[2] == "-" or r.exp[2] == hex, hex);
+          }
+      }
     else if(v == "crop")
       {
         // page eager|- scale x0 y0 x1 y1 (5c part 2, L194): crop(rect, scale) twice, each byte-equal to

@@ -2,7 +2,8 @@
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
-form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, not_a_pdf.bin).
+form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
+not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -357,6 +358,43 @@ def images_pdf() -> bytes:
     )
 
 
+def decoded_pdf() -> bytes:
+    """5c part 2 (L195 (5), Q71): the decoded-image cases images.pdf lacks. One page: a 2x1 /DeviceRGB image
+    (red, green) with a 2x1 /SMask (255, 0), so the alpha is the mask; a 2x1 16-bit /DeviceGray image (black,
+    white; refused, B95); a 1x1 /Lab image (refused)."""
+    image = "/Type /XObject /Subtype /Image"
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /XObject << /Im1 5 0 R /Im2 7 0 R /Im3 8 0 R >> >> /Contents 4 0 R >>",
+            content_stream(
+                "q 40 0 0 20 20 20 cm /Im1 Do Q\n"
+                "q 40 0 0 20 100 20 cm /Im2 Do Q\n"
+                "q 20 0 0 20 20 100 cm /Im3 Do Q\n"
+            ),
+            stream_object(
+                f"{image} /Width 2 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R",
+                b"\xff\x00\x00\x00\xff\x00",
+            ),
+            stream_object(
+                f"{image} /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                b"\xff\x00",
+            ),
+            stream_object(
+                f"{image} /Width 2 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 16",
+                b"\x00\x00\xff\xff",
+            ),
+            stream_object(
+                f"{image} /Width 1 /Height 1 /ColorSpace [/Lab << /WhitePoint [0.9505 1 1.089] >>]"
+                " /BitsPerComponent 8",
+                b"\x80\x80\x80",
+            ),
+        ]
+    )
+
+
 # docinfo.pdf (4d.1): an XMP packet with line breaks and runs of spaces (the raw bytes differ
 # from the legacy normalized text).
 XMP = (
@@ -607,4 +645,5 @@ if __name__ == "__main__":
     (HERE / "inverted_rect.pdf").write_bytes(inverted_rect_pdf())
     (HERE / "offset_crop.pdf").write_bytes(offset_crop_pdf())
     (HERE / "annotations.pdf").write_bytes(annotations_pdf())
+    (HERE / "decoded.pdf").write_bytes(decoded_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

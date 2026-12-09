@@ -423,6 +423,23 @@ content.pdf	encoded	keep_image_bytes=1 1 0	raw gray 3 2 8 6 00ff00ff	-
 content.pdf	encoded	keep_image_bytes=1 1 1	raw gray 3 2 8 6 00ff00ff	-
 content.pdf	encoded	keep_image_bytes=1 keep_bitmaps=0 renderable=0 1 0	missing_content	-
 slice.pdf	encoded	keep_image_bytes=1 1 0	invalid_argument	-
+# 5c part 2 (L195 (5), D20, B35): decoded_image page index -> width height and the FNV-1a 64 of the RGBA pixels
+# ("-": not compared; a DCT decode may differ between libjpeg builds) | status. Decoded at the stored resolution, also
+# on a parse-only page with keep_image_bytes; images.pdf page 2: Flate RGB, RunLength CMYK, the CCITT stencil (black,
+# alpha from the mask), /Indexed; decoded.pdf: RGB with an /SMask (red opaque, green transparent), 16 bits and /Lab
+images.pdf	decoded_image	1 0	256 256 -	-
+images.pdf	decoded_image	keep_image_bytes=1 renderable=0 1 0	256 256 -	-
+images.pdf	decoded_image	2 0	4 2 4238856e59df0635	-
+images.pdf	decoded_image	2 1	2 2 de73553b9a765969	-
+images.pdf	decoded_image	2 2	8 8 d80ac658736bb725	-
+images.pdf	decoded_image	2 3	2 2 73d047a3a2effb31	-
+images.pdf	decoded_image	keep_image_bytes=1 renderable=0 2 3	2 2 73d047a3a2effb31	-
+images.pdf	decoded_image	2 4	invalid_argument	-
+images.pdf	decoded_image	renderable=0 2 0	missing_content	-
+images.pdf	decoded_image	keep_image_bytes=1 keep_bitmaps=0 renderable=0 2 0	missing_content	-
+decoded.pdf	decoded_image	1 0	2 1 e5d66f76aa2562d2	-
+decoded.pdf	decoded_image	1 1	unsupported	-
+decoded.pdf	decoded_image	1 2	unsupported	-
 # the encoded bytes, the eager image and a crop of it outlive the page, run, parser and source
 content.pdf	view_after_release	keep_image_bytes=1 1 word r_x0	72.0 Range	0.01
 # 5c part 2 (L197, L202, B97): the page frame and its converters. offset_crop.pdf (make_fixtures.py

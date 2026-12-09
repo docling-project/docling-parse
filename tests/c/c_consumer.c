@@ -3110,6 +3110,34 @@ static void run_row(const row_t* r)
             }
         }
         dpdf_table_release(table);
+    } else if (strcmp(v, "decoded_image") == 0) {
+        /* page index (5c part 2, L195 (5)) -> width height and the FNV-1a 64 of the pixels ("-": not compared) */
+        dpdf_page_t* page = page_of(r, &d, 0);
+        dpdf_image_t* image = NULL;
+        dpdf_status s = page ? dpdf_page_decoded_image(page, (size_t)r->argn[1], &image, &err) : DPDF_OK;
+        if (page && (is_status_name(r->exp[0]) || strcmp(r->exp[0], "unsupported") == 0)) {
+            expect_status(r, s, &err);
+        } else if (page && ok(r, s, &err, "decoded_image")) {
+            int32_t w = 0, h = 0, format = 0;
+            int64_t stride = 0;
+            char hex[32];
+            dpdf_image_info(image, &w, &h, &stride, &format);
+            expect_near(r, w, r->expn[0], 0);
+            expect_near(r, h, r->expn[1], 0);
+            const uint8_t* px = NULL;
+            size_t size = 0, i;
+            uint64_t fnv = 0xcbf29ce484222325ull; /* FNV-1a 64 (checksum() above is only a before/after value) */
+            dpdf_image_pixels(image, &px, &size);
+            for (i = 0; i < size; ++i) {
+                fnv = (fnv ^ px[i]) * 0x100000001b3ull;
+            }
+            snprintf(hex, sizeof hex, "%016llx", (unsigned long long)fnv);
+            if (format != DPDF_PIXEL_RGBA8 || stride != (int64_t)w * 4 ||
+                (strcmp(r->exp[2], "-") != 0 && strcmp(r->exp[2], hex) != 0)) {
+                row_fail(r, hex);
+            }
+        }
+        dpdf_image_release(image);
     } else if (strcmp(v, "crop") == 0) {
         /* page eager|- scale x0 y0 x1 y1 (5c part 2, L194): dpdf_page_crop twice, each byte-equal to
            dpdf_page_render_with_config(scale, crop) -> width height stride */

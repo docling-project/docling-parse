@@ -76,8 +76,8 @@ argument have no `err` parameter.
 |---:|---|---|---|---|---|
 | 0 | `DPDF_OK` | — | — | — | — |
 | 1 | `DPDF_ERR_PASSWORD` | load: encrypted, password missing or wrong | `password` | `ErrorCategory.password` | `Password` |
-| 2 | `DPDF_ERR_DAMAGED` | the file cannot be repaired (load; a DocumentInfo section) | `damaged` | `ErrorCategory.damaged` | `Damaged` |
-| 3 | `DPDF_ERR_UNSUPPORTED` | a feature the reader does not implement (load; a DocumentInfo section) | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
+| 2 | `DPDF_ERR_DAMAGED` | the file cannot be repaired (load; a DocumentInfo section; an image's samples that do not decode, `dpdf_page_decoded_image`) | `damaged` | `ErrorCategory.damaged` | `Damaged` |
+| 3 | `DPDF_ERR_UNSUPPORTED` | a feature the reader does not implement (load; a DocumentInfo section; `dpdf_page_decoded_image` of a 16-bit or `/Lab` image) | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
 | 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
 | 6 | `DPDF_ERR_OVER_LIMIT` | a page over a cap (5c part 1, L205 (1)): form XObjects nested deeper than 32 levels, `max_num_lines`, `max_num_bitmaps` (§6.1) | `over_limit` | `ErrorCategory.over_limit` | `OverLimit` |
@@ -145,6 +145,9 @@ and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; pla
   build every encoded image of one page while two of them also render it and read its text, 200 iterations over
   `images.pdf`, `content.pdf` and `slice.pdf`; a shared write on that path is caught). Python still keeps the GIL
   there (4c.3 D3).
+- One page's decoded images may be built by several threads at once (`dpdf_page_decoded_image`, 5c part 2): as
+  `dpdf_page_encoded_image`, the call reads the finished page's image item and decodes into its own buffer; nothing
+  is kept on the page.
 - Tables and images are read-only; any number of threads may read one concurrently.
 - `dpdf_parser_document_info` may also be called from another thread than the one using the parser, including while
   that thread is inside `dpdf_run_next` (b2): it checks the document under the parser's bookkeeping lock and builds
@@ -764,8 +767,7 @@ works on them); every other field is strided.
 ### 8.3 Images (`IMAGES`)
 
 One row per image placement, visible or not (the legacy Python path drops the invisible ones). The bytes, format
-and colour model of row `i` are encoded image `i` (§9, 4c.2); a rendered image of the placement is not offered
-(B35).
+and colour model of row `i` are encoded image `i` (§9, 4c.2), and its pixels decoded image `i` (§9, 5c part 2).
 
 | Field | dtype | C++ (`ImageTable`) | Python (`ImageTable`; row view `ImagePlacement`) | Rust (`ImageTable`) | Meaning | Since |
 |---|---|---|---|---|---|---|
@@ -959,7 +961,24 @@ them, with native enums that say what those bytes are (no PIL mode strings, plan
 
 The colour model describes the colour space, not the bytes of a `JPEG`: a JPEG carries its own components. About
 9 % of the regression corpus's placements give no usable image from these bytes (every JBIG2, CCITT, Flate images
-with bits per component ≠ 8 or `/Indexed`, a few unreadable JPEGs); decoded pixels per placement are post-v1 (B35).
+with bits per component ≠ 8 or `/Indexed`, a few unreadable JPEGs); `dpdf_page_decoded_image` gives their pixels.
+
+**Decoded image** (5c part 2; L195 (5), D20; closes B35). One placement's samples, decoded on the call at the stored
+resolution (no reduction, no cap: `width × height × 4` bytes, L188), through the renderer's colour step, so a render
+and a decoded image give a sample the same colour: gray, RGB, CMYK (the renderer's press model), `/Indexed`,
+`/Separation` and `/DeviceN` (their tint transforms), the `/Decode` array; straight alpha from the image's `/SMask` or
+stencil `/Mask` (on the finer of the two grids); an image mask (stencil) is the placement's fill colour with the
+mask as alpha. ICC profiles are ignored (the device space of `/N`), as are colour-key masks and `/Matte` (B94).
+Nothing is cached.
+
+| C | C++ | Python | Rust | Parameters | Errors |
+|---|---|---|---|---|---|
+| `dpdf_page_decoded_image(const dpdf_page_t*, size_t index, dpdf_image_t** out, err)` | `Image Page::decoded_image(std::size_t) const` | `Page.decoded_image(index: int) -> Image` (GIL released) | `decoded_image(&self, usize) -> Result<Image>` | `IMAGES` row `index`; needs `keep_bitmaps` and `renderable` or `keep_image_bytes` | `INVALID_ARGUMENT` (NULL; `index` past the last row), `MISSING_CONTENT` (no samples kept), `UNSUPPORTED` (16 bits per component until B95 is fixed, Q71; `/Lab`, B94), `DAMAGED` (the samples do not decode), `INTERNAL` (out of memory) |
+| — | — | `Image.to_pil() -> PIL.Image.Image` | — | mode `RGBA` over the image's pixels, no copy (`PIL.Image.frombuffer`); the PIL image retains the native image. For rendered pages and decoded images alike; Pillow is a required dependency (L162) | |
+
+The colours differ from 7.28.0's Pillow path (its `PdfBitmapResource.image`) where that path decoded differently
+(L195 (5), L139): the classes and counts measured on a regression sample are in
+`review/step5c-part2-implementation-report.md` ("Agent 4").
 
 ## 10. Conformance
 
@@ -984,7 +1003,8 @@ stream says `/FlateDecode` but holds no deflate data, so `document_info` fails),
 pages, crop box `50 60 550 700` in a 612 × 792 media box at `/Rotate` 0, 90, 180 and 270; on the 90 page a URI link
 at user `100 300 200 320`, and an outline item, a named destination and the open action at user `(100, 500)`),
 `annotations.pdf` (5c part 2; two pages, page 1's `/Annots` mixing the cases of §8.13; with two pages the parser
-decodes a copy of the page, whose `/Annots` qpdf rewrites, and the table still reads the file's) and `not_a_pdf.bin`,
+decodes a copy of the page, whose `/Annots` qpdf rewrites, and the table still reads the file's), `decoded.pdf` (5c
+part 2; an RGB image with an `/SMask`, a 16-bit gray image, a `/Lab` image) and `not_a_pdf.bin`,
 written by `make_fixtures.py`. A verb
 enters this file only if it checks API behaviour (L63); results are compared sorted (L62).
 
@@ -1026,6 +1046,7 @@ to the row's parser. `c_consumer` also counts the releases through the log callb
 | `connected_bounds` | page, tolerance | boxes \| status | `dpdf_page_connected_shape_bounds` (4b.2) |
 | `render` | page, scale [, render options] | width, height, stride \| status | image layout; with a render option through `dpdf_page_render_with_config` (4c.1): the canvas forms, the crop (rounding, clamping, the rotated page, the `page_boundary` frames), the `INVALID_ARGUMENT` cases |
 | `pixel` | page, scale [, render options], x, y | r, g, b, a | one pixel (no cross-platform image hash); with render options, that each option takes effect and where a crop starts |
+| `decoded_image` | page, index | width, height, FNV-1a 64 of the pixels (`-`: not compared) \| status | `decoded_image(index)` (5c part 2, L195 (5)): the stored size, stride `width × 4`, the pixels of each colour case of `images.pdf` page 2 (Flate RGB, RunLength CMYK, the CCITT stencil, `/Indexed`) and `decoded.pdf`'s `/SMask` alpha; a DCT image by size only (a libjpeg build may differ); a parse-only page with `keep_image_bytes`; `MISSING_CONTENT` without kept samples, `UNSUPPORTED` for 16 bits and `/Lab`. Python also checks `Image.to_pil()` (mode, size, a pixel, the native image retained; no row) |
 | `crop` | page, eager scale \| `-`, scale, x0, y0, x1, y1 | width, height, stride \| status | `crop(rect, scale)` twice, each byte-equal to `render(scale, crop=rect)` (5c part 2, L194); with an eager render at the second column's scale, cut from the eager image, else from the slot; the rotated page, `page_boundary=media`, and the `MISSING_CONTENT` and `INVALID_ARGUMENT` cases. C also counts the slot renders through the log callback (no row; two crops at 3 render once, one at 2 replaces the slot, another at 2 reuses it, after `release_render_cache` one at 2 renders again; a crop at the eager scale renders none); C++ and Python crop one page from two threads at two scales against the single-thread results |
 | `eager` | page, scale [, render options] | width, height, stride \| status | an eager render of the row's config (4c.1): `render(config)` returns the eager image (the same buffer twice), byte-equal to a render of the page from a run without eager render, and a crop of it equals that render's crop; another option renders anew; `TIMINGS` has `render_page` only with eager render; refused without `renderable`, with a crop, with both geometry forms |
 | `render_after_eager` | page, coarse scale, fine scale | `equal`\|`unequal` twice | the reduced-resolution contract (plan §14 4c): eager at `coarse` then a render at `fine`, against eager at `fine`; then a render at `fine` of a page without eager render (full-resolution decode) against eager at `fine` |

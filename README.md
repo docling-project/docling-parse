@@ -211,6 +211,8 @@ A renderable request with `eager=` renders each page on its worker;
 `result.page.crop(rect, scale)` cuts a region at any scale: at the eager scale
 from the eager image, at another from one page image the page keeps for that
 scale until `page.release_render_cache()` or the page is dropped.
+`result.page.decoded_image(i)` decodes the page's `i`-th image (its `images()`
+row) into RGBA pixels; `image.to_pil()` gives a Pillow image of any `Image`.
 `run.cancel_document(doc)` drops one document's undelivered pages while the run
 goes on with the others, and `run.cancel()` stops the run, also from another
 thread. `parser.unload(doc)` frees a document once no run has its pages

@@ -471,6 +471,12 @@ DPDF_API dpdf_status dpdf_page_encoded_image_count(const dpdf_page_t* page, size
 /* The image of IMAGES row `index`, its bytes built now and owned by the new handle. */
 DPDF_API dpdf_status dpdf_page_encoded_image(const dpdf_page_t* page, size_t index,
                                              dpdf_encoded_image_t** out, dpdf_error_t** err);
+/* IMAGES row `index` decoded now at its stored resolution into an RGBA8 image (straight alpha: its soft mask or
+ * /Mask; a stencil in its fill colour), through the renderer's colour step; nothing is cached. Needs keep_bitmaps
+ * and renderable or keep_image_bytes. UNSUPPORTED for 16 bits per component (B95) and /Lab; DAMAGED when the
+ * samples do not decode. */
+DPDF_API dpdf_status dpdf_page_decoded_image(const dpdf_page_t* page, size_t index, dpdf_image_t** out,
+                                             dpdf_error_t** err);
 DPDF_API void dpdf_page_retain(dpdf_page_t* page);
 DPDF_API void dpdf_page_release(dpdf_page_t* page);
 

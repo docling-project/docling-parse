@@ -284,6 +284,17 @@ impl Page {
         unsafe { sys::dpdf_page_release_render_cache(self.0.as_ptr()) }
     }
 
+    /// `IMAGES` row `index` decoded now at its stored resolution, RGBA with straight alpha (its
+    /// soft mask or `/Mask`; a stencil in its fill colour); nothing is cached. Needs a renderable
+    /// page or [`DecodeOptions::keep_image_bytes`](crate::DecodeOptions); `Unsupported` for 16 bits
+    /// per component and `/Lab`.
+    pub fn decoded_image(&self, index: usize) -> Result<Image> {
+        Handle::create(|out, err| unsafe {
+            sys::dpdf_page_decoded_image(self.0.as_ptr(), index, out, err)
+        })
+        .map(Image)
+    }
+
     /// One encoded image per `IMAGES` row, in its order; each call builds the bytes anew.
     /// `MissingContent` without [`DecodeOptions::keep_image_bytes`](crate::DecodeOptions) or
     /// with `keep_bitmaps` off.

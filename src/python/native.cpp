@@ -969,7 +969,16 @@ NB_MODULE(_native, m)
         nb::capsule owner = own(std::move(px));
         return pixel_view(data, 3, shape, owner, strides);
       },
-      nb::rv_policy::automatic, "Read-only (height, width, 4) RGBA view; it retains the image.");
+      nb::rv_policy::automatic, "Read-only (height, width, 4) RGBA view; it retains the image.")
+    .def(
+      "to_pil",
+      [](nb::handle self) {
+        const auto& img = nb::cast<const dp::Image&>(self);
+        return nb::module_::import_("PIL.Image")
+          .attr("frombuffer")("RGBA", nb::make_tuple(img.width(), img.height()), self.attr("pixels"), "raw", "RGBA",
+                              img.stride(), 1);
+      },
+      "A PIL.Image in mode RGBA over the pixels, no copy; it retains the image.");
   handle_idioms(image);
 
   // ---- RenderConfig (spec §7): a value; keyword constructor, read-write attributes ----
@@ -1084,6 +1093,16 @@ NB_MODULE(_native, m)
         local.release_render_cache();
       },
       "Frees crop()'s slot; images already cut stay.")
+    .def(
+      "decoded_image",
+      [](const dp::Page& p, std::size_t index) {
+        dp::Page local = p;
+        release_gil r;
+        return local.decoded_image(index);
+      },
+      nb::arg("index"),
+      "IMAGES row `index` decoded now at its stored resolution, RGBA with straight alpha (its soft mask or /Mask;\n"
+      "a stencil in its fill colour); nothing is cached. Needs renderable or keep_image_bytes.")
     .def("encoded_images", &dp::Page::encoded_images,
          "One per IMAGES row, the bytes built on the call; needs keep_image_bytes.")
     .def("encoded_image", &dp::Page::encoded_image, nb::arg("index"), "The encoded image of IMAGES row `index`.")

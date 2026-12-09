@@ -1880,6 +1880,51 @@ namespace pdflib
         }
     }
 
+  public:
+    // One straight (not premultiplied) RGBA sample of a bitmap's samples: the
+    // colour step a render and dpdf_page_decoded_image share (5c part 2). A
+    // stencil (image_mask) is the fill colour with 255 - sample as alpha;
+    // CMYK goes through cmyk_bytes_to_rgb; alpha (a soft mask) is optional.
+    static std::array<uint8_t, 4> bitmap_sample_rgba(const std::vector<uint8_t>& src, std::size_t idx, int sc,
+                                                     pixel_format fmt, cmyk_convention conv, bool image_mask,
+                                                     const std::array<int, 3>& fill_rgb,
+                                                     const std::vector<uint8_t>* alpha, std::size_t alpha_idx)
+    {
+      uint8_t r = src.at(idx);
+      uint8_t g = (sc >= 2) ? src.at(idx + 1) : r;
+      uint8_t b = (sc >= 3) ? src.at(idx + 2) : r;
+      uint8_t a = 0xFFu;
+      if (image_mask)
+        {
+          a = static_cast<uint8_t>(0xFFu - src.at(idx));
+          r = static_cast<uint8_t>(fill_rgb[0]);
+          g = static_cast<uint8_t>(fill_rgb[1]);
+          b = static_cast<uint8_t>(fill_rgb[2]);
+        }
+      else if (fmt == PIXEL_FORMAT_CMYK and sc >= 4)
+        {
+          // The Adobe convention stores the ink amounts inverted, so both
+          // conventions reach the same conversion; only the byte reading
+          // differs.
+          const std::array<int, 3> rgb =
+            cmyk_bytes_to_rgb(src.at(idx + 0), src.at(idx + 1), src.at(idx + 2), src.at(idx + 3), conv);
+          r = static_cast<uint8_t>(rgb[0]);
+          g = static_cast<uint8_t>(rgb[1]);
+          b = static_cast<uint8_t>(rgb[2]);
+        }
+      else if (fmt == PIXEL_FORMAT_GRAY)
+        {
+          g = r;
+          b = r;
+        }
+      if (alpha != nullptr and not image_mask)
+        {
+          a = alpha->at(alpha_idx);
+        }
+      return {r, g, b, a};
+    }
+
+  private:
     // Converts the bitmap instruction's source channels and optional soft mask
     // into the premultiplied PRGB32 Blend2D image format expected by blit_image().
     BLImage build_bitmap_image(bitmap_instruction& instr,
@@ -2674,40 +2719,9 @@ namespace pdflib
     const auto source_to_prgb32 = [&](int row, int col) -> uint32_t
       {
         const int idx = (row * sw + col) * sc;
-        uint8_t r = src_data->at(idx);
-        uint8_t g = (sc >= 2) ? src_data->at(idx + 1) : r;
-        uint8_t b = (sc >= 3) ? src_data->at(idx + 2) : r;
-        uint8_t a = 0xFFu;
-
-        if (image_mask)
-          {
-            a = static_cast<uint8_t>(0xFFu - src_data->at(idx));
-            r = static_cast<uint8_t>(fill_rgb[0]);
-            g = static_cast<uint8_t>(fill_rgb[1]);
-            b = static_cast<uint8_t>(fill_rgb[2]);
-          }
-        else if (fmt == PIXEL_FORMAT_CMYK and sc >= 4)
-          {
-            // The Adobe convention stores the ink amounts inverted, so both
-            // conventions reach the same conversion; only the byte reading
-            // differs.
-            const std::array<int, 3> rgb =
-              cmyk_bytes_to_rgb(src_data->at(idx + 0), src_data->at(idx + 1),
-                                src_data->at(idx + 2), src_data->at(idx + 3),
-                                instr.get_cmyk_convention());
-            r = static_cast<uint8_t>(rgb[0]);
-            g = static_cast<uint8_t>(rgb[1]);
-            b = static_cast<uint8_t>(rgb[2]);
-          }
-        else if (fmt == PIXEL_FORMAT_GRAY)
-          {
-            g = r;
-            b = r;
-          }
-        if (use_soft_mask_alpha and not image_mask)
-          {
-            a = alpha_data->at(static_cast<size_t>(row) * sw + col);
-          }
+        const auto [r, g, b, a] = bitmap_sample_rgba(
+          *src_data, static_cast<std::size_t>(idx), sc, fmt, instr.get_cmyk_convention(), image_mask, fill_rgb,
+          use_soft_mask_alpha ? alpha_data.get() : nullptr, static_cast<size_t>(row) * sw + col);
 
         const uint32_t pm_r = static_cast<uint32_t>(r) * a / 255u;
         const uint32_t pm_g = static_cast<uint32_t>(g) * a / 255u;

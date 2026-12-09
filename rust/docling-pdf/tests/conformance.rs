@@ -2355,6 +2355,26 @@ fn run_row(row: &Row) -> Check {
                 }
             }
         }
+        "decoded_image" => {
+            // page index (5c part 2, L195 (5)) -> width height and the FNV-1a 64 of the pixels
+            // ("-": not compared)
+            let image = page(row, &d)?.decoded_image(row.argi(1) as usize);
+            if is_status_name(row.want()) || row.want() == "unsupported" {
+                return expect_status(row, &image);
+            }
+            let image = image?;
+            let h = image
+                .pixels()
+                .iter()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+                    (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+                });
+            near(f64::from(image.width()), row.expn(0), 0.0)?;
+            near(f64::from(image.height()), row.expn(1), 0.0)?;
+            ensure!(image.stride() == i64::from(image.width()) * 4, "stride");
+            let hex = format!("{h:016x}");
+            ensure!(row.exp[2] == "-" || row.exp[2] == hex, "got {hex}");
+        }
         "crop" => {
             // page eager|- scale x0 y0 x1 y1 (5c part 2, L194): crop(rect, scale) twice, each
             // byte-equal to render_with(scale, crop=rect) -> width height stride

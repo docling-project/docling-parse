@@ -818,6 +818,17 @@ def _image_row(row: Row, page: dp.Page) -> None:
     if v == "crop":
         _crop_row(row, page)
         return
+    if v == "decoded_image":
+        # page index (5c part 2, L195 (5)) -> width height and the FNV-1a 64 of the pixels ("-": not compared)
+        if not want.isdigit():
+            assert _status(lambda: page.decoded_image(int(row.args[1]))) == want
+            return
+        image = page.decoded_image(int(row.args[1]))
+        assert [image.width, image.height, image.stride] == [
+            int(e) for e in row.exp[:2]
+        ] + [4 * image.width]
+        assert row.exp[2] == "-" or row.exp[2] == _fnv1a64(bytes(image.pixels))
+        return
     if v in ("render", "pixel") and _unbindable_format(row):
         # as log_level 9: a format outside the enum cannot reach the library
         assert want == "invalid_argument"
@@ -1927,7 +1938,7 @@ def test_conformance_row(row: Row) -> None:
     elif v == "encoded_name":  # 4f.1: page, IMAGES row -> the resource name
         assert page is not None
         assert page.encoded_image(int(row.args[1])).name == row.exp_raw
-    elif v in ("render", "pixel", "encoded", "crop"):
+    elif v in ("render", "pixel", "encoded", "crop", "decoded_image"):
         assert page is not None
         _image_row(row, page)
     elif v == "render_unrenderable":
@@ -1989,6 +2000,21 @@ def test_crop_on_two_threads(rounds: int = 20) -> None:
     assert wrong == []
     page.release_render_cache()
     assert bytes(page.crop(rect, scales[0]).pixels) == want[0]
+
+
+def test_image_to_pil() -> None:
+    """5c part 2 (L195 (5)): Image.to_pil() is an RGBA PIL image over the pixels; it keeps the native image alive."""
+    d = _doc(CONFORMANCE / "decoded.pdf")
+    # red opaque, green with the /SMask's alpha 0
+    pil: Any = d.pages[1].decoded_image(0).to_pil()
+    gc.collect()
+    assert (pil.mode, pil.size) == ("RGBA", (2, 1))
+    assert [pil.getpixel((0, 0)), pil.getpixel((1, 0))] == [
+        (255, 0, 0, 255),
+        (0, 255, 0, 0),
+    ]
+    page: Any = d.pages[1].render(1.0).to_pil()
+    assert (page.mode, page.size) == ("RGBA", (200, 200))
 
 
 def test_view_after_release() -> None:
