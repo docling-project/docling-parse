@@ -3,6 +3,97 @@
 **Scope:** `review/step5c-part2-scoping.md` §7 (five serial agents, 11 commits), with the owner's answers L217
 (Q69–Q73). Each agent adds its section and a hand-over; the gate agent adds the part's summary.
 
+## Part 2 summary
+
+**Range** `77c1ded..HEAD` (plus this report's gate commit); implementation `ba7383e`..`14f36e4`.
+
+| Commit | Agent | What it does |
+|---|---|---|
+| `ba7383e` (1) | 1 | one public `docling_pdf.PdfEditor`: the native editor plus source forms, `write`, Pillow; D5's positional page numbers; the v7 layer moved under `compat/pypdf/` |
+| `acddfac` (2) | 1 | `compat.pypdf` on the one editor and its native views; one error family (Q69) |
+| `006e58e` | 1 | this report, agent 1's section |
+| `a94e8cc` (3a) | 1b | editor tests on the one editor or `compat.pypdf`; `open()`, `allow_*`, `"#rrggbb"`, the page-size conversion back (L219); the four v7 files and four tests deleted |
+| `4f08205` (3b) | 1b | `add_uri`, `remove_links`, `get_form_text_fields` kept; README, editing guides, spec §1.3, §1.5, §1.9, §11 |
+| `2036ddd` (4) | 2 | `geometry` boxes and outline, named and open destination points in the page frame (points on the crop box, the editor's `info()` too, Q73); `from_user_space` / `to_user_space` in four languages; `offset_crop.pdf`; closes B97 |
+| `fd01b33` (5) | 2 | parity §4 items 1–3 |
+| `f1c2b69` (6) | 3 | one annotation table (`DPDF_TABLE_ANNOTATIONS` 15 and the editor view's table), `annotation` column on widgets and links, `"index"` in the editor JSON; `annotations.pdf`; parity §4 item 4 |
+| `3565580` (7) | 3 | the dead `annotations()` chain deleted; closes B59 |
+| `e55584a` (8) | 4 | `page.crop(rect, scale)` with one render slot per page, `release_render_cache()` (Q72) |
+| `9f3180e` (9) | 4 | `decoded_image(i)` through the renderer's colour step, 16 bits and `/Lab` refused (Q71; Q74 open), `Image.to_pil()`; `decoded.pdf`; closes B35 |
+| `14f36e4` (10) | 4 | parity `--decoded-images` |
+| this commit (11) | 5 | the gate and this summary |
+
+The host's plan and ledger commits `7aa894a`, `70b5b17`, `85379b6`, `4d7226d`, `518b25c`, `b95a933`, `bebc78a`,
+`3695b01` (L217–L223) sit in the same range.
+
+**ABI:** 199 public `dpdf_*` + 1 private before, **205 + 1 now** (counted: 205 `DPDF_API` declarations in
+`include/docling_pdf.h`, 206 exported `_dpdf_` symbols, the extra one `dpdf_private_page_render_export`). New:
+`dpdf_page_from_user_space`, `dpdf_page_to_user_space`, `dpdf_page_view_annotation_table`, `dpdf_page_crop`,
+`dpdf_page_release_render_cache`, `dpdf_page_decoded_image`; `DPDF_TABLE_ANNOTATIONS` 15; `dpdf_page_box` and the
+destination `x`, `y` change meaning (page frame). No status code change; `DPDF_ABI_VERSION` stays 0.
+
+**Gate (below):** bindgen byte-identical; pytest **2,599 passed / 2 failed / 4 skipped of 2,605** (the 2 known
+launcher-cache tests); ctest 14/14; C, C++ (and comma-locale C) conformance **1,212 rows, 0 failures**; Python
+conformance 1,238; `cargo test` 27 on 1.100.1 and 1.75; `pre-commit --all-files` clean. Parity on 6,465 pages
+(regression render and defaults, bo767 render, the two class-4 documents): audit-1's classes 1–5 with part 1's
+counts and part 2's mapped changes only (153 + 219 pages' boxes, 33 + 2 outline points, 8,946 destination points, 0
+defects; 11,923 annotation rows, 0 defects; `page.crop` equal on 792 pages). The decoded-image comparison (regression
+corpus, 18,740 images) falls into six explained colour classes, plus **two items for the host** (findings 1 and 2
+below): 18 images whose decoded size is the finer soft-mask grid, and 1 image refused as `DAMAGED`.
+
+**Findings for the host** (none is a part 2 bug; none accepted here, L139, L143):
+1. **Decoded size ≠ 7.28.0's Pillow size on 18 images** (17 DCT CMYK with `/SMask` in 3 documents, 1 JPX DeviceN
+   with `/SMask`, `device_n_black.pdf`): the soft mask is on a finer grid (e.g. 355 × 268 over a 177 × 134 image);
+   the engine's sample decode (pre-existing, `bitmap.h` "upsampled colour plane to the soft-mask grid") upsamples the
+   colour plane, nearest neighbour, to the mask's grid, which the renderer draws, and the spec says so ("on the finer
+   of the two grids", §9). 7.28.0's Pillow image is the colour plane's own grid. A size difference, not a colour one,
+   so outside L195 (5)'s wording: the host decides whether it is allowed.
+2. **One image refused `DAMAGED`** (`1020187007810-230.pdf` p. 105, an inline `BI /W 15 /H 15 /BPC 1 /CS [/I /RGB 1
+   <000000ffffff>]`): the inline array form of an abbreviated `/Indexed` space is not resolved by the stream decoder
+   (`resolve_inline_color_space` handles names only), so `decode_samples` gives nothing; the renderer does not draw
+   it either (renders equal 7.28.0; the placement's area has no dark pixel), and 7.28.0 had no Pillow image (it is
+   audit-1's class 3 page). Pre-existing decoder gap that `decoded_image` now reports; not in the allowed list
+   (only 16 bits, Q71). Backlog candidate G1.
+
+**D2 list (input to the freeze list), final:** the 15 rows of "works today" in agent 1b's table, each with a test
+through `compat.pypdf`, all passing in the full suite. **The 22 deferred pypdf gaps (Q70; one backlog row for the
+host):** (1) `metadata["/Title"]`, (2) `metadata.title`, (3) `.author`, (4) `.creation_date` (pypdf's
+`DocumentInformation`); (5) `metadata` without `/Info` is `{}`, not `None`; (6) `/Trapped` and other non-text `/Info`
+values dropped; (7) `reader.decrypt(pw)`; (8) `outline[i].title` (outline objects); (9)
+`get_destination_page_number(item)`; (10) `get_fields()` lists terminal fields only (199 against pypdf's 229 on
+`f1040.pdf`, C-1); (11) old `/Dests` names lose their `/` (C-2); (12) `page.images[i].image` (the shim has
+`to_pil()`); (13) `page["/Annots"]`, (14) `page.get(…)`, (15) `reader.trailer`, (16) `generic` objects; (17)
+`page.compress_content_streams()`, (18) `writer.compress_identical_objects()`; (19)
+`writer.update_page_form_field_values(page, fields, auto_regenerate=)`; (20) `writer.remove_images()`, (21)
+`remove_text()`; (22) the `writer.metadata = …` / `writer.page_mode = …` setters. Each failed the same way in
+docling-parse 7.28.0's shim.
+
+**All backlog candidates (L42), every agent:**
+
+| # | Candidate | Class | From |
+|---|---|---|---|
+| 1 | A file source's load error says "PDF buffer: …" | pre-existing (cosmetic) | 1, 1b |
+| 2 | `get_fields()` terminal fields only (C-1); old `/Dests` names lose their `/` (C-2) | upstream (7.28.0's shim); in the 22-gap row | 1, 1b |
+| 3 | `set_page_box(bounds=)` refuses the `Rect` the views return (a sequence only) | pre-existing | 1b |
+| 4 | `set_need_appearances_writer` on a document without a form is `InvalidEditError` (pypdf creates the form) | pre-existing | 1b |
+| 5 | 180/270 turns leave float noise in turned values (`499.9999999999999`) | pre-existing (7.28.0 the same) | 2 |
+| 6 | On multi-page documents widget and link boxes come from qpdf `fixCopiedAnnotations`' six-decimal `/Rect` rewrite, which also drops non-dictionary `/Annots` entries on the copy | upstream (qpdf 12.4.2) | 3 |
+| 7 | The `/Annot` (singular) quirk rows (`annotation = -1`) have no fixture | introduced | 3 |
+| 8 | `KEY_EXTRACT_DOC_ANNOTATIONS` is a timing key nothing records | introduced (made dead by `3565580`; agent 3 filed it as pre-existing) | 3 |
+| 9 | The C runner's `checksum()` offset basis is not FNV-1a's | pre-existing | 4 |
+| 10 | `/Lab` refusal has no corpus case; the coarser-mask case (alpha ignored) has no fixture | introduced | 4 |
+| 11 | `decode_samples` gives no reason for a failure (`DAMAGED` for every codec failure) | pre-existing | 4 |
+| G1 | An inline image's array colour space `[/I /RGB n <hex>]` is not decoded (render and `decoded_image`; finding 2) | pre-existing | gate |
+| G2 | `parity.py`'s decoded-image class label takes the first render-export row of an XObject name: an image whose name repeats across forms or has no row gets that row's (or no) filter and mask (15 `/SMask` images labelled "-", 572 stencils labelled "none, bilevel, -"); the comparison itself is per image and right | introduced (`14f36e4`, test script) | gate |
+
+Settled, not backlog: agent 1's candidate 1 (`DPDF_PERMIT_*`; `allow_*` restored, L219); agent 3's candidate 4 (the
+shim's `"index"`; L222: no); agent 4's candidate 2 (the CCITT stencil question; answered by the gate, below).
+Q74 (`/Lab` refusal) stays open for the owner; it does not block the gate.
+
+**Sizes for the split review (L217 (6)), outside `docs/plans`:** editor half `70b5b17..4f08205`: **39 files, +2,128
+/ −3,827**; the rest `4d7226d..14f36e4`: **45 files, +2,395 / −405** (the parity scripts live under `docs/plans` and
+are not counted).
+
 ---
 
 ## Agent 1 — the one Python editor (commits 1–3)
@@ -488,35 +579,135 @@ refusal is proven by the `decoded.pdf` rows.
 
 ---
 
-## Hand-over (for agent 5, the gate)
 
-**State.** Branch `docling-pdf` at the test(parity) commit after `9f3180e`, tree clean, nothing pushed. The in-tree
-`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals** (sha1
-`da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source:
-`/tmp/step5c2/check.sh swap` before any Python test, copy the originals back at the end.
+## Gate (agent 5, the exit of part 2)
 
-**Build dir, reusable.** `/tmp/step5c2/build` (current at the tip); `/tmp/step5c2/check.sh
-build|swap|ctest|rows|cargo|py <files>`. Rust 1.75: `PATH="$HOME/.rustup/toolchains/1.75.0-aarch64-apple-darwin/bin:$PATH"`,
-`CARGO_TARGET_DIR=/tmp/step5c2/cargo-target-175`. Bindgen: `zsh /tmp/step5c2/bindgen.sh` pipes the header into a
-container `step5c2-bindgen` (removed; recreate with `docker run -d --name step5c2-bindgen --memory 2g --platform
-linux/arm64 ubuntu:noble sleep infinity` and `apt-get install bindgen rustc rustfmt libclang-dev libc6-dev`, 0.66.1),
-then `git diff rust/docling-pdf-sys/src/bindings.rs` must be empty (drift check). `pre-commit run --all-files` takes
-about 3 minutes.
+macOS arm64, Apple clang, the in-tree `.venv` (CPython 3.15), Rust 1.100.1 and 1.75; `/tmp/step5c2/build` built
+at the tip (no source change after `14f36e4`; the incremental build was a no-op), its binaries swapped into
+`docling_pdf/` and copied to `/tmp/step5c2/pkg-tip` for the parity runs. Scratch under `/tmp/step5c2/gate/`. No
+code changed.
 
-**Parity, the full run (§4).** The venv `/tmp/step5c1/venv-parity` (CPython 3.15, docling-parse 7.28.0,
-docling-core 2.110.0, numpy, Pillow); refresh the package first: `rsync -a --exclude __pycache__ docling_pdf
-/tmp/step5c2/pkg-tip/` after a swap; `DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources
-PYTHONPATH=/tmp/step5c2/pkg-tip`. Regression: `parity.py --pdf-dir tests/data/regression --out reg.jsonl --mode
-render --threads 8 --decoded-images` (the decoded comparison holds every old Pillow image of a page as an array; on
-the 20-document sample it added little time, 10 s in all; drop the flag if the corpus run runs out of memory and run
-it on a sample), `--mode defaults --threads 4`, the bo767 sample `--mode render --threads 4`, the two class-4 pages
-with `DOCLINGCORE_MAX_IMAGE_DECODED_SIZE=400000000`, `link_check.py`; `parity_summary.py file.jsonl` prints the
-decoded-image class table and the `page.crop` line. Scripts: `run_parity.sh`, `run_crop_parity.sh`,
-`run_decoded_parity.sh` in `/tmp/step5c2/`.
+### Parity with 7.28.0 (audit-1 §2.1, on the tip)
 
-**Baselines at the tip.** ctest 14/14; C and C++ conformance **1,212 rows**, 0 failures; Python conformance file
-1,238 passed; `cargo test` 27 (1.100.1 and 1.75); **205 public `dpdf_*` + 1 private** (the scoping's count). Full
-suite not run (L40).
+`parity.py` with docling-parse 7.28.0 (PyPI), docling-core 2.110.0 and the tip's module in part 1's CPython 3.15
+venv. **Self-checks first, all passed:** regression `10003567098752154021-14.pdf` p. 1: 21 perturbations caught;
+`offset_crop.pdf` p. 2 (mapped): 19; `annotations.pdf` p. 1: 10; `images.pdf` p. 1: 7. Then: (A) render,
+regression `--threads 8 --decoded-images` (the whole corpus, 506 s, peak 6.1 GB); (B) defaults, regression
+`--threads 4`; (A) render, the bo767 sample `--threads 4`; the two class-4 documents with
+`DOCLINGCORE_MAX_IMAGE_DECODED_SIZE=400000000`; `link_check.py` on the documents with a link difference.
 
-**For agent 5.** B35 closes with `9f3180e`; Q71 and Q72 are implemented as answered. The decoded-image class table
-above is the input for the part report's table and the spec's colour note (spec §9 points at this report).
+| | Regression render (A) | Regression defaults (B) | bo767 sample (A) |
+|---|---|---|---|
+| documents / pages | 466 / 4,686 | 466 / 4,686 | 39 / 1,779 |
+| load failures, page errors (new), page counts | none, none, equal | none, none, equal | none, none, equal |
+| char / word / line rows | 8,988,360 / 1,604,971 / 305,404: identical | the same: identical | 2,252,957 / 370,612 / 99,228: identical |
+| shapes, images, widgets, links (rows) | 596,313 / 18,740 / 316 / 3,197: identical but class 2 | identical but class 2 | 59,774 / 3,440 / 1 / 561: identical but class 2 |
+| shape lines, connected bounds, marked, intersects, language, structure | identical | identical | identical |
+| geometry after the page-frame mapping (§4 item 1) | identical; **153 pages mapped** | the same | identical; **219 mapped** (the scoping's 220 less the class-4 page, compared in its own run: 202 of 326 mapped there, identical) |
+| outline points after the mapping (item 2) | 2,602: 2,569 equal, **33 equal after the shift**, 0 defects | the same | 118: 116 + **2** after the shift |
+| destination points against `from_user_space(arguments)` (item 3) | **8,817 checked, 0 defects** | the same | 129, 0 defects |
+| annotation table (item 4) | **11,361 rows on 4,686 pages, 0 defects**, subset box max difference 0 | the same | 562 rows, 0 defects |
+| render scale 1, crop, scale 2 every 7th | 4,685 pages identical (the 4,686th: class 4) | not run (parse only) | 1,778 identical (+1: class 4) |
+| `page.crop` at scale 1 and 2 against `get_image(scale, cropbox)` (item 5) | **552 pages, no difference** | not run | **240 pages, no difference** |
+| axis box (new side) | 0 defects | 0 | 0 |
+
+Every difference against 7.28.0, each with the decision that allows it (counts as part 1's gate):
+
+1. **Class 1, raw XMP** (L87): 156 regression documents, 32 bo767.
+2. **Class 2, raw link URIs** (L141): 38 rows in 11 regression documents, 70 in 4 bo767 documents.
+   `link_check.py`: **1,650 of 1,650** and **165 of 165** equal after the old model's URL type.
+3. **Class 3, image pixels, no data difference** (audit-1 §2.2): 4 regression pages, 99 placements the old model left
+   as placeholders (`old_none_new_px`); render mode only.
+4. **Class 4** (L3): `ga-drivers-manual-2023-2024.pdf` p. 4 and bo767 `1165395.pdf` p. 178; with the limit raised both
+   documents are identical in every table, pixel and crop (16 and 326 pages; there only classes 1, 2 and 5).
+5. **Class 5, `geometry.rotation`** (L195 (2)): 43 regression pages (29 at 90, 8 at 270, 1 at 180, 5 at 360 → 0),
+   28 bo767 pages (21 at 90, 7 at 270).
+6. **Part 2, page frame** (L197, L202, Q73): the boxes and outline points above, equal after the mapping; the named
+   and open points have no 7.28.0 value and all equal `from_user_space()` of their raw arguments.
+7. **Part 2, the annotation table** (L195 (4), L199): new side only, 0 defects; links and widgets unchanged.
+8. **Part 2, decoded-image colours** (L195 (5)): the table below, regression corpus.
+
+Part 1's accepted changes (L205, L207, L211, L212) show nothing against 7.28.0 here (no page fails; the widget and
+link boxes are compared after ordering, as part 1's fix-up). The Python editor's shape (L184 (2), L187) has no page
+output. Crops: no difference (L194). Rendered pixels: none changed (the colour step moved, not changed). **Nothing
+outside these classes**, except the two decoded-image items in the summary (findings 1 and 2).
+
+### Decoded images against 7.28.0's Pillow path (regression corpus)
+
+18,740 visible placements on 1,925 pages in 276 documents. **1,744** had no 7.28.0 Pillow image (B35); the new side
+decodes all of them. **2,040** equal, **14,937** differ (the classes below), **18** differ in size (finding 1), **1**
+refused (finding 2). Per reason (rows of `reg-render.summary.txt`'s class table; mean / max per channel, "> 8" the
+share of pixels off by more than 8):
+
+| Reason (one line each, L139) | Class rows (filter, model, bpc, mask: images) | Check |
+|---|---|---|
+| **Stencils:** 7.28.0's Pillow image is an opaque black-and-white picture of the raw 1-bit samples (`/Decode` ignored; for CCITT the *undecoded* stream read as raw bits); `decoded_image` is the fill colour with the decoded mask as alpha, as drawn | unfiltered stencil 7,932 (282 equal), CCITT stencil 2,286 (191 no old), "unfiltered bilevel 1 -" 572 (stencils labelled without their row, G2), LZW stencil 1, JBIG2 stencil 19 and Flate stencil 1 (no old) | unfiltered and LZW (1,257 images in 6 documents): the old picture equals the raw bits on every pixel, and the painted pixels are the old black ones on every pixel (1,254 images) or the old white ones (3: the LZW image, whose `/Decode [1 0]` inverts, and 2 in `dln_5db5…`). CCITT (2,104 images in 2 documents): every old picture equals the first bytes of the CCITT stream as raw bits, so no polarity can agree (backlog item 2 of agent 4: answered, nothing to file) |
+| **Lossy re-encode:** 7.28.0's image is Pillow's decode of the engine's JPEG re-encode of the samples (the encoded image, identical on both sides); `decoded_image` is the samples | DCT RGB 1,863 (1,571 equal, mean 0.08), Flate RGB 1,088 (0.87), unfiltered RGB 76, Flate gray 17, DCT gray 39 (35 equal; 3 differ here, 1 is the DeviceN below), DCT "other" 29 in 2 documents (`/Indexed /DeviceGray` over DCT, mean ≤ 0.23; checked on one) | `10869285887791127292_005.pdf` p. 1 `/Im4` (ICCBased sRGB, Adobe JPEG): the encoded image is a 62,409-byte JFIF re-encode of the 42,795-byte stream; `decoded_image` equals djpeg of the original stream exactly, the old image equals Pillow of the re-encode exactly. Flate: old nearer a JPEG of the new pixels than the new pixels themselves (`1020207000442-2.pdf`, `14911938403731335361-1.pdf`) |
+| **Soft mask alpha:** RGB as the rows above; the `/SMask` is now the alpha (7.28.0 opaque) | Flate RGB `/SMask` 3,024, DCT RGB `/SMask` 160, unfiltered RGB `/SMask` 65, JPX RGB `/SMask` 2, DCT gray `/SMask` 8 (equal), and 15 DCT RGB images labelled "-" (G2) | `10446922681186632184_002.pdf` p. 11: RGB equal, alpha from the `/SMask`; `11077159831207327532_003.pdf` p. 2: old equals Pillow of the encoded re-encode |
+| **CMYK:** the renderer's press model against Pillow's conversion; Pillow reads the engine's CMYK JPEG (Adobe, inverted) without undoing the inversion | DCT CMYK 129, Flate CMYK 15, JPX CMYK 2, Flate CMYK `/SMask` 1 | `13785621751355796362-1.pdf` p. 1, `font_10.pdf` p. 1: the old image equals Pillow of the encoded bytes, which reads C ≈ 255 where the samples are 0; Pillow's conversion of the inverted values is within mean 15 of the new pixels |
+| **Single-colorant `/Separation /Black` or `/DeviceN [/Black]`** (agent 4's unexamined "DCT, other" class): a sample is ink coverage; 7.28.0 shows it as gray luminance, `decoded_image` runs the tint transform to K and the press model, as the render | DCT "other" 41 in 6 documents, DCT gray 1 (`indexed_device_n.pdf`, a DeviceN typed gray); JPX "other" 3 equal | `71fcd26c-…-2.pdf` p. 1 `/X30` (`[/Separation /Black /DeviceCMYK {C0 [0 0 0 0] C1 [0 0 0 1]}]`): old gray 62 → new 201, 247 → 46, correlation −0.998; the other five documents' images are the same space (`PDF32000_2008.pdf`, `elsevier-00.pdf`, `font_07.pdf`, `dln_0966…`, `11313558286482086687-4.pdf`, over DeviceCMYK or ICCBased) |
+| **No old image** (B35): 7.28.0 gave none | CCITT gray 705, Flate `/Indexed` … 393, unfiltered other 65, CCITT other 32, … (1,744 in all) | — |
+
+No 16-bit and no `/Lab` image in the corpus; Q71's refusal is proven by the `decoded.pdf` rows. ICC profiles are
+ignored on both sides (B94).
+
+### Bindgen drift
+
+bindgen 0.66.1 in a new arm64 `ubuntu:noble` container (`--memory 2g`) on the tip's header: the output is
+**byte-identical** to `rust/docling-pdf-sys/src/bindings.rs` (2,207 lines; compared with `cmp`, the tracked file not
+touched). Container removed.
+
+### Full results (once, at the tip, fresh binaries swapped in; after the parity runs, not beside them)
+
+| Check | Result | Against the baseline |
+|---|---|---|
+| `uv run --no-sync pytest tests -p no:cacheprovider -q -rfE` (`DOCLING_PDF_RESOURCES` set) | **2,599 passed / 2 failed / 4 skipped of 2,605**, 8 min 11 s | part 1's 2,471 / 2 / 4 of 2,477; +128 from part 2 (the conformance file 1,124 → 1,238 rows, +114; the new editor, compat, crop and image tests, less the deleted ones) |
+| the 2 failures | `test_unit_performance_report.py::test_incremental_launcher_checks_cache_before_building[compatible-…]` and `[after-sync-…]` | the same two known launcher-cache tests (pre-existing, environment) |
+| ctest | **14/14** | 14 |
+| C runner (and the comma-locale run), C++ runner | **1,212 rows, 0 failures** each | 1,100 after part 1 |
+| Python conformance (`test_unit_native_conformance.py`) | **1,238** (in the suite above) | 1,124 |
+| `cargo test` 1.100.1 / 1.75 | **27 passed** / **27 passed** | 27 |
+| `pre-commit run --all-files` (`UV_NO_SYNC=1`) | all hooks pass, no file changed | — |
+| `DPDF_API` in `include/docling_pdf.h` | **205** declarations; 206 exported `_dpdf_` (+ `dpdf_private_page_render_export`) | 199 + 1 |
+
+### README (L209)
+
+Each statement a part 2 change touches, checked against the tip (the snippets run on the tip's module):
+- the `PdfEditor` example (`PdfEditor("document.pdf")`, `page_count()`, `with editor.page(1) as page`,
+  `page.text(TextMode.layout)`, `rotate_page(1, angle=90)`, `write("changed.pdf")`): runs; "page numbers one-based, by
+  position or keyword; other arguments named" (D5): true (`rotate_page(page_no, *, angle)`);
+- `PdfEditor(source, password=, strict=, read_only=, preserve_page_labels=)`, `page(page_no)`, `info()`, `source()`,
+  `encrypt(...)`: true;
+- the migration note on the one editor: the listed conveniences exist (`open`, `write`, `add_image`, `encrypt`'s
+  `allow_*`, `add_uri`, `remove_links`, `get_form_text_fields`); `get_fields()`, `get_object()`, `trailer`,
+  `root_object` return JSON text; `PdfReader(editor)` works; `insert_blank_page`, `append(..., before_page_no=)`,
+  `set_log_level` exist; `PdfEditor.annotations` (document level) is gone, the page view's `annotations` is JSON:
+  true;
+- `docling_pdf.pdf_errors`, `pdf_reader`, `pdf_writer` and `PdfExtractionMode` are gone; every named native error
+  class exists (`PasswordError`, `DamagedError`, `IoError`, `InvalidEditError`, `InvalidArgumentError`,
+  `UnsupportedError`, `StaleHandleError`, `WriteError`, `Error`): true;
+- `result.page.crop(rect, scale)` (eager image at the eager scale, else one page image kept until
+  `release_render_cache()` or the page is dropped, Q72), `decoded_image(i)` over the `images()` row, `to_pil()` of any
+  `Image`: true (run on a regression page);
+- the page frame and the annotation table: the README states no coordinate frame and names no box or annotation
+  read, so nothing there went wrong.
+Nothing to fix; no docs commit.
+
+### Binaries, containers, scratch
+
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are back to the originals (sha1 `da3f5aba…`,
+`8cfd01fb…`); the bindgen container is removed; no scratch outside `/tmp/step5c2/`; the tree is clean apart from this
+report.
+
+## Hand-over (for the review validation)
+
+- **Review split (L217 (6)):** review 1 = the editor half `70b5b17..4f08205` (+2,128 / −3,827 outside `docs/plans`,
+  39 files); review 2 = `4d7226d..14f36e4` (+2,395 / −405, 45 files) plus the parity scripts under
+  `docs/plans/review/bench/audit-runtime/`.
+- **Open for the host:** findings 1 (decoded size on the finer soft-mask grid, 18 images) and 2 (one inline image
+  refused `DAMAGED`) in the summary; Q74 (`/Lab`) for the owner; the backlog table's introduced items 7, 8, 10, G2.
+- **Rerun:** `/tmp/step5c2/gate/run.sh` (self-checks, the three parity runs, the class-4 runs, summaries);
+  `link_check.py` with `/tmp/step5c2/gate/*.linkdocs.txt`; the probes `colour_probe.py`, `ccitt_all.py`,
+  `img_probe*.py`, `djpeg_cmp.py` in the same folder. The venv is `/tmp/step5c1/venv-parity`; swap the binaries
+  first (`/tmp/step5c2/check.sh swap`, `rsync -a --exclude __pycache__ docling_pdf /tmp/step5c2/pkg-tip/`) and copy
+  the originals from `/tmp/step5c2/orig/` back at the end.
