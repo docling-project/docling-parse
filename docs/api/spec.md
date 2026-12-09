@@ -235,6 +235,13 @@ Before 4f the Python editor kept the NUL.
   equality.
 - The shared library exports `dpdf_*` and nothing else (hidden visibility plus a linker export list;
   `check_exports` tests it).
+- One exported entry is not part of the API: `dpdf_private_page_render_export` (declared in the uninstalled
+  `src/capi/docling_pdf_private.h`; Python `docling_pdf._native._page_render_export`). It is an **unsupported
+  diagnostic**: it returns a renderable page's render instructions and bitmap artifacts in the shapes the render
+  references are written in, for the tree's render references and `scripts/inspect_rendering.py`. It has no
+  stability promise, is outside ABI 1 and the freeze baseline (the baseline dump leaves out `dpdf_private_*`), and
+  may change or go in any release. Owner: the docling-pdf maintainers (code area: the render references,
+  `scripts/inspect_rendering.py`).
 
 ### 1.7 Process state
 

@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 
 /* Private entries of libdocling_pdf (5b.1, L158): exported (dpdf_private_*, inside the dpdf_* export
- * list) but not part of the API. Not installed, not in docs/api/spec.md, not read by bindgen; no C++
- * SDK or Rust wrapper. For the tree's own tests and scripts only; they may change or go at any time. */
+ * list) but not part of the API. Unsupported diagnostics (docs/api/spec.md §1.6): no stability
+ * promise, outside ABI 1 and the freeze baseline; they may change or go in any release. Not installed,
+ * not read by bindgen; no C++ SDK or Rust wrapper. Owner: the docling-pdf maintainers; code area: the
+ * render references and scripts/inspect_rendering.py. */
 
 #ifndef DOCLING_PDF_PRIVATE_H
 #define DOCLING_PDF_PRIVATE_H

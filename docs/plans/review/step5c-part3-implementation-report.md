@@ -384,3 +384,111 @@ editor method), so it goes with that method, not in this commit. `get_document_t
   `/tmp/step5c3/pkg-2a.sh <repo>` refreshes `/tmp/step5c3/pkg-2a`. Run pytest with `.venv/bin/pytest` from the repo
   folder (data paths are relative) with `PYTHONPATH=/tmp/step5c3/pkg-2a --import-mode=append`; `python -m pytest`
   from the repo puts the repo's `docling_pdf/` first. Run ctest serially (backlog 1).
+
+## Agent 2b — the uncalled editor methods, `page_storage::get`, B26, D6 (L189 (3), L231 (2), (5))
+
+### Commits
+
+| Commit | Content |
+|---|---|
+| `81feb7e` `refactor` | scoping §1.2.3 (editor part), `src/edit/exported_image.h` (Q80 (a)), §1.2.4 with the new test snapshot, §1.2.5 (B26) |
+| (this commit) `docs(api)` | D6 (§1.3): the spec paragraph (§1.6), the private header and the Python docstring; this section |
+
+Outside `docs/plans`: `81feb7e` 31 lines added, 381 removed; this commit 14 added, 3 removed. Together 45 / 384
+(scoping §8 estimated ~60 / ~400).
+
+### Deleted, with the reason and the grep
+
+Grep for live callers, before each deletion and again after all of them: `git grep -nw <name> -- src include app
+tests rust docling_pdf scripts '*CMakeLists.txt' '*.cmake'`. Before: the only hits were the item's own lines, the two
+tests ported below and unrelated names (`extract_text` is also `compat.pypdf`'s own Python method; `render_page` and
+`page_images` are also a timing key and a page table). After: **no hit for any deleted name** (`open_file`,
+`open_source`, `document_settings`, `extract_text`, `take_import_source`, `pdf_exported_image`, `exported_image`,
+`decode_all`, `verify_all`, `print_unknown_glyphs`; no `render_page` or `page_images(` left in the editor; no
+`page_storage::get(config)` call).
+
+| Item | Lines (about) | Reason |
+|---|---|---|
+| `docling_editor::open_file` | 20 | `PdfEditor(Source)` covers it; the C API calls `open_buffer` |
+| `docling_editor::open_source` | 6 | the same; a forward to `open_buffer` |
+| `docling_editor::document_settings` | 8 | `info()` returns the settings; the C API reads them directly |
+| `docling_editor::extract_text` | 31 | `page(n).text(mode)` |
+| `docling_editor::render_page` (and the editor's `render/blend2d_renderer.h` include) | 44 | `page(n, renderable).render(scale)` |
+| `docling_editor::page_images` | 37 | `images()` / `encoded_images()` / `decoded_image()` |
+| `docling_editor::take_import_source` | 16 | `append(source=other.source())` |
+| `src/edit/exported_image.h` (`pdf_exported_image`) and its include in `src/edit.h` | 105 | its only user was `page_images` (Q80 (a)) |
+| `page_storage::get(const decode_config&)` | 25 | a debug JSON dump; its only product user, the `parse` program, went by L10 Q8; the column tables replaced it |
+| `font_cids::decode_all` (B26) | 23 | only the `parse_fonts` program called it; dropped by L10 Q8 (`3420349`) |
+| `base_fonts::verify_all` (B26) | 10 | as above |
+| `font_glyphs::print_unknown_glyphs` (B26) | 18 | as above |
+
+Comments reworded: the lock reason in `decode_finalized_page` (it pointed at `extract_text`; the reason is now
+there), and "open_* instead return false" in the editor's error contract (now `open_buffer`).
+
+**Kept:** `get_decode_config` (the locale test and the probe call it); `get_document_timings` and the JSON debug path
+(B108). Nothing in the list had a live caller.
+
+### The snapshot change (§1.2.4)
+
+Both tests compare two in-process snapshots of the same page, never a stored file, so no reference changes.
+
+- `test_page_finalization.cpp`: `snapshot()` starts from the existing `tables()` helper (moved above it; dimension,
+  char cells, words, lines, shapes, images, widgets, links and the instruction counts) plus `page_number`, then the
+  queries and renders as before. Its `config` parameter went with `get(config)`.
+- `test_locale.cpp`: `parse()` writes the same members inline (`page_number`, dimension, char cells, shapes, images,
+  widgets, hyperlinks, words, lines). The Type 3 check reads `["cells"]["data"]` in place of
+  `["original"]["cells"]["data"]`.
+
+Proof that each still fails when its behaviour breaks, run once on a copy of the tree in `/tmp/step5c3` (the shared
+tree was not touched, the copy deleted after): finalization without `page->page_images = std::move(page_images)` in
+`finalize()` fails ("finalize() did not move every table"); with the C-locale scope's constructor returning at once,
+the locale test fails ("under de_DE.UTF-8: the parse differs", hyperlink rectangles 72.5 → 72.0).
+
+### D6 (§1.3, L231 (5))
+
+- Spec §1.6 (ABI evolution), one bullet: `dpdf_private_page_render_export` (C, in the uninstalled
+  `src/capi/docling_pdf_private.h`) and `docling_pdf._native._page_render_export` (Python) are an unsupported
+  diagnostic for the render references and `scripts/inspect_rendering.py`; no stability promise, outside ABI 1 and
+  the freeze baseline (the baseline dump leaves out `dpdf_private_*`, the note for 5d), may change or go in any
+  release; owner: the docling-pdf maintainers, with the code area.
+- `docling_pdf_private.h`: the header comment says the same and names the owner; "not in docs/api/spec.md" is gone.
+- `native.cpp`: the docstring says the same (checked on the built module).
+
+### What ran
+
+The tree held the lazy-render agent's uncommitted render changes at the same time; the build and tests below include
+them.
+
+| Check | Result |
+|---|---|
+| build `/tmp/step5c3/build-2b` (Release, C API, threaded tests, memory probe on, Python module) | ok, no warning from the touched files |
+| ctest (serial) | 17/17 |
+| C runner, its comma-locale run, C++ runner (inside ctest) | 1,226 rows, 0 failures each |
+| Python on `/tmp/step5c3/pkg-2b` (`PYTHONPATH`, `--import-mode=append`): `test_regression_editor_parity`, `test_unit_native_conformance`, `test_unit_native_editor`, `test_unit_pdf_compat`, `test_unit_pdf_editor`, `_navigation`, `_render`, `_safety`, `test_unit_python_editor` | 1,499 passed, 1 skipped (three `_safety` tests counted from a run outside the repo folder, backlog 1) |
+| `cargo test` | not run: no header, ABI or Rust change |
+| `pre-commit run --files` on each commit's files | clean |
+
+### Backlog candidates (L42: not fixed)
+
+1. Three tests in `test_unit_pdf_editor_safety.py` start `python -c` subprocesses; run from the repo folder, those
+   put the repo's `docling_pdf/` first on `sys.path` and so test whatever binaries sit there, not the `PYTHONPATH`
+   package copy. With stale in-tree binaries they fail (`no attribute '_reopen'`), the same on agent 2a's package
+   copy; from outside the repo folder all 33 pass. Test harness only.
+2. `pdf_source`'s prepared-QPDF argument (`src/edit/import_document.h`, `get_prepared()`) is now set by nobody:
+   `take_import_source` was its only producer. Not in D4's list, so kept.
+3. `page_storage.h` keeps its `nlohmann/json.hpp` include and `docling_editor.h` its `<cmath>` / `<limits>` includes,
+   which the deleted code used; kept because other files may rely on them through these headers. Cosmetic.
+
+### Hand-over for agents 3 and 4
+
+- **Agent 3 (`shape_lines` rows):** the tree builds and ctest passes at `81feb7e`; build dir `/tmp/step5c3/build-2b`
+  (configured as above, plus `-Dnanobind_DIR=<repo>/.venv/lib/python3.15/site-packages/nanobind/cmake`), package
+  copy by `/tmp/step5c3/pkg-2b.sh <repo>`. The lazy-render agent owns `tests/conformance/slice.tsv`, the fixtures and
+  the four runners at the moment; coordinate before adding rows. Run ctest serially (B110). Python subprocess tests:
+  run pytest from outside the repo folder or refresh the in-tree binaries (backlog 1).
+- **Agent 4 (spec):** §1.6 now has the D6 bullet; leave it or move it into a §12.1 "Unsupported diagnostics" if the
+  spec's layout wants one. Still open from agent 2a: lines that say "as the renderer engine does" / "renderer engine
+  reports them" (§6.1, §8.6). New from this agent: §7's `dpdf_page_text` row says the layout mode is "the
+  algorithm of the editor's `extract_text`"; that method is gone, the algorithm is `pdf_text_layout`
+  (`src/edit/text_layout.h`). No other spec line names a deleted editor method or `page_storage::get` (the
+  `render_page` hits are the timing key).

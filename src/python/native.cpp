@@ -1175,7 +1175,9 @@ NB_MODULE(_native, m)
       return nb::make_tuple(text(instructions), text(bitmaps), bytes);
     },
     nb::arg("page"),
-    "Private: (instructions JSON, bitmap artifacts JSON, [raw 0, encoded 0, raw 1, ...]) of a renderable page.");
+    "Unsupported diagnostic (spec §1.6), not part of the API; may change or go in any release. Owner: the\n"
+    "docling-pdf maintainers (the render references, scripts/inspect_rendering.py).\n"
+    "(instructions JSON, bitmap artifacts JSON, [raw 0, encoded 0, raw 1, ...]) of a renderable page.");
 
   // ---- DocumentInfo (spec §5.1) ----------------------------------------------
 
