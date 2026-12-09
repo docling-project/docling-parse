@@ -151,3 +151,135 @@ runners (no separate unit test per language).
   large to reserve makes each page of that request a page error, as the old engine did.
 - The keys are not static `pdf_timings` keys, so `collect_detail_timings` (`is_static_key`) leaves them out of the
   detail columns as before.
+
+## Agent 1b — `run_scaling` on the public C++ SDK (L189 (2), Q79, L231 (1))
+
+### Commits
+
+| Commit | Content |
+|---|---|
+| `928a236` `refactor(app)` | `app/run_scaling.cpp` on `include/docling_pdf.hpp`; its CMake target in the C ABI block; `scripts/benchmarking/README.md`; a dated note in `docs/performance_benchmarks/python-binding-gate.md` |
+| (this commit) `docs(plans)` | the before/after comparison and this section |
+
+### What changed
+
+One `Parser` per document inside the document timer (as the engine was), `load(Source::from_bytes(…))` (bytes read
+before the timer), one request per document: `PageRequest::range(doc, 1, n)` when `--max-pages` cuts the document,
+else `PageRequest::all`. Render mode is `DecodeOptions{renderable, keep_shapes, keep_bitmaps, eager = RenderConfig}`;
+the eager image is read with `Page::render(cfg)` with the same config (the SDK returns the eager image, no new
+render). Parse with bitmaps is `keep_bitmaps + keep_image_bytes` (the one public switch that decodes the samples
+without a render). The page reads are the same values through the tables; a table the request switched off is
+skipped (the SDK raises `MissingContentError` where the engine returned an empty list). `count_pages` is
+`page_count(Source::from_file(…))`, a file that does not open counts 0 and is skipped, as before.
+
+Timings: `total_s` and `make_page_decoder_s` are the steps `page_total` and `make_page_decoder` (agent 1a); the other
+stage columns are `decode_page`, `create_word_cells`, `create_line_cells`, `render_page` of the same `TIMINGS`
+table. The detail column keeps `pdf_timings::is_static_key` and the printout `format_tree_table`, through that one
+internal header, included by path. It needs `timer.h` before it (a class it defines), and `timer.h` logs through
+loguru, so the target also links `loguru` (it did before). No `src/` include path and no engine header is visible
+to the target (`INCLUDE_DIRECTORIES ""`, as `sdk_conformance`).
+
+**CSV schema stays 2.** Every column keeps its meaning (the same stage of the same page). Two boundary details, both
+inside the stage: `decode_page_s`, `create_*_cells_s` are now the decoder's own timer of that step, not the engine's
+timer around the call (a little shorter); `render_page_s` now includes the canvas copy (`render_page.get_canvas`),
+which the renderer engine's reported value left out. A failed page has no page and so no timings: its
+`make_page_decoder_s` is 0 (it was the time spent before the failure). The report script reads only successful pages
+and needs no change; its native checks (stage sums equal to the printed totals, `total_s` ≥ the stage sum) pass on
+the new render CSV (re-done by hand on `render-profile`, below).
+
+### Flags
+
+| Before (26 options with `-h`, plus loguru's `-v`) | After (24 options, plus `-v` as an option) |
+|---|---|
+| `input`, `-r`, `--threads`, `--enable-timing`, `--timing-csv`, `--suppress-config`, `--suppress-timings`, `--mode`, `-l/--max-pages`, `--scale`, `-h` | unchanged |
+| `--max-concurrent-results` | `ParserOptions::max_pending_results` |
+| (fixed) memory release every 128 pages | `ParserOptions::release_native_memory_every_n_pages = 128` |
+| `--glyph-bbox-cache-capacity` (`size_t`) | `RenderConfig::glyph_bbox_cache_capacity` (`int64_t`; below 0 the SDK refuses) |
+| `--page-boundary crop_box\|media_box` (any string passed on) | `PageBoundary::crop\|media`; another value is refused |
+| `--do-remove-duplicate-cells`, `--keep-char-cells`, `--keep-shapes`, `--create-word-cells`, `--create-line-cells`, `--keep-glyphs` | the `DecodeOptions` fields of the same meaning |
+| `--keep-bitmaps` | accepted; the mode decides, as before (it was overridden then too) |
+| `--max-num-lines`, `--max-num-bitmaps` | `DecodeOptions::max_num_lines/max_num_bitmaps`; −1 → no cap; below −1 the SDK refuses |
+| `--loglevel` | `docling_pdf::set_log_level` (same mapping) |
+| `-v LEVEL` (consumed by `loguru::init`) | a cxxopts option, accepted and ignored: `--loglevel` always overrode it; the scripts pass `-v WARNING` |
+| `--do-sanitization`, `--keep-qpdf-warnings` | **dropped** (L189 (2)): "Option '…' does not exist", exit 1 |
+
+The "Decode config" printout is now "Decode options (mode)" and lists the `DecodeOptions` and `RenderConfig` values
+the program sets, in the same two-column format (no script reads it).
+
+### Before/after run
+
+Old: `run_scaling.exe` built from `895e201` (`git archive` into `/tmp/step5c3/src-1b-old`, build in
+`/tmp/step5c3/build-1b-old`, run_scaling target only). New: `/tmp/step5c3/build-1b` at `928a236`. Corpus
+`/tmp/step5c3/rs-corpus`: the 24 `tests/conformance/*.pdf` and the five regression documents of scoping §1.1 (29
+files, 3.4 MB; the four password files do not open and are skipped by both, so 25 documents, 67 pages). Every run:
+`--threads 1 --scale 1 --enable-timing --timing-csv <x>.csv --suppress-config`, with `DOCLING_PDF_RESOURCES` set.
+A few seconds per form.
+
+| Form | `Benchmark:` line | errors per mode | `Consumed:` line (coordinate sum, byte sum) | CSV rows |
+|---|---|---|---|---|
+| `--mode all` | 25 documents, 67 pages | 6 / 6 / 6 | 488699.264115, 52809122 | 201 |
+| `--mode all --max-pages 7` | 1 document, 7 pages | 0 / 0 / 0 | 56089.780580, 7294631 | 21 |
+| `--mode parse-without-bitmaps --max-num-lines 3` | 25 documents, 67 pages | 6 | 60008.319000, 28 | 67 |
+| `--mode render --create-word-cells=false --create-line-cells=false -v WARNING` (the benchmark profile) | 25 documents, 67 pages | 6 | 310718.339319, 52809066 | 67 |
+| extra: `--mode parse-without-bitmaps --keep-shapes=true --max-num-lines 3 --max-num-bitmaps 0` (the caps bite) | 25 documents, 67 pages | 11 | 95483.424680, 24 | 67 |
+
+**Every value in the table is the same for old and new**, and in each form: the same CSV header; the same multiset
+of `(mode, render, doc_key, page_number, success)`; the same failed pages; the same set of detail-timing keys per
+successful page. Timings differ (not compared); the non-zero timing columns are the same per mode, except on failed
+pages (`make_page_decoder_s`, above); no page has `total_s` below its stage sum (old and new: 0).
+
+The 6 failed pages are the same in each mode: page 2 of `damaged_page.pdf`, `form_appearance_deep.pdf`,
+`form_cycle.pdf`, `form_deep.pdf`, `form_self.pdf`, `form_smask_deep.pdf`. The error text after the prefix is the same
+("form XObjects nest deeper than 32 levels", "form XObject `/Fm0` draws itself", the damaged `/Contents` text); the
+extra form adds 5 over-cap pages with the same texts in both ("the page has 803 shape rows, over max_num_lines 3",
+…). The prefix differs: old `Error decoding|rendering page 2 of <corpus>/damaged_page.pdf: …`, new
+`Error decoding page 2 of 1: …` (the SDK's page error names its internal document key; backlog 1).
+
+Also checked: `--do-sanitization true` and `--keep-qpdf-warnings true` exit 1 with cxxopts' "does not exist" (old:
+accepted). `--glyph-bbox-cache-capacity 0` renders the same `Consumed` line as the default in both. A capacity of
+2^61: old ends the run ("threaded worker failed outside a page: vector", exit 1); new fails each page of the request
+(page errors, exit 0), agent 1a's per-request cache.
+
+**Resources without `DOCLING_PDF_RESOURCES`** (scoping §11 left it unchecked): neither finds them in a plain build
+tree. Old: "no existing pdf_resources_dir: <build>/pdf_resources/", exit 1; new: "asset folder not found:
+<build>/pdf_resources (dpdf_set_resources_dir or DOCLING_PDF_RESOURCES)", exit 1. Both look beside the binary
+holding the code (the executable then, `libdocling_pdf` now, both in the build folder). Unchanged behaviour, so no
+fallback was added; the benchmarking README and both benchmark scripts already set the variable.
+
+### What ran
+
+| Check | Commit 1 |
+|---|---|
+| build (Python module, C API, threaded tests, `run_scaling.exe`), `/tmp/step5c3/build-1b` | ok, no warning from `run_scaling.cpp` |
+| ctest | 14/14 |
+| C runner, its comma-locale run, C++ runner | 1,220 rows, 0 failures each |
+| Python tests | none touched, none run (L40) |
+| `pre-commit run --files` on the commit's files | clean |
+
+### Backlog candidates (L42: not fixed)
+
+1. A parser page error names the internal document key ("Error decoding page 2 of 1: …"), where the engine named
+   the caller's key; the C ABI's documents have no caller key. Pre-existing in the SDK (same family as scoping §9
+   item 5, "key=1" in load errors); cosmetic, an idiom-check input.
+2. `src/parse/utils/pdf_timings.h` is not self-contained: it needs `timer.h` first, which needs loguru's `LOG_S` with
+   streams. A header of its own for `scoped_timer`'s definitions, or `timer.h` including what it uses, would let
+   `run_scaling` drop loguru. Pre-existing.
+3. `run_scaling.exe` in a build tree does not find the assets without `DOCLING_PDF_RESOURCES` (old and new alike).
+
+### Hand-over for agent 2
+
+- **Nothing in `app/` uses the old engine any more.** `run_scaling` no longer includes `src/engine/`, `parse.h` or
+  `render.h`, and its target has no `src/` include path, so deleting engine code cannot break it. What it no longer
+  needs: `docling_threaded_renderer` and its `page_render_result` (`docling_threaded_results.h`), the engine's
+  load-time selection (`load_document_from_bytesio(…, page_numbers)`), `scheduled_run()`, `get_decode_config()`, and
+  the document decoder it counted pages with. Remaining users (`git grep -lw` over `src app tests include rust/src
+  docling_pdf scripts`): the renderer in `tests/cpp/probe_retained_memory.cpp`, `test_page_finalization.cpp`,
+  `test_threaded_cancellation.cpp`, `test_worker_containment.cpp`; `scheduled_run` / `load_document_from_bytesio`
+  also in `test_locale.cpp` (scoping §1.2.1's five test ports and the probe).
+- `run_scaling` still uses `pdflib::pdf_timings::is_static_key` and `format_tree_table` (Q79 (a)'s one header) and
+  `utils::scoped_timer`'s declaration in `timer.h`; `pdf_timings::get_decode_page_keys` (Q80 deletion) is not used.
+- **Build dirs:** `/tmp/step5c3/build-1b` (Release, `-DDOCLING_PDF_BUILD_C_API=ON -DDOCLING_PDF_BUILD_THREADED_TESTS=ON`,
+  the venv's Python and nanobind; current at `928a236`); `/tmp/step5c3/build-1b-old` (`895e201`, run_scaling only,
+  Python and C API off). Corpus, scripts and outputs: `/tmp/step5c3/rs-corpus`, `rs-run.sh <binary> <outdir>`,
+  `rs-compare.py <old> <new>`, `rs-old/`, `rs-new/`. After the deletions, `rs-run.sh` with the rebuilt
+  `build-1b/run_scaling.exe` and `rs-compare.py rs-old <new>` re-checks that the benchmark's pages did not change.
