@@ -284,29 +284,118 @@ None.
 
 ---
 
-## Hand-over (for agent 3, annotation table)
+## Agent 3 — annotation table (commits 6–7)
 
-**State.** Branch `docling-pdf` at the test(parity) commit after `2036ddd`, tree clean, nothing pushed. The in-tree
-`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
+**Status: done.** Scoping §3.8, §3.3.2, §4 item 4, §7 commits 6–7.
+
+### Commits
+
+| Commit | What |
+|---|---|
+| `f1c2b69` feat(api) | One reader, `read_annotation_rows` (`src/parse/qpdf/annots.h`): every dictionary in `/Annots`, in order, with its position (`index`), `/Subtype` and the raw `/Rect` as stored (NaN where missing or not a number). The parser's table (`DPDF_TABLE_ANNOTATIONS` = 15, `Page.annotations()`) adds `x0 … y1`, both corners through `to_page_frame_point`, ordered; the editor view's `dpdf_page_view_annotation_table` (`PdfEditorPage.annotation_table()`) gives the same rows without the page-frame columns. Widgets and links get an `annotation` column (the row's `index`; -1 for the `/Annot` quirk). The editor's JSON `annotations` entries get `"index"`; `compat.pypdf` strips it (`compat_annotation`), so the shim's dictionaries are unchanged. Typed classes in C++ (`AnnotationTable`, `PdfEditorAnnotationTable`), Python (`AnnotationTable`/`Annotation`, `PdfEditorAnnotationTable`/`PdfEditorAnnotation`) and Rust; `annotations.pdf` (two pages: mixed `/Annots` with a non-dictionary entry, an annotation without `/Rect`, an inverted `/Rect`; an empty page); the `annotations` verb in four runners (view rows equal, page frame equals `from_user_space(raw)`, the widget and link joins); rows in `slice.tsv`, `editor.tsv`, `editor4f.tsv`, `docinfo.tsv`. Spec §8.4, §8.5, §8.13, §10, §11; `docs/editing.md`, `docs/editing/annotations-and-attachments.md`. Parity §4 item 4 in `parity.py` (`annotation_defects`: positions, editor rows, page frame, widget and link subsets), `parity_summary.py`, `parity_selfcheck.py` (one perturbation per check). Bindings by hand, bindgen 0.66.1 byte-identical; stub regenerated |
+| (this commit) refactor(engine) | The dead `annotations()` chain deleted (below); this report |
+
+### What ran
+
+| Check | `f1c2b69` | refactor(engine) |
+|---|---|---|
+| Build | ok | ok |
+| ctest | 14/14 | 14/14 |
+| C and C++ conformance | **1,189 rows**, 0 failures each (1,147 + 42) | 1,189, 0 failures |
+| `cargo test` 1.100.1 / 1.75 | 27 / 27 passed | 27 / 27 passed |
+| Python | conformance, `test_unit_native_editor`, compat: passed (the expected `"index"` added) | conformance + `test_unit_native_editor`: 1,235 passed; the 12 editor/compat files + conformance: 1,546 passed, 1 skipped |
+| bindgen 0.66.1 (container, removed) | equal to the hand edit | — (no header change) |
+| `pre-commit --all-files` | all hooks pass | all hooks pass |
+| `parity_selfcheck.py` | `annotations.pdf` p1: 8 caught; `offset_crop.pdf` p2: 17; `content.pdf` p1: 19; `rotated.pdf` p1: 19 | — |
+| Parity sample (render mode) | below | — |
+| Search for the deleted names | — | none left in `src`, `include`, `tests`, `rust`, `docling_pdf` (only "the legacy `get_annotations()`" of 7.28.0 in spec prose and a `docinfo.tsv` comment, still true) |
+| Public `dpdf_*` | **202 + 1 private** (203 exported) | same |
+
+### The parity sample (not the corpus; the gate runs that)
+
+53 documents, 359 pages: agent 2's 41 rotated or offset regression documents, the 11 regression documents with
+`/Annots`, and `fillable_form.pdf` (`/tmp/step5c2/ann-sample.txt`).
+
+| Check | Result |
+|---|---|
+| Annotation table (§4 item 4) | **266 rows on 359 pages, 0 pages with a defect** (positions, editor rows, page frame, widget and link subsets) |
+| Widgets, links (rows, boxes) vs 7.28.0 | equal, except audit 1's class 2 (raw URIs: 10 rows in 3 documents) |
+| Geometry after the mapping; outline and destination points | 153 mapped, 0 differ; 33 `equal_mapped` + 473 `equal`; 90 checked, 0 defects |
+| Every other table, render, crop, scale 2 | equal (ga-drivers p4: class 4) |
+
+The first sample run found an editor-rows defect on `5626934442963300514-10.pdf` p11 and p16: the parser's raw
+`/Rect` came ordered (`236.612 583.236 291.567 601.023`), the file stores `[236.612 601.023 291.567 583.236]`. Cause:
+on multi-page documents the threaded parser copies each page into a one-page PDF and qpdf's
+`fixCopiedAnnotations` rewrites every `/Rect` (ordered, six decimals) and drops non-dictionary `/Annots` entries.
+Fix (in `f1c2b69`): the rows are read from the source page under the page-buffer lock, before the copy, and handed
+to the page decoder (`set_source_annotations`); the widget and link `annotation` positions map through them.
+
+### Output differences
+
+- **Allowed (plan part 2, L195 (4), L199):** the new annotation table and view table; the `annotation` column on
+  widgets and links; `"index"` in the editor's JSON `annotations` entries (conformance rows updated:
+  `editor.tsv`, `editor4f.tsv`, `test_unit_native_editor.py`). Links and widgets otherwise unchanged.
+- **Audit 1's classes, unchanged:** 1 (XMP), 2 (raw link URIs), 4 (ga-drivers p4), 5 (`rotation` vs `angle`).
+- **Anything else: none.** Commit 7 changes no output (dead code only).
+
+### Choices (for the review)
+
+1. Non-dictionary `/Annots` entries keep their position but have no row (the positions in the table skip them), so
+   `index` is the position in the file's array, the same in parser and editor.
+2. Widget and link boxes stay what they were (from the copied page's rewritten `/Rect`, as 7.28.0); only the rows
+   and the join come from the source page. Changing the boxes would be an output change.
+3. The `/Annot` (singular) quirk path gives `annotation = -1`.
+
+### Deletions (L60, L168)
+
+All in commit 7; every one had no caller left outside the chain itself. The document-level annotations JSON was
+superseded by `DocumentInfo` (form, XMP, language, outline tables; L159–L161) and by the annotation table (L195 (4));
+no C, C++, Python or Rust API reached it (B59).
+
+| Deleted | Reason |
+|---|---|
+| `docling_editor::annotations()` (`docling_editor.h`) | No caller in the C ABI or any binding |
+| `pdf_decoder<DOCUMENT>::get_annotations()`, `ensure_annots_loaded()`, `load_annots()`, `json_annots`, `annots_once`, their initialisers and comment (`document.h`) | Only caller was the editor's `annotations()` (and the concurrency test) |
+| `extract_document_annotations_in_json`, `extract_acroform_in_json`, `extract_metadata_in_json` (`annots.h`) | Only caller was `load_annots()` / the editor's `annotations()` |
+| The `get_annotations()` call in `tests/cpp/test_structure_concurrency.cpp` | The function is gone; the test keeps its structure and timings readers against concurrent page copies |
+
+Kept: `extract_annots_in_json` (the page decoder's per-page JSON, part 3's D4) and `extract_language_in_json`
+(used by `docling_pdf.cpp`). Also kept: the timing key `KEY_EXTRACT_DOC_ANNOTATIONS`, now never recorded, because
+it is in `pdf_timings`' static key list (a removal could change the timing keys clients see; backlog 3).
+
+### Backlog candidates (L42)
+
+1. **Pre-existing / upstream (qpdf 12.4.2):** on multi-page documents, widget and link boxes come from
+   `fixCopiedAnnotations`' six-decimal rewrite of `/Rect` (differences up to about 5e-7 against the raw rect;
+   7.28.0 the same). The same call drops non-dictionary `/Annots` entries and erases an empty or non-array
+   `/Annots` on the copy. The annotation table is not affected (read before the copy).
+2. **Introduced, small:** the `/Annot` quirk rows (`annotation = -1`) have no fixture.
+3. **Pre-existing:** `KEY_EXTRACT_DOC_ANNOTATIONS` is a timing key nothing records any more.
+4. **Owner question:** `compat.pypdf` strips the editor JSON's `"index"`. Should the shim show it?
+
+---
+
+## Hand-over (for agent 4, crop and decoded images)
+
+**State.** Branch `docling-pdf` at the refactor(engine) commit after `f1c2b69`, tree clean, nothing pushed. The
+in-tree `docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
 (sha1 `da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source:
 `/tmp/step5c2/check.sh swap` before any Python test, copy the originals back at the end. Nothing is half done.
 
-**Build dir, reusable.** `/tmp/step5c2/build` (current at `2036ddd`); `/tmp/step5c2/check.sh
-build|swap|ctest|rows|cargo|py <files>` as before; `/tmp/step5c2/T.txt` the 12 editor/compat files. Rust 1.75:
+**Build dir, reusable.** `/tmp/step5c2/build` (current at the tip); `/tmp/step5c2/check.sh
+build|swap|ctest|rows|cargo|py <files>`; `/tmp/step5c2/T.txt` the 12 editor/compat files. Rust 1.75:
 `PATH="$HOME/.rustup/toolchains/1.75.0-aarch64-apple-darwin/bin:$PATH"`, `CARGO_TARGET_DIR=/tmp/step5c2/cargo-target-175`.
-Bindgen: hand-edit `bindings.rs`, then check with `/tmp/step5c2/bindgen.sh` after recreating the container
-(`docker run -d --name step5c2-bindgen --memory 2g --platform linux/arm64 ubuntu:noble sleep infinity`, then
-`apt-get install -y bindgen rustc rustfmt libclang-dev libc6-dev`, 0.66.1; removed). Stubs and hooks as before
-(`pre-commit run --all-files` passes at the tip).
+Bindgen as in agent 2's hand-over (`/tmp/step5c2/bindgen.sh`, container recreated and removed). `pre-commit run
+--all-files` takes about 3 minutes (it rebuilds the package); run it in the background.
 
-**Parity.** `/tmp/step5c2/run_parity.sh` (rebuild `/tmp/step5c2/pkg-tip` first:
-`rsync -a --exclude __pycache__ docling_pdf /tmp/step5c2/pkg-tip/` after a swap); `offset-docs.txt` lists the 41
-rotated or offset regression documents; `parity_selfcheck.py file.pdf [page]`.
+**Parity.** `/tmp/step5c2/run_parity.sh` (refresh `/tmp/step5c2/pkg-tip` after a swap:
+`rsync -a --exclude __pycache__ docling_pdf /tmp/step5c2/pkg-tip/`); sample lists `offset-docs.txt` (41) and
+`ann-sample.txt` (53); `parity_selfcheck.py file.pdf [page]`. Whole-corpus probes are the gate's.
 
-**Baselines at the tip.** ctest 14/14; C and C++ conformance 1,147 rows, 0 failures; Python conformance 1,171;
-`cargo test` 27 (1.100.1 and 1.75); **201 public `dpdf_*` + 1 private**. Full suite not run (L40).
+**Baselines at the tip.** ctest 14/14; C and C++ conformance 1,189 rows, 0 failures; `cargo test` 27 (1.100.1 and
+1.75); **202 public `dpdf_*` + 1 private**. Full suite not run (L40).
 
-**For agent 3.** The annotation table's page-frame rect is `page_storage::to_page_frame_point` on both corners,
-ordered: the C converters' `map_rect` (`docling_pdf.cpp`, after `dpdf_page_box`) already does it, so the parser
-rows can reuse it and parity §4 item 4's "page-frame rect equals `from_user_space(raw)`" holds by construction.
-`offset_crop.pdf` page 2 has one URI link at user `100 300 200 320` (page frame `240 350 260 450`) for rows.
+**For agent 4.** Table kinds now run to 15 (`DPDF_TABLE_ANNOTATIONS`); a new kind takes 16. The runners' verb
+dispatch has `annotations` after `user_space`; `_annotations_row` in the Python runner was split out for ruff's C901,
+so a `crop` or `decoded_image` verb may need its own helper too. `make_fixtures.py` regenerates the two password
+PDFs with random encryption: write only the new fixture, or `git checkout` the password files afterwards.

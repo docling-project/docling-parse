@@ -30,7 +30,6 @@ int main(int argc, char** argv)
         for(int repetition=0; repetition<10; ++repetition)
           {
             if(document.get_structure().is_null()) { failed = true; }
-            (void)document.get_annotations();
             (void)document.get_document_timings();
           }
       });

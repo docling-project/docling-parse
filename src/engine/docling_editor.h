@@ -137,8 +137,6 @@ namespace docling
     // The images the page draws, in drawing order, with their encoded bytes.
     std::vector<pdflib::pdf_exported_image> page_images(int page, std::int64_t expected_generation);
 
-    nlohmann::json annotations();
-
     // Document-level content, read from the document as it currently is.
     // The JSON shapes are documented on the pdf_*_ops functions they come
     // from (src/edit).
@@ -1218,23 +1216,6 @@ namespace docling
                               itr->get_image_as_bytes());
         }
 
-      return result;
-    });
-  }
-
-  inline nlohmann::json docling_editor::annotations()
-  {
-    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
-    return guarded([this]() {
-      if(destination == nullptr)
-        {
-          return require_source_decoder()->get_annotations();
-        }
-      auto root = destination->getRoot();
-      auto result = pdflib::extract_document_annotations_in_json(*destination, root);
-      auto pages = destination->getAllPages();
-      result["table_of_contents"] = pdflib::pdf_outline(*destination, pages).get();
-      result["structure"] = pdflib::pdf_structure(*destination, pages).get();
       return result;
     });
   }

@@ -55,7 +55,6 @@ namespace pdflib
     const std::string& get_load_error_category() const { return load_error_category; }
     const std::string& get_load_error_message() const { return load_error_message; }
 
-    nlohmann::json get_annotations();
     nlohmann::json get_structure();
     std::unordered_map<std::string, double> get_document_timings();
 
@@ -87,9 +86,7 @@ namespace pdflib
 
     QPDFAcroFormDocumentHelper& source_acroform_helper();
 
-    void ensure_annots_loaded();
     void ensure_structure_loaded();
-    void load_annots();
 
     void record_load_error(const std::string& category, const std::string& message);
 
@@ -123,13 +120,6 @@ namespace pdflib
     std::string load_error_category;
     std::string load_error_message;
 
-    // Built on the first call to get_annotations(), never during load: a
-    // conversion that reads only the pages pays nothing for the form, the
-    // metadata stream and the outline. Written exactly once, by load_annots() under
-    // thread_safe_buffer_mutex; annots_once publishes the result, and the
-    // getters then read it without taking that mutex.
-    nlohmann::json json_annots;
-    std::once_flag annots_once;
     std::once_flag structure_once;
     nlohmann::json json_structure;
   };
@@ -145,9 +135,7 @@ namespace pdflib
     qpdf_pages({}),
 
     number_of_pages(-1),
-    qpdf_reported_damage(false),
-
-    json_annots(nlohmann::json::value_t::null)
+    qpdf_reported_damage(false)
   {
     configure_qpdf_warnings(qpdf_document);
   }
@@ -163,9 +151,7 @@ namespace pdflib
     qpdf_pages({}),
 
     number_of_pages(-1),
-    qpdf_reported_damage(false),
-
-    json_annots(nlohmann::json::value_t::null)
+    qpdf_reported_damage(false)
   {
     configure_qpdf_warnings(qpdf_document);
   }
@@ -178,50 +164,6 @@ namespace pdflib
   {
     std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
     return function(qpdf_document);
-  }
-
-  void pdf_decoder<DOCUMENT>::ensure_annots_loaded()
-  {
-    // The first caller builds json_annots; every later caller returns as
-    // soon as that has happened, without queueing behind the page-buffer
-    // writer for a value that is already there. A plain flag read outside
-    // the mutex would be a data race; call_once publishes it properly.
-    std::call_once(annots_once, [this]() { load_annots(); });
-  }
-
-  void pdf_decoder<DOCUMENT>::load_annots()
-  {
-    // Reads qpdf_document, which the page-buffer writer below also uses:
-    // with the threaded parser a worker may be copying a page out while the
-    // main thread asks for the annotations.
-    std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
-
-    try
-      {
-        QPDFObjectHandle qpdf_root = qpdf_document.getRoot();
-
-        utils::timer annots_timer;
-        json_annots = extract_document_annotations_in_json(qpdf_document, qpdf_root);
-
-        // composed here rather than inside the extractor above: resolving the
-        // outline's destinations needs the pages and their geometry
-        json_annots["table_of_contents"] = pdf_outline(qpdf_document, qpdf_pages).get();
-
-        double annots_elapsed = annots_timer.get_time();
-        timings.add_timing(pdf_timings::KEY_EXTRACT_DOC_ANNOTATIONS, annots_elapsed);
-      }
-    catch(const std::exception& exc)
-      {
-        LOG_S(WARNING) << "filename: " << filename << " can not find any `annotations` " << exc.what();
-      }
-  }
-
-  nlohmann::json pdf_decoder<DOCUMENT>::get_annotations()
-  {
-    ensure_annots_loaded();
-    auto result = json_annots;
-    result["structure"] = get_structure();
-    return result;
   }
 
   void pdf_decoder<DOCUMENT>::ensure_structure_loaded()
