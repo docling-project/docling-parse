@@ -29,10 +29,16 @@ GLYPHS = {
     "s": ("0633", 500),  # seen
     "z": ("0632", 500),  # zain
     "S": ("0634", 500),  # sheen
+    "t": ("062A", 500),  # teh
     "2": ("06F2", 500),  # Persian digit two
+    "3": ("06F3", 500),  # Persian digit three
+    "5": ("06F5", 500),  # Persian digit five
     "8": ("06F8", 500),  # Persian digit eight
+    "0": ("0030", 500),
     "1": ("0031", 500),
+    "4": ("0034", 500),
     "9": ("0039", 500),
+    "/": ("002F", 500),
     " ": ("0020", 500),
 }
 
@@ -106,6 +112,20 @@ def _parse(runs: list[tuple[float, float, float, str]]):
                 (12, 106, 70, "n"),
             ],
             ["myknd"],
+        ),
+        # «تا» and the date 1405/08/30, written with Persian and Latin digits
+        # mixed, with each number and each slash in a run of its own. The runs
+        # with both kinds of digits have as many Latin digits as Persian ones.
+        (
+            [
+                (12, 172, 40, "At"),
+                (12, 154, 40, "30 "),
+                (12, 148, 40, "/"),
+                (12, 136, 40, "08"),
+                (12, 130, 40, "/"),
+                (12, 106, 40, "1405"),
+            ],
+            ["tA 1405/08/30"],
         ),
     ],
 )

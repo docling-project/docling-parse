@@ -1663,7 +1663,9 @@ namespace pdflib
       if(n == 0) { return e; }
       e.base /= n;
       e.advance /= n;
-      if(2 * rtl > n) { e.kind = 1; }
+      // a run with right-to-left glyphs and no left-to-right letter is right
+      // to left too: a number such as «۳0» mixes Persian and Latin digits
+      if(2 * rtl > n or (rtl > 0 and strong == 0)) { e.kind = 1; }
       else if(rtl == 0 and strong == 0) { e.kind = 2; }
       return e;
     };
