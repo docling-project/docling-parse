@@ -2128,6 +2128,21 @@ def test_a_newer_output_value_keeps_its_number() -> None:
     assert dp.ImageFormat(dp.ImageFormat.jpx.value) is dp.ImageFormat.jpx
 
 
+def test_a_newer_status_code_keeps_its_error() -> None:
+    """Q98 (F3, L255): a status code newer than the module is an ErrorCategory member that carries the number, and
+    the error that carries it (the base Error, with the library's message) reads it back through `category`."""
+    newer = dp.ErrorCategory(99)
+    assert (
+        newer.value == 99
+        and newer.name == "unrecognized_99"
+        and newer not in list(dp.ErrorCategory)
+    )
+    error = dp.Error("the library's message")
+    # what the conversion of a status 99 sets (native.cpp make_error)
+    setattr(error, "_category", newer)
+    assert error.category is newer and str(error) == "the library's message"
+
+
 def test_view_after_release() -> None:
     """Plan §14 3c exit: `a = page.cells(WORD).x0; page.close()`, then read `a`."""
     np = pytest.importorskip("numpy")

@@ -93,7 +93,7 @@ namespace
     const auto code = std::size_t(e.category());
     PyObject* type = code < std::size(category_type) and category_type[code] ? category_type[code] : error_type;
     nb::object err = nb::borrow(type)(e.what());
-    err.attr("_category") = nb::cast(e.category());
+    err.attr("_category") = output_enum(e.category()); // Q98: a newer status keeps its number (L255)
     err.attr("_page_number") = e.page_number() ? nb::cast(*e.page_number()) : nb::none();
     if(password_supplied) { err.attr("_password_supplied") = nb::cast(*password_supplied); }
     return err;
@@ -810,7 +810,7 @@ NB_MODULE(_native, m)
   const nb::object missing =
     nb::module_::import_("builtins").attr("classmethod")(nb::cpp_function(&unrecognized_member));
   for(const nb::handle type : {nb::type<dp::PixelFormat>(), nb::type<dp::ImageFormat>(), nb::type<dp::ColorModel>(),
-                               nb::type<dp::EncryptionMethod>()})
+                               nb::type<dp::EncryptionMethod>(), nb::type<dp::ErrorCategory>()})
     {
       nb::setattr(type, "_missing_", missing);
     }
@@ -892,8 +892,8 @@ NB_MODULE(_native, m)
   {
     nb::object property = nb::module_::import_("builtins").attr("property");
     nb::handle tp(error_type);
-    tp.attr("category") = property(nb::cpp_function(
-      [](nb::handle self) { return nb::cast<dp::ErrorCategory>(self.attr("_category")); }, nb::is_method()));
+    tp.attr("category") = property(nb::cpp_function([](nb::handle self) { return self.attr("_category"); },
+                                                    nb::is_method(), nb::sig("def category(self) -> ErrorCategory")));
     tp.attr("page_number") = property(nb::cpp_function(
       [](nb::handle self) { return nb::cast<std::optional<int>>(self.attr("_page_number")); }, nb::is_method()));
     tp.attr("_page_number") = nb::none(); // class defaults: an error raised from Python reads them

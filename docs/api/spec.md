@@ -281,7 +281,8 @@ Before 4f the Python editor kept the NUL.
   change, as any number outside its set; nothing reports which values a library knows. C++'s `enum class`es and
   Python's enums gain a member; Rust's input enums are `#[non_exhaustive]`, so a `match` on one needs a `_` arm.
 - **The other output sets** (5c part 3, Q98, L252). The status codes may gain values within ABI 1: a code a binding
-  does not know is its base error (C++ and Python `Error`, Rust `ErrorKind::Internal`). The run states
+  does not know is its base error with the library's message (C++ and Python `Error`, Python's `category` the
+  member `ErrorCategory.unrecognized_<n>` as above, Rust `ErrorKind::Internal`). The run states
   (`DPDF_RUN_*`), the column dtypes (`DPDF_DTYPE_*`) and the destination kinds (`DPDF_DESTINATION_*`, whose
   `UNKNOWN` is a kind the reader does not know) are closed within ABI 1. The level the log callback receives follows
   the input sets: a callback must expect a level it does not know (Rust's callback gets one as `LogLevel::Fatal`).
