@@ -888,7 +888,17 @@ namespace
                 }
               else
                 {
-                  result.error_message = next->error()->what();
+                  // Q91 (L244): the engine's prefix with the file, not the parser's internal document key.
+                  const std::string page_no = std::to_string(next->page_number());
+                  const std::string sdk_prefix = "Error decoding page " + page_no + " of ";
+                  std::string message = next->error()->what();
+                  if(const auto colon = message.find(": ", sdk_prefix.size());
+                     message.starts_with(sdk_prefix) and colon != std::string::npos)
+                    {
+                      message.erase(0, colon + 2);
+                    }
+                  result.error_message =
+                    (render ? "Error rendering page " : "Error decoding page ") + page_no + " of " + key + ": " + message;
                   ++run.errors;
                 }
 

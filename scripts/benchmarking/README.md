@@ -384,7 +384,13 @@ timer), a page range per request for `--max-pages`, the render mode as an eager
 render, the same queue bound, and the same content read as the replay (word and
 line cells, bitmap bounds, both shape queries and an RGB copy of the canvas).
 Its per-page `total_s` and `make_page_decoder_s` are the pages' `page_total` and
-`make_page_decoder` timing steps. The ported replay runs on the native `Parser`
+`make_page_decoder` timing steps. The CSV schema stays 2, with two shifts inside
+their stages against the engine-based runs: `decode_page_s` and
+`create_word_cells_s` / `create_line_cells_s` are the decoder's own timer of that
+step, not the engine's timer around the call (a little shorter), and
+`render_page_s` now includes the canvas copy, which the engine's value left out.
+A failed page has no timings, so its `make_page_decoder_s` is 0. The ported
+replay runs on the native `Parser`
 with the engine-default memory release (none); `run_scaling` releases every 128
 pages. Native and replay wall times are both
 sums of document timers from parser construction through unload. The frozen
