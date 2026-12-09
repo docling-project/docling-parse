@@ -476,7 +476,9 @@ its own tests (macOS, Linux). `docling-pdf` is the safe crate:
   `write_to_path` takes `impl AsRef<Path>` and refuses a path that is not UTF-8 (`InvalidArgument`).
 - **Run.** `impl Iterator for Run` by `&mut` (one consumer, L62 (b)) with `Item = Result<PageResult, Error>`: a
   fatal run yields one `Err` and ends; at `DONE` and after a cancel (A4) the iteration simply ends. `PageResult`:
-  `document()`, `page_number()` (1-based), `page() -> Result<&Page, &Error>`, `into_page()`, `error()`.
+  `document()`, `page_number()` (1-based), `page() -> Result<&Page, &Error>`, `into_page()`, `error()`;
+  `impl From<&Error> for Error` (a clone) lets `let page = r.page()?;` propagate a page error in a function that
+  returns `docling_pdf::Result` (L244, IRS1).
   `run.canceller()` returns a `Canceller` (`Clone + Send + Sync`, it retains the run) whose `cancel()` and
   `cancel_document()` may be called from any thread, also while another thread waits in `next`. Dropping a `Run`
   cancels it, so a run ends with its consumer even when a `Canceller` outlives it.

@@ -108,6 +108,14 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A clone, so `?` takes [`PageResult::page`](crate::PageResult::page)'s `&Error`:
+/// `let page = r.page()?;` in a function returning [`Result`] (L244, IRS1).
+impl From<&Error> for Error {
+    fn from(error: &Error) -> Error {
+        error.clone()
+    }
+}
+
 /// `Result<T, docling_pdf::Error>`.
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -119,5 +127,21 @@ pub(crate) fn call(f: impl FnOnce(*mut *mut sys::dpdf_error_t) -> sys::dpdf_stat
         Ok(())
     } else {
         Err(unsafe { Error::take(status, err) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn question_mark_clones_a_borrowed_error() {
+        fn page(result: std::result::Result<&i32, &Error>) -> Result<i32> {
+            let page = result?;
+            Ok(*page)
+        }
+        let error = Error::new(ErrorKind::OverLimit, "page 2 over a cap");
+        assert_eq!(page(Err(&error)), Err(error.clone()));
+        assert_eq!(page(Ok(&3)), Ok(3));
     }
 }
