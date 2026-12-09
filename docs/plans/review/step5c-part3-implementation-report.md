@@ -1097,3 +1097,35 @@ code only. Q94's Python behaviour probed on the same copy (`ImageFormat(99)`, `E
   library refuses it as `INVALID_ARGUMENT`); the freeze list may need a line or an owner question.
 - Frozen as they stand: the two C rect forms (§1.11), the three handles without retain (§1.2), `dpdf_run_next`'s
   `OK` with `*err` (§1.3), `overlay_page`'s flags word, C++ `PageResult::page()` / `error()` by value.
+
+## Agent 6 — the freeze list (L187 D2, L244 Q88, Q89, L245)
+
+### Commit
+
+- the docs commit with `review/step5c-part3-freeze-list.md` and this section (no code change)
+
+### How the list was checked
+
+The list covers the API at `340c1ba`: 206 public functions (148 core, 27 shim, 31 prov.) and the private export,
+5 structs, 13 handle types, 10 typedefs, 27 constant sets (164 constants) and 2 macros. A script
+(`/tmp/step5c3/freeze/check.py <repo> <list>`) compares the list's names with the header's declarations (every
+`DPDF_API` line of `include/docling_pdf.h` and `src/capi/docling_pdf_private.h`, every `typedef` and every
+`#define DPDF_…` with its number), the class counts with the summary, and each C++, Python and Rust name with the
+three bindings' sources: none missing, none extra, no number different, every binding name found. The constant
+table is generated from the header; the struct offsets come from an `offsetof` probe. The editor classes were
+checked against a `git grep` of each name in `docling_pdf/compat/pypdf/`: every shim function of the inventory is
+called there, no provisional one is.
+
+Nothing in the code contradicts a ledger decision (Q84, Q85, Q86, Q88, Q89, Q94, Q95, Q96 are as decided).
+
+### Open points
+
+Section 7 of the list, each with facts and a recommendation: **Q97** input value sets growing within ABI 1
+(recommended: yes, an old library refuses a new value as `INVALID_ARGUMENT`; Rust's input enums `#[non_exhaustive]`
+before publication); **Q98** the output sets Q94 did not name (status codes may grow; run states, dtypes and
+destination kinds closed; Rust's log-level fallback to `Fatal` to the backlog); **Q99** a table gaining a field, a
+JSON read a key (yes, by addition only; `dpdf_column_t.reserved` stays 0); **Q100** `TIMINGS` names (only the six
+the spec names are frozen); **Q101** marking provisional items (a header, spec and docs marker; a provisional C
+function changes its parameters only under a new name); **Q102** the classes the owner has not seen
+(`dpdf_text_release`, `dpdf_bytes_release` shim; all parser functions core; types and constants with their
+functions: accept); **Q103** error message texts (not frozen).
