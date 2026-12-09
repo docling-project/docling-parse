@@ -93,12 +93,12 @@ pages.pdf	unload	running	invalid_argument	-
 slice.pdf	view_after_unload	1 word r_x0	72.0 Hello	0.01
 damaged_page.pdf	page_error	2	damaged	-
 # 5c part 1, the form guard (L188 (1)): page 2 draws form 0 (make_fixtures.py form_pdf); form_deep.pdf page 1
-# draws 32 nested forms (the cap), page 2 draws 33
+# draws 8 nested forms (the cap, 32 until Q104, L255), page 2 draws 9
 form_self.pdf	page_error	2	damaged	-
 form_cycle.pdf	page_error	2	damaged	-
 form_deep.pdf	page_error	2	over_limit	-
 # 5c part 1 fix-up (L214 (1)): the same cap from an annotation appearance and from a soft-mask group
-# (make_fixtures.py form_entry_pdf): page 1 draws 32 nested forms, page 2 33
+# (make_fixtures.py form_entry_pdf): page 1 draws 8 nested forms, page 2 9
 form_appearance_deep.pdf	page_error	2	over_limit	-
 form_smask_deep.pdf	page_error	2	over_limit	-
 slice.pdf	page_count_source	-	2	-

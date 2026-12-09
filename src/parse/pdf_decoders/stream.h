@@ -8,10 +8,11 @@ namespace pdflib
 
   // The forms being drawn on this thread (L188 (1)), shared by every entry that draws one: `Do`,
   // an annotation appearance and a soft-mask group. A chain deeper than the cap fails the page
-  // instead of the stack. The scope pushes the form for its lifetime and pops it after.
+  // instead of the stack. The scope pushes the form for its lifetime and pops it after. 8 levels fit a 1 MB
+  // Windows thread with Type 3 glyphs and tiling cells inside them (Q104, L255).
   struct form_level
   {
-    static constexpr std::size_t max_depth = 32;
+    static constexpr std::size_t max_depth = 8;
 
     static std::vector<QPDFObjGen>& drawn()
     {

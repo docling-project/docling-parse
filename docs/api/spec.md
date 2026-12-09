@@ -83,7 +83,7 @@ argument have no `err` parameter.
 | 3 | `DPDF_ERR_UNSUPPORTED` | a feature the reader does not implement (load; a DocumentInfo section; `dpdf_page_decoded_image` of a 16-bit or `/Lab` image) | `unsupported` | `ErrorCategory.unsupported` | `Unsupported` |
 | 4 | `DPDF_ERR_IO` | file missing or unreadable; asset folder missing | `io` | `ErrorCategory.io` | `Io` |
 | 5 | `DPDF_ERR_UNKNOWN` | load, page or DocumentInfo section failure without a finer category | `unknown` | `ErrorCategory.unknown` | `Unknown` |
-| 6 | `DPDF_ERR_OVER_LIMIT` | a page over a cap (5c part 1, L205 (1)): form XObjects nested deeper than 32 levels, `max_num_lines`, `max_num_bitmaps` (§6.1) | `over_limit` | `ErrorCategory.over_limit` | `OverLimit` |
+| 6 | `DPDF_ERR_OVER_LIMIT` | a page over a cap (5c part 1, L205 (1)): form XObjects nested deeper than 8 levels (Q104, L255), `max_num_lines`, `max_num_bitmaps` (§6.1) | `over_limit` | `ErrorCategory.over_limit` | `OverLimit` |
 | 10 | `DPDF_ERR_INVALID_EDIT` | an edit the editor refuses: a `read_only` editor (4e.1); an edit that cannot apply (4e.2) | `invalid_edit` | `ErrorCategory.invalid_edit` | `InvalidEdit` |
 | 11 | `DPDF_ERR_STALE_HANDLE` | a read of an editor page view (4e.2b, §11), or its use as an edit's source page (4e.2c), after its editor's page list changed (a page removed or moved, one inserted before the last) | `stale_handle` | `ErrorCategory.stale_handle` | `StaleHandle` |
 | 12 | `DPDF_ERR_WRITE` | writing the document failed (`to_bytes`, `source()` of an edited document; 4f: to a path) | `write` | `ErrorCategory.write` | `Write` |
@@ -121,9 +121,10 @@ example a log level outside `LogLevel`, which therefore never reaches `dpdf_set_
 error by its code (`DAMAGED`, `UNSUPPORTED`, `IO`), an object the page needs that is missing from the file
 `DAMAGED`, out of memory `INTERNAL`, any other cause `UNKNOWN`; the editor's `page(n)` uses the same rule.
 A form XObject that draws itself, directly or through other forms, fails its page as `DAMAGED`; forms nested
-deeper than 32 levels fail it as `OVER_LIMIT` (L188 (1), L205 (2)). This holds wherever the form is drawn: page
-content, an annotation appearance, a Type 3 glyph, a tiling cell or a soft-mask group. Its message is the engine's
-and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; plan §10).
+deeper than 8 levels fail it as `OVER_LIMIT` (L188 (1), L205 (2); 32 until Q104, L255: 8 levels fit a 1 MB
+Windows thread with Type 3 glyphs and tiling cells inside, and real documents nest at most 4). This holds wherever
+the form is drawn: page content, an annotation appearance, a Type 3 glyph, a tiling cell or a soft-mask group. Its
+message is the engine's and names the same 1-based page ("Error decoding page 1 of …", since 4a.1; plan §10).
 
 ### 1.4 Threads, blocking and memory
 

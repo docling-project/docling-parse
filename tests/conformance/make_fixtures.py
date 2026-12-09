@@ -22,6 +22,10 @@ from tests.pdf_builder import build_pdf, content_stream, stream_object  # noqa: 
 
 FONT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 
+# The form guard's cap (stream.h form_level::max_depth, Q104): the deep fixtures nest FORM_CAP forms on page 1
+# and one more on page 2.
+FORM_CAP = 8
+
 # Page 1: text, a filled black rectangle, a stroked line. Page 2: /Rotate 90, one word.
 PAGE_1 = (
     "BT /F1 12 Tf 72 700 Td (Hello world) Tj ET\n"
@@ -111,8 +115,9 @@ def form_pdf(draws: list[int | None], page_1_form: int | None = None) -> bytes:
 def form_entry_pdf(via: str) -> bytes:
     """Two pages, each drawing a chain of nested forms from another entry than `Do` (5c part 1 fix-up,
     L214 (1)): via "appearance" the chain's root is a /Square annotation's /AP /N, via "smask" it is the
-    /G group of the soft mask the page paints with. Page 1's chain has 32 forms (the cap, root included),
-    page 2's 33. Objects 3 and 4 are the pages, 5..8 their contents and annotations, the forms follow.
+    /G group of the soft mask the page paints with. Page 1's chain has FORM_CAP forms (the cap, root
+    included), page 2's one more. Objects 3 and 4 are the pages, 5..8 their contents and annotations, the
+    forms follow.
     The appearance root resolves /F through the page's /XObject (page.h passes page_xobjects), so the
     page carries it too."""
     objects: list[str | bytes] = [
@@ -121,7 +126,7 @@ def form_entry_pdf(via: str) -> bytes:
     ]
     per_page: list[str | bytes] = []
     forms: list[str | bytes] = []
-    for page_index, n in enumerate((32, 33)):
+    for page_index, n in enumerate((FORM_CAP, FORM_CAP + 1)):
         root = 9 + len(forms)
         content, annot = 5 + 2 * page_index, 6 + 2 * page_index
         page = f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {content} 0 R"
@@ -729,9 +734,11 @@ if __name__ == "__main__":
     # form 0 draws itself; forms 0 and 1 draw each other
     (HERE / "form_self.pdf").write_bytes(form_pdf([0]))
     (HERE / "form_cycle.pdf").write_bytes(form_pdf([1, 0]))
-    # 33 nested forms from page 2, 32 from page 1 (the guard's cap is 32, stream.h do_form)
-    (HERE / "form_deep.pdf").write_bytes(form_pdf([*range(1, 33), None], page_1_form=1))
-    # the same cap from an annotation appearance and from a soft-mask group: page 1 32 forms, page 2 33
+    # FORM_CAP + 1 nested forms from page 2, FORM_CAP from page 1 (the guard's cap, stream.h form_level)
+    (HERE / "form_deep.pdf").write_bytes(
+        form_pdf([*range(1, FORM_CAP + 1), None], page_1_form=1)
+    )
+    # the same cap from an annotation appearance and from a soft-mask group
     (HERE / "form_appearance_deep.pdf").write_bytes(form_entry_pdf("appearance"))
     (HERE / "form_smask_deep.pdf").write_bytes(form_entry_pdf("smask"))
     (HERE / "inverted_rect.pdf").write_bytes(inverted_rect_pdf())

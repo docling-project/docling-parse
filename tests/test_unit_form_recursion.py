@@ -1,8 +1,8 @@
 """The form XObject guard (5c part 1, L188 (1)), once through Python.
 
-A form that draws itself, two forms that draw each other, and 33 nested forms (one over the cap of 32)
-overflowed the stack before the guard. The parser and the editor run in a child process, so a
-regression kills the child, not pytest. With the guard the failing page raises its category's error
+A form that draws itself, two forms that draw each other, and 9 nested forms (one over the cap of 8, Q104)
+fail the page; such chains overflowed the stack before the guard. The parser and the editor run in a child
+process, so a regression kills the child, not pytest. With the guard the failing page raises its category's error
 (self and cycle: DamagedError, the deep chain: OverLimitError), the page before it arrives, and the
 child exits normally. The fixtures are tests/conformance/form_*.pdf (make_fixtures.py form_pdf).
 """
@@ -59,5 +59,5 @@ def test_form_cycle_fails_the_page_as_damaged() -> None:
 
 
 def test_forms_deeper_than_the_cap_fail_the_page_as_over_limit() -> None:
-    # page 1 draws 32 nested forms (the cap) and arrives; page 2 draws 33
+    # page 1 draws 8 nested forms (the cap) and arrives; page 2 draws 9
     assert _run("form_deep.pdf") == ["True", "OverLimitError", "2", "OverLimitError"]
