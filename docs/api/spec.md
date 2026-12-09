@@ -34,7 +34,9 @@ Each entry has one row per language. Columns not yet built say so.
 
 ### 1.2 Ownership
 
-- Every handle is reference-counted. A create, open or `next` call returns a handle with count 1.
+- Every handle is reference-counted, except three with one owner and no `retain` (L244, IC10): the caller-owned
+  builders `dpdf_request_t` and `dpdf_render_config_t` (§6.1, §7) and `dpdf_error_t` (§1.3), each freed by its one
+  `release`. A create, open or `next` call returns a handle with count 1.
   `dpdf_<type>_retain` adds a reference and `dpdf_<type>_release` drops one; the last release frees it.
   Both may be called from any thread. Releasing NULL does nothing.
 - A **view** (a `dpdf_column_t`, the spans it points to, image pixels, an error message) is valid while its
@@ -68,7 +70,8 @@ Every function returns a `dpdf_status` (an `int32_t`; the C enum type never cros
 cannot fail on a handle the caller holds. No C++ exception crosses the boundary.
 
 The last parameter of a fallible call is `dpdf_error_t** err`, which may be NULL. On failure `*err` is a new
-error the caller releases with `dpdf_error_release`; on success `*err` is NULL. If the error itself cannot be
+error the caller releases with `dpdf_error_release`; on success `*err` is NULL, with one exception: `dpdf_run_next`
+returns `OK` with `*err` set when the result is a page error (state `DPDF_RUN_PAGE_ERROR`, §6.2). If the error itself cannot be
 allocated, the status is still returned and `*err` is NULL. A few getters that can fail only on a NULL
 argument have no `err` parameter.
 
@@ -250,8 +253,24 @@ Before 4f the Python editor kept the NUL.
 
 ### 1.6 ABI evolution
 
-- The only public structs are the fixed-width descriptors `dpdf_column_t` and `dpdf_span_t`. The surface grows
-  by adding functions.
+- The public structs are the fixed-width descriptors `dpdf_column_t` and `dpdf_span_t`, which the library fills,
+  and the editor's three input structs `dpdf_outline_item_t`, `dpdf_field_changes_t` and `dpdf_picture_t` (§11),
+  which the caller fills. The surface grows by adding functions, and an input struct by members appended at its end.
+- **`struct_size`** (5c part 3, Q85, L244). Each of the three input structs has `uint32_t struct_size` as its first
+  member: the caller sets it to `sizeof` the struct of the header it was compiled with (the C++ SDK and Rust set it
+  themselves, Python through the C++ SDK). A size smaller than the library's `sizeof` is `INVALID_ARGUMENT` (`item->struct_size
+  is 0, less than sizeof (72)`) and nothing changes; a larger one, a later header's struct with members appended, is
+  read up to the members this library knows. `add_images` steps through its array by the first picture's
+  `struct_size`, so every picture carries the same size (else `INVALID_ARGUMENT`); with no pictures none is read.
+- **Output value sets may grow** (5c part 3, Q94, L244). The closed sets of values the library returns, the pixel
+  format (`DPDF_PIXEL_*`), the encoded image's format (`DPDF_IMAGE_FORMAT_*`) and colour model
+  (`DPDF_COLOR_MODEL_*`) and the encryption method (`DPDF_CRYPT_*`), may gain values within ABI 1, so a caller must
+  expect a number it does not know. No binding fails on one. C gives the number. C++ gives it in the enum (the four
+  `enum class`es are `std::int32_t`, and the getters cast, so the value is the number, with no enumerator). Python
+  gives a member of the enum that carries the number, named `unrecognized_<n>` (`ImageFormat(99)` is
+  `ImageFormat.unrecognized_99`, value 99, the same object every time, not in `list(ImageFormat)`). Rust's four
+  enums are `#[non_exhaustive]` (a `match` needs a `_` arm) with `Unrecognized(i32)`, the number;
+  `PixelFormat::code()` and `EncryptionMethod::code()` give the number of any value.
 - `DPDF_ABI_VERSION` (compile time) and `dpdf_abi_version()` (run time). 0 means unfrozen; a wrapper requires
   equality.
 - The shared library exports `dpdf_*` and nothing else (hidden visibility plus a linker export list;
@@ -290,9 +309,10 @@ Before 4f the Python editor kept the NUL.
 library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
 
 - **Wrappers.** `Source`, `Page`, `CellTable`, `ShapeTable`, `ImageTable`, `WidgetTable`, `LinkTable`,
-  `TimingTable`, `BoxTable`, `OutlineTable`, `InfoTable`, `NamedDestinationTable`, `OpenDestinationTable`,
-  `AttachmentTable`, `ScriptTable` (each a `Table`), `Image`, `EncodedImage` and `DocumentInfo`: copy = retain,
-  destructor = release. `Parser`, `Run` and (4e.1) `PdfEditor` are move-only. Every wrapper has `close()` and `is_closed()`
+  `AnnotationTable`, `TimingTable`, `BoxTable`, `OutlineTable`, `InfoTable`, `NamedDestinationTable`,
+  `OpenDestinationTable`, `AttachmentTable`, `ScriptTable`, `PdfEditorAnnotationTable` (each a `Table`;
+  `AnnotationTable` is a `PdfEditorAnnotationTable` with the page-frame box), `Image`, `EncodedImage`,
+  `DocumentInfo` and `PdfEditorPage`: copy = retain, destructor = release. `Parser`, `Run` and (4e.1) `PdfEditor` are move-only. Every wrapper has `close()` and `is_closed()`
   (§1.2).
 - **Views.** `Column<T>` (`T` = `double`, `std::int32_t`, `std::uint8_t`, `std::int64_t`), `TextColumn` (rows are
   `std::string_view`) and `SpanColumn<double>` (rows are `std::span<const double>`) **retain their owner**:
@@ -314,7 +334,10 @@ library; CMake target `docling_pdf_sdk`. Installed beside `docling_pdf.h`.
   `std::optional<PageResult>`, empty at `DONE` and after `cancel()` (`CANCELLED`, A4). A fatal run throws
   `FatalError` from `next()` and from the iterator's increment. A `PageResult` is true for a page; `page()` throws
   the page's error (as its category's type) otherwise; `error()` (the stored `Error`), `document()`
-  (`DocumentId`), `page_number()` (1-based). `cancel()` and `cancel_document()` may be called from another thread
+  (`DocumentId`), `page_number()` (1-based). `page()` and `error()` return a copy (`Page`, a retain, no data copied;
+  `std::optional<Error>`), not a reference, so `const Page& p = run.next()->page();` binds to a value that lives
+  as long as `p` (L250, Q95): a reference into the temporary result would dangle, and a deleted `&&` overload cannot
+  refuse that call (`std::optional::operator->` gives an lvalue). `cancel()` and `cancel_document()` may be called from another thread
   while one thread iterates (§1.4).
 - **Log callback.** `set_log_callback(LogCallback)` with `LogCallback = std::function<void(LogLevel,
   std::string_view)>`; an empty one restores stderr. The SDK's trampoline takes no lock and swallows an exception
@@ -336,7 +359,8 @@ with `py.typed`.
   of the `PageRequest` factories: `renderable=False` (also positional), then keyword-only `keep_shapes=True`,
   …, `page_boundary=PageBoundary.crop`, `min_visible_clip_extent=0.001`, `keep_image_bytes=False`,
   `max_num_lines: int | None = None`, `max_num_bitmaps: int | None = None`, `eager: RenderConfig | None = None` (§6.1). `Geometry` is a value (`page.geometry`); `TextMode`,
-  `PageBoundary`, `PixelFormat`, `ImageFormat` and `ColorModel` are enums. `RenderConfig` is a value with a
+  `PageBoundary`, `PixelFormat`, `ImageFormat` and `ColorModel` are enums (a value newer than the module is a member
+  `unrecognized_<n>`, §1.6). `RenderConfig` is a value with a
   keyword-only constructor and read-write attributes of the C++ field names (§7); `render` takes a scale or a
   `RenderConfig` (two overloads, `render(scale)` and `render(config)`). `DocumentInfo` (4d.3, §5.1): its scalars
   are properties (`info.language`, `info.encryption`, …; `None` where C++ has an empty `std::optional`),
@@ -529,7 +553,12 @@ its raw `arguments` with that page's `from_user_space` (L202 (2)). The turn goes
 conformance rows use 1e-9, L221), and a turn by 180 or 270 leaves float noise in turned values
 (`499.9999999999999` for a width of 500), as in 7.28.0.
 
-**`Rect`.** Four doubles: `x0`, `y0` (left, bottom), `x1`, `y1` (right, top). C passes them as four arguments; C++
+**`Rect`.** Four doubles: `x0`, `y0` (left, bottom), `x1`, `y1` (right, top). C has no rect type and two forms
+(L244, IC2): the parser passes four arguments, as values in (`dpdf_page_from_user_space`, `dpdf_page_to_user_space`,
+`dpdf_page_crop`, `dpdf_page_intersects`, `dpdf_render_config_set_crop`) and as four pointers out (`dpdf_page_box`, the
+converters' results); the editor passes a `double[4]` left, bottom, right, top, in (`add_link`, the form adds,
+`dpdf_field_changes_t.rect`; `add_radio_group` four per state) and out (`dpdf_page_view_box`), except
+`dpdf_editor_set_page_box`, which takes four arguments `left`, `bottom`, `right`, `top`. C++
 `Rect{x0, y0, x1, y1}` (default 0); Python `Rect(x0, y0, x1, y1)` with read-write attributes; Rust `Rect { x0, y0,
 x1, y1 }` (`Copy`, `Default`). The type names no frame: each use does. Ordered (`x0 ≤ x1`, `y0 ≤ y1`): the converters'
 results, the cell axis box, the shape bounds and the widget, link and page-frame annotation boxes. Inputs that must
@@ -620,11 +649,11 @@ There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` 
 | `dpdf_document_info_xmp_text(const dpdf_document_info_t*, bool* has_xmp, dpdf_span_t* text)` (4f.1) | `std::optional<std::string> xmp_text()` | `xmp_text` (property, `str \| None`; 4f.4) | `xmp_text(&self) -> Option<String>` (a copy; 4f.5) | the XMP packet as UTF-8 text, as the Python `_decode_xmp` read it before 4f (b6; deleted in 4f.6b): by a BOM (UTF-8, UTF-16 and UTF-32 either way), a first `<` in UTF-16 or UTF-32 without one, else by the XML declaration's encoding when it is UTF-8/16/32, ISO-8859-1 or ASCII under one of Python's codec names or aliases (`latin-1`, `l1`, `us-ascii`, …), else UTF-8 (Python decodes another declared codec, `cp1252`, as that codec); bytes that do not decode read as one U+FFFD per maximal invalid subpart (Python's `errors="replace"`); owned by the info, decoded when it is built; `has_xmp` false (`NULL`, 0) without a packet | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_marked(const dpdf_document_info_t*, bool* marked)` | `bool marked()` | `marked: bool` | `marked(&self) -> bool` | `/MarkInfo /Marked` of a document that has a structure tree (`/StructTreeRoot`), as the legacy `structure.marked`; false without a structure tree | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_version(const dpdf_document_info_t*, dpdf_span_t* pdf_version, int32_t* extension_level)` | `std::string pdf_version()`, `int extension_level()` | `pdf_version: str`, `extension_level: int` | `pdf_version(&self) -> String`, `extension_level(&self) -> i32` | the header's version (`"1.7"`, as qpdf reads it) and the Adobe extension level (0 when none) | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_encryption(const dpdf_document_info_t*, bool* encrypted, int32_t* revision, int32_t* version, int32_t* permissions, int32_t* stream_method, int32_t* string_method, int32_t* file_method)` | `Encryption encryption()`: `bool encrypted`, `std::int32_t revision`, `version`, `permissions`, `EncryptionMethod stream_method`, `string_method`, `file_method` | `encryption: Encryption` (a value with the C++ fields) | `encryption(&self) -> Encryption` (a `Copy` struct with the C++ fields as `pub` fields; `EncryptionMethod::{None, Rc4, Aes, Aesv3, Unknown}`) | the `/Encrypt` parameters as stored (b9): `/R`, `/V`, the raw signed `/P` (ISO 32000-1 table 22: bit 3 print, 4 modify, 5 copy, 6 annotate, 9 fill forms, 10 extract for accessibility, 11 assemble, 12 high-quality print; nothing enforces them; named by `DPDF_PERMIT_*`, §11, 4f.1) and the methods below; all 0 and `NONE` when the document is not encrypted. qpdf reports the methods only for `/V` 4 and 5 (crypt filters): an RC4 document with `/V` 1 or 2 has `NONE` | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_encryption(const dpdf_document_info_t*, bool* encrypted, int32_t* revision, int32_t* version, int32_t* permissions, int32_t* stream_method, int32_t* string_method, int32_t* file_method)` | `Encryption encryption()`: `bool encrypted`, `std::int32_t revision`, `version`, `permissions`, `EncryptionMethod stream_method`, `string_method`, `file_method` | `encryption: Encryption` (a value with the C++ fields) | `encryption(&self) -> Encryption` (a `Copy` struct with the C++ fields as `pub` fields; `EncryptionMethod::{None, Rc4, Aes, Aesv3, Unknown}`, `#[non_exhaustive]` with `Unrecognized(i32)` for a newer value, §1.6) | the `/Encrypt` parameters as stored (b9): `/R`, `/V`, the raw signed `/P` (ISO 32000-1 table 22: bit 3 print, 4 modify, 5 copy, 6 annotate, 9 fill forms, 10 extract for accessibility, 11 assemble, 12 high-quality print; nothing enforces them; named by `DPDF_PERMIT_*`, §11, 4f.1) and the methods below; all 0 and `NONE` when the document is not encrypted. qpdf reports the methods only for `/V` 4 and 5 (crypt filters): an RC4 document with `/V` 1 or 2 has `NONE` | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_page_label(const dpdf_document_info_t*, int32_t page, dpdf_span_t* label, err)` | `std::string page_label(int page)` (a copy) | `page_label(page: int) -> str` | `page_label(&self, page: i32) -> Result<String>` | the label of the **1-based** page as a viewer shows it (prefix and number in the range's style); `"1"`, `"2"`, … without `/PageLabels`. No list by position (b7) | `INVALID_ARGUMENT` (NULL; `page` outside `1..page count`) |
 | `dpdf_document_info_page_layout(const dpdf_document_info_t*, bool* has_layout, dpdf_span_t* layout)`, `dpdf_document_info_page_mode(…, bool* has_mode, dpdf_span_t* mode)` | `std::optional<std::string> page_layout()`, `page_mode()` | `page_layout`, `page_mode: str \| None` | `page_layout(&self)`, `page_mode(&self) -> Option<String>` | the catalog's `/PageLayout`, `/PageMode` name with its slash (`/TwoColumnLeft`, `/UseOutlines`), as the legacy editor; `has_*` false (`{NULL, 0}`) when the entry is missing or not a name | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_viewer_preferences(const dpdf_document_info_t*, bool* has_preferences, dpdf_span_t* json)` | `std::optional<std::string> viewer_preferences()` | `viewer_preferences: str \| None` | `viewer_preferences(&self) -> Option<String>` | `/ViewerPreferences` as compact JSON text (b10): the legacy editor's bounded view (three levels deep, cycles cut, names keep their slash, keys sorted, `{"/Direction":"/R2L","/HideToolbar":true}`); `has_preferences` false when it is not a dictionary | `INVALID_ARGUMENT` (NULL) |
-| `dpdf_document_info_structure_tree(const dpdf_document_info_t*, bool* has_structure, dpdf_span_t* json)` (5b.1) | `std::optional<std::string> structure_tree()` | `structure_tree: str \| None` | `structure_tree(&self) -> Option<String>` | the structure tree reader's output (the one the legacy `get_structure()` returned, L159) as compact JSON text (`json.loads`), invalid UTF-8 replaced as for `viewer_preferences`: an object with `marked`, `role_map`, `namespaces` and `role_map_ns` when the tree has `/Namespaces`, `elements` (each element's type, text entries, attributes, 1-based `page_no` and kids, depth first), keys sorted; byte-equal to the legacy output on the regression corpus (5b.1); `has_structure` false (`NULL`, 0) without a `/StructTreeRoot` dictionary | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_viewer_preferences(const dpdf_document_info_t*, bool* has_preferences, dpdf_span_t* json)` | `std::optional<std::string> viewer_preferences()` | `viewer_preferences: str \| None` | `viewer_preferences(&self) -> Option<String>` | `/ViewerPreferences` as compact JSON text (b10): the legacy editor's bounded view (three levels deep, cycles cut, names keep their slash, keys sorted, `{"/Direction":"/R2L","/HideToolbar":true}`; keys below); `has_preferences` false when it is not a dictionary | `INVALID_ARGUMENT` (NULL) |
+| `dpdf_document_info_structure_tree(const dpdf_document_info_t*, bool* has_structure, dpdf_span_t* json)` (5b.1) | `std::optional<std::string> structure_tree()` | `structure_tree: str \| None` | `structure_tree(&self) -> Option<String>` | the structure tree reader's output (the one the legacy `get_structure()` returned, L159) as compact JSON text (`json.loads`), invalid UTF-8 replaced as for `viewer_preferences`: an object with `marked`, `role_map`, `namespaces` when the tree has `/Namespaces` (and `role_map_ns` when one of them maps a role), `elements` (each element's type, text entries, attributes, 1-based `page_no` and kids, depth first), keys sorted (keys below); byte-equal to the legacy output on the regression corpus (5b.1); `has_structure` false (`NULL`, 0) without a `/StructTreeRoot` dictionary | `INVALID_ARGUMENT` (NULL) |
 | `dpdf_document_info_table(const dpdf_document_info_t*, int32_t kind, dpdf_table_t** out, err)` | `OutlineTable outline()`, `InfoTable info()`, `NamedDestinationTable named_destinations()`, `OpenDestinationTable open_destination()`, `AttachmentTable attachments()`, `ScriptTable scripts()` | `outline()`, `info()`, `named_destinations()`, `open_destination()`, `attachments()`, `scripts()`, the C++ names | the C++ names, `-> Result<OutlineTable>` … `Result<ScriptTable>` | a DocumentInfo table: `DPDF_TABLE_OUTLINE 9` (§8.7), `INFO 10` (§8.8), `NAMED_DESTINATIONS 11` (§8.9), `OPEN_DESTINATION 12` (§8.10), `ATTACHMENTS 13` (§8.11), `SCRIPTS 14` (§8.12); the table retains the info | `INVALID_ARGUMENT` (NULL; a page table kind 1–8 or 15, or an unknown kind). `dpdf_page_table` refuses the DocumentInfo kinds in the same way |
 | `dpdf_document_info_retain` / `dpdf_document_info_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` (`Clone + Send + Sync`) | | |
 
@@ -635,6 +664,80 @@ There is no form in `DocumentInfo` (L88): form widgets are the page's `WIDGETS` 
 | `AES` (`aes`, AES-128) | 2 |
 | `AESV3` (`aesv3`, AES-256) | 3 |
 | `UNKNOWN` (`unknown`) | 4 |
+
+**The JSON reads** (5c part 3, Q86 (b), L244). Four reads give JSON text whose shape the library sets and keeps:
+`viewer_preferences` and `structure_tree` here, the editor's `get_fields` and a page view's `annotations` (§11).
+Each is compact UTF-8 (invalid UTF-8 replaced by U+FFFD), its objects' keys sorted; a key in quotes below is the
+library's, a key with a slash is the PDF's. Each table lists every key the library writes, its type, when it is
+present, and an output of the conformance fixtures (`tests/conformance/`) as the example.
+
+`viewer_preferences` (`pdf_catalog_ops::read_settings`, `src/edit/catalog_ops.h:164-186`): the
+`/ViewerPreferences` dictionary as stored, in the bounded view of a PDF object (`pdf_object_json`,
+`src/edit/object_json.h:82-143`); no key is added or required.
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| each key of the dictionary, with its slash (`/HideToolbar`, `/Direction`, `/PrintPageRange`, …; ISO 32000-1 table 150) | by its value, below | when the dictionary has it | its value |
+
+Example (`docinfo.pdf`): `{"/Direction":"/R2L","/HideToolbar":true}`.
+
+The bounded view of a PDF value, here and in a page view's `annotations` (§11):
+
+| PDF value | JSON |
+|---|---|
+| boolean, integer, real | `true` or `false`, a number |
+| name | a string with its slash (`"/R2L"`) |
+| string | a string, the text as UTF-8 |
+| null, or a reference to a missing object | `null` |
+| array | an array |
+| dictionary; a stream | an object (a stream's is its dictionary), keys with their slash |
+| a container past the depth (the preferences: 3 levels, the dictionary the first; an annotation: 4), or an indirect one already on the path (a cycle) | the string `"[...]"` (an array) or `"<<...>>"` (a dictionary) |
+| any other object | its PDF syntax as a string |
+
+`structure_tree` (`pdf_structure`, `src/parse/qpdf/structure.h:115-200`; elements `:242-339`, kids `:341-410`):
+present when the catalog has a `/StructTreeRoot` dictionary. The top-level object:
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| `"marked"` | boolean | always | `/MarkInfo /Marked`; false when absent (as `marked()`) |
+| `"role_map"` | object | always | the tree's `/RoleMap`: each type name to the name it maps to, both with their slash; `{}` without one |
+| `"namespaces"` | array of strings | the tree has a `/Namespaces` array | the `/NS` URI of each namespace in it, in order (PDF 2.0) |
+| `"role_map_ns"` | object | a namespace has a `/RoleMapNS` with an entry | URI to an object of type name to `[type name, URI]`; the URI is `null` for a bare name (the default namespace) |
+| `"elements"` | array of elements | always | the elements of the tree's `/K`, in order, each with its kids |
+
+An element:
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| `"id"` | string | always | `"obj gen"` of the element's object (`"18 0"`), `""` for a direct object |
+| `"order"` | integer | always | its 0-based position in the walk, depth first over the whole tree |
+| `"type"` | string | always | `/S` with its slash (`"/P"`), `""` when it is not a name |
+| `"kind"` | string | on a kid only | `"element"` (a top-level element has no `"kind"`) |
+| `"namespace"` | string | `/NS` is a namespace with an `/NS` string | its URI |
+| `"title"`, `"lang"`, `"alt"`, `"actual_text"`, `"expansion"` | string | the entry is a string | `/T`, `/Lang`, `/Alt`, `/ActualText`, `/E` |
+| `"element_id"` | string | `/ID` is a string | `/ID` |
+| `"page_no"` | integer | `/Pg` is a page of the document | that page, 1-based |
+| `"attributes"` | object | the element has `/C` or `/A` | each owner (`/O` with its slash: `/Layout`, `/Table`, …; `""` without `/O`) to an object of attribute name to value: the classes' attributes (`/C`), then the element's own (`/A`) over them |
+| `"bbox"` | object | `"attributes"` has a `/Layout` `/BBox` of four numbers and `"page_no"` is set | that box ordered, in the page frame of the crop box (§1.11), as the cells: `"l"`, `"b"`, `"r"`, `"t"` (numbers) and `"coord_origin"` `"BOTTOMLEFT"` |
+| `"ref"` | array of strings | `/Ref` is an array | the `"id"` of each object it names |
+| `"kids"` | array | always | the kids in `/K`, in order: elements, and the two kinds below |
+
+A kid that is no element:
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| `"kind"` | string | always | `"mcid"` (an integer kid or an `/MCR`) or `"objref"` (an `/OBJR`) |
+| `"mcid"` | integer | `"mcid"` | the marked-content id; -1 for an `/MCR` without an integer `/MCID` |
+| `"obj"` | string | `"objref"` | the `"id"` of its `/Obj`, `""` without one |
+| `"subtype"` | string | `"objref"` | its `/Obj`'s `/Subtype` with its slash, `""` without one |
+| `"page_no"` | integer | a page is known | an `/MCR`'s or `/OBJR`'s own `/Pg`, else its element's, 1-based |
+
+Left out: an element nested deeper than 64 levels, one already walked (a cycle), and a kid that is neither an
+integer nor a dictionary. Example (`docinfo.pdf`):
+
+```json
+{"elements":[{"id":"18 0","kids":[{"kind":"mcid","mcid":0,"page_no":1}],"order":0,"page_no":1,"type":"/P"}],"marked":true,"role_map":{}}
+```
 
 ## 6. Run
 
@@ -757,7 +860,7 @@ canvas render itself (7.28.0: full resolution). An eager render at a scale, rend
 | `dpdf_page_text(const dpdf_page_t*, int32_t mode, dpdf_span_t* out, err)` | `std::string text(TextMode = TextMode::plain)`; `TextMode::plain`, `layout` | `text(mode: TextMode = TextMode.plain) -> str` (GIL released) | `text(&self, TextMode) -> Result<String>` (one copy); `TextMode::Plain`, `Layout`; a mode outside the enum cannot be expressed | `DPDF_TEXT_PLAIN 1`: the line cells' text, one line each, joined by `\n`; `DPDF_TEXT_LAYOUT 2`: the word cells laid out on a character grid that keeps columns, indentation and blank lines (`pdf_text_layout`, `src/edit/text_layout.h`, the one implementation, b7). The span is UTF-8, not NUL-terminated, owned by the page (§1.2); C++ copies it once | `INVALID_ARGUMENT` (NULL, unknown mode), `MISSING_CONTENT` (line cells, for PLAIN, or word cells, for LAYOUT, not created) |
 | `dpdf_page_shape_lines(const dpdf_page_t*, bool horizontal, bool vertical, double tolerance, dpdf_table_t** out, err)` | `BoxTable shape_lines(const ShapeLineOptions& = {})`; `ShapeLineOptions{bool horizontal = true; bool vertical = true; double tolerance = 1e-3;}` | `shape_lines(horizontal=True, vertical=True, tolerance=0.001) -> BoxTable` (GIL released) | `shape_lines(&self, ShapeLineOptions) -> Result<BoxTable>`; `ShapeLineOptions { horizontal, vertical, tolerance }`, `Default` as C++ | the visible stroked segments within `tolerance` of horizontal or vertical (in the page frame, after `/Rotate`), clipped, as a **box table**: one row per segment, fields `x0`, `y0`, `x1`, `y1` (F64, contiguous, owned by the table; b9) | `INVALID_ARGUMENT` (NULL; `tolerance` not finite or `< 0`; neither direction), `MISSING_CONTENT` (`keep_shapes` off) |
 | `dpdf_page_connected_shape_bounds(const dpdf_page_t*, double tolerance, dpdf_table_t** out, err)` | `BoxTable connected_shape_bounds(double tolerance = 0)` | `connected_shape_bounds(tolerance=0.0) -> BoxTable` (GIL released) | `connected_shape_bounds(&self, tolerance: f64) -> Result<BoxTable>`; `BoxTable`: `x0()` … `y1() -> Result<Column<f64>>`, contiguous (`as_slice()` is `Some`) | the bounds of each group of visible shapes whose boxes touch within `tolerance`, as a box table | as `shape_lines`, without the direction case |
-| `dpdf_page_encoded_image_count(const dpdf_page_t*, size_t* count, err)`; `dpdf_page_encoded_image(const dpdf_page_t*, size_t index, dpdf_encoded_image_t** out, err)` | `std::vector<EncodedImage> encoded_images()`; `EncodedImage encoded_image(std::size_t index)` | `encoded_images() -> list[EncodedImage]`; `encoded_image(index: int) -> EncodedImage` (GIL kept, §1.9) | `encoded_images(&self) -> Result<Vec<EncodedImage>>`; `encoded_image(&self, usize) -> Result<EncodedImage>` | one encoded image per `IMAGES` row (§8.3), in its order, visible or not; `count` is that table's row count. Each call builds a new handle with its own copy of the bytes (§9), which outlives the page | `INVALID_ARGUMENT` (NULL; `index >= count`), `MISSING_CONTENT` (decoded without `keep_image_bytes`, or with `keep_bitmaps` off) |
+| `dpdf_page_encoded_image_count(const dpdf_page_t*, size_t* count, err)`; `dpdf_page_encoded_image(const dpdf_page_t*, size_t index, dpdf_encoded_image_t** out, err)` | `std::vector<EncodedImage> encoded_images()`; `EncodedImage encoded_image(std::size_t index)` | `encoded_images() -> list[EncodedImage]`; `encoded_image(index: int) -> EncodedImage` (GIL kept, §1.9) | `encoded_images(&self) -> Result<Vec<EncodedImage>>`; `encoded_image(&self, usize) -> Result<EncodedImage>` | one encoded image per `IMAGES` row (§8.3), in its order, visible or not; `count` is that table's row count, but needs `keep_image_bytes` (to loop over `decoded_image`, take the `IMAGES` row count; L244, IC7). Each call builds a new handle with its own copy of the bytes (§9), which outlives the page | `INVALID_ARGUMENT` (NULL; `index >= count`), `MISSING_CONTENT` (decoded without `keep_image_bytes`, or with `keep_bitmaps` off) |
 | `dpdf_page_retain` / `dpdf_page_release` | copy / destructor, `close()` | `copy.copy`/`copy.deepcopy`, `close()`, `with` | `Clone` / `Drop` | | |
 
 **Render config** (4c.1; L79 A1, L80 A3). C: a caller-owned builder like `dpdf_request_t` (no retain):
@@ -770,7 +873,8 @@ are copies: assign a new one to change it); as in C++, the values are
 checked when the config is used (a render, or `Parser.run` for `eager`). Rust: `struct RenderConfig` (`Copy`) with
 public fields as C++ (`scale: Option<f64>`, `canvas_width`, `canvas_height: i32`, `crop: Option<Rect>`,
 `format: PixelFormat`, `color_widgets: [i32; 3]`, …), `Default` = the defaults below, checked when used (a render,
-or `Parser::run` for `eager`); a format outside `PixelFormat` cannot be expressed. A setter refuses
+or `Parser::run` for `eager`); `PixelFormat::Unrecognized(n)` reaches the C check and is refused there
+(`INVALID_ARGUMENT`, Q94), and Python's `RenderConfig(format=PixelFormat(99))` is a `TypeError`. A setter refuses
 a value outside its range with `INVALID_ARGUMENT`; a NULL config is `INVALID_ARGUMENT`.
 
 | Option (C setter `dpdf_render_config_set_…`, C++ `RenderConfig::…`) | Type, default | Effect |
@@ -790,7 +894,7 @@ a value outside its range with `INVALID_ARGUMENT`; a NULL config is `INVALID_ARG
 | `draw_text_bbox`, `draw_text_basepoint` | bool, false | debug overlays: each text cell's box, its base point |
 | `display_widgets` | bool, false | debug overlay: each widget's box, filled in `color_widgets` |
 | `color_widgets` (C `r, g, b`; C++ `std::array<int, 3>`) | `int32_t` × 3, `0, 153, 255` | each channel in `[0, 255]` |
-| `glyph_bbox_cache_capacity` (5c part 3, L231) | `int64_t`, 65,536 (Python `int`, Rust `i64`) | the most glyph boxes the render's glyph-box cache keeps, `>= 0` (`< 0` is refused); 0: no cache. No pixel changes. The cache reserves room for that many entries when the render starts (an eager render: when the worker's cache is made, again for a request with another capacity), so a value too large to reserve fails the render (`INTERNAL`; an eager render: a page error). No upper bound (L188) |
+| `glyph_bbox_cache_capacity` (5c part 3, L231) | `int64_t`, 65,536 (Python `int`, Rust `i64`) | the most glyph boxes the render's glyph-box cache keeps, `>= 0` (`< 0` is refused); 0: no cache. No pixel changes. The cache reserves room for that many entries when the render starts (an eager render: when the worker's cache is made, again for a request with another capacity), so a value too large to reserve fails the render (`INTERNAL`, message `glyph_bbox_cache_capacity <n> is too large: cannot reserve the cache`, L244 IC8; an eager render: a page error of that category and message). No upper bound (L188) |
 
 There is no public `RenderContext`: a render creates its caches per call, which costs what the eager worker's warm caches save after the first render of the
 process (L62 (4), scoping §3.7).
@@ -1086,7 +1190,7 @@ Nothing is cached.
 
 | C | C++ | Python | Rust | Parameters | Errors |
 |---|---|---|---|---|---|
-| `dpdf_page_decoded_image(const dpdf_page_t*, size_t index, dpdf_image_t** out, err)` | `Image Page::decoded_image(std::size_t) const` | `Page.decoded_image(index: int) -> Image` (GIL released) | `decoded_image(&self, usize) -> Result<Image>` | `IMAGES` row `index`; needs `keep_bitmaps` and `renderable` or `keep_image_bytes` | `INVALID_ARGUMENT` (NULL; `index` past the last row), `MISSING_CONTENT` (no samples kept), `UNSUPPORTED` (16 bits per component until B95 is fixed, Q71; `/Lab`, B94), `DAMAGED` (the samples do not decode), `INTERNAL` (out of memory) |
+| `dpdf_page_decoded_image(const dpdf_page_t*, size_t index, dpdf_image_t** out, err)` | `Image Page::decoded_image(std::size_t) const` | `Page.decoded_image(index: int) -> Image` (GIL released) | `decoded_image(&self, usize) -> Result<Image>` | `IMAGES` row `index`; needs `keep_bitmaps` and `renderable` or `keep_image_bytes`. The indices run to the `IMAGES` table's row count (`dpdf_table_row_count`, C++ `images().size()`, Python `len(page.images())`, Rust `images()?.len()`), not `encoded_image_count`, which is `MISSING_CONTENT` without `keep_image_bytes` on a page whose images decode here (L244, IC7) | `INVALID_ARGUMENT` (NULL; `index` past the last row), `MISSING_CONTENT` (no samples kept), `UNSUPPORTED` (16 bits per component until B95 is fixed, Q71; `/Lab`, B94), `DAMAGED` (the samples do not decode), `INTERNAL` (out of memory) |
 | — | — | `Image.to_pil() -> PIL.Image.Image` | — | mode `RGBA` over the image's pixels, no copy (`PIL.Image.frombuffer`); the PIL image retains the native image. For rendered pages and decoded images alike; Pillow is a required dependency (L162) | |
 
 The colours differ from 7.28.0's Pillow path (its `PdfBitmapResource.image`) where that path decoded differently
@@ -1193,7 +1297,7 @@ delivery, its bounded queue and a deadlock test, and cancel and close from a sec
 waits, as tests beside the rows. C++ also checks every typed accessor's dtype and that the shape bounds are contiguous (no row), and runs `closed` (no row): calls on a closed or moved-from wrapper throw `closed`, while copies and
 views stay valid; every expected error is checked to be thrown as its category's type. C also checks the default
 log level before any `dpdf_set_log_level` (an INFO record is not delivered, an ERROR record is).
-Rust does not run `log_level 9`, `page_text … bad`, `page_boundary=trim` or `format=2` (its enums cannot hold the value) and has no `closed`; beside the rows it checks the
+Rust does not run `log_level 9`, `page_text … bad` or `page_boundary=trim` (its enums cannot hold the value), runs `format=2` as `PixelFormat::Unrecognized(2)`, which the C check refuses as the row expects (Q94), and has no `closed`; beside the rows it checks the
 thread markers (positive in `tests/threads.rs`, negative as `compile_fail` doctests), a run consumed on one thread
 and cancelled through its `Canceller` from two others, one page rendered (the eager image, scale 2, a crop) and its
 encoded images built from four threads and a clone on a fifth, all equal to the serial results (4c.4), and in `tests/log_callback.rs` a panicking callback and the
@@ -1264,7 +1368,7 @@ the set: 14 rows), marks the row C and C++ only, since a Python or Rust enum can
 token (`TypeError`) and skips the row, Rust counts it and does not compare its result.
 Tolerances are absolute. Python and Rust run every row (4c.3, 4c.4); as for `log_level 9`, a value outside a Python or Rust enum cannot
 reach the library, so for `page_boundary=trim`, `page_text … bad` and `format=2` Python checks that the binding refuses it
-(`TypeError`) and Rust only that the row expects `invalid_argument`. Python also reads each field through its typed property and its row view, and checks beside the
+(`TypeError`), and for the first two Rust only that the row expects `invalid_argument`; Rust runs `format=2` (above). Python also reads each field through its typed property and its row view, and checks beside the
 rows that the new views keep their page alive (`test_content_views_keep_their_owner_alive`; 4c.3:
 `test_image_views_keep_their_owner_alive` for encoded-image bytes, the eager image and a crop; 4d.3:
 `test_info_views_keep_their_owner_alive` for the XMP bytes, DocumentInfo columns, span views and row views).
@@ -1358,7 +1462,7 @@ the edit. C: every pointer argument non-NULL (`INVALID_ARGUMENT`) except those n
 | `dpdf_editor_insert_page(…, const dpdf_page_view_t* page, int32_t before_page_no, dpdf_page_view_t** out, err)`, `dpdf_editor_add_page(…, const dpdf_page_view_t* page, dpdf_page_view_t** out, err)` | `PdfEditorPage insert_page(const PdfEditorPage&, int before_page_no = 1)`, `PdfEditorPage add_page(const PdfEditorPage&)` | `insert_page(&self, page: &PdfEditorPage, before_page_no: i32) -> Result<PdfEditorPage>`, `add_page(&self, page: &PdfEditorPage)` | (4e.2c) a copy of the view's page (a view of this or another editor, its current document) before `before_page_no` (`1 … page_count + 1`), or after the last (`add_page`, resolved under the lock); no outline is imported; returns a view of the copy | `INVALID_ARGUMENT` (range, also 0), `STALE_HANDLE` (the view's editor's page list changed) |
 | `dpdf_editor_draw_text(…, int32_t page_no, const char* text, double x, double y, double size, dpdf_standard_font font, double r, double g, double b, err)` | `void draw_text(int page_no, const std::string& text, double x, double y, double size = 12, StandardFont font = StandardFont::helvetica, const std::array<double, 3>& color = {0, 0, 0})` | `draw_text(&self, page_no: i32, text: &str, x: f64, y: f64, size: f64, font: StandardFont, color: [f64; 3])` | UTF-8 `text`, its first baseline at (x, y), a newline 1.2 × `size` lower; `font` a standard font (nothing embedded); `color` r, g, b in 0 … 1 (Python's `"#rrggbb"` form is Python's) | `INVALID_ARGUMENT` (a `font` outside its set, nothing changes), `INVALID_EDIT` (size, color), `UNSUPPORTED` (a character outside WinAnsiEncoding) |
 | `dpdf_editor_append(…, const dpdf_source_t* source, const int32_t* page_nos_or_null, size_t count, int32_t before_page_no, bool import_outline, const char* outline_item_or_null, err)` | `void append(const Source&, const AppendOptions& = {})`; `AppendOptions{std::optional<std::vector<int>> page_nos; std::optional<int> before_page_no; bool import_outline = true; std::optional<std::string> outline_item;}` | `append(&self, &Source, &AppendOptions)`; `AppendOptions { page_nos: Option<Vec<i32>>, before_page_no: Option<i32>, import_outline: bool, outline_item: Option<String> }` (`Default`: import_outline true); a `Password` error has `password_supplied` | copies pages of `source` (opened with its own password, a text one prepared as for an open, §4; its bytes shared) before `before_page_no`; `page_nos` 1-based in the source, in any order, repeats allowed (NULL / `nullopt`: every page; empty: nothing changes); `import_outline`: the source's bookmarks that lead to a copied page, pointing at the copy (a bare integer page is a 0-based index into the source's pages, L114, since 4f.3); `outline_item` (F2): a new top-level bookmark on the first copied page, the imported ones under it | `INVALID_ARGUMENT` (a page number `< 1`, the position), `INVALID_EDIT` (a page past the source's last, named 1-based), the source's load error (`PASSWORD`, `DAMAGED`, …) |
-| `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_page_view_t* source_page, bool over, bool fit, const double* ctm_or_null, bool crop, bool expand, err)` | `void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | `overlay_page(&self, page_no: i32, source_page: &PdfEditorPage, &OverlayOptions)`; `OverlayOptions { over, fit, ctm: Option<[f64; 6]>, crop, expand }` (`Default`: over true) | draws the view's page (4e.2c, Python's `source_page`: a view of this or another editor; 4e.2a took a source and a page number) on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3, Python's `_overlay`): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; the page's range), `STALE_HANDLE` (the view's editor's page list changed); a source page past the last is refused by `get_page` on its editor |
+| `dpdf_editor_overlay_page(…, int32_t page_no, const dpdf_page_view_t* source_page, uint32_t flags, const double* ctm_or_null, err)`; `flags` (5c part 3, L244 IC1, L250 Q96) an OR of `DPDF_OVERLAY_UNDER` (0x1), `_FIT` (0x2), `_CROP` (0x4), `_EXPAND` (0x8); 0 is every binding's default: over the content, placed by the ctm, not clipped, the media box kept | `void overlay_page(int page_no, const PdfEditorPage& source_page, const OverlayOptions& = {})`; `OverlayOptions{bool over = true; bool fit = false; std::optional<std::array<double, 6>> ctm; bool crop = false; bool expand = false;}` | `overlay_page(&self, page_no: i32, source_page: &PdfEditorPage, &OverlayOptions)`; `OverlayOptions { over, fit, ctm: Option<[f64; 6]>, crop, expand }` (`Default`: over true) | draws the view's page (4e.2c, Python's `source_page`: a view of this or another editor; 4e.2a took a source and a page number) on the page as vector content, over or under its content (its annotations are not copied); `fit`: centred and scaled into the page, or placed by `ctm` (NULL / `nullopt`: identity); `crop` (F3, Python's `_overlay`): clipped to the source page's crop box; `expand` (F3): the media box grows to hold the placed page. C++, Python and Rust build `flags` from their options (`over` false is `UNDER`) | `INVALID_ARGUMENT` (`fit` with a `ctm`, as Python's `ValueError`; the page's range; a bit of `flags` that is no `DPDF_OVERLAY_*`, before the edit), `STALE_HANDLE` (the view's editor's page list changed); a source page past the last is refused by `get_page` on its editor |
 
 Not in 4e.2a, 4e.2b or 4e.2c: Python's `add_blank_page` and `merge` (`insert_blank_page` and `append` do what they
 do). Encryption: 4f.1, below; JSON dictionaries, the typed outline and form specs,
@@ -1401,20 +1505,20 @@ five `add_*` form methods and `update_form_field`, with their defaults; each bui
 `_pdf_document.py` builds it (`_outline_target`, `_add_field`). An update gives a member or not: C sets its
 `DPDF_OUTLINE_*` / `DPDF_FIELD_*` bit in `fields` (another bit: `INVALID_ARGUMENT`), and a set member with a NULL
 pointer or page 0 is Python's `None`; C++ uses `std::optional<std::optional<T>>` where `None` differs from not
-given. Page numbers are 1-based and checked first. Rows: `editor4f.tsv`, pinned to the pre-rebase (pybind11) `PdfEditor` on the same
+given. C sets `struct_size` to `sizeof` the struct (§1.6, Q85); the C++ SDK and Rust set it. Page numbers are 1-based and checked first. Rows: `editor4f.tsv`, pinned to the pre-rebase (pybind11) `PdfEditor` on the same
 files (ids, item dictionaries, `get_fields` entries, statuses); `c_consumer.c` `typed_spec_case` checks what the C++
-types cannot express (no title, unknown bits, a NULL item).
+types cannot express (no title, unknown bits, a NULL item, a `struct_size` below `sizeof`).
 
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust | Parameters | Errors |
 |---|---|---|---|---|
-| `add_outline_item(…, const dpdf_outline_item_t* item, int32_t parent, int32_t* item_id, err)`; `dpdf_outline_item_t{uint32_t fields; const char* title; int32_t page_no; const char* url_or_null; const double* left_or_null, *top_or_null, *zoom_or_null, *color_or_null; bool bold, italic, is_open;}` | `int add_outline_item(const OutlineItem&, std::optional<int> parent = std::nullopt)`; `OutlineItem{std::string title; std::optional<int> page_no; std::optional<std::string> url; std::optional<double> left, top, zoom; std::optional<std::array<double, 3>> color; bool bold = false, italic = false, is_open = true;}` | `add_outline_item(&self, item: &OutlineItem, parent: Option<i32>) -> Result<i32>`; `OutlineItem { title: String, page_no: Option<i32>, url: Option<String>, left, top, zoom: Option<f64>, color: Option<[f64; 3]>, bold, italic, is_open: bool }` (`Default`: Python's defaults) | a new last child of `parent` (0 / `nullopt`: the top level); returns its id (the OUTLINE table's `object`). Opens `page_no`, fitted, or at `left`/`top`/`zoom` (`/XYZ`, a missing one keeps the viewer's), or `url`; neither: a heading. C: a member not in `fields` takes Python's default; the title is required. `color` r, g, b in 0 … 1 (`/C`); `bold`, `italic` (`/F`); `is_open` false: folded | `INVALID_ARGUMENT` (no title, a page and a URL, a position without a page, a color outside 0 … 1, the page's range; C++: page 0), `INVALID_EDIT` (an unknown parent; `read_only`); nothing changes |
+| `add_outline_item(…, const dpdf_outline_item_t* item, int32_t parent, int32_t* item_id, err)`; `dpdf_outline_item_t{uint32_t struct_size; uint32_t fields; const char* title; int32_t page_no; const char* url_or_null; const double* left_or_null, *top_or_null, *zoom_or_null, *color_or_null; bool bold, italic, is_open;}` | `int add_outline_item(const OutlineItem&, std::optional<int> parent = std::nullopt)`; `OutlineItem{std::string title; std::optional<int> page_no; std::optional<std::string> url; std::optional<double> left, top, zoom; std::optional<std::array<double, 3>> color; bool bold = false, italic = false, is_open = true;}` | `add_outline_item(&self, item: &OutlineItem, parent: Option<i32>) -> Result<i32>`; `OutlineItem { title: String, page_no: Option<i32>, url: Option<String>, left, top, zoom: Option<f64>, color: Option<[f64; 3]>, bold, italic, is_open: bool }` (`Default`: Python's defaults) | a new last child of `parent` (0 / `nullopt`: the top level); returns its id (the OUTLINE table's `object`). Opens `page_no`, fitted, or at `left`/`top`/`zoom` (`/XYZ`, a missing one keeps the viewer's), or `url`; neither: a heading. C: a member not in `fields` takes Python's default; the title is required. `color` r, g, b in 0 … 1 (`/C`); `bold`, `italic` (`/F`); `is_open` false: folded | `INVALID_ARGUMENT` (a `struct_size` below `sizeof`, no title, a page and a URL, a position without a page, a color outside 0 … 1, the page's range; C++: page 0), `INVALID_EDIT` (an unknown parent; `read_only`); nothing changes |
 | `update_outline_item(…, int32_t item_id, const dpdf_outline_item_t* changes, err)` | `void update_outline_item(int item_id, const OutlineChanges&)`; `OutlineChanges{std::optional<std::string> title; std::optional<std::optional<int>> page_no; std::optional<std::optional<std::string>> url; std::optional<std::optional<double>> left, top, zoom; std::optional<std::optional<std::array<double, 3>>> color; std::optional<bool> bold, italic, is_open;}` | `update_outline_item(&self, item_id: i32, changes: &OutlineChanges) -> Result<()>`; `OutlineChanges { title: Option<String>, page_no: Option<Option<i32>>, url: Option<Option<String>>, left, top, zoom: Option<Option<f64>>, color: Option<Option<[f64; 3]>>, bold, italic, is_open: Option<bool> }` (the outer `None`: not given; `Default`: nothing given) | only the members given change; a page or url given replaces the target (both `None`: no target); `left`/`top`/`zoom` need one of them (even as `None`, Python's rule); `color` `None`: the viewer's default | `INVALID_ARGUMENT` (as add, and a position without a page or url given), `INVALID_EDIT` (an unknown id; `read_only`) |
 | `add_text_field(…, int32_t page_no, const char* name, const double rect[4], const char* value_or_null, bool multiline, double font_size, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_text_field(int page_no, const std::string& name, const Rect&, const std::optional<std::string>& value = {}, bool multiline = false, double font_size = 12, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | `add_text_field(&self, page_no: i32, name: &str, rect: Rect, value: Option<&str>, multiline: bool, font_size: f64, read_only: bool, required: bool, tooltip: Option<&str>) -> Result<()>` | a text field over `rect` (left, bottom, right, top), framed, its value in Helvetica | `INVALID_ARGUMENT` (range, NULL), `INVALID_EDIT` (the form's refusals: a used name, a name with a period or empty, a font size not positive; `read_only`). A refused add leaves `is_modified` true (B43), as Python |
 | `add_checkbox(…, int32_t page_no, const char* name, const double rect[4], bool checked, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_checkbox(int page_no, const std::string& name, const Rect&, bool checked = false, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | `add_checkbox(&self, page_no: i32, name: &str, rect: Rect, checked: bool, read_only: bool, required: bool, tooltip: Option<&str>) -> Result<()>` | on state `/Yes` | as `add_text_field` |
 | `add_choice_field(…, int32_t page_no, const char* name, const double rect[4], const char* const* options, size_t count, const char* value_or_null, bool editable, double font_size, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_choice_field(int page_no, const std::string& name, const Rect&, const std::vector<std::string>& options, const std::optional<std::string>& value = {}, bool editable = false, double font_size = 12, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | `add_choice_field(&self, page_no: i32, name: &str, rect: Rect, options: &[&str], value: Option<&str>, editable: bool, font_size: f64, read_only: bool, required: bool, tooltip: Option<&str>) -> Result<()>` | a drop-down list; `value` one of `options` unless `editable` | as `add_text_field`, and `INVALID_EDIT` for a value outside the options |
 | `add_radio_group(…, int32_t page_no, const char* name, const char* const* states, const double* rects, size_t count, const char* selected_or_null, bool read_only, bool required, const char* tooltip_or_null, err)` | `void add_radio_group(int page_no, const std::string& name, const std::vector<std::pair<std::string, Rect>>& buttons, const std::optional<std::string>& selected = {}, bool read_only = false, bool required = false, const std::optional<std::string>& tooltip = {})` | `add_radio_group(&self, page_no: i32, name: &str, buttons: &[(&str, Rect)], selected: Option<&str>, read_only: bool, required: bool, tooltip: Option<&str>) -> Result<()>` (buttons in order) | one button per state (Python's `dict`, in order), `states[i]` over `rects[4i … 4i+3]`; `selected` on | as `add_text_field`; `INVALID_ARGUMENT` for a repeated state (a Python `dict` cannot hold one); `INVALID_EDIT` for no buttons or an unknown `selected` |
 | `add_signature_field(…, int32_t page_no, const char* name, const double rect[4], bool required, const char* tooltip_or_null, err)` | `void add_signature_field(int page_no, const std::string& name, const Rect&, bool required = false, const std::optional<std::string>& tooltip = {})` | `add_signature_field(&self, page_no: i32, name: &str, rect: Rect, required: bool, tooltip: Option<&str>) -> Result<()>` | an empty signature field (not read-only), for a signing application | as `add_text_field` |
-| `update_form_field(…, const char* name, const dpdf_field_changes_t* changes, err)`; `dpdf_field_changes_t{uint32_t fields; const char* new_name; double rect[4]; bool read_only, required; const char* tooltip_or_null; const char* const* options; size_t option_count;}` | `void update_form_field(const std::string& name, const FieldChanges&)`; `FieldChanges{std::optional<std::string> new_name; std::optional<Rect> rect; std::optional<bool> read_only, required; std::optional<std::optional<std::string>> tooltip; std::optional<std::vector<std::string>> options;}` | `update_form_field(&self, name: &str, changes: &FieldChanges) -> Result<()>`; `FieldChanges { new_name: Option<String>, rect: Option<Rect>, read_only, required: Option<bool>, tooltip: Option<Option<String>>, options: Option<Vec<String>> }` (`None`: not given; `Default`: nothing given) | only the members given change: `new_name` (the last name part), `rect` (a field with one widget), `tooltip` (`None` removes it), `options` (a choice field's) | `INVALID_ARGUMENT` (an unknown bit, NULL), `INVALID_EDIT` (an unknown field, a used name, a new rect for several widgets, options on another kind; `read_only`) |
+| `update_form_field(…, const char* name, const dpdf_field_changes_t* changes, err)`; `dpdf_field_changes_t{uint32_t struct_size; uint32_t fields; const char* new_name; double rect[4]; bool read_only, required; const char* tooltip_or_null; const char* const* options; size_t option_count;}` | `void update_form_field(const std::string& name, const FieldChanges&)`; `FieldChanges{std::optional<std::string> new_name; std::optional<Rect> rect; std::optional<bool> read_only, required; std::optional<std::optional<std::string>> tooltip; std::optional<std::vector<std::string>> options;}` | `update_form_field(&self, name: &str, changes: &FieldChanges) -> Result<()>`; `FieldChanges { new_name: Option<String>, rect: Option<Rect>, read_only, required: Option<bool>, tooltip: Option<Option<String>>, options: Option<Vec<String>> }` (`None`: not given; `Default`: nothing given) | only the members given change: `new_name` (the last name part), `rect` (a field with one widget), `tooltip` (`None` removes it), `options` (a choice field's) | `INVALID_ARGUMENT` (an unknown bit, NULL, a `struct_size` below `sizeof`), `INVALID_EDIT` (an unknown field, a used name, a new rect for several widgets, options on another kind; `read_only`) |
 
 **Contents pages and images** (4f.2; b11, b12). Line-for-line ports of the pre-4f Python `_add_table_of_contents` (with
 `_win_ansi`, `_outline_entries`) and of `_add_image`'s layout (`_pdf_images.layout`, `page_size_of`, `PAGE_SIZES`;
@@ -1430,7 +1534,7 @@ false)`: deflated streams differ between zlib builds (Apple's zlib, zlib-ng on W
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust | Parameters | Errors |
 |---|---|---|---|---|
 | `add_table_of_contents(…, int32_t before_page_no, const char* title, dpdf_standard_font font, double size, const int32_t* max_depth_or_null, dpdf_page_size_name page_size_name, const double* page_size_or_null, dpdf_page_view_t*** views, size_t* count, err)` | `std::vector<PdfEditorPage> add_table_of_contents(int before_page_no = 1, const std::string& title = "Contents", StandardFont font = StandardFont::helvetica, double size = 11, std::optional<int> max_depth = std::nullopt, const std::optional<PageSize>& page_size = std::nullopt)`; `using PageSize = std::variant<PageSizeName, std::array<double, 2>>` | `add_table_of_contents(&self, before_page_no: i32, title: &str, font: StandardFont, size: f64, max_depth: Option<i32>, page_size: Option<PageSize>) -> Result<Vec<PdfEditorPage>>`; `PageSize::Name(PageSizeName)`, `PageSize::Points(f64, f64)` | one line per bookmark (deeper than `max_depth` left out), indented by depth, its page's label on the right, the line a link to the page (a bare integer target is a page index, L114); 72 pt margins, 1.6 × size lines, a 3 × size title; text outside WinAnsi as `?`, long titles cut with `…` by an average-width estimate (0.6 em for Courier, else 0.5); the page size given, else the media box of the page it precedes (the last at the end), else A4 | `INVALID_ARGUMENT` (the position's range, NULL, a size not finite and positive, a `font` or page size name outside its set, a page size not finite and positive, both forms), `INVALID_EDIT` (`read_only`); nothing changes |
-| `add_images(…, const dpdf_picture_t* pictures, size_t count, int32_t before_page_no, dpdf_page_size_name page_size_name, const double* page_size_or_null, double margin, const double* dpi_or_null, dpdf_page_view_t*** views, size_t* view_count, err)`; `dpdf_picture_t{int32_t width, height; dpdf_colorspace colorspace; const uint8_t* data; size_t data_size; bool is_jpeg, invert; const uint8_t* alpha_or_null; size_t alpha_size; const double* dpi_or_null; int32_t rotate;}` | `std::vector<PdfEditorPage> add_images(const std::vector<Picture>&, std::optional<int> before_page_no = std::nullopt, const std::optional<PageSize>& page_size = std::nullopt, double margin = 0, std::optional<double> dpi = std::nullopt)`; `Picture{int width, height; Colorspace colorspace = Colorspace::rgb; std::vector<std::uint8_t> data; bool is_jpeg = false, invert = false; std::vector<std::uint8_t> alpha; std::optional<std::array<double, 2>> dpi; int rotate = 0;}` | `add_images(&self, pictures: &[Picture<'_>], before_page_no: Option<i32>, page_size: Option<PageSize>, margin: f64, dpi: Option<f64>) -> Result<Vec<PdfEditorPage>>`; `Picture<'a> { width, height: i32, colorspace: Colorspace, data: &'a [u8], is_jpeg, invert: bool, alpha: Option<&'a [u8]>, dpi: Option<[f64; 2]>, rotate: i32 }` (borrows the samples, no copy; `Default`: an empty `Rgb` picture) | `Picture` is Python's `_pdf_images.Picture`: a JPEG file stored as it is, or raw samples (gray, rgb, cmyk) with optional opacity; `rotate` clockwise; a picture's resolution not finite and positive counts as none (`_dpi_of`). Without a page size a page is the image at `dpi` (else its own, else 72) plus `margin`; with one the image is centred and scaled into the page inside the margin | `INVALID_ARGUMENT` (the position's range, NULL, the page size as above, a margin not finite and nonnegative, a `dpi` not finite and positive, a margin that leaves no room, a `colorspace` outside its set), `INVALID_EDIT` (the engine's checks of a picture: sizes, data length, rotation; `read_only`); nothing changes, for any picture. Python raises `ZeroDivisionError` for a zero-sized picture; here the engine refuses it |
+| `add_images(…, const dpdf_picture_t* pictures, size_t count, int32_t before_page_no, dpdf_page_size_name page_size_name, const double* page_size_or_null, double margin, const double* dpi_or_null, dpdf_page_view_t*** views, size_t* view_count, err)`; `dpdf_picture_t{uint32_t struct_size; int32_t width, height; dpdf_colorspace colorspace; const uint8_t* data; size_t data_size; bool is_jpeg, invert; const uint8_t* alpha_or_null; size_t alpha_size; const double* dpi_or_null; int32_t rotate;}` | `std::vector<PdfEditorPage> add_images(const std::vector<Picture>&, std::optional<int> before_page_no = std::nullopt, const std::optional<PageSize>& page_size = std::nullopt, double margin = 0, std::optional<double> dpi = std::nullopt)`; `Picture{int width, height; Colorspace colorspace = Colorspace::rgb; std::vector<std::uint8_t> data; bool is_jpeg = false, invert = false; std::vector<std::uint8_t> alpha; std::optional<std::array<double, 2>> dpi; int rotate = 0;}` | `add_images(&self, pictures: &[Picture<'_>], before_page_no: Option<i32>, page_size: Option<PageSize>, margin: f64, dpi: Option<f64>) -> Result<Vec<PdfEditorPage>>`; `Picture<'a> { width, height: i32, colorspace: Colorspace, data: &'a [u8], is_jpeg, invert: bool, alpha: Option<&'a [u8]>, dpi: Option<[f64; 2]>, rotate: i32 }` (borrows the samples, no copy; `Default`: an empty `Rgb` picture) | `Picture` is Python's `_pdf_images.Picture`: a JPEG file stored as it is, or raw samples (gray, rgb, cmyk) with optional opacity; `rotate` clockwise; a picture's resolution not finite and positive counts as none (`_dpi_of`). Without a page size a page is the image at `dpi` (else its own, else 72) plus `margin`; with one the image is centred and scaled into the page inside the margin | `INVALID_ARGUMENT` (the position's range, NULL, a `struct_size` below `sizeof` or not the first picture's, the page size as above, a margin not finite and nonnegative, a `dpi` not finite and positive, a margin that leaves no room, a `colorspace` outside its set), `INVALID_EDIT` (the engine's checks of a picture: sizes, data length, rotation; `read_only`); nothing changes, for any picture. Python raises `ZeroDivisionError` for a zero-sized picture; here the engine refuses it |
 
 **Document edits, forms, annotations, attachments, scripts** (4e.2b; L99 Q22, Q24: today's Python names, plain
 values only). Page numbers as for the page edits (1-based, at the call, `INVALID_ARGUMENT` checked first); what the
@@ -1465,9 +1569,36 @@ table of contents; past the last page or negative, no `"page"`). Before 4f.2 suc
 
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust (`PdfEditor`, `Send + Sync`, not `Clone`) | Returns | Errors |
 |---|---|---|---|---|
-| `get_fields(const …, char** json, err)` | `std::string get_fields() const` | `get_fields(&self) -> Result<String>` | the fields by fully qualified name: kind, type, value, default, flags, states, choices, names, `pages` (distinct, 1-based), `rects`; `{}` without a form | |
+| `get_fields(const …, char** json, err)` | `std::string get_fields() const` | `get_fields(&self) -> Result<String>` | the fields by fully qualified name: kind, type, value, default, flags, states, choices, names, `pages` (distinct, 1-based), `rects`; `{}` without a form (keys below) | |
 | `has_form`, `has_xfa(const …, bool*, err)`; `has_form_on_page(const …, int32_t page_no, bool*, err)` | `bool has_form() const`, `bool has_xfa() const`, `bool has_form_on_page(int) const` | `has_form(&self) -> Result<bool>`, `has_xfa(&self)`, `has_form_on_page(&self, i32)` | a catalog `/AcroForm`, an XFA definition in it, a field widget on the page | `INVALID_ARGUMENT` (range) |
 | `get_attachment(const …, const char* name, uint8_t** data, size_t* size, err)`; `dpdf_bytes_release(uint8_t*)` | `std::vector<std::uint8_t> get_attachment(const std::string&) const` | `get_attachment(&self, &str) -> Result<Vec<u8>>` (a copy, as C++) | the attachment's content, owned by the caller | `INVALID_ARGUMENT` (no such attachment) |
+
+`get_fields` (one of the four JSON reads, §5.1; `pdf_form_ops::read`, `src/edit/form_ops.h:365-430`, keyed by name in
+`dpdf_editor_get_fields`, `src/capi/docling_pdf.cpp:3630`): an object of fully qualified name to field; `{}` when there
+is none (also without an `/AcroForm`). A field is a named field (a widget without `/T` counts as its nearest named parent); of two fields
+with one name the later stays.
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| `"name"` | string | always | the fully qualified name (the field's key) |
+| `"partial_name"` | string | always | its own `/T` |
+| `"alternate_name"` | string | always | `/TU` (the tooltip), else the fully qualified name |
+| `"type"` | string | always | `/FT` with its slash (`"/Tx"`, `"/Btn"`, `"/Ch"`, `"/Sig"`), `""` without one |
+| `"kind"` | string | always | `"text"`, `"checkbox"`, `"radio"`, `"pushbutton"`, `"choice"`, `"signature"` or `"other"` |
+| `"value"` | string or array of strings | always | `/V`: a name with its slash (a button's `"/Yes"`, `"/Off"`), a string as its text, an array as its strings (a choice with several selected); `""` without one |
+| `"default_value"` | as `"value"` | always | `/DV`, as `"value"` |
+| `"flags"` | integer | always | `/Ff`, 0 without one |
+| `"read_only"` | boolean | always | bit 1 of `"flags"` |
+| `"choices"` | array of strings | always | a choice field's options as displayed (of an export and display pair, the display text); `[]` for the other kinds |
+| `"states"` | array of strings | always | a checkbox's or radio group's on states: the names of its widgets' normal appearances except `/Off`, with their slash, sorted; `[]` for the other kinds |
+| `"rects"` | array of `[left, bottom, right, top]` | always | each widget's `/Rect` in PDF user space as stored (§1.11), as reals |
+| `"pages"` | array of integers | always | the distinct 1-based pages that show one of its widgets, ascending |
+
+Example (`editor.pdf`):
+
+```json
+{"agree":{"alternate_name":"agree","choices":[],"default_value":"","flags":0,"kind":"checkbox","name":"agree","pages":[1],"partial_name":"agree","read_only":false,"rects":[[20.0,60.0,40.0,80.0]],"states":["/Yes"],"type":"/Btn","value":"/Off"},"name":{"alternate_name":"name","choices":[],"default_value":"","flags":0,"kind":"text","name":"name","pages":[1,2],"partial_name":"name","read_only":false,"rects":[[20.0,100.0,120.0,120.0],[20.0,100.0,120.0,120.0]],"states":[],"type":"/Tx","value":"Value"}}
+```
 
 **Page views** (4e.2b; Python's `get_page` → `PdfEditorPage`; L99 Q22: page views only). A view names a page of
 the editor's current page list: it retains its editor (refcounted, §1.2), holds the page's 0-based index and the
@@ -1488,10 +1619,27 @@ and generation the engine returns under the edit's lock.
 | `dpdf_editor_get_page_no(const dpdf_editor_t*, const dpdf_page_view_t*, int32_t*, err)`, `dpdf_page_view_page_no(const dpdf_page_view_t*, int32_t*, err)` | `int PdfEditor::get_page_no(const PdfEditorPage&) const`, `int page_no() const` | `PdfEditor::get_page_no(&self, &PdfEditorPage) -> Result<i32>`, `page_no(&self) -> Result<i32>` | its 1-based number | `INVALID_ARGUMENT` (a view of another editor), `STALE_HANDLE` |
 | `dpdf_page_view_box(…, dpdf_box box, double bounds[4], err)` | `Rect mediabox() const`, `cropbox()`, `bleedbox()`, `trimbox()`, `artbox()` | `mediabox(&self) -> Result<Rect>`, `cropbox()`, `bleedbox()`, `trimbox()`, `artbox()` | a `DPDF_BOX_*` box (left, bottom, right, top) as PDF resolves it (inherited, defaulted) | `INVALID_ARGUMENT` (another kind), `STALE_HANDLE` |
 | `dpdf_page_view_rotation(…, int32_t*, err)`, `dpdf_page_view_user_unit(…, double*, err)` | `int rotation() const`, `double user_unit() const` | `rotation(&self) -> Result<i32>`, `user_unit(&self) -> Result<f64>` | `/Rotate` (0, 90, 180, 270), `/UserUnit` (1 when absent) | `STALE_HANDLE` |
-| `dpdf_page_view_annotations(…, char** json, err)` | `std::string annotations() const` | `annotations(&self) -> Result<String>` | the page's annotations, one object each keyed by PDF name; `"index"` is its position in `/Annots` (5c part 2, the `index` of §8.13); a link into the document has `"page"`, 1-based | `STALE_HANDLE` |
+| `dpdf_page_view_annotations(…, char** json, err)` | `std::string annotations() const` | `annotations(&self) -> Result<String>` | the page's annotations, one object each keyed by PDF name; `"index"` is its position in `/Annots` (5c part 2, the `index` of §8.13); an annotation whose destination is a page of the document (a link) has `"page"`, 1-based (keys below) | `STALE_HANDLE` |
 | `dpdf_page_view_annotation_table(const dpdf_page_view_t*, dpdf_table_t** out, err)` (5c part 2) | `PdfEditorAnnotationTable annotation_table() const` | `annotation_table(&self) -> Result<PdfEditorAnnotationTable>` | the page's `ANNOTATIONS` table (§8.13) read now from the live page: `index`, `subtype`, the raw `rect_*`, no page-frame box; the table owns its rows | `STALE_HANDLE` |
 | `dpdf_page_view_retain` / `dpdf_page_view_release` | copy, destructor | `Clone`, `Drop` | | the last release of the view releases its editor |
 | `dpdf_editor_get_pages_showing_field(const dpdf_editor_t*, const char* name, dpdf_page_view_t*** views, size_t* count, err)`; `dpdf_page_views_release(dpdf_page_view_t**, size_t count)` | `std::vector<PdfEditorPage> get_pages_showing_field(const std::string&) const` | `get_pages_showing_field(&self, &str) -> Result<Vec<PdfEditorPage>>` (each view's reference moves into the `Vec`; the C array is released) | (4e.2c) views of the distinct pages showing the field with this fully qualified name, in page order, the pages and the generation read under one lock; C: an array the caller owns, `dpdf_page_views_release` releases every view and the array | `INVALID_ARGUMENT` (no such field, also without a form: Python's `KeyError`) |
+
+A page view's `annotations` (one of the four JSON reads, §5.1; `pdf_annotation_ops::read`,
+`src/edit/annotation_ops.h:60-105`, its pages made 1-based in `dpdf_page_view_annotations`,
+`src/capi/docling_pdf.cpp:3796`): an array of one object per dictionary in the page's `/Annots`, in order; `[]`
+without `/Annots`. `add_annotation` returns the created annotation's object in the same shape.
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| each key of the annotation's dictionary, with its slash (`/Subtype`, `/Rect`, `/Contents`, `/A`, …), except `/P`, `/Parent`, `/Popup`, `/IRT`, `/AP` and `/Dest` | by its value: the bounded view of §5.1, 4 levels | when the dictionary has it | its value as stored: `/Rect` in PDF user space, not ordered (§1.11); a `/GoTo` action's `/A` without its `/D` |
+| `"index"` | integer | always | its 0-based position in `/Annots` (an entry that is not a dictionary has no object but keeps its position), the `index` of §8.13 |
+| `"page"` | integer | its `/Dest`, or its `/GoTo` action's `/D`, resolves to a page of this document (a named destination looked up; a bare integer is the 0-based page index, L114) | that page, 1-based |
+
+Example (`destinations.pdf`, page 1):
+
+```json
+[{"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":2},{"/A":{"/S":"/GoTo"},"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":3},{"/Rect":[20,20,80,40],"/Subtype":"/Link","/Type":"/Annot","index":2}]
+```
 
 Not in 4e.2c: a view's `images` (Python's decodes the page and exports each image's bytes: 4f, L103 (4)); the
 views of a pypdf reader or writer (no such document in C or C++: a view is an editor's); Python's conveniences `remove_links`,

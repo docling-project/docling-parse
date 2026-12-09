@@ -1095,7 +1095,8 @@ namespace docling_pdf
       return EncodedImage(image);
     }
 
-    // IMAGES row `index` decoded now at its stored resolution, RGBA with straight alpha; nothing is cached.
+    // IMAGES row `index` decoded now at its stored resolution, RGBA with straight alpha; nothing is cached. The
+    // count is images().size(), not encoded_images(), which needs keep_image_bytes.
     Image decoded_image(std::size_t index) const
     {
       dpdf_image_t* image = nullptr;
