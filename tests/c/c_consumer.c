@@ -1807,12 +1807,30 @@ static dpdf_image_t* render_with(const row_t* r, const dpdf_page_t* page, const 
     return image;
 }
 
+/* Arg `i`, a scale, or WxH: a config of only that canvas size (the canvas form, L242). */
+static dpdf_render_config_t* size_config(const row_t* r, int i)
+{
+    dpdf_error_t* err = NULL;
+    dpdf_render_config_t* config = NULL;
+    int w = 0, h = 0;
+    if (sscanf(r->args[i], "%dx%d", &w, &h) != 2) {
+        return scale_config(r, r->argn[i]);
+    }
+    if (ok(r, dpdf_render_config_create(&config, &err), &err, "render_config_create") &&
+        !ok(r, dpdf_render_config_set_canvas_size(config, w, h, &err), &err, "set_canvas_size")) {
+        dpdf_render_config_release(config);
+        config = NULL;
+    }
+    return config;
+}
+
 /* eager page scale|- [options]: the request renders the page in the worker. The page renders the
    row's config as the eager image (the same buffer on every call) equal byte for byte to the
    render of a page without eager render, and a crop is cut from it; another option renders anew;
    TIMINGS has render_page only with the eager render. A status: the refusal by the setter or the run.
    render_after_eager page first then: A eager at `first` rendered at `then` against B eager at `then`, and C without
-   eager rendered at `then` against B; finer or coarser, each equal (L236: a render at a scale is route-free). */
+   eager rendered at `then` against B; finer or coarser, each equal (L236: a render at a scale is route-free). `first`
+   or `then` WxH is the canvas form of that size, equal to the scale form of the same size (L242). */
 static void render_row(const row_t* r)
 {
     dpdf_error_t* err = NULL;
@@ -1908,8 +1926,8 @@ static void render_row(const row_t* r)
         dpdf_render_config_release(other);
         dpdf_render_config_release(cropped);
     } else {
-        dpdf_render_config_t* coarse = scale_config(r, r->argn[1]);
-        dpdf_render_config_t* fine = scale_config(r, r->argn[2]);
+        dpdf_render_config_t* coarse = size_config(r, 1);
+        dpdf_render_config_t* fine = size_config(r, 2);
         dpdf_image_t *ia = NULL, *ib = NULL, *ic = NULL;
         if (coarse && fine && open_doc(r, 2, true, coarse, &a) && open_doc(r, 2, true, fine, &b) &&
             open_doc(r, 2, true, NULL, &c) && page_of(r, &a, 0) && page_of(r, &b, 0) && page_of(r, &c, 0)) {

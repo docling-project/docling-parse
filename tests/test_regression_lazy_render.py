@@ -3,7 +3,8 @@
 
 2206.01062.pdf pages 1, 4, 5 and 9 draw oversampled JPEG images. An eager render at a scale decodes them reduced for
 that scale; a page fetched without one, or eagerly rendered at another scale (finer or coarser), and rendered later at
-that scale must draw the same samples, byte for byte.
+that scale must draw the same samples, byte for byte. The canvas form decodes for the scale it draws at (canvas size
+over page size), so at the size of a scale it draws those samples too, on every route (L242).
 """
 
 import pytest
@@ -13,6 +14,12 @@ from tests.data_utils import TEST_DATA_DIR
 
 PAGES = [1, 4, 5, 9]
 SCALES = [1.0, 2.0]
+
+
+def _canvas(page: dp.Page, scale: float) -> dp.RenderConfig:
+    """The canvas form of the size `render(scale)` gives."""
+    image = page.render(scale)
+    return dp.RenderConfig(canvas_width=image.width, canvas_height=image.height)
 
 
 @pytest.fixture(scope="module")
@@ -29,6 +36,17 @@ def routes():
 
     got = {"lazy": fetch(None)}
     got.update({f"eager {e:g}": fetch(dp.RenderConfig(scale=e)) for e in SCALES})
+    for e in SCALES:  # the canvas form at the scale's size, one request per page (the size is per page)
+        got[f"eager canvas {e:g}"] = {}
+        for number in PAGES:
+            with parser.run(
+                [
+                    dp.PageRequest.pages(
+                        doc, [number], True, eager=_canvas(got["lazy"][number], e)
+                    )
+                ]
+            ) as run:
+                got[f"eager canvas {e:g}"].update({r.page_number: r.page for r in run})
     yield got
     parser.close()
 
@@ -48,4 +66,20 @@ def test_render_and_crop_equal_the_eager_image(
         )
         assert bytes(page.crop(whole, scale).pixels) == expected, (
             f"page {number}: crop({scale:g})"
+        )
+
+
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize(
+    "route", ["lazy", "eager 1", "eager 2", "eager canvas 1", "eager canvas 2"]
+)
+def test_canvas_form_equals_the_scale_form(routes, route: str, scale: float) -> None:
+    for number in PAGES:
+        expected = bytes(routes[f"eager {scale:g}"][number].render(scale).pixels)
+        page = routes[route][number]
+        assert bytes(page.render(_canvas(page, scale)).pixels) == expected, (
+            f"page {number}: the canvas form at render({scale:g})'s size"
+        )
+        assert bytes(page.render(scale).pixels) == expected, (
+            f"page {number}: render({scale:g})"
         )

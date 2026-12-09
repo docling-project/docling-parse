@@ -227,3 +227,110 @@ The other regression documents (one parity document run, not the corpus); a JPEG
 wavelet; images drawn rotated or sheared (same rule, conservative extent); the crop slot under two threads (the
 existing tests ran); memory held by the re-decoders of lazy pages (a copy of the image item, whose stream buffers
 the page shares).
+
+## 7. One decode rule per effective scale (Q93, L242)
+
+Built in `/tmp/step5c3/build-q93` (Release, C API, threaded tests, Python module); Python on a package copy
+`/tmp/step5c3/pkg-q93`. "Before" is the build of §6 (`/tmp/step5c3/build-fix`, `/tmp/step5c3/pkg-fix`; no source
+file changed since `46f05a1`). Scripts in `/tmp/step5c3/q93/scripts/` (`m728.py` on 7.28.0, `mnew.py`, `tab.py`);
+7.28.0 from `/tmp/step5c3/lazy-render/venv-728`.
+
+### The change
+
+The renderer asks the re-decoder for the scale it draws at: the scale for the scale form, and for the canvas form
+the canvas size over the page size (the larger of the two axes, the `scale_x_` / `scale_y_` the canvas already
+uses). That removes the canvas special case of §6 (`0`, full resolution, for a config without a scale). Nothing
+else changes: `decode_shift(image, scale)` (`bitmap.h`) still picks the decode size for the parse-time decode and
+every re-decode, and the eager canvas render, which has no parse-time target (its scale depends on each page's
+size), is decoded again by its render like any other render at another scale. One code line in
+`src/render/blend2d_renderer.h` plus comments (`src/capi/docling_pdf.cpp`).
+
+Decode-size code paths: 1 before (`decode_shift`) with a second input rule for the canvas form (full resolution),
+1 after (`decode_shift`, fed the effective scale on every form and route).
+
+**`is_eager`** (`src/capi/docling_pdf.cpp`, reuse of the eager image when the canvas size and options match) is
+kept: with the rule, a scale and a canvas of the same size decode for the same scale, so the eager image is the
+image either form renders at that size. No case in the matrix below differs. The one theoretical exception: the
+canvas form's scale is the rounded size over the page size, which can differ from the scale by up to half a pixel
+over the page; an image whose reduced size sits inside that half pixel would decode at another power of two in the
+two forms. None of the pages below meets it; not searched for further.
+
+### Route matrix
+
+Scales 0.5, 1, 1.5, 2 and the canvas of each scale's size; on `2206.01062.pdf` pp. 1, 4, 5, 9, `images.pdf`
+pp. 1, 2 and `jpx.pdf`. Routes: a lazy page, eager pages at each scale, eager canvas pages at each size (9). Forms
+at each size: `render(s)`, `crop(<whole page>, s)`, `render(canvas)`, `render(canvas, crop=<whole page>)`, and at
+size 1 `render(RenderConfig())`. Each against the eager-at-s `render(s)`: 1,043 pairs.
+
+| | mismatched pairs |
+|---|---|
+| before (§6's fix) | 480 (every canvas-form render not cut from an eager image of its size; the scale form on eager canvas pages; `RenderConfig()` against `render(1)`) |
+| after | **0** |
+
+§6's matrix script (`/tmp/step5c3/fix/scripts/matrix_new.py`, `matrix_cmp.py`) on the new build: 0 non-zero
+pairs.
+
+### Differences against 7.28.0 (L139, L143; classes accepted in L242)
+
+Eager at a scale, rendered at that scale, against 7.28.0's same call: **0 on every page** (all four scales). A finer
+render after a coarser eager render: 0. Pixels against 7.28.0 per case (all inside images; `images.pdf` p. 2 holds
+no reducible image and is 0 everywhere):
+
+**A. Coarser after a finer eager render** (unchanged from §6; 7.28.0 drew the finer samples):
+
+| eager, then render | p. 1 | p. 4 | p. 5 | p. 9 | `images.pdf` p. 1, `jpx.pdf` |
+|---|---|---|---|---|---|
+| 1 → 0.5 | 0 | 4,745 | 9,657 | 25,334 | 0 |
+| 1.5 → 0.5 | 0 | 4,745 | 9,897 | 25,823 | 0 |
+| 1.5 → 1 | 0 | 0 | 19,076 | 41,945 | 0 |
+| 2 → 0.5 | 0 | 6,127 | 9,945 | 26,032 | 0 |
+| 2 → 1 | 0 | 22,790 | 33,993 | 91,885 | 0 |
+| 2 → 1.5 | 0 | 32,214 | 31,609 | 112,227 | 0 |
+
+**B. Canvas after an eager scale render** (`get_image(canvas_size=)` of the size of scale f). 7.28.0 decoded for the
+canvas when finer than the eager scale, else drew the eager samples. Now: 0 for a canvas finer than the eager scale
+or of its size; a coarser canvas gives A's counts (1 → 0.5 canvas: 0 / 4,745 / 9,657 / 25,334; 2 → 1 canvas:
+0 / 22,790 / 33,993 / 91,885; 2 → 1.5 canvas: 0 / 32,214 / 31,609 / 112,227). Before (§6's full-resolution canvas)
+up to 341,122 (p. 9, eager 0.5 or 1, canvas of 2's size). B shrank, as L242 expected.
+
+**C. A scale after an eager canvas render** (7.28.0: full-resolution samples; any canvas size f, the count depends
+on the scale s only):
+
+| then `render(s)` | p. 1 | p. 4 | p. 5 | p. 9 | `images.pdf` p. 1 | `jpx.pdf` |
+|---|---|---|---|---|---|---|
+| 0.5 | 221 | 7,754 | 10,348 | 26,651 | 32 | 219 |
+| 1 | 711 | 23,878 | 36,356 | 97,892 | 484 | 986 |
+| 1.5 | 1,521 | 40,082 | 76,197 | 205,606 | 2,208 | 2,238 |
+| 2 | 2,587 | 78,864 | 124,262 | 341,122 | 2,052 | 4,042 |
+
+Before: the same where s differs from f, 0 where s is f (the reuse returned the full-resolution eager image).
+
+**D. The eager canvas image itself** (7.28.0: full resolution; before: 0): the counts of C's row for the scale of
+its size (p. 9: 26,651 / 97,892 / 205,606 / 341,122 at the sizes of 0.5 / 1 / 1.5 / 2; L242's estimate was about
+98k at 1 and 206k at 1.5).
+
+Worst page: p. 9 in every case (341,122 for C and D at the size of scale 2).
+
+### Tests (each fails without this change)
+
+| Test | after | before (§6's build) |
+|---|---|---|
+| conformance `render_after_eager` with a canvas `WxH` (the canvas form of that size), new in all four runners: `images.pdf` `1 1 200x200`, `1 200x200 1`, `1 2 400x400`, `1 400x400 2`, `jpx.pdf` `1 1 200x200`, `1 200x200 1` (6 rows; with the existing route rows each row checks eager in one form then a render in the other, and a lazy render, against an eager render in the second form) | C, comma-locale C, C++, Rust: 1,235 rows, 0 failures; Python 1,261 tests pass | 6 failures in each runner |
+| `tests/test_regression_lazy_render.py::test_canvas_form_equals_the_scale_form`: pp. 1, 4, 5, 9, the canvas of `render(s)`'s size and `render(s)` on lazy, eager 1, eager 2 and eager canvas pages at the sizes of 1 and 2, against eager at s (10 cases) | pass | 8 fail (the 2 passing: an eager scale page at its own size, cut from the eager image) |
+
+The runners' C and C++ "before" runs use the new binaries with the §6 library (`DYLD_LIBRARY_PATH`), Rust a target
+dir linked to it, Python the §6 package copy. Also on the new build: ctest (serial) 14/14; `cargo test` all pass;
+Python `test_regression_lazy_render.py` and `test_unit_native_conformance.py` 1,277 passed; the render tests
+(`test_regression_threaded_render` incl. `test_rendered_pages_match_groundtruth`, `test_unit_rerender_reduced_bitmaps`,
+`test_unit_pdf_editor_render`, `test_regression_composite_font_rendering`, `test_unit_subpixel_stroke_render`,
+`test_unit_text_render_modes`, `test_regression_pypdfium_render`): 25 passed.
+
+Spec: §7's canvas sentence states the rule (and the 7.28.0 classes of L242); §6.1's eager row and §10's
+`render_after_eager` row (the `WxH` form) follow it.
+
+### Not checked
+
+The rest of the corpus (the gate's parity run renders at a scale); the half-pixel boundary above; canvases whose
+aspect differs from the page's (the larger axis decides, as before §6); images in tiling patterns, whose tile
+renders use the canvas form and now decode for the tile's scale, as before §6; timing (an eager canvas page now
+decodes each reducible image twice, at parse and at render).

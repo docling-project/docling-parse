@@ -2633,11 +2633,19 @@ fn render_row(row: &Row) -> Check {
         );
         return Ok(());
     }
-    let scale = |s| RenderConfig {
-        scale: Some(s),
-        ..RenderConfig::default()
+    // a scale, or WxH: the canvas form (L242)
+    let config = |i: usize| match row.args[i].split_once('x') {
+        Some((w, h)) => RenderConfig {
+            canvas_width: w.parse().unwrap_or(0),
+            canvas_height: h.parse().unwrap_or(0),
+            ..RenderConfig::default()
+        },
+        None => RenderConfig {
+            scale: Some(row.argn(i)),
+            ..RenderConfig::default()
+        },
     };
-    let (coarse, fine) = (scale(row.argn(1)), scale(row.argn(2)));
+    let (coarse, fine) = (config(1), config(2));
     let (a, b, c) = (
         open_doc(row, 2, true, Some(coarse))?,
         open_doc(row, 2, true, Some(fine))?,

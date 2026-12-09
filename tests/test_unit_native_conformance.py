@@ -269,10 +269,14 @@ def _render_row(row: Row) -> None:
         assert "render_page" in pa.timings().step()
         assert "render_page" not in pb.timings().step()
         return
-    coarse, fine = (
-        dp.RenderConfig(scale=row.argn[1]),
-        dp.RenderConfig(scale=row.argn[2]),
-    )
+
+    def form(arg: str) -> dp.RenderConfig:  # a scale, or WxH: the canvas form (L242)
+        if "x" not in arg:
+            return dp.RenderConfig(scale=float(arg))
+        w, h = arg.split("x")
+        return dp.RenderConfig(canvas_width=int(w), canvas_height=int(h))
+
+    coarse, fine = form(row.args[1]), form(row.args[2])
     reference = bytes(page(fine).render(fine).pixels)
     got = [bytes(page(e).render(fine).pixels) == reference for e in (coarse, None)]
     assert ["equal" if same else "unequal" for same in got] == row.exp

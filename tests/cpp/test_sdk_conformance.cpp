@@ -1060,7 +1060,17 @@ namespace
         expect(r, has_timing(pa, "render_page") and not has_timing(pb, "render_page"), "render_page timing");
         return;
       }
-    const dp::RenderConfig coarse{.scale = r.argn[1]}, fine{.scale = r.argn[2]};
+    const auto config = [&](std::size_t i) {  // a scale, or WxH: the canvas form (L242)
+      dp::RenderConfig c;
+      if(const auto x = r.args[i].find('x'); x != std::string::npos)
+        {
+          c.canvas_width = int(number(r.args[i].substr(0, x)));
+          c.canvas_height = int(number(r.args[i].substr(x + 1)));
+        }
+      else { c.scale = r.argn[i]; }
+      return c;
+    };
+    const dp::RenderConfig coarse = config(1), fine = config(2);
     doc_t a(r, 2, true, coarse), b(r, 2, true, fine), c(r, 2, true);
     const auto ib = b.page(r, 0).render(fine);
     expect(r, (same_pixels(a.page(r, 0).render(fine), ib) ? "equal" : "unequal") == r.exp[0],

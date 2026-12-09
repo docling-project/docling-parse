@@ -3802,11 +3802,13 @@ namespace pdflib
         return;
       }
 
-    // Samples decoded for another scale are decoded again for this one, so a
-    // render at a scale draws what an eager render at that scale draws, on
-    // every route (L236). The canvas form decodes at full resolution, as its
-    // eager decode does.
-    if (auto redecoded = instr.redecoded_for(config_.scale > 0.0f ? config_.scale : 0.0))
+    // Samples decoded for another scale are decoded again for the scale this
+    // render draws at, so one output size draws the same samples on every
+    // route and in either form (L236, L242): the scale, or for the canvas form
+    // the canvas size over the page size.
+    const double pixels_per_unit =
+      config_.scale > 0.0f ? config_.scale : std::max(scale_x_, scale_y_);
+    if (auto redecoded = instr.redecoded_for(pixels_per_unit))
       {
         render_bitmap(*redecoded);
         return;
