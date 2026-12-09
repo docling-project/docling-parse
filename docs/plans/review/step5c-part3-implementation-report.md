@@ -730,3 +730,97 @@ comment.
 unknown value, e.g. `set_output_options` (:1285), `set_page_box` (:1308), `draw_text` (:1315, "14 standard
 fonts"), and the layout, mode, label, contents and images rows; §1.3's "an option value it does not know" is now
 `INVALID_ARGUMENT` for every value set.
+
+## Agent 9a — IPY1, IPY2, IPY4, IRS1, Q90's README note, Q91 (L244, L245)
+
+### Commits
+
+- `de35eb0` feat(python): Rect inputs, positional obvious arguments, typed to_pil (IPY1, IPY2, IPY4, L244)
+- `84d1285` feat(rust): From<&Error> for Error, so r.page()? compiles (IRS1, L244)
+- `4ec0fdd` fix(app): run_scaling's page error names the file again; README notes the CSV shifts (Q90, Q91, L244)
+- the docs commit with this section
+
+### What changed
+
+- **IPY1** (`src/python/native.cpp`, `docling_pdf/pdf_editor.py`). One `rect_arg` (`std::variant<dp::Rect,
+  std::array<double, 4>>`, by value, so it is read without the GIL) and `rect_of` serve every editor rect input:
+  `set_page_box`'s `bounds`, `add_link`, `add_text_field`, `add_checkbox`, `add_choice_field`, `add_signature_field`,
+  `add_radio_group`'s buttons and `update_form_field`'s `rect`; the Python layer's `add_uri` turns a `Rect` into its
+  four numbers. The stub reads `Rect | Sequence[float]`. `add_radio_group`'s `buttons` is typed
+  `Mapping[str, Rect | Sequence[float]]` (a `nb::mapping` iterated by `items()`): with `dict[...]` the union made
+  the conformance runner's typed `dict[str, Sequence[float]]` fail `mypy` (dict is invariant), and a typed
+  `dict[str, list[float]]` failed already before. A list or a `str` for `buttons` stays a `TypeError` (one check,
+  as the `dict` parameter refused them). Additive.
+- **IPY2**, the 20 calls whose one or two obvious arguments are now positional or keyword (the rest stays
+  keyword-only): `rotate_page(page_no, angle)`, `set_page_rotation(page_no, angle)`, `add_page(page)`,
+  `add_annotation(page_no, annotation)`, `remove_annotations(subtypes=None)`, `get_object(object_id, *, depth)`,
+  `add_metadata(infos)`, `set_xmp_metadata(packet)`, `set_page_layout(layout)`, `set_page_mode(mode)`,
+  `set_viewer_preferences(preferences)`, `remove_outline_item(item_id)`, `update_form_field_values(fields, *,
+  flatten)`, `remove_form_field(name)`, `add_attachment(filename, data, *, …)`, `get_attachment(name)`,
+  `remove_attachment(name)`, `add_js(javascript, *, name)`, `encrypt(user_password, owner_password=None, *, …)`
+  (native and the Python layer) and `write_to_path(path)`. Spec §1.9's keyword-only sentence lists them and the
+  rect rule; `get_object`, `set_xmp_metadata`, `encrypt`, `set_viewer_preferences`, `add_annotation` and
+  `write_to_path` in the same bullet are written positionally; `add_uri`'s rect in the Python-editor bullet.
+  `pdf_editor.py`'s example is `rotate_page(1, 90)`. The existing test that asserted `rotate_page(1, 90)` is a
+  `TypeError` now asserts it for `set_page_label`'s style.
+- **IPY4.** `nb::sig("def to_pil(self) -> PIL.Image.Image")`; the stub gains `import PIL.Image`.
+- **IRS1** (`rust/docling-pdf/src/error.rs`). `impl From<&Error> for Error` (a clone) and a unit test that
+  propagates a borrowed error with `?`. Spec §1.10's Run bullet says so. The crate's example keeps its `match`
+  (it prints the page error and goes on).
+- **Q90 (a).** `scripts/benchmarking/README.md`: schema 2 stays; the two shifts inside their stages (the decode and
+  cell steps are the decoder's own timer; `render_page_s` includes the canvas copy) and a failed page's
+  `make_page_decoder_s` of 0. `update_performance_docs.py --check` covers `docs/performance_benchmarks/` only
+  (74 files, byte count unchanged by the edit), so no `publication.json` hash changed.
+- **Q91 (a)** (`app/run_scaling.cpp`). The message is rebuilt in the engine's form: the SDK's prefix
+  `Error decoding page N of <id>: ` is dropped and `Error decoding page N of <file>: ` (parse modes) or
+  `Error rendering page N of <file>: ` (render modes, as the old renderer wrote) put in front of the rest.
+  Before (`928a236` … this commit's parent), render mode: `Error decoding page 2 of 1: form XObject `/Fm0` draws
+  itself`; after: `Error rendering page 2 of /tmp/step5c3/rs-corpus/form_cycle.pdf: form XObject `/Fm0` draws
+  itself`, the same line as the pre-port binary (`895e201`).
+
+### What ran
+
+Build dir `/tmp/step5c3/build-9a` (fresh: Release, C API, threaded tests, Python module, the venv's Python and
+nanobind), package copy `/tmp/step5c3/pkg-9a` (`/tmp/step5c3/pkg-9a.sh <repo>`), cargo target
+`/tmp/step5c3/cargo-target-9a`. Python tests ran from `/tmp` with `PYTHONPATH=/tmp/step5c3/pkg-9a`,
+`--import-mode=append` and `--rootdir <repo>` (the three `_safety` subprocess tests then pass).
+
+| Check | Result |
+|---|---|
+| build | ok, no warning |
+| stub regenerated (`nanobind.stubgen` on `pkg-9a`), committed; regenerated again after the last edit | equal |
+| `test_unit_native_conformance.py` | 1,275 passed |
+| editor tests (`test_unit_native_editor`, `test_unit_pdf_editor`, `_navigation`, `_safety`, `_render`, `test_unit_python_editor`, `test_unit_pdf_compat`) with the conformance runner | 1,524 passed |
+| the two new Python tests on `pkg-7a` (the parent's binding) | both fail (`TypeError`: `rotate_page`, `set_page_box`) |
+| `mypy --strict` on a probe (a `Rect` into `add_link`, `set_page_box`, `add_text_field`, `add_radio_group` mixed and as `dict[str, list[float]]`, `update_form_field`, `add_uri`; `rotate_page(1, 90)`, `write_to_path("x")`, `encrypt("pw")`; `to_pil().save`) | 0 errors in the probe; on `pkg-7a` 10 (`incompatible type "Rect"`, `Too many positional arguments`, `"object" has no attribute "save"`) |
+| `cargo test` 1.100.1 | 28 passed (27 + 1); without the impl the unit test does not compile (E0277) |
+| `cargo fmt --check`, `cargo clippy` | clean but the two known warnings in `tests/conformance.rs` |
+| `run_scaling` on `/tmp/step5c3/rs-corpus` (agent 1b's four forms plus the cap form, `rs-run.sh`) against `rs-old` (`895e201`) | `rs-compare.py`: EQUAL; every failed page's `error_message` byte-equal to the old binary's in all five forms (18, 0, 6, 6, 11 pages); against `rs-new` (1b) they differ |
+| `update_performance_docs.py --check` | OK, 74 files |
+| `pre-commit run --files` on each commit's files | clean |
+| ctest | not run: no C ABI, C++ header or engine change |
+
+### Backlog candidates (L42: not fixed)
+
+1. More editor calls have an obvious argument that stays keyword-only: `insert_page(page)`, `get_page_no(page)`,
+   `get_pages_showing_field(name)`, `add_named_destination(title, page_no)`, `set_need_appearances_writer(state)`,
+   `move_outline_item(item_id)`, `set_page_box(page_no, box, bounds)`. Additive whenever wanted.
+2. `docling_pdf.compat.pypdf`'s `add_uri` and annotation rects take sequences only (pypdf's shapes; not the
+   editor's `Rect`).
+3. The stub itself fails `mypy --strict` when checked as source (28 errors: untyped parameters, bare
+   `PathLike` and `dict`), before and after; a consumer's own strict check is not affected.
+4. `run_scaling` reads the SDK's page-error prefix by its text (`Error decoding page N of `); if the SDK's wording
+   changes, the whole SDK message follows the engine's prefix instead (no crash, a doubled prefix).
+
+### Hand-over for agent 7b
+
+- `native.cpp`'s value-set parameters are untouched (still the C++ string overloads 7a listed); line numbers moved
+  by about +10 from 7a's table (`rect_arg` near the top, the `to_pil` sig). The positional changes do not touch a
+  value-set argument except `set_page_layout(layout)` and `set_page_mode(mode)`: they keep the positional form with
+  the typed enum.
+- `add_radio_group` now takes `const nb::mapping&` and iterates `items()`; `rect_of(const rect_arg&)` is the one
+  rect conversion.
+- The stub is current at `de35eb0`; regenerate it after the enums (`python -m nanobind.stubgen -q -m
+  docling_pdf._native -o docling_pdf/_native.pyi` on the package copy, then copy it back). Spec §1.9's Editor bullet
+  was edited here (the IPY2 list, the rect rule); 7b's enum tables are in §11, not touched.
+- Rust: only `error.rs` changed (the `From` impl and a `#[cfg(test)] mod tests`, the crate's first unit test).
