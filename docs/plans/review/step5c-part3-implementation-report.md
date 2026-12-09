@@ -824,3 +824,93 @@ nanobind), package copy `/tmp/step5c3/pkg-9a` (`/tmp/step5c3/pkg-9a.sh <repo>`),
   docling_pdf._native -o docling_pdf/_native.pyi` on the package copy, then copy it back). Spec §1.9's Editor bullet
   was edited here (the IPY2 list, the rect rule); 7b's enum tables are in §11, not touched.
 - Rust: only `error.rs` changed (the `From` impl and a `#[cfg(test)] mod tests`, the crate's first unit test).
+
+## Agent 7b — Q84's typed value sets in C++, Python and Rust (L244, L245, L247)
+
+### Commits
+
+- `bb0b724` feat(api): typed value sets in C++ and Python; the string overloads go (Q84, L244)
+- `a68bc0b` feat(rust): typed value sets for the editor (Q84, L244)
+- the docs commit with the spec's value-set tables and this section
+
+### What changed
+
+- **C++** (`include/docling_pdf.hpp`). `enum class PageSizeName` (`DPDF_PAGE_SIZE_*`) and `enum class Colorspace`
+  (`DPDF_COLORSPACE_*`) type the last two sets: `PageSize = std::variant<PageSizeName, std::array<double, 2>>`,
+  `Picture::colorspace = Colorspace::rgb`. The six string overloads 7a kept, `detail::value_of`, `font_of` and the
+  then unused `<cctype>` are gone; the `std::nullopt` ambiguity 7a noted ends with them. The C++ runner
+  maps its page size token (any case, as `c_consumer.c`) and colorspace token to the enums.
+- **Python** (`src/python/native.cpp`). The eight enums are bound as `nb::enum_` in `PageBoundary`'s style
+  (`PageBox`, `PageLayout`, `PageMode`, `PageLabelStyle`, `ObjectStreams`, `PageSizeName`, `Colorspace`,
+  `StandardFont`; lower-case members, the C numbers) and re-exported lazily by `docling_pdf`. **Enum only, no
+  string:** the module's typed-enum parameters (`page_boundary`, `encrypt`'s `algorithm`, `text(mode=)`) take the
+  enum only and the compat layer maps `encrypt`'s algorithm names, so the editor calls follow them; a `str` is a
+  `TypeError` (nanobind also takes an `int` that is a member's number). Stub regenerated and committed.
+  `docling_pdf.PdfEditor` (`draw_text`'s font, the page sizes; `_page_size` passes a `PageSizeName` through, a
+  `str` to the native refusal) and `_pdf_images` (`Colorspace`) pass the enums. The pypdf compat writer maps
+  pypdf's names: `set_page_layout` (the `/` optional, as the old native call), `set_page_label`'s style, the box
+  setters (`PageBox[name]`); an unknown one raises `InvalidArgumentError("unknown page layout '/Sideways'")`, the
+  value named (L247 (2)). The editor guides (`docs/editing/*.md`) use the enums.
+- **Rust** (`rust/docling-pdf`). The eight `pub enum`s (`#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]`,
+  `#[repr(i32)]`, the C numbers; CamelCase, `PageMode::UseOc`) in `editor.rs`, re-exported; `set_output_options`,
+  `set_page_box(page_no, page_box: PageBox, …)`, `draw_text`, `set_page_layout` / `set_page_mode` (`Option`),
+  `set_page_label` (`Option<PageLabelStyle>`), `add_table_of_contents`, `PageSize::Name(PageSizeName)` (so
+  `PageSize` loses its lifetime) and `Picture::colorspace` take them; `set_value`, `catalog_name_value`,
+  `FONT_NAMES` and the "14 standard fonts" comment are gone. No `#[non_exhaustive]` (Q94, agent 8).
+- **Runners** (L247 (1)). Python (`_VALUE_SETS`, `_value`, `_typed`) and Rust (`member`, the name tables) map a
+  row's engine name to the member. A token naming no member, an unknown name or `#n`, marks the row C and C++ only:
+  there was no per-language mark in the rows, so the token itself is the mark. Python checks that the binding
+  refuses it (`TypeError`) and skips the row (`pytest.skip`, visible in the summary); Rust counts it and does not
+  compare its result (`OUTSIDE_ENUM`; the summary line prints the count). 26 rows: the 14 `#n` rows and 12
+  unknown-name rows (`editor.tsv` 61, 218, 233, 349, 351, 357; `editor4f.tsv` 308, 314, 318, 336, 345, 349). One of
+  them, `editor4f.tsv` 308 (`b5` on a document without an outline, `ok 0 0`: the size is not checked), could not
+  have used the old rule "the row must expect `invalid_argument`", which is why the unknown names join the `#n`
+  rows rather than Python's `_BindingRefused`. `editor.tsv`'s Q84 comment says so.
+- **Spec.** §11 "Value sets": one table (enum, C type and prefix, numbers with the C++ and Python names and the
+  PDF name, the spelling rule per language); the eight affected §11 rows (C, C++ and Rust signatures, the error
+  column: a value outside its set is `INVALID_ARGUMENT`, no longer `INVALID_EDIT`); `dpdf_page_box` and
+  `dpdf_page_view_box` take `dpdf_box`; §1.3 rows 10 and 20; §1.9 (the enums, `Picture`'s default, the Python
+  editor's page size, the compat mapping); §1.10 Inputs; §10 the C-and-C++-only rule, and Rust's count of
+  refused inputs, which was 6 before this change (the spec said 5).
+- **No output changed:** every digest, text, geometry and info row passed unchanged in all four runners.
+
+### What ran
+
+Build dir `/tmp/step5c3/build-7b` (fresh, 9a's flags), package copy `/tmp/step5c3/pkg-7b` (`pkg-7b.sh <repo>`),
+cargo targets `/tmp/step5c3/cargo-target-7b` and `-7b-175`. Python tests from `/tmp` with `PYTHONPATH`,
+`--import-mode=append`, `--rootdir <repo>`.
+
+| Check | Result |
+|---|---|
+| build | ok, no compiler warning |
+| ctest (`-j1`, B110) | 14/14 |
+| C runner, comma-locale C runner, C++ runner | 1,249 rows, 0 failures each |
+| `test_unit_native_conformance.py` | 1,249 passed, 26 skipped (C and C++ only; 1,275 before) |
+| editor and compat tests (`test_unit_python_editor`, `test_unit_pdf_editor`, `_navigation`, `_safety`, `_render`, `test_unit_native_editor`, `test_unit_pdf_compat`) | 250 passed (249 + 1 new) |
+| the new compat test with the old compat layer | fails (`TypeError` from the typed `set_page_layout`) |
+| stub regenerated after the last edit | equal to the committed one |
+| `cargo test` 1.100.1 and 1.75 | 28 passed each; the runner prints 1,249 rows, 0 failures, 6 refused inputs, 26 rows C and C++ only |
+| `cargo fmt --check`, `cargo clippy --all-targets` | clean but the two known warnings in `tests/conformance.rs` |
+| `pre-commit run --files` on the changed files | clean |
+| the guides' snippets (imports and calls) on `pkg-7b` | run |
+
+### Backlog candidates (L42: not fixed)
+
+1. nanobind accepts an `int` that is a member's number for an enum parameter (`set_page_layout(2)`), for the
+   older enums too (`page_boundary=1`); the stub says enum only. Harmless; say so in §1.9 or refuse it.
+2. `test_unit_pdf_editor_safety.py::test_rejected_contents_page_leaves_page_tree_and_handles_unchanged[font]`
+   now meets a `TypeError` before the native call (a font outside the enum cannot be passed), so that case checks
+   nothing beyond the binding; the `label` case still exercises the engine's refusal.
+3. `docling_pdf.compat.pypdf`'s writer has no `set_page_mode` (pypdf has one); not added here.
+
+### Hand-over for agent 8
+
+- Q85 `struct_size`, IC1's flags word, ICPP1, IC8: no overlap with this change; the three editor input structs are
+  untouched (`dpdf_picture_t.colorspace` is a `dpdf_colorspace` since 7a, its slot unchanged).
+- Q94 (unknown *output* values): the eight input enums here are plain (`#[non_exhaustive]` not added; they are
+  inputs, the library never returns them). Rust's output enums are in `page.rs`, `info.rs`; Python's in
+  `native.cpp` next to the new ones.
+- Spec: §11's "Value sets" paragraph and table are new (before the first editor table); agent 10 owns the spec
+  next.
+- Commits carry `Signed-off-by` only: the owner's standing rule (no co-author trailer) overrides the brief's
+  `--trailer`.
