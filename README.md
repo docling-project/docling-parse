@@ -222,8 +222,10 @@ cancels the run and releases the parser.
 ## PDF reading and editing
 
 Use `PdfEditor` for PDF inspection, text extraction, editing and output.
-Its page numbers are one-based, by position or keyword; other arguments are
-named.
+Its page numbers are one-based, by position or keyword, and so are the one or
+two obvious arguments of about 20 calls (`rotate_page(1, 90)`,
+`add_attachment(filename, data)`; [spec §1.9](./docs/api/spec.md)); other
+arguments are named.
 
 ```python
 from docling_pdf import PdfEditor, TextMode
