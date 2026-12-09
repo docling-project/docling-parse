@@ -13,7 +13,9 @@
 //! cannot be asked for through the typed calls either; such a row must expect `invalid_argument`.
 //! editor4f.tsv inputs that Rust's types refuse, a `t+` token that is not UTF-8 as a `&str` and an
 //! algorithm outside `EncryptionAlgorithm`, are refused here as `invalid_argument` and counted
-//! (`inexpressible`); the row must expect `invalid_argument`.
+//! (`inexpressible`); the row must expect `invalid_argument`. A row with a value-set token that
+//! names no member of its enum (an unknown name, or `#n`, a number outside the set) runs in the C
+//! and C++ runners only (L247 (1)): here it is counted and its result not compared (`member`).
 
 use docling_pdf::{
     page_count, set_log_callback, set_log_level, set_resources_dir, AnnotationTable,
@@ -26,12 +28,16 @@ use docling_pdf::{
 };
 use docling_pdf::{AppendOptions, EditorOptions, OverlayOptions, PdfEditor, PdfEditorPage};
 use docling_pdf::{
+    Colorspace, ObjectStreams, PageBox, PageLabelStyle, PageLayout, PageMode, PageSizeName,
+    StandardFont,
+};
+use docling_pdf::{
     EncryptionAlgorithm, FieldChanges, OutlineChanges, OutlineItem, PageSize, Password, Picture,
     PERMIT_ALL,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 
 struct Row {
@@ -934,7 +940,7 @@ fn open_editor(row: &Row, source: Option<&Source>) -> Result<PdfEditor, Error> {
         None => PdfEditor::new(options)?,
     };
     if editor_flag(row, "edited", false) {
-        editor.set_output_options(true, "preserve", false)?;
+        editor.set_output_options(true, ObjectStreams::Preserve, false)?;
     }
     for (name, value) in &row.opts {
         if name == "do" {
@@ -991,7 +997,7 @@ fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
         "move_page" => ed.move_page(p, n(2))?,
         "rotate_page" => ed.rotate_page(p, n(2))?,
         "set_page_rotation" => ed.set_page_rotation(p, n(2))?,
-        "set_page_box" => ed.set_page_box(p, &e[2], rect(3))?,
+        "set_page_box" => ed.set_page_box(p, member(&e[2], &BOXES)?, rect(3))?,
         "scale_page" => ed.scale_page(p, a[2], a[3])?,
         "scale_page_to" => ed.scale_page_to(p, a[2], a[3])?,
         "transform_page" => ed.transform_page(p, [a[2], a[3], a[4], a[5], a[6], a[7]])?,
@@ -1018,7 +1024,7 @@ fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
             a[3],
             a[4],
             a[5],
-            &e[6],
+            member(&e[6], &FONTS)?,
             [a[7], a[8], a[9]],
         )?,
         "append" => {
@@ -1047,7 +1053,9 @@ fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
             };
             ed.overlay_page(p, &view(2, 3)?, &options)?;
         }
-        "set_output_options" => ed.set_output_options(on(1), &e[2], on(3))?,
+        "set_output_options" => {
+            ed.set_output_options(on(1), member(&e[2], &OBJECT_STREAMS)?, on(3))?
+        }
         "add_metadata" => {
             let pairs: Vec<(String, Option<String>)> = (1..e.len() - 1)
                 .step_by(2)
@@ -1071,11 +1079,12 @@ fn apply_edit(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
             return ed.update_form_field_values(&fields, on(1));
         }
         "set_xmp_metadata" => ed.set_xmp_metadata(text(1).as_deref().map(str::as_bytes))?,
-        "set_page_layout" => ed.set_page_layout(text(1).as_deref())?,
-        "set_page_mode" => ed.set_page_mode(text(1).as_deref())?,
+        "set_page_layout" => ed.set_page_layout(members(text(1), &LAYOUTS)?)?,
+        "set_page_mode" => ed.set_page_mode(members(text(1), &MODES)?)?,
         "set_open_destination" => ed.set_open_destination(at(1))?,
         "set_page_label" => {
-            ed.set_page_label(p, n(2), text(3).as_deref(), text(4).as_deref(), at(5))?
+            let style = members(text(3), &LABEL_STYLES)?;
+            ed.set_page_label(p, n(2), style, text(4).as_deref(), at(5))?
         }
         "add_named_destination" => ed.add_named_destination(&text(1).unwrap(), n(2))?,
         "remove_outline_item" => ed.remove_outline_item(p)?,
@@ -1187,6 +1196,95 @@ fn algorithm_of(name: &str) -> Option<EncryptionAlgorithm> {
     })
 }
 
+/// The editor's value sets (Q84): a row names a member by the engine's name, as c_consumer.c's
+/// tables.
+const BOXES: [(&str, PageBox); 5] = [
+    ("media", PageBox::Media),
+    ("crop", PageBox::Crop),
+    ("bleed", PageBox::Bleed),
+    ("trim", PageBox::Trim),
+    ("art", PageBox::Art),
+];
+const LAYOUTS: [(&str, PageLayout); 6] = [
+    ("/SinglePage", PageLayout::SinglePage),
+    ("/OneColumn", PageLayout::OneColumn),
+    ("/TwoColumnLeft", PageLayout::TwoColumnLeft),
+    ("/TwoColumnRight", PageLayout::TwoColumnRight),
+    ("/TwoPageLeft", PageLayout::TwoPageLeft),
+    ("/TwoPageRight", PageLayout::TwoPageRight),
+];
+const MODES: [(&str, PageMode); 6] = [
+    ("/UseNone", PageMode::UseNone),
+    ("/UseOutlines", PageMode::UseOutlines),
+    ("/UseThumbs", PageMode::UseThumbs),
+    ("/FullScreen", PageMode::FullScreen),
+    ("/UseOC", PageMode::UseOc),
+    ("/UseAttachments", PageMode::UseAttachments),
+];
+const LABEL_STYLES: [(&str, PageLabelStyle); 5] = [
+    ("/D", PageLabelStyle::Decimal),
+    ("/R", PageLabelStyle::RomanUpper),
+    ("/r", PageLabelStyle::RomanLower),
+    ("/A", PageLabelStyle::AlphaUpper),
+    ("/a", PageLabelStyle::AlphaLower),
+];
+const OBJECT_STREAMS: [(&str, ObjectStreams); 3] = [
+    ("preserve", ObjectStreams::Preserve),
+    ("generate", ObjectStreams::Generate),
+    ("disable", ObjectStreams::Disable),
+];
+/// Any case.
+const PAGE_SIZES: [(&str, PageSizeName); 5] = [
+    ("a3", PageSizeName::A3),
+    ("a4", PageSizeName::A4),
+    ("a5", PageSizeName::A5),
+    ("letter", PageSizeName::Letter),
+    ("legal", PageSizeName::Legal),
+];
+const COLORSPACES: [(&str, Colorspace); 3] = [
+    ("gray", Colorspace::Gray),
+    ("rgb", Colorspace::Rgb),
+    ("cmyk", Colorspace::Cmyk),
+];
+const FONTS: [(&str, StandardFont); 12] = [
+    ("Helvetica", StandardFont::Helvetica),
+    ("Helvetica-Bold", StandardFont::HelveticaBold),
+    ("Helvetica-Oblique", StandardFont::HelveticaOblique),
+    ("Helvetica-BoldOblique", StandardFont::HelveticaBoldOblique),
+    ("Times-Roman", StandardFont::TimesRoman),
+    ("Times-Bold", StandardFont::TimesBold),
+    ("Times-Italic", StandardFont::TimesItalic),
+    ("Times-BoldItalic", StandardFont::TimesBoldItalic),
+    ("Courier", StandardFont::Courier),
+    ("Courier-Bold", StandardFont::CourierBold),
+    ("Courier-Oblique", StandardFont::CourierOblique),
+    ("Courier-BoldOblique", StandardFont::CourierBoldOblique),
+];
+
+/// Set by `member` for a token that names no member: the row is C and C++ only (L247 (1)).
+static OUTSIDE_ENUM: AtomicBool = AtomicBool::new(false);
+
+/// A value-set token as its member; an unknown name or `#n` marks the row C and C++ only.
+fn member<T: Copy>(token: &str, set: &[(&str, T)]) -> Result<T, Error> {
+    set.iter()
+        .find(|(name, _)| *name == token)
+        .map(|&(_, value)| value)
+        .ok_or_else(|| {
+            OUTSIDE_ENUM.store(true, Ordering::Relaxed);
+            Error {
+                kind: ErrorKind::InvalidArgument,
+                message: format!("value-set token {token}: outside the enum"),
+                page_number: None,
+                password_supplied: None,
+            }
+        })
+}
+
+/// `member` of an optional token (`None`: Python's None).
+fn members<T: Copy>(token: Option<String>, set: &[(&str, T)]) -> Result<Option<T>, Error> {
+    token.map(|t| member(&t, set)).transpose()
+}
+
 /// A token as C++'s number (from_chars): 0 when it is not a number.
 fn number(t: &str) -> f64 {
     t.parse().unwrap_or(0.0)
@@ -1226,31 +1324,33 @@ fn picture_data(token: &str) -> PictureData {
 }
 
 impl PictureData {
-    fn picture(&self) -> Picture<'_> {
+    fn picture(&self) -> Result<Picture<'_>, Error> {
         let f = &self.f;
-        Picture {
+        Ok(Picture {
             width: number(&f[0]) as i32,
             height: number(&f[1]) as i32,
-            colorspace: &f[2],
+            colorspace: member(&f[2], &COLORSPACES)?,
             data: &self.data,
             is_jpeg: f[4] == "1",
             invert: f[5] == "1",
             alpha: self.alpha.as_deref(),
             dpi: (f[7] != "-").then(|| [number(&f[7]), number(&f[8])]),
             rotate: number(&f[9]) as i32,
-        }
+        })
     }
 }
 
 /// A page size token: `w/h` in points, else a name; `None` for "-".
-fn page_size_of(token: Option<&String>) -> Option<PageSize<'_>> {
-    let t = token.filter(|t| *t != "-")?;
+fn page_size_of(token: Option<&String>) -> Result<Option<PageSize>, Error> {
+    let Some(t) = token.filter(|t| *t != "-") else {
+        return Ok(None);
+    };
     let parts = list(Some(t));
-    Some(if parts.len() == 2 {
+    Ok(Some(if parts.len() == 2 {
         PageSize::Points(number(&parts[0]), number(&parts[1]))
     } else {
-        PageSize::Name(t)
-    })
+        PageSize::Name(member(&t.to_ascii_lowercase(), &PAGE_SIZES)?)
+    }))
 }
 
 /// The edit ops of 4f (`apply_edit_4f`).
@@ -1449,18 +1549,24 @@ fn apply_edit_4f(ed: &PdfEditor, e: &[String]) -> Result<i32, Error> {
         "add_table_of_contents" => views(ed.add_table_of_contents(
             if given(1) { p } else { 1 },
             &text(2).unwrap_or_else(|| "Contents".into()),
-            &text(3).unwrap_or_else(|| "Helvetica".into()),
+            match text(3) {
+                Some(font) => member(&font, &FONTS)?,
+                None => StandardFont::Helvetica,
+            },
             if given(4) { num(4) } else { 11.0 },
             given(5).then(|| num(5) as i32),
-            page_size_of(e.get(6)),
+            page_size_of(e.get(6))?,
         )?),
         "add_images" => {
             let data: Vec<PictureData> = e.iter().skip(5).map(|t| picture_data(t)).collect();
-            let pictures: Vec<Picture> = data.iter().map(PictureData::picture).collect();
+            let pictures = data
+                .iter()
+                .map(PictureData::picture)
+                .collect::<Result<Vec<Picture>, Error>>()?;
             views(ed.add_images(
                 &pictures,
                 given(1).then_some(p),
-                page_size_of(e.get(2)),
+                page_size_of(e.get(2))?,
                 if given(3) { num(3) } else { 0.0 },
                 given(4).then(|| num(4)),
             )?)
@@ -1814,7 +1920,7 @@ fn without_id(data: &[u8]) -> Vec<u8> {
 /// uncompressed (zlib builds deflate differently, W2) (4f.2)
 fn digest_row(row: &Row) -> Check {
     let editor = open_editor(row, editor_source(row)?.as_ref())?;
-    editor.set_output_options(false, "disable", false)?;
+    editor.set_output_options(false, ObjectStreams::Disable, false)?;
     let written = editor.to_bytes()?;
     let h = without_id(&written)
         .iter()
@@ -2668,17 +2774,21 @@ fn render_row(row: &Row) -> Check {
 fn conformance_rows() {
     setup();
     let rows = rows();
-    let mut failures = Vec::new();
+    let (mut failures, mut c_only) = (Vec::new(), 0);
     for row in &rows {
-        if let Err(Fail(why)) = run_row(row) {
+        let result = run_row(row);
+        if OUTSIDE_ENUM.swap(false, Ordering::Relaxed) {
+            c_only += 1; // a value-set token outside its enum: C and C++ only
+        } else if let Err(Fail(why)) = result {
             failures.push(format!("{} ({} {}): {why}", row.line, row.file, row.verb));
         }
     }
     println!(
-        "{} rows, {} failures; {} inputs Rust's types refuse",
+        "{} rows, {} failures; {} inputs Rust's types refuse; {} rows C and C++ only",
         rows.len(),
         failures.len(),
-        INEXPRESSIBLE.load(Ordering::Relaxed)
+        INEXPRESSIBLE.load(Ordering::Relaxed),
+        c_only
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

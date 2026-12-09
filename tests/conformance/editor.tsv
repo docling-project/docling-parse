@@ -55,9 +55,9 @@ content.pdf	editor_page	max_num_bitmaps=2 1	ok	-
 slice.pdf	edit	set_output_options 1 preserve 0	ok 1	-
 slice.pdf	edit	set_output_options 0 generate 1	ok 1	-
 slice.pdf	edit	set_output_options 1 disable 0	ok 1	-
-# Q84 (IC4): each value set is a C number; a name the runner does not know is -1, "#n" passes the number n (the
-# string forms of Python and Rust map an unknown name to -1 too); a number outside its set is invalid_argument
-# before any change, in every call that takes one
+# Q84 (IC4): each value set is a C number; a name the runner does not know is -1, "#n" passes the number n; a
+# number outside its set is invalid_argument before any change, in every call that takes one. A row with such a
+# name or "#n" is C and C++ only (L247 (1)): Python's and Rust's enums cannot hold the value (spec §10)
 slice.pdf	edit	set_output_options 1 bogus 0	invalid_argument 0	-
 slice.pdf	edit	set_output_options 1 #0 0	invalid_argument 0	-
 slice.pdf	edit	set_output_options 1 #4 0	invalid_argument 0	-

@@ -71,10 +71,12 @@ mod page;
 mod run;
 
 pub use editor::{
-    AppendOptions, Bytes, EditorOptions, EncryptionAlgorithm, FieldChanges, OutlineChanges,
-    OutlineItem, OverlayOptions, PageSize, PdfEditor, PdfEditorAnnotationTable, PdfEditorPage,
-    Picture, PERMIT_ACCESSIBILITY, PERMIT_ALL, PERMIT_ANNOTATE, PERMIT_ASSEMBLE, PERMIT_EXTRACT,
-    PERMIT_FILL_FORMS, PERMIT_MODIFY, PERMIT_PRINT, PERMIT_PRINT_HIGH_QUALITY,
+    AppendOptions, Bytes, Colorspace, EditorOptions, EncryptionAlgorithm, FieldChanges,
+    ObjectStreams, OutlineChanges, OutlineItem, OverlayOptions, PageBox, PageLabelStyle,
+    PageLayout, PageMode, PageSize, PageSizeName, PdfEditor, PdfEditorAnnotationTable,
+    PdfEditorPage, Picture, StandardFont, PERMIT_ACCESSIBILITY, PERMIT_ALL, PERMIT_ANNOTATE,
+    PERMIT_ASSEMBLE, PERMIT_EXTRACT, PERMIT_FILL_FORMS, PERMIT_MODIFY, PERMIT_PRINT,
+    PERMIT_PRINT_HIGH_QUALITY,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use info::{
