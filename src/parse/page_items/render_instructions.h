@@ -931,24 +931,23 @@ namespace pdflib
     void set_filters(std::vector<std::string> filters) { filters_ = std::move(filters); }
     const std::vector<std::string>& get_filters() const { return filters_; }
 
-    // Set when the samples were decoded at a reduced resolution, sized for a
-    // render at `pixels_per_unit` (decode_config::bitmap_target_pixels_per_unit).
-    // `redecode` decodes the image again for a finer target and returns empty
-    // samples when the stored ones already cover it. It holds the encoded
+    // Set for an image whose codec decodes at a reduced resolution (JPEG,
+    // JPEG 2000). `redecode` decodes the image again for a render at a target
+    // (pixels per unit; 0 for full resolution) and returns empty samples when
+    // the stored ones are what that target decodes to. It holds the encoded
     // bytes the page keeps anyway, never full-resolution pixels.
-    void set_redecoder(double pixels_per_unit,
-                       std::function<bitmap_samples(double)> redecode)
+    void set_redecoder(std::function<bitmap_samples(double)> redecode)
     {
-      decoded_for_pixels_per_unit_ = pixels_per_unit;
       redecode_ = std::move(redecode);
     }
 
     // A copy of this instruction with samples decoded for a render at
-    // `pixels_per_unit`, when the stored ones were reduced below what that
-    // render needs; otherwise nothing, and the stored samples are drawn.
+    // `pixels_per_unit` (0: full resolution), when the stored ones were
+    // decoded for another target; otherwise nothing, and the stored samples
+    // are drawn.
     std::optional<bitmap_instruction> redecoded_for(double pixels_per_unit) const
     {
-      if(not redecode_ or pixels_per_unit <= decoded_for_pixels_per_unit_)
+      if(not redecode_)
         {
           return std::nullopt;
         }
@@ -959,18 +958,17 @@ namespace pdflib
           return std::nullopt;
         }
 
-      bitmap_instruction sharper(*this);
-      sharper.data = std::move(samples.data);
-      sharper.shape = samples.shape;
-      sharper.fmt = samples.fmt;
-      sharper.cmyk_conv = samples.cmyk_conv;
-      sharper.redecode_ = nullptr;
-      return sharper;
+      bitmap_instruction redecoded(*this);
+      redecoded.data = std::move(samples.data);
+      redecoded.shape = samples.shape;
+      redecoded.fmt = samples.fmt;
+      redecoded.cmyk_conv = samples.cmyk_conv;
+      redecoded.redecode_ = nullptr;
+      return redecoded;
     }
 
   private:
 
-    double decoded_for_pixels_per_unit_ = 0.0;
     std::function<bitmap_samples(double)> redecode_;
 
     blend_mode_name blend_mode_ = BLEND_MODE_NORMAL;

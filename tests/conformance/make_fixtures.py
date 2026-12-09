@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
-encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
+encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, jpx.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
 form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
 not_a_pdf.bin).
@@ -293,6 +293,33 @@ def rotated_pdf() -> bytes:
             " /Rect [72 400 272 420] /AP << /N 6 0 R >> >>",
         ]
     return build_pdf(objects)
+
+
+def jpx_pdf() -> bytes:
+    """5c part 3 (L236): images.pdf page 1 with the noise as lossless /JPXDecode, so a render at a scale on
+    every route (lazy, eager at that scale, eager at another) draws the samples OpenJPEG reduces for it."""
+    import io
+    import random
+
+    from PIL import Image  # dev only
+
+    jpx = io.BytesIO()
+    noise = random.Random(0).randbytes(256 * 256)
+    Image.frombytes("L", (256, 256), noise).save(jpx, format="JPEG2000", no_jp2=True)
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            content_stream("q 32 0 0 32 84 84 cm /Im1 Do Q\n"),
+            stream_object(
+                "/Type /XObject /Subtype /Image /Width 256 /Height 256"
+                " /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /JPXDecode",
+                jpx.getvalue(),
+            ),
+        ]
+    )
 
 
 def images_pdf() -> bytes:
@@ -628,6 +655,7 @@ if __name__ == "__main__":
     )
     (HERE / "content.pdf").write_bytes(content_pdf())
     (HERE / "images.pdf").write_bytes(images_pdf())
+    (HERE / "jpx.pdf").write_bytes(jpx_pdf())
     (HERE / "rotated.pdf").write_bytes(rotated_pdf())
     (HERE / "docinfo.pdf").write_bytes(docinfo_pdf())
     (HERE / "docinfo_damaged.pdf").write_bytes(docinfo_damaged_pdf())

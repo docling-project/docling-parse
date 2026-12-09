@@ -1,0 +1,51 @@
+#!/usr/bin/env python
+"""At the same scale, render(s) and crop(<whole page>, s) give the same pixels on every route (L236).
+
+2206.01062.pdf pages 1, 4, 5 and 9 draw oversampled JPEG images. An eager render at a scale decodes them reduced for
+that scale; a page fetched without one, or eagerly rendered at another scale (finer or coarser), and rendered later at
+that scale must draw the same samples, byte for byte.
+"""
+
+import pytest
+
+import docling_pdf as dp
+from tests.data_utils import TEST_DATA_DIR
+
+PAGES = [1, 4, 5, 9]
+SCALES = [1.0, 2.0]
+
+
+@pytest.fixture(scope="module")
+def routes():
+    """The four pages fetched without eager render and with one at each scale; the parser stays open."""
+    parser = dp.Parser(threads=2)
+    doc = parser.load(
+        dp.Source.from_file(str(TEST_DATA_DIR / "regression" / "2206.01062.pdf"))
+    )
+
+    def fetch(eager: dp.RenderConfig | None) -> dict[int, dp.Page]:
+        with parser.run([dp.PageRequest.pages(doc, PAGES, True, eager=eager)]) as run:
+            return {r.page_number: r.page for r in run}
+
+    got = {"lazy": fetch(None)}
+    got.update({f"eager {e:g}": fetch(dp.RenderConfig(scale=e)) for e in SCALES})
+    yield got
+    parser.close()
+
+
+@pytest.mark.parametrize("scale", SCALES)
+@pytest.mark.parametrize("route", ["lazy", "eager 1", "eager 2"])
+def test_render_and_crop_equal_the_eager_image(
+    routes, route: str, scale: float
+) -> None:
+    for number in PAGES:
+        expected = bytes(routes[f"eager {scale:g}"][number].render(scale).pixels)
+        page = routes[route][number]
+        g = page.geometry
+        whole = dp.Rect(0.0, 0.0, g.width, g.height)
+        assert bytes(page.render(scale).pixels) == expected, (
+            f"page {number}: render({scale:g})"
+        )
+        assert bytes(page.crop(whole, scale).pixels) == expected, (
+            f"page {number}: crop({scale:g})"
+        )

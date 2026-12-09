@@ -3802,13 +3802,13 @@ namespace pdflib
         return;
       }
 
-    // Samples decoded down for a coarser render are decoded again when this
-    // render is finer, so a re-render at a larger scale is not upscaled.
-    const double pixels_per_unit =
-      config_.scale > 0.0f ? config_.scale : std::max(scale_x_, scale_y_);
-    if (auto sharper = instr.redecoded_for(pixels_per_unit))
+    // Samples decoded for another scale are decoded again for this one, so a
+    // render at a scale draws what an eager render at that scale draws, on
+    // every route (L236). The canvas form decodes at full resolution, as its
+    // eager decode does.
+    if (auto redecoded = instr.redecoded_for(config_.scale > 0.0f ? config_.scale : 0.0))
       {
-        render_bitmap(*sharper);
+        render_bitmap(*redecoded);
         return;
       }
 

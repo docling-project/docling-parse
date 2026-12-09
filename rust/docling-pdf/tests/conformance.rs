@@ -2647,11 +2647,11 @@ fn render_row(row: &Row) -> Check {
     let token = |same| if same { "equal" } else { "unequal" };
     ensure!(
         token(same_pixels(&page(row, &a)?.render_with(&fine)?, &ib)) == row.exp[0],
-        "eager coarse then fine against eager fine"
+        "eager at another scale, then rendered, against eager at that scale"
     );
     ensure!(
         token(same_pixels(&page(row, &c)?.render_with(&fine)?, &ib)) == row.exp[1],
-        "a full-resolution render against eager fine"
+        "a render without eager render against eager at that scale"
     );
     Ok(())
 }

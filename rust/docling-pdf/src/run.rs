@@ -293,7 +293,7 @@ pub struct DecodeOptions {
     pub max_num_bitmaps: Option<u32>,
     /// Render the pages with this config in the worker, after decoding; a later
     /// [`Page::render_with`] that matches it returns that image. Needs `renderable`; refused with
-    /// a crop. Images are decoded for its scale (a finer render decodes them again).
+    /// a crop. Images are decoded for its scale (a render at another scale decodes them again).
     pub eager: Option<RenderConfig>,
 }
 

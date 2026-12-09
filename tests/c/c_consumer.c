@@ -1811,8 +1811,8 @@ static dpdf_image_t* render_with(const row_t* r, const dpdf_page_t* page, const 
    row's config as the eager image (the same buffer on every call) equal byte for byte to the
    render of a page without eager render, and a crop is cut from it; another option renders anew;
    TIMINGS has render_page only with the eager render. A status: the refusal by the setter or the run.
-   render_after_eager page coarse fine: A eager at coarse rendered at fine against B eager at fine,
-   then C without eager rendered at fine against B (the reduced-resolution contract, plan §14 4c). */
+   render_after_eager page first then: A eager at `first` rendered at `then` against B eager at `then`, and C without
+   eager rendered at `then` against B; finer or coarser, each equal (L236: a render at a scale is route-free). */
 static void render_row(const row_t* r)
 {
     dpdf_error_t* err = NULL;
@@ -1919,10 +1919,10 @@ static void render_row(const row_t* r)
         }
         if (ia && ib && ic) {
             if (strcmp(same_pixels(ia, ib) ? "equal" : "unequal", r->exp[0]) != 0) {
-                row_fail(r, "eager coarse then fine against eager fine");
+                row_fail(r, "eager at another scale, then rendered, against eager at that scale");
             }
             if (strcmp(same_pixels(ic, ib) ? "equal" : "unequal", r->exp[1]) != 0) {
-                row_fail(r, "a full-resolution render against eager fine");
+                row_fail(r, "a render without eager render against eager at that scale");
             }
         }
         dpdf_image_release(ia);

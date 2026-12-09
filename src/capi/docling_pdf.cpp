@@ -1818,7 +1818,7 @@ DPDF_API dpdf_status dpdf_run_create(dpdf_parser_t* parser,
             seen[page] = true;
           }
         run->total += static_cast<std::int64_t>(pages.size());
-        // decode oversampled images for the eager scale (D-N7; the canvas form keeps full resolution:
+        // decode oversampled images for the eager scale (L236; the canvas form keeps full resolution:
         // its pixels per PDF unit depend on each page's size)
         if(q.eager and q.eager->scale > 0.0f) { config->bitmap_target_pixels_per_unit = q.eager->scale; }
         run->renderable.push_back(q.renderable);

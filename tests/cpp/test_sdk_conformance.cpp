@@ -1064,9 +1064,9 @@ namespace
     doc_t a(r, 2, true, coarse), b(r, 2, true, fine), c(r, 2, true);
     const auto ib = b.page(r, 0).render(fine);
     expect(r, (same_pixels(a.page(r, 0).render(fine), ib) ? "equal" : "unequal") == r.exp[0],
-           "eager coarse then fine against eager fine");
+           "eager at another scale, then rendered, against eager at that scale");
     expect(r, (same_pixels(c.page(r, 0).render(fine), ib) ? "equal" : "unequal") == r.exp[1],
-           "a full-resolution render against eager fine");
+           "a render without eager render against eager at that scale");
   }
 
   // The verbs of editor.tsv (4e.1) that need the editor itself, as in tests/c/c_consumer.c editor_row;
