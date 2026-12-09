@@ -29,7 +29,6 @@
 
 #include <edit.h>
 #include <parse/qpdf/page_error.h>
-#include <render/blend2d_renderer.h>
 
 namespace docling
 {
@@ -60,7 +59,7 @@ namespace docling
   // index. Pass ANY_GENERATION to skip the check.
   //
   // Errors. Every failure leaves as pdflib::pdf_edit_error (category plus
-  // message); open_* instead return false and record the reason, like the
+  // message); open_buffer instead returns false and records the reason, like the
   // document decoder.
   class docling_editor
   {
@@ -79,11 +78,8 @@ namespace docling
 
     // ---- lifecycle ----
 
-    bool open_file(std::string filename, std::optional<std::string> password,
-                   const std::vector<std::string>& alternatives = {});
     bool open_buffer(std::shared_ptr<std::string> buffer, std::optional<std::string> password,
                      const std::vector<std::string>& alternatives = {});
-    bool open_source(const pdflib::pdf_source& source);
 
     // {"category": ..., "message": ...} of the last failed open, or empty.
     std::map<std::string, std::string> take_open_error();
@@ -109,16 +105,6 @@ namespace docling
     void validate_strict();
     pdflib::pdf_page_info page_info(int page, std::int64_t expected_generation);
 
-    // The page's line cells in the order the parser emits them, joined by
-    // "\n"; or, with layout, placed on a character grid that keeps the page's
-    // columns, indentation and vertical spacing (pdf_text_layout).
-    std::string extract_text(int page, std::int64_t expected_generation, bool layout);
-
-    // One-based page number, unlike the internal page indices used by the
-    // pypdf-compatible surfaces. Returns owned RGBA pixels and {height, width, 4}.
-    std::pair<std::shared_ptr<std::vector<std::uint8_t>>, std::array<int, 3>>
-    render_page(int page_no, double scale);
-
     // A bounded JSON view of one object, for inspection: `id` is its object
     // number, 0 the trailer, -1 the catalog.
     nlohmann::json object_json(int id, int depth);
@@ -134,13 +120,9 @@ namespace docling
     template<typename function_type>
     decltype(auto) read_current_document(function_type&& function);
 
-    // The images the page draws, in drawing order, with their encoded bytes.
-    std::vector<pdflib::pdf_exported_image> page_images(int page, std::int64_t expected_generation);
-
     // Document-level content, read from the document as it currently is.
     // The JSON shapes are documented on the pdf_*_ops functions they come
     // from (src/edit).
-    nlohmann::json document_settings();   // pdf_catalog_ops::read_settings
     std::vector<std::string> page_labels();
     nlohmann::json named_destinations();
     nlohmann::json outline_tree();        // pdf_outline_ops::read
@@ -163,7 +145,6 @@ namespace docling
     // one a page handle of this document was taken from. Used when another
     // editor is about to read one of this document's pages by index.
     pdflib::pdf_source get_source(std::int64_t expected_generation);
-    pdflib::pdf_source take_import_source(std::int64_t expected_generation);
 
     // ---- editing ----
 
@@ -904,24 +885,6 @@ namespace docling
     return false;
   }
 
-  inline bool docling_editor::open_file(std::string filename, std::optional<std::string> password,
-                                        const std::vector<std::string>& alternatives)
-  {
-    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
-    reset_state();
-    std::shared_ptr<std::string> buffer;
-    try
-      {
-        buffer = utils::filesystem::read_binary_file(filename);
-      }
-    catch(const std::exception& exc)
-      {
-        open_error = {{"category", pdflib::load_error::IO}, {"message", exc.what()}};
-        return false;
-      }
-    return load_buffer(buffer, password, alternatives, "processing file " + filename);
-  }
-
   inline bool docling_editor::open_buffer(std::shared_ptr<std::string> buffer,
                                           std::optional<std::string> password,
                                           const std::vector<std::string>& alternatives)
@@ -929,11 +892,6 @@ namespace docling
     std::lock_guard<std::recursive_mutex> lock(parser_mutex);
     reset_state();
     return load_buffer(buffer, password, alternatives, "PDF buffer");
-  }
-
-  inline bool docling_editor::open_source(const pdflib::pdf_source& source_)
-  {
-    return open_buffer(source_.get_buffer(), source_.get_password());
   }
 
   inline std::map<std::string, std::string> docling_editor::take_open_error()
@@ -1079,69 +1037,6 @@ namespace docling
     });
   }
 
-  inline std::string docling_editor::extract_text(int page,
-                                                  std::int64_t expected_generation,
-                                                  bool layout)
-  {
-    // Held across the decode: the page index and the snapshot must stay the
-    // ones that were checked. Calls on one editor are serialized by contract.
-    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
-
-    return guarded([this, page, expected_generation, layout]() {
-      check_generation(expected_generation);
-      check_page(page, page_count());
-
-      // Text only: skip what the caller cannot ask for through this method.
-      pdflib::decode_config config;
-      config.keep_shapes = false;
-      config.keep_bitmaps = false;
-      config.create_word_cells = layout;
-      config.create_line_cells = true;
-
-      auto page_decoder = decode_page(page, config);
-
-      return layout ? pdflib::pdf_text_layout::layout(page_decoder->get_word_cells())
-                    : pdflib::pdf_text_layout::plain(page_decoder->get_line_cells());
-    });
-  }
-
-  inline std::pair<std::shared_ptr<std::vector<std::uint8_t>>, std::array<int, 3>>
-  docling_editor::render_page(int page_no, double scale)
-  {
-    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
-
-    return guarded([this, page_no, scale]() {
-      if(page_no < 1 or page_no > page_count())
-        {
-          throw pdflib::pdf_edit_error(pdflib::edit_error::INVALID_EDIT,
-                                       "page_no must be between 1 and the number of pages");
-        }
-      if(not std::isfinite(scale) or scale <= 0.0 or scale > std::numeric_limits<float>::max())
-        {
-          throw pdflib::pdf_edit_error(pdflib::edit_error::INVALID_EDIT,
-                                       "scale must be finite and positive");
-        }
-
-      pdflib::render_config render_config;
-      render_config.scale = static_cast<float>(scale);
-      pdflib::validate_render_config(render_config);
-
-      pdflib::decode_config decode_config;
-      decode_config.extract_font_programs = true;
-      decode_config.extract_bitmap_pixels = true;
-      decode_config.keep_shapes = true;
-      decode_config.keep_bitmaps = true;
-      decode_config.create_word_cells = false;
-      decode_config.create_line_cells = false;
-      decode_config.bitmap_target_pixels_per_unit = render_config.scale;
-
-      auto page_decoder = decode_page(page_no - 1, decode_config);
-      pdflib::renderer<pdflib::BLEND2D> renderer(render_config);
-      page_decoder->get_instructions().iterate_over_instructions(renderer);
-      return std::make_pair(renderer.get_canvas(), renderer.get_shape());
-    });
-  }
-
   inline std::shared_ptr<pdflib::pdf_decoder<pdflib::PAGE> >
   docling_editor::decode_page(int page, const pdflib::decode_config& config)
   {
@@ -1163,7 +1058,8 @@ namespace docling
   inline std::shared_ptr<pdflib::page_storage>
   docling_editor::decode_finalized_page(int page, const pdflib::decode_config& config)
   {
-    // Held across decode and finalize, for the reason given in extract_text.
+    // Held across decode and finalize: the page index and the snapshot must
+    // stay the ones that were checked. Calls on one editor are serialized by contract.
     std::lock_guard<std::recursive_mutex> lock(parser_mutex);
 
     return guarded([this, page, &config]() {
@@ -1178,46 +1074,6 @@ namespace docling
     std::lock_guard<std::recursive_mutex> lock(parser_mutex);
     utils::numeric::c_numeric_locale_scope c_numeric_locale;
     return with_document(function);
-  }
-
-  inline std::vector<pdflib::pdf_exported_image>
-  docling_editor::page_images(int page, std::int64_t expected_generation)
-  {
-    // Held across the decode, for the reason given in extract_text.
-    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
-
-    return guarded([this, page, expected_generation]() {
-      check_generation(expected_generation);
-      check_page(page, page_count());
-
-      // Images only: no derived text cells, no vector shapes.
-      pdflib::decode_config config;
-      config.keep_shapes = false;
-      config.keep_bitmaps = true;
-      config.extract_bitmap_pixels = true;
-      config.create_word_cells = false;
-      config.create_line_cells = false;
-
-      auto page_decoder = decode_page(page, config);
-
-      std::vector<pdflib::pdf_exported_image> result;
-
-      auto& images = page_decoder->get_page_images();
-      for(auto itr = images.begin(); itr != images.end(); ++itr)
-        {
-          pdflib::pdf_exported_image::box_type bbox = {itr->x0, itr->y0, itr->x1, itr->y1};
-
-          result.emplace_back(itr->xobject_key,
-                              bbox,
-                              itr->image_width,
-                              itr->image_height,
-                              itr->get_image_format(),
-                              itr->get_pil_mode(),
-                              itr->get_image_as_bytes());
-        }
-
-      return result;
-    });
   }
 
   inline pdflib::pdf_source docling_editor::get_source()
@@ -1246,21 +1102,6 @@ namespace docling
     });
 
     return get_source();
-  }
-
-  inline pdflib::pdf_source docling_editor::take_import_source(std::int64_t expected_generation)
-  {
-    std::lock_guard<std::recursive_mutex> lock(parser_mutex);
-    return guarded([&]() {
-      check_generation(expected_generation);
-      auto decoder = require_source_decoder();
-      auto prepared = decoder->with_qpdf([&](QPDF& qpdf) {
-        return std::shared_ptr<QPDF>(decoder, &qpdf);
-      });
-      pdflib::pdf_source result(source.get_buffer(), source.get_password(), std::move(prepared));
-      reset_state();
-      return result;
-    });
   }
 
   inline int docling_editor::insertion_position(int at, int number_of_pages, bool& at_end)
@@ -1744,13 +1585,6 @@ namespace docling
   // ---------------------------------------------------------------------------
   // Document-level content: thin, locked entry points over src/edit/*_ops.h
   // ---------------------------------------------------------------------------
-
-  inline nlohmann::json docling_editor::document_settings()
-  {
-    return read_document([](QPDF& qpdf) {
-      return pdflib::pdf_catalog_ops::read_settings(qpdf);
-    });
-  }
 
   inline std::vector<std::string> docling_editor::page_labels()
   {

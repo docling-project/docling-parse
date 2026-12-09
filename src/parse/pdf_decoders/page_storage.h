@@ -76,9 +76,6 @@ namespace pdflib
     std::vector<std::array<double, 4>>
     get_connected_shape_bounding_boxes(double tolerance = 0.0);
 
-    // Debug JSON of the stored tables.
-    nlohmann::json get(const decode_config& config);
-
     pdf_timings& get_timings() { return timings; }
     const pdf_timings& get_timings() const { return timings; }
 
@@ -604,28 +601,6 @@ namespace pdflib
     y += page_frame_origin.second - page_frame_delta.second;
     utils::values::rotate_inplace(-page_frame_angle, x, y);
     return {x, y};
-  }
-
-  nlohmann::json page_storage::get(const decode_config& config)
-  {
-    nlohmann::json result;
-    result["page_number"] = page_number;
-
-    nlohmann::json& timings_ = result["timings"];
-    for(const auto& [key, value] : timings.to_sum_map())
-      {
-        timings_[key] = value;
-      }
-
-    nlohmann::json& original = result["original"];
-    original["dimension"] = page_dimension.get();
-    if(config.keep_bitmaps) { original["images"] = page_images.get(); }
-    if(config.keep_char_cells) { original["cells"] = page_cells.get(); }
-    if(config.keep_shapes) { original["shapes"] = page_shapes.get(); }
-    original["widgets"] = page_widgets.get();
-    original["hyperlinks"] = page_hyperlinks.get();
-
-    return result;
   }
 
 }

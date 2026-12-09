@@ -138,13 +138,13 @@ namespace
         if(state == docling::run_state::done) { break; }
         require(state != docling::run_state::fatal, result.error_message);
         require(result.success, "page " + std::to_string(result.page_number) + ": " + result.error_message);
-        auto json = result.page->get(parser.get_decode_config());
-        json.erase("timings");
-        json["widgets"] = result.page->get_page_widgets().get();
-        json["hyperlinks"] = result.page->get_page_hyperlinks().get();
-        json["words"] = result.page->get_word_cells().get();
-        json["lines"] = result.page->get_line_cells().get();
-        results[result.page_number] = json.dump();
+        auto& page = *result.page;
+        results[result.page_number] = nlohmann::json{
+          {"page_number", page.get_page_number()}, {"dimension", page.get_page_dimension().get()},
+          {"cells", page.get_char_cells().get()}, {"shapes", page.get_page_shapes().get()},
+          {"images", page.get_page_images().get()}, {"widgets", page.get_page_widgets().get()},
+          {"hyperlinks", page.get_page_hyperlinks().get()}, {"words", page.get_word_cells().get()},
+          {"lines", page.get_line_cells().get()}}.dump();
       }
     parser.unload_all_documents();
 
@@ -275,7 +275,7 @@ namespace
         "<< /square 7 0 R >>",
         stream_object("", "1 0 -10 -10 10 10 d1\n0 -0.2 0.6 1%note\nre f\n"),
       }));
-    const auto cells = nlohmann::json::parse(all.substr(all.find(": ") + 2))["original"]["cells"]["data"];
+    const auto cells = nlohmann::json::parse(all.substr(all.find(": ") + 2))["cells"]["data"];
     require(cells.size() == 1 and cells[0][0] == 50.0 and cells[0][1] == 30.0 and cells[0][2] == 110.0
               and cells[0][3] == 130.0, "the Type 3 glyph after a comment: " + cells.dump());
   }

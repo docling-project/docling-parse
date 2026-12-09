@@ -202,14 +202,27 @@ namespace
     return result;
   }
 
-  // Every table and query the storage exposes, plus renders at both scales.
-  std::string snapshot(pdflib::page_storage& page, const pdflib::decode_config& config)
+  // The tables a page holds, read alike from the decoder before finalize() and from the storage after it:
+  // the reference is taken from the storage, so only this catches a field finalize() does not move.
+  template<typename page_like>
+  std::string tables(page_like& page)
   {
-    auto json = page.get(config);
-    json.erase("timings");
-    // get() holds the dimension, char cells, shapes, images, widgets and links
-    json["words"] = page.get_word_cells().get();
-    json["lines"] = page.get_line_cells().get();
+    auto& instructions = page.get_instructions();
+    return nlohmann::json{{"dimension", page.get_page_dimension().get()}, {"chars", page.get_char_cells().get()},
+                          {"words", page.get_word_cells().get()}, {"lines", page.get_line_cells().get()},
+                          {"shapes", page.get_page_shapes().get()}, {"images", page.get_page_images().get()},
+                          {"widgets", page.get_page_widgets().get()}, {"links", page.get_page_hyperlinks().get()},
+                          {"text", instructions.get_text_instructions().size()},
+                          {"shape", instructions.get_shape_instructions().size()},
+                          {"bitmap", instructions.get_bitmap_instructions().size()},
+                          {"shading", instructions.get_shading_instructions().size()}}.dump();
+  }
+
+  // Every table and query the storage exposes, plus renders at both scales.
+  std::string snapshot(pdflib::page_storage& page)
+  {
+    auto json = nlohmann::json::parse(tables(page));
+    json["page_number"] = page.get_page_number();
     json["marked_content"] = page.get_marked_content();
     json["shape_lines"] = page.get_shape_lines();
     json["connected_shapes"] = page.get_connected_shape_bounding_boxes(1.0);
@@ -242,22 +255,6 @@ namespace
     return utils::filesystem::read_binary_file(path.string());
   }
 
-  // The tables a page holds, read alike from the decoder before finalize() and from the storage after it:
-  // the reference is taken from the storage, so only this catches a field finalize() does not move.
-  template<typename page_like>
-  std::string tables(page_like& page)
-  {
-    auto& instructions = page.get_instructions();
-    return nlohmann::json{{"dimension", page.get_page_dimension().get()}, {"chars", page.get_char_cells().get()},
-                          {"words", page.get_word_cells().get()}, {"lines", page.get_line_cells().get()},
-                          {"shapes", page.get_page_shapes().get()}, {"images", page.get_page_images().get()},
-                          {"widgets", page.get_page_widgets().get()}, {"links", page.get_page_hyperlinks().get()},
-                          {"text", instructions.get_text_instructions().size()},
-                          {"shape", instructions.get_shape_instructions().size()},
-                          {"bitmap", instructions.get_bitmap_instructions().size()},
-                          {"shading", instructions.get_shading_instructions().size()}}.dump();
-  }
-
   struct reference
   {
     std::string snapshot;
@@ -269,7 +266,7 @@ namespace
   {
     int count = 0;
     warnings = &count;
-    nlohmann::json result = nlohmann::json::parse(snapshot(page, renderable_config()));
+    nlohmann::json result = nlohmann::json::parse(snapshot(page));
     warnings = nullptr;
     result["warnings"] = count;
     return result.dump();
