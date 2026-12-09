@@ -5,9 +5,9 @@
 //! `PdfEditor` (its pages by `page(n)`, its info by `info()`), as
 //! tests/cpp/test_sdk_conformance.cpp does.
 //!
-//! Rows that do not apply to Rust: `log_level 9`, `page_text … bad`, `page_boundary=trim` and
-//! `format=2` (a `LogLevel`, `TextMode`, `PageBoundary` or `PixelFormat` cannot hold the value: the
-//! C error cannot be reached).
+//! Rows that do not apply to Rust: `log_level 9`, `page_text … bad` and `page_boundary=trim` (a
+//! `LogLevel`, `TextMode` or `PageBoundary` cannot hold the value: the C error cannot be reached).
+//! `format=2` runs as `PixelFormat::Unrecognized(2)` (Q94).
 //! C++'s `closed` check (no row) does not apply either: ownership makes a closed handle
 //! unrepresentable. A table kind of the other owner (a page's `outline`, the document's `char`)
 //! cannot be asked for through the typed calls either; such a row must expect `invalid_argument`.
@@ -286,7 +286,7 @@ fn render_config(row: &Row, scale_arg: usize) -> Option<RenderConfig> {
                 })
             }
             "format" if value == "1" => c.format = PixelFormat::Rgba8,
-            "format" => return None,
+            "format" => c.format = PixelFormat::Unrecognized(value.parse().ok()?), // Q94: reaches the C check
             "render_text" => c.render_text = on,
             "render_shapes" => c.render_shapes = on,
             "render_shadings" => c.render_shadings = on,
@@ -646,9 +646,9 @@ fn info_row(row: &Row) -> Check {
                 e.revision,
                 e.version,
                 e.permissions,
-                e.stream_method as i32,
-                e.string_method as i32,
-                e.file_method as i32
+                e.stream_method.code(),
+                e.string_method.code(),
+                e.file_method.code()
             ))
         }
         "page_label" => Some(info.page_label(row.argi(1))?),
@@ -2550,6 +2550,7 @@ fn run_row(row: &Row) -> Check {
                 ImageFormat::Jbig2 => "jbig2",
                 ImageFormat::Ccitt => "ccitt",
                 ImageFormat::Raw => "raw",
+                _ => "newer",
             };
             let model = match image.color_model() {
                 ColorModel::Gray => "gray",
@@ -2557,6 +2558,7 @@ fn run_row(row: &Row) -> Check {
                 ColorModel::Cmyk => "cmyk",
                 ColorModel::Bilevel => "bilevel",
                 ColorModel::Other => "other",
+                _ => "newer",
             };
             ensure!(
                 format == row.exp[0] && model == row.exp[1],

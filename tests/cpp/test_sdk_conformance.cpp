@@ -39,6 +39,10 @@ namespace dp = docling_pdf;
 // ICPP1: `run.next()->page()` and `->error()` give copies, so a `const&` bound to them cannot dangle.
 static_assert(not std::is_reference_v<decltype(std::declval<std::optional<dp::PageResult>>()->page())>);
 static_assert(not std::is_reference_v<decltype(std::declval<std::optional<dp::PageResult>>()->error())>);
+// Q94: an output enum holds a value newer than this header (the getters' static_cast keeps the number).
+static_assert(std::int32_t(static_cast<dp::PixelFormat>(99)) == 99 and std::int32_t(static_cast<dp::ImageFormat>(99)) == 99
+              and std::int32_t(static_cast<dp::ColorModel>(99)) == 99
+              and std::int32_t(static_cast<dp::EncryptionMethod>(99)) == 99);
 
 static_assert(std::random_access_iterator<dp::Column<double>::iterator>);
 static_assert(std::random_access_iterator<dp::TextColumn::iterator>);

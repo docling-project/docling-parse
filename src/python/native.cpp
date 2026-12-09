@@ -63,6 +63,26 @@ namespace dp = docling_pdf;
 
 namespace
 {
+  // ---- output enums (Q94) ----------------------------------------------------
+
+  // An output value set may grow within ABI 1: a value newer than this module converts to a member of its enum
+  // that carries the number (made by the enum's _missing_, set below), where nanobind would raise ValueError.
+  template<typename E>
+  nb::object output_enum(E value)
+  {
+    return nb::type<E>()(static_cast<std::int32_t>(value));
+  }
+
+  // The enum's _missing_: one pseudo-member per unknown int, kept so that equal values are the same member.
+  nb::object unrecognized_member(nb::handle cls, nb::handle value)
+  {
+    if(not nb::isinstance<nb::int_>(value)) { return nb::none(); }
+    nb::object member = nb::module_::import_("builtins").attr("object").attr("__new__")(cls);
+    member.attr("_value_") = value;
+    member.attr("_name_") = nb::str("unrecognized_{}").format(value);
+    return cls.attr("_value2member_map_").attr("setdefault")(value, member);
+  }
+
   // ---- errors ----------------------------------------------------------------
 
   PyObject* error_type = nullptr;        // docling_pdf._native.Error, kept for the process
@@ -787,6 +807,14 @@ NB_MODULE(_native, m)
     .value("aesv3", dp::EncryptionMethod::aesv3)
     .value("unknown", dp::EncryptionMethod::unknown);
 
+  const nb::object missing =
+    nb::module_::import_("builtins").attr("classmethod")(nb::cpp_function(&unrecognized_member));
+  for(const nb::handle type : {nb::type<dp::PixelFormat>(), nb::type<dp::ImageFormat>(), nb::type<dp::ColorModel>(),
+                               nb::type<dp::EncryptionMethod>()})
+    {
+      nb::setattr(type, "_missing_", missing);
+    }
+
   nb::enum_<dp::EncryptionAlgorithm>(m, "EncryptionAlgorithm") // 4f.1: by the security revision they write
     .value("rc4_40", dp::EncryptionAlgorithm::rc4_40)
     .value("rc4_128", dp::EncryptionAlgorithm::rc4_128)
@@ -1026,7 +1054,8 @@ NB_MODULE(_native, m)
   image.def_prop_ro("width", &dp::Image::width)
     .def_prop_ro("height", &dp::Image::height)
     .def_prop_ro("stride", &dp::Image::stride)
-    .def_prop_ro("format", &dp::Image::format)
+    .def_prop_ro("format", [](const dp::Image& i) { return output_enum(i.format()); },
+                 nb::sig("def format(self) -> PixelFormat"))
     .def_prop_ro(
       "pixels",
       [](const dp::Image& img) {
@@ -1087,8 +1116,11 @@ NB_MODULE(_native, m)
   // ---- EncodedImage (spec §9) -----------------------------------------------
 
   nb::class_<dp::EncodedImage> encoded_image(m, "EncodedImage");
-  encoded_image.def_prop_ro("format", &dp::EncodedImage::format)
-    .def_prop_ro("color_model", &dp::EncodedImage::color_model)
+  encoded_image
+    .def_prop_ro("format", [](const dp::EncodedImage& i) { return output_enum(i.format()); },
+                 nb::sig("def format(self) -> ImageFormat"))
+    .def_prop_ro("color_model", [](const dp::EncodedImage& i) { return output_enum(i.color_model()); },
+                 nb::sig("def color_model(self) -> ColorModel"))
     .def_prop_ro("width", &dp::EncodedImage::width)
     .def_prop_ro("height", &dp::EncodedImage::height)
     .def_prop_ro("bits_per_component", &dp::EncodedImage::bits_per_component)
@@ -1256,9 +1288,12 @@ NB_MODULE(_native, m)
     .def_ro("revision", &dp::Encryption::revision)
     .def_ro("version", &dp::Encryption::version)
     .def_ro("permissions", &dp::Encryption::permissions, "/P, the raw signed flag word.")
-    .def_ro("stream_method", &dp::Encryption::stream_method)
-    .def_ro("string_method", &dp::Encryption::string_method)
-    .def_ro("file_method", &dp::Encryption::file_method);
+    .def_prop_ro("stream_method", [](const dp::Encryption& e) { return output_enum(e.stream_method); },
+                 nb::sig("def stream_method(self) -> EncryptionMethod"))
+    .def_prop_ro("string_method", [](const dp::Encryption& e) { return output_enum(e.string_method); },
+                 nb::sig("def string_method(self) -> EncryptionMethod"))
+    .def_prop_ro("file_method", [](const dp::Encryption& e) { return output_enum(e.file_method); },
+                 nb::sig("def file_method(self) -> EncryptionMethod"));
 
   nb::class_<dp::DocumentInfo> document_info(m, "DocumentInfo");
   document_info.def_prop_ro("language", &dp::DocumentInfo::language, "The catalog's /Lang, or None.")

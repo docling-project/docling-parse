@@ -914,3 +914,112 @@ cargo targets `/tmp/step5c3/cargo-target-7b` and `-7b-175`. Python tests from `/
   next.
 - Commits carry `Signed-off-by` only: the owner's standing rule (no co-author trailer) overrides the brief's
   `--trailer`.
+
+## Agent 8 — Q85's `struct_size`, IC1, Q94's newer output values, ICPP1, IC8 (L244, L245)
+
+### Commits
+
+- `4181979` fix(api): a clear glyph cache message; page() on a temporary result (IC8, ICPP1, L244)
+- `a2f825a` feat(api): overlay flags and struct_size in the editor input structs (IC1, Q85, L244)
+- the last commit: Q94 in C++, Python and Rust, and this section
+
+### What changed
+
+- **IC8** (`src/render/glyph_bbox_cache.h`). The cache's `reserve` failure (`std::length_error` "vector" past the
+  vector's limit, `std::bad_alloc` below it) is rethrown as `glyph_bbox_cache::capacity_error`, a `std::bad_alloc`
+  whose message is `glyph_bbox_cache_capacity <n> is too large: cannot reserve the cache`. The category stays
+  `INTERNAL` on the C route (`guarded`) and, as a `bad_alloc`, on the page-error route too (`page_error.h` maps it
+  to `INTERNAL`; a `length_error` went to `UNKNOWN` there before). `slice.tsv`'s row at 2^61 checks the status
+  only and is unchanged. The C++ runner's new `cache_message_case` checks the category and the message.
+- **ICPP1** (`include/docling_pdf.hpp`). `PageResult::page()` and `error()` return a copy (`Page`, a retain;
+  `std::optional<Error>`), not a reference. **Not the brief's `&&`-deleted overload:** the finding's own shape,
+  `const Page& p = run.next()->page();`, calls `page()` on an lvalue (`std::optional::operator->` has no
+  ref-qualified form), so a deleted `const&&` overload compiles it unchanged (probed); only a by-value return
+  removes the dangling reference there (lifetime extension). `error()` loses `noexcept` (copying the message can
+  throw). Every existing caller compiles unchanged (`app/run_scaling.cpp:881`, `native.cpp`, the runners). Two
+  `static_assert`s in the C++ runner (`test_sdk_conformance.cpp:40-41`) are the compile check.
+- **IC1** (`include/docling_pdf.h`, `src/capi/docling_pdf.cpp`). `dpdf_editor_overlay_page(editor, page_no,
+  source_page, uint32_t flags, ctm_or_null, err)` with `DPDF_OVERLAY_UNDER 0x1`, `_FIT 0x2`, `_CROP 0x4`,
+  `_EXPAND 0x8`. **Choice:** the bit is UNDER, not OVER, so 0 is the bindings' defaults (over, no fit, no crop, no
+  expand), as C callers write 0 for "nothing special"; the owner may prefer OVER (one line per binding). An unknown
+  bit is `INVALID_ARGUMENT` before the edit. C++ `OverlayOptions`, Python's keywords and Rust's `OverlayOptions`
+  are unchanged and build the word inside. The C runner's row grammar is unchanged.
+- **Q85 (a)** (`include/docling_pdf.h`, `src/capi/docling_pdf.cpp`). `uint32_t struct_size` first in
+  `dpdf_outline_item_t`, `dpdf_field_changes_t`, `dpdf_picture_t`. The ABI had no size-checked struct, so the usual
+  pattern: a size below `sizeof` is `INVALID_ARGUMENT` (`"item->struct_size is 0, less than sizeof (72)"`); a larger
+  one is read up to the members known, and `add_images` walks its array at the first picture's `struct_size`
+  (each picture must have the same). The new member fills padding: only `fields` (outline, field changes) and
+  `width`… (picture) move by 4, no struct's size changes. The C++ SDK and the Rust crate set it (`sizeof`,
+  `size_of`); Python goes through the C++ SDK. `bindings.rs` edited by hand (the three structs, their layout
+  tests from a C `offsetof` probe, the overlay signature, four `DPDF_OVERLAY_*` constants).
+- **Q94.** C++ (`docling_pdf.hpp`): no change needed: the four `enum class`es have `std::int32_t` as their
+  underlying type, the getters `static_cast`, and the SDK has no `switch` or `to_string` over them (the C++
+  runner's name maps are runner-only); a `static_assert` holds it. Python (`native.cpp`): the four enums get a
+  `_missing_` that makes one pseudo-member per unknown int (`ImageFormat(99)`: name `unrecognized_99`, value 99,
+  the same object each time, not in `list(ImageFormat)`); the six getters (`Image.format`,
+  `EncodedImage.format`, `.color_model`, `Encryption.stream_method`, `.string_method`, `.file_method`) convert
+  through the enum (`output_enum`) instead of nanobind's caster, which raised `ValueError`; the stub is
+  unchanged. Rust: `PixelFormat`, `ImageFormat`, `ColorModel`, `EncryptionMethod` are `#[non_exhaustive]` with
+  `Unrecognized(i32)` (`Unknown` and `Other` are taken by C values); `from_code` per enum replaces the four
+  `panic!`s; `PixelFormat::code()` (the render config passes it) and `EncryptionMethod::code()` (the runner
+  printed `as i32`, no longer allowed) are public. The Rust runner now runs `format=2` as
+  `PixelFormat::Unrecognized(2)` (the C check refuses it, as the row expects).
+- **No document output changed:** every row passed unchanged in the four runners.
+
+### What ran
+
+Build dir `/tmp/step5c3/build-8` (fresh: Release, C API, threaded tests, Python module, `nanobind_DIR`), package
+copy `/tmp/step5c3/pkg-8` (`pkg-8.sh <repo>`), cargo targets `/tmp/step5c3/cargo-target-8` and `-8-175`. Python
+from `/tmp` with `PYTHONPATH`, `--import-mode=append`, `--rootdir <repo>`.
+
+| Check | Commit 1 | Commit 2 | Commit 3 |
+|---|---|---|---|
+| build | ok, no warning | ok, no warning | ok, no warning |
+| ctest (`-j1`, B110) | 14/14 | 14/14 | 14/14 |
+| C, comma-locale C, C++ runners | 1,249 rows, 0 failures each | same | same |
+| `test_unit_native_conformance.py` | 1,249 passed, 26 skipped | same | 1,250 passed, 26 skipped (+1 new) |
+| Python editor tests (`native_editor`, `pdf_editor`, `_navigation`, `_render`, `python_editor`, `pdf_compat`; `editor_parity` in 3) | — | 217 passed | with the conformance file: 1,435 passed, 27 skipped |
+| `cargo test` 1.100.1 | 28 | 28 | 30 (+2 unit tests); the runner: 1,249 rows, 0 failures, 6 refused inputs, 26 C and C++ only |
+| `cargo test` 1.75 | — | — | 30 |
+| `cargo fmt --check`, `clippy --all-targets` | — | clean but the two known runner warnings | same |
+| stub regenerated | equal | equal | equal |
+| `pre-commit run --files` | clean | clean | clean |
+| public `dpdf_*` functions | 206 + 1 private | 206 + 1 private | 206 + 1 private |
+
+**Fails without the change:** IC8: the old cache header gives `FAIL (slice.pdf glyph cache message): got: vector`.
+ICPP1: the runner does not compile against the old header (both `static_assert`s). IC1 and Q85: with the overlay
+bit check, the `struct_size` check and the stride turned off, the C runner's typed spec case fails five times
+(`status ok, expected invalid_argument` for the overlay bit, `add_outline_item`, `update_form_field`,
+`add_images`; `invalid_edit` for `update_outline_item`) and "a refused typed spec modified the document"; with
+only the stride off, `add_images, a larger struct_size: invalid_argument: pictures->struct_size is 0`. Q94: with
+the `panic!` arms back, both Rust unit tests fail; the Python test on `pkg-7b` fails with `ValueError: 99 is not a
+valid PixelFormat`. The C++ `static_assert` for Q94 holds without a change (none was needed).
+
+### Backlog candidates (L42: not fixed)
+
+1. `PixelFormat` is an input too (`RenderConfig.format`): Rust users can now pass `Unrecognized(n)`, refused by
+   the C check as `INVALID_ARGUMENT`; Python's `RenderConfig(format=PixelFormat(99))` is a nanobind `TypeError`.
+   Both are refusals; noted for §7's wording.
+2. The C++ runner's `encoded` maps (`formats.at`, `models.at`) would throw `std::out_of_range` on a newer value:
+   runner only, the library has none today.
+3. `glyph_bbox_cache` still reserves 8 bytes per entry before the first glyph (B109's other part, unchanged).
+
+### Hand-over for agent 10
+
+The spec must describe (all in agent 10's files; header comments of these declarations are done):
+- `include/docling_pdf.h:753-766`: `DPDF_OVERLAY_UNDER/_FIT/_CROP/_EXPAND` and the new
+  `dpdf_editor_overlay_page(…, uint32_t flags, const double* ctm_or_null, err)`; spec §11's row
+  (`spec.md:1361`) still shows the four booleans; its error column gains "an unknown `DPDF_OVERLAY_*` bit".
+- `include/docling_pdf.h:819`, `:884`, `:919`: `struct_size` in the three structs, the rule (less than `sizeof`:
+  `INVALID_ARGUMENT`; more: read up to the known members; `add_images`' stride), and in the spec rows that list
+  the struct members (`spec.md:1433` for `dpdf_picture_t`, the outline and field-change rows); §1.6's "the only
+  public structs" sentence is out of date (it already was).
+- `include/docling_pdf.hpp:1479`, `:1484`: `Page page() const`, `std::optional<Error> error() const` (by value;
+  §1.8's borrow rule can say why: a `const&` bound to `run.next()->page()` is now safe).
+- Q94's §1.6 sentence and the per-binding behaviour: C++ keeps the number; Python
+  `ImageFormat(99)` is `ImageFormat.unrecognized_99` (`native.cpp:66-84`, `:810-815`); Rust
+  `Unrecognized(i32)` on the four `#[non_exhaustive]` enums (`page.rs:771-796`, `:1013-1038`, `:1041-1066`,
+  `info.rs:47-85`), `PixelFormat::code()`, `EncryptionMethod::code()`; spec:623's Rust variant list.
+- `spec.md:1196` and `:1266`: Rust now runs `format=2` (as `PixelFormat::Unrecognized(2)`).
+- IC8's message (§7 or §1.3, if the spec names render messages):
+  `glyph_bbox_cache_capacity <n> is too large: cannot reserve the cache`, category `INTERNAL`.

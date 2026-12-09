@@ -45,6 +45,7 @@ impl TryFrom<i32> for DestinationKind {
 
 /// How an encrypted document's streams, strings and embedded files are encrypted (spec §5.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum EncryptionMethod {
     None = sys::DPDF_CRYPT_NONE,
@@ -54,6 +55,8 @@ pub enum EncryptionMethod {
     /// AES-256.
     Aesv3 = sys::DPDF_CRYPT_AESV3,
     Unknown = sys::DPDF_CRYPT_UNKNOWN,
+    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    Unrecognized(i32),
 }
 
 impl EncryptionMethod {
@@ -64,7 +67,19 @@ impl EncryptionMethod {
             sys::DPDF_CRYPT_AES => EncryptionMethod::Aes,
             sys::DPDF_CRYPT_AESV3 => EncryptionMethod::Aesv3,
             sys::DPDF_CRYPT_UNKNOWN => EncryptionMethod::Unknown,
-            other => panic!("encryption method {other} is newer than this crate"), // ABI 0 cannot tell
+            other => EncryptionMethod::Unrecognized(other),
+        }
+    }
+
+    /// The C number (`DPDF_CRYPT_*`).
+    pub fn code(self) -> i32 {
+        match self {
+            EncryptionMethod::None => sys::DPDF_CRYPT_NONE,
+            EncryptionMethod::Rc4 => sys::DPDF_CRYPT_RC4,
+            EncryptionMethod::Aes => sys::DPDF_CRYPT_AES,
+            EncryptionMethod::Aesv3 => sys::DPDF_CRYPT_AESV3,
+            EncryptionMethod::Unknown => sys::DPDF_CRYPT_UNKNOWN,
+            EncryptionMethod::Unrecognized(code) => code,
         }
     }
 }
@@ -320,4 +335,22 @@ table! {
 table! {
     /// The document-level scripts with their text, sorted by name (spec §8.12).
     ScriptTable { name: TextColumn, script: TextColumn }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_newer_encryption_method_keeps_its_number() {
+        assert_eq!(
+            EncryptionMethod::from_code(99),
+            EncryptionMethod::Unrecognized(99)
+        );
+        assert_eq!(EncryptionMethod::Unrecognized(99).code(), 99);
+        assert_eq!(
+            EncryptionMethod::from_code(sys::DPDF_CRYPT_AES).code(),
+            sys::DPDF_CRYPT_AES
+        );
+    }
 }

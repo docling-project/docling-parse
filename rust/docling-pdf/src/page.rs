@@ -774,6 +774,25 @@ table! {
 pub enum PixelFormat {
     /// 8-bit RGBA, straight alpha, rows top to bottom, `stride = width * 4`.
     Rgba8 = sys::DPDF_PIXEL_RGBA8,
+    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    Unrecognized(i32),
+}
+
+impl PixelFormat {
+    fn from_code(code: i32) -> PixelFormat {
+        match code {
+            sys::DPDF_PIXEL_RGBA8 => PixelFormat::Rgba8,
+            other => PixelFormat::Unrecognized(other),
+        }
+    }
+
+    /// The C number (`DPDF_PIXEL_*`).
+    pub fn code(self) -> i32 {
+        match self {
+            PixelFormat::Rgba8 => sys::DPDF_PIXEL_RGBA8,
+            PixelFormat::Unrecognized(code) => code,
+        }
+    }
 }
 
 /// How [`Page::render_with`] and an eager render ([`DecodeOptions::eager`](crate::DecodeOptions))
@@ -863,7 +882,7 @@ impl RenderConfig {
                 sys::dpdf_render_config_set_crop(c.0, r.x0, r.y0, r.x1, r.y1, err)
             })?;
         }
-        call(|err| unsafe { sys::dpdf_render_config_set_format(c.0, self.format as i32, err) })?;
+        call(|err| unsafe { sys::dpdf_render_config_set_format(c.0, self.format.code(), err) })?;
         type SetBool = unsafe extern "C" fn(
             *mut sys::dpdf_render_config_t,
             bool,
@@ -966,10 +985,7 @@ impl Image {
     }
 
     pub fn format(&self) -> PixelFormat {
-        match self.info().3 {
-            sys::DPDF_PIXEL_RGBA8 => PixelFormat::Rgba8,
-            other => panic!("pixel format {other} is newer than this crate"), // ABI 0 cannot tell
-        }
+        PixelFormat::from_code(self.info().3)
     }
 
     /// `stride * height` bytes, borrowed from the image.
@@ -995,6 +1011,7 @@ impl Image {
 
 /// What [`EncodedImage::bytes`] are (spec §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum ImageFormat {
     Jpeg = sys::DPDF_IMAGE_FORMAT_JPEG,
@@ -1003,10 +1020,26 @@ pub enum ImageFormat {
     Ccitt = sys::DPDF_IMAGE_FORMAT_CCITT,
     /// The defiltered samples.
     Raw = sys::DPDF_IMAGE_FORMAT_RAW,
+    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    Unrecognized(i32),
+}
+
+impl ImageFormat {
+    fn from_code(code: i32) -> ImageFormat {
+        match code {
+            sys::DPDF_IMAGE_FORMAT_JPEG => ImageFormat::Jpeg,
+            sys::DPDF_IMAGE_FORMAT_JPX => ImageFormat::Jpx,
+            sys::DPDF_IMAGE_FORMAT_JBIG2 => ImageFormat::Jbig2,
+            sys::DPDF_IMAGE_FORMAT_CCITT => ImageFormat::Ccitt,
+            sys::DPDF_IMAGE_FORMAT_RAW => ImageFormat::Raw,
+            other => ImageFormat::Unrecognized(other),
+        }
+    }
 }
 
 /// The colour space of an [`EncodedImage`] (spec §9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 #[repr(i32)]
 pub enum ColorModel {
     Gray = sys::DPDF_COLOR_MODEL_GRAY,
@@ -1016,6 +1049,21 @@ pub enum ColorModel {
     Bilevel = sys::DPDF_COLOR_MODEL_BILEVEL,
     /// `/Indexed`, `/Lab`, `/Separation`, ...
     Other = sys::DPDF_COLOR_MODEL_OTHER,
+    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    Unrecognized(i32),
+}
+
+impl ColorModel {
+    fn from_code(code: i32) -> ColorModel {
+        match code {
+            sys::DPDF_COLOR_MODEL_GRAY => ColorModel::Gray,
+            sys::DPDF_COLOR_MODEL_RGB => ColorModel::Rgb,
+            sys::DPDF_COLOR_MODEL_CMYK => ColorModel::Cmyk,
+            sys::DPDF_COLOR_MODEL_BILEVEL => ColorModel::Bilevel,
+            sys::DPDF_COLOR_MODEL_OTHER => ColorModel::Other,
+            other => ColorModel::Unrecognized(other),
+        }
+    }
 }
 
 /// One image placement's bytes ([`Page::encoded_image`]), owned by the image, so independent of
@@ -1065,25 +1113,11 @@ impl EncodedImage {
     }
 
     pub fn format(&self) -> ImageFormat {
-        match self.info().format {
-            sys::DPDF_IMAGE_FORMAT_JPEG => ImageFormat::Jpeg,
-            sys::DPDF_IMAGE_FORMAT_JPX => ImageFormat::Jpx,
-            sys::DPDF_IMAGE_FORMAT_JBIG2 => ImageFormat::Jbig2,
-            sys::DPDF_IMAGE_FORMAT_CCITT => ImageFormat::Ccitt,
-            sys::DPDF_IMAGE_FORMAT_RAW => ImageFormat::Raw,
-            other => panic!("image format {other} is newer than this crate"), // ABI 0 cannot tell
-        }
+        ImageFormat::from_code(self.info().format)
     }
 
     pub fn color_model(&self) -> ColorModel {
-        match self.info().color_model {
-            sys::DPDF_COLOR_MODEL_GRAY => ColorModel::Gray,
-            sys::DPDF_COLOR_MODEL_RGB => ColorModel::Rgb,
-            sys::DPDF_COLOR_MODEL_CMYK => ColorModel::Cmyk,
-            sys::DPDF_COLOR_MODEL_BILEVEL => ColorModel::Bilevel,
-            sys::DPDF_COLOR_MODEL_OTHER => ColorModel::Other,
-            other => panic!("colour model {other} is newer than this crate"),
-        }
+        ColorModel::from_code(self.info().color_model)
     }
 
     /// The size in samples (`/Width`).
@@ -1137,5 +1171,22 @@ impl EncodedImage {
         } else {
             unsafe { slice::from_raw_parts(data, size) }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_newer_output_value_keeps_its_number() {
+        assert_eq!(PixelFormat::from_code(99), PixelFormat::Unrecognized(99));
+        assert_eq!(PixelFormat::Unrecognized(99).code(), 99);
+        assert_eq!(
+            PixelFormat::from_code(sys::DPDF_PIXEL_RGBA8),
+            PixelFormat::Rgba8
+        );
+        assert_eq!(ImageFormat::from_code(99), ImageFormat::Unrecognized(99));
+        assert_eq!(ColorModel::from_code(99), ColorModel::Unrecognized(99));
     }
 }
