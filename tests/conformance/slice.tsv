@@ -450,6 +450,12 @@ pattern_image.pdf	eager	1 1.0	200 200 800	-
 pattern_image.pdf	eager	1 2.0	400 400 1600	-
 pattern_image.pdf	render_after_eager	1 1 2	equal equal	-
 pattern_image.pdf	render_after_eager	1 2 1	equal equal	-
+# 5c part 3 second fix-up (P1, L257): pattern_nested.pdf (make_fixtures.py pattern_nested_pdf) draws that pattern in
+# an outer one at twice the page's scale; every tile at any depth decodes for the page's scale
+pattern_nested.pdf	eager	1 1.0	200 200 800	-
+pattern_nested.pdf	eager	1 2.0	400 400 1600	-
+pattern_nested.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_nested.pdf	render_after_eager	1 2 1	equal equal	-
 # 4c.2: encoded images (spec §9). encoded page row -> format, colour model, width, height, bits per
 # component, byte count (within the tolerance), the first bytes in hex. They need keep_image_bytes,
 # also on a renderable page; one per IMAGES row, invisible placements included.

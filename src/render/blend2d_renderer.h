@@ -4219,7 +4219,8 @@ namespace pdflib
                            freetype_font_cache_,
                            glyph_bbox_cache_);
 
-    tile.decode_floor_ = decode_scale();
+    // the page's scale, not this tile's: 7.28.0 compares every cell with the page's decode
+    tile.decode_floor_ = decode_floor_ > 0.0 ? decode_floor_ : decode_scale();
 
     size_instruction size;
     size.media_bbox = {bbox[0], bbox[1], bbox[0] + step_x, bbox[1] + step_y};

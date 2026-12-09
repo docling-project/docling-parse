@@ -3,7 +3,7 @@
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, jpx.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
 form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
-shape_lines.pdf, fractional.pdf, pattern_image.pdf, not_a_pdf.bin).
+shape_lines.pdf, fractional.pdf, pattern_image.pdf, pattern_nested.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -691,6 +691,33 @@ def pattern_image_pdf() -> bytes:
     )
 
 
+def pattern_nested_pdf() -> bytes:
+    """5c part 3 second fix-up (P1, L257): pattern_image.pdf's inner pattern drawn inside an outer tiling pattern
+    whose 80 x 80 cell is scaled by /Matrix [2 0 0 2 0 0]: the outer tile draws at twice the page's scale, the inner
+    one at the page's scale. The image decodes for the page's scale, as 7.28.0 at the eager scale, not for the outer
+    tile's."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /Pattern << /P1 7 0 R >> >> /Contents 4 0 R >>",
+            content_stream("/Pattern cs /P1 scn 0 0 200 200 re f\n"),
+            stream_object(NOISE_IMAGE, noise_jpeg()),
+            stream_object(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 160 160] /XStep 160"
+                " /YStep 160 /Matrix [0.5 0 0 0.5 0 0] /Resources << /XObject << /Im0 5 0 R >> >>",
+                b"q 128 0 0 128 0 0 cm /Im0 Do Q\n",
+            ),
+            stream_object(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 80 80] /XStep 80"
+                " /YStep 80 /Matrix [2 0 0 2 0 0] /Resources << /Pattern << /P0 6 0 R >> >>",
+                b"/Pattern cs /P0 scn 0 0 80 80 re f\n",
+            ),
+        ]
+    )
+
+
 def shape_lines_pdf() -> bytes:
     """5c part 3 (audit-2 §3.2 (1)): one 200 x 200 page with 7.28.0's shape geometry content stream
     (tests/test_regression_threaded_parse.py, _write_shape_geometry_pdf): two straight lines, a Bezier curve,
@@ -748,4 +775,5 @@ if __name__ == "__main__":
     (HERE / "shape_lines.pdf").write_bytes(shape_lines_pdf())
     (HERE / "fractional.pdf").write_bytes(fractional_pdf())
     (HERE / "pattern_image.pdf").write_bytes(pattern_image_pdf())
+    (HERE / "pattern_nested.pdf").write_bytes(pattern_nested_pdf())
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")
