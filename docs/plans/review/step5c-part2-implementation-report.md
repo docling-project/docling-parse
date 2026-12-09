@@ -375,27 +375,148 @@ it is in `pdf_timings`' static key list (a removal could change the timing keys 
 
 ---
 
-## Hand-over (for agent 4, crop and decoded images)
+## Agent 4 — crop and decoded images (commits 8–10)
 
-**State.** Branch `docling-pdf` at the refactor(engine) commit after `f1c2b69`, tree clean, nothing pushed. The
-in-tree `docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals**
-(sha1 `da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source:
-`/tmp/step5c2/check.sh swap` before any Python test, copy the originals back at the end. Nothing is half done.
+**Status: done.** Scoping §3.4, §3.5, §4 items 5–6, §6 item 5, §7 commits 8–10; Q71, Q72 (L217).
+
+### Commits
+
+| Commit | What |
+|---|---|
+| `e55584a` feat(api) | `dpdf_page_crop(page, x0, y0, x1, y1, scale, …)` and `dpdf_page_release_render_cache(page)`. The pixels are `render_with_config(scale, crop=rect)` with the page's eager options (defaults without an eager render; the canvas-size forms dropped). At the eager canvas size (`is_eager`, split out of `render_full`) the crop is cut from the eager image; otherwise, under the page's `crop_mutex`, a miss renders the page into the slot (one `shared_ptr` buffer, scale, size), a new scale replaces it, and the cut runs outside the lock from the image's own reference, so a replaced slot lives until the cut is done. Each slot render logs one INFO record (the count test's). The release frees it outside the lock; the page's last release frees it too; `dpdf_parser_unload` does not reach it (Q72). C++ `Page::crop` / `release_render_cache`, Python (GIL released), Rust. The `crop` verb in four runners (10 rows: two crops byte-equal to `render(crop=)`, the eager and the slot path, `/Rotate 90`, `page_boundary=media`, `MISSING_CONTENT`, three `INVALID_ARGUMENT`); C counts slot renders through the log callback (3, 3 → 1; 2 → 2; 2 → 2; release; 2 → 3; at the eager scale → 0); C++ and Python crop one page from two threads at 0.5 and 0.75 against the single-thread pixels. Spec §1.4 (the one mutable state, the slot's memory), §7 row, §10 verb; README. Parity §4 item 5 (`page_crop`, `page_crop2`) with two self-check perturbations. bindgen 0.66.1 regenerated; stub regenerated |
+| `9f3180e` feat(api) | `dpdf_page_decoded_image(page, i, …)`: `decode_samples(item, 0)` (now public) and the renderer's colour step, moved out of `build_bitmap_image` into `renderer<BLEND2D>::bitmap_sample_rgba` (straight RGBA; the render premultiplies its result as before), so a render and a decoded image give a sample the same colour; a soft mask or `/Mask` is the alpha (ignored on another grid, as the renderer), a stencil the placement's fill colour. Needs `keep_bitmaps` and `renderable` or `keep_image_bytes` (`MISSING_CONTENT`); 16 bits `UNSUPPORTED` (Q71, B95), `/Lab` `UNSUPPORTED` (B94; an array space is stored as JSON text, matched by prefix), no samples `DAMAGED`. Nothing cached, no cap. C++ `Page::decoded_image`, Python `Page.decoded_image` (GIL released) and `Image.to_pil()` (`PIL.Image.frombuffer` over `pixels`, no copy, retains the image; for renders too), Rust. `decoded.pdf` (`make_fixtures.py decoded_pdf`, only this file written): an RGB image with an `/SMask`, a 16-bit gray and a `/Lab` image. The `decoded_image` verb in four runners (13 rows: size, stride, FNV-1a 64 of the pixels for Flate RGB, RunLength CMYK, the CCITT stencil, `/Indexed`, the `/SMask` alpha; DCT by size only; a parse-only page with `keep_image_bytes`; `INVALID_ARGUMENT`, two `MISSING_CONTENT`, two `UNSUPPORTED`); `test_image_to_pil`. Spec §1.3, §1.4, §8.3, §9 (a "Decoded image" part), §10; README. bindgen regenerated; stub regenerated. Closes B35 |
+| (this commit) test(parity) | `parity.py --decoded-images` (render mode): `decoded_record` per page, `parity_summary.py`'s class table, a self-check perturbation; this report |
+
+### What ran
+
+| Check | `e55584a` | `9f3180e` | test(parity) |
+|---|---|---|---|
+| Build | ok | ok | — |
+| ctest | 14/14 | 14/14 | — |
+| C and C++ conformance | **1,199 rows**, 0 failures (+10 `crop`) | **1,212 rows**, 0 failures (+13 `decoded_image`) | — |
+| `cargo test` 1.100.1 / 1.75 | 27 / 27 | 27 / 27 (rustfmt clean) | — |
+| Python | `test_unit_native_conformance.py` 1,224 passed | 1,238 passed | — |
+| bindgen 0.66.1 (container `step5c2-bindgen`, removed at the end) | generated, +2 functions | generated, +1 | — |
+| `pre-commit --all-files` | all hooks pass | all hooks pass | all hooks pass |
+| `parity_selfcheck.py` | `offset_crop.pdf` p2: 19 caught | — | `images.pdf` p1, p2: 7 each; `offset_crop.pdf` p2: 19; `annotations.pdf` p1: 10 |
+| Parity, render mode | 41 offset/rotated documents, 296 pages: render, crop, scale 2 equal; `page_crop`, `page_crop2` **0 differences on 33 pages** | — | 20 documents (below), 52 pages, `--decoded-images` |
+| Public `dpdf_*` | **204 + 1 private** | **205 + 1 private** (206 exported) | — |
+
+**The crop lock's load loop (L40), once.** `test_crop_on_two_threads` at 300 rounds per thread: with the lock, pass;
+with the `lock_guard` removed (rebuilt, swapped), **fail** (a scratch probe at the same scales counted 3 of 600 crops
+wrong). The lock restored, rebuilt, 300 rounds pass again. The committed test runs 20 rounds; at scale 2 and 3 the
+render dwarfs the race window and 300 rounds passed without the lock, so the test crops at 0.5 and 0.75.
+
+### The decoded-image run (§4 item 6; a sample, not the corpus)
+
+20 regression documents of at most 40 pages, chosen greedily to cover (format, colour model, bits per component) of
+their encoded images: `15424333971388669153-2`, `71fcd26c-8105-4690-8958-cf10be9b9787-2`, `10017889119412695965-12`,
+`5a2e3eec-f6a1-487a-9929-35f9f1661679-1`, `dln_123cd9c1…f7d9`, `11502661831409318491_002`, `11315887125936234472_013`,
+`1135949864700736255-1`, `17068186561688296387-1`, `335fea0ba454ba15_0004`, `35e7191b-47ad-44a5-8120-2d87acc55d7f-10`,
+`5ace00fb-1c98-4d6c-b960-314d96a69c54-7`, `5ad06a71-3db4-4b84-9e8f-adfb576db1f6-2`,
+`5ad79b73-d81b-4076-83b2-b00096e59e02-6`, `8e83c3f10f9f6093_0001`, `921558209587984065-1`, `994ed640a9c152e5_0001`,
+`APT002_issue_calibrated_gray_colorspace`, `bitmap-halftone-10bpp-mmr`, `bitmap-mmr` (`/tmp/step5c2/decoded-docs.txt`).
+Every other table, render, crop, scale 2 and `page.crop` equal; image_px is audit 1's class 3 (98 placements on
+3 pages the old model left as placeholders); XMP class 1. So the shared colour step changed no rendered pixel here
+(52 pages); the gate's full render run checks the corpus.
+
+**3,433 visible placements; 0 refused, 0 sizes differ.** 386 have no 7.28.0 Pillow image (B35), the new side decodes
+all of them. Per class (filter, colour model, bits, mask); "mean" is the mean absolute difference per channel, "> 8"
+the share of pixels with a channel off by more than 8:
+
+| Class | Images | No old image | Equal | Mean | Max (RGB / alpha) | > 8 | Reason |
+|---|---|---|---|---|---|---|---|
+| CCITT, bilevel, 1, stencil | 2,123 | 30 | 0 | 128.8 | 255 / 255 | 100 % | 7.28.0's Pillow image of a stencil is an opaque black-and-white picture of the mask; `decoded_image` is the placement's fill colour with the mask as alpha, as the renderer draws it |
+| unfiltered, bilevel, 1, stencil | 2 | 0 | 0 | 185.0 | 255 / 255 | 72.5 % | the same |
+| Flate, RGB, 8 | 827 | 0 | 10 | 0.34 | 74 / 0 | 0.6 % | 7.28.0 re-encoded Flate samples as lossy JPEG (`get_image_as_bytes`); the new pixels are the samples |
+| Flate, gray, 8 | 1 | 0 | 0 | 0.04 | 19 / 0 | 0.0 % | the same |
+| unfiltered, RGB, 8 | 39 | 0 | 27 | 5.71 | 24 / 0 | 95.6 % | the same (the encoded image of these raw samples is a JPEG re-encode) |
+| Flate, RGB, 8, /SMask | 28 | 0 | 0 | 61.4 | 0 / 255 | 100 % | RGB equal; the soft mask is now the alpha (7.28.0: opaque) |
+| JPX, RGB, 8, /SMask | 2 | 0 | 0 | 33.5 | 0 / 255 | 53.4 % | the same |
+| DCT, RGB, 8, /SMask | 2 | 0 | 0 | 5.6 | 0 / 255 | 9.6 % | the same |
+| DCT, CMYK, 8 | 8 | 0 | 0 | 122.5 | 255 / 0 | 100 % | the renderer's CMYK conversion (press model, the Adobe inverted convention) against Pillow's naive CMYK → RGB of the raw JPEG (e.g. Pillow black, new 35 31 32) |
+| JPX, CMYK, 8 | 2 | 0 | 0 | 8.2 | 60 / 0 | 93.9 % | press model against Pillow's formula (no inversion question) |
+| DCT, other, 8 | 1 | 0 | 0 | 100.0 | 224 / 0 | 99.3 % | a non-device colour space (model `other`, not examined further): the new side converts it as the renderer does; Pillow showed the raw component as gray (197 against 94) |
+| DCT, RGB, 8 | 25 | 0 | 25 | 0 | 0 / 0 | 0 | equal (both libjpeg) |
+| DCT, gray, 8 | 1 | 0 | 1 | 0 | 0 / 0 | 0 | equal |
+| JPX, RGB, 8 | 14 | 0 | 14 | 0 | 0 / 0 | 0 | equal (both OpenJPEG) |
+| JPX, other, 8 | 2 | 0 | 2 | 0 | 0 / 0 | 0 | equal |
+| Flate, other (`/Indexed` …), 8 | 165 | 165 | — | — | — | — | no 7.28.0 image (B35) |
+| unfiltered, other, 1, /SMask | 97 | 97 | — | — | — | — | the same |
+| unfiltered, other, 4 | 59 | 59 | — | — | — | — | the same |
+| CCITT, gray, 1 | 15 | 15 | — | — | — | — | the same |
+| Flate, gray or other, 1 | 12 | 12 | — | — | — | — | the same |
+| JBIG2, gray, 1 | 2 | 2 | — | — | — | — | the same |
+| others (unfiltered other 8, Flate other 4, Flate other 8 /SMask, unfiltered gray 1) | 6 | 6 | — | — | — | — | the same |
+
+ICC-based images are counted under their device model (the encoded image's colour model; the profile is ignored on
+both sides, B94). No 16-bit and no `/Lab` image in the sample (the static scan of §6 item 5 found none either); Q71's
+refusal is proven by the `decoded.pdf` rows.
+
+### Output differences
+
+- **Crops: none** (10 rows in four runners byte-equal to `render(crop=)`; parity `page_crop`/`page_crop2` 0 of 33).
+- **Decoded-image colours (allowed, L195 (5), L139):** the table above; the 16-bit refusal (allowed, Q71).
+- **Rendered pixels: none** (the colour step moved, not changed; renders equal on 52 + 296 pages and in every
+  `render`/`pixel` row).
+- **Anything else: none.**
+
+### Choices (for the review)
+
+1. `crop`'s config is the eager `RenderConfig` with `scale` set and the canvas size cleared; a page without an eager
+   render uses the defaults. The slot key is the scale (the options are the page's, fixed).
+2. The slot's old buffer is dropped before a new render (peak: one slot, not two), unless a crop still holds it.
+3. `decoded_image` reads the colour space for `/Lab` from the item's stored text (a JSON dump for array spaces).
+   A failure of `decode_samples` (any codec) is `DAMAGED`; an unknown colour space falls into the renderer's
+   generic channel reading, as the render does.
+4. `Image.to_pil()` returns `object` in the stub (nanobind); the tests annotate it `Any`.
+5. The C runner's existing `checksum()` is not FNV-1a (its offset basis lacks a digit); the `decoded_image` verb
+   computes FNV-1a itself so the four runners agree.
+
+### Backlog candidates (L42)
+
+1. **Pre-existing:** the C runner's `checksum()` uses `1469598103934665603` (not FNV's offset basis); harmless (used
+   only for before/after equality).
+2. **Pre-existing / upstream question:** on the CCITT stencils the probed pixels do not show which of 7.28.0's black
+   and white matches the new alpha (both probed points opaque on the new side); renders equal 7.28.0, so the new
+   side is the drawn mask. Whether 7.28.0's Pillow reading of CCITT stencil bytes used other parameters is not
+   examined (L42).
+3. **Introduced, small:** `/Lab` refusal has a row, no corpus case; the mask-on-another-grid case (alpha ignored)
+   has no fixture.
+4. **Pre-existing:** `decode_samples` gives no reason for a failure, so `decoded_image` cannot tell an unsupported
+   colour space from a damaged stream (both `DAMAGED` but for `/Lab` and 16 bits).
+
+---
+
+## Hand-over (for agent 5, the gate)
+
+**State.** Branch `docling-pdf` at the test(parity) commit after `9f3180e`, tree clean, nothing pushed. The in-tree
+`docling_pdf/_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` are **restored to the originals** (sha1
+`da3f5aba…`, `8cfd01fb…`; copies in `/tmp/step5c2/orig/`), so they are stale against the source:
+`/tmp/step5c2/check.sh swap` before any Python test, copy the originals back at the end.
 
 **Build dir, reusable.** `/tmp/step5c2/build` (current at the tip); `/tmp/step5c2/check.sh
-build|swap|ctest|rows|cargo|py <files>`; `/tmp/step5c2/T.txt` the 12 editor/compat files. Rust 1.75:
-`PATH="$HOME/.rustup/toolchains/1.75.0-aarch64-apple-darwin/bin:$PATH"`, `CARGO_TARGET_DIR=/tmp/step5c2/cargo-target-175`.
-Bindgen as in agent 2's hand-over (`/tmp/step5c2/bindgen.sh`, container recreated and removed). `pre-commit run
---all-files` takes about 3 minutes (it rebuilds the package); run it in the background.
+build|swap|ctest|rows|cargo|py <files>`. Rust 1.75: `PATH="$HOME/.rustup/toolchains/1.75.0-aarch64-apple-darwin/bin:$PATH"`,
+`CARGO_TARGET_DIR=/tmp/step5c2/cargo-target-175`. Bindgen: `zsh /tmp/step5c2/bindgen.sh` pipes the header into a
+container `step5c2-bindgen` (removed; recreate with `docker run -d --name step5c2-bindgen --memory 2g --platform
+linux/arm64 ubuntu:noble sleep infinity` and `apt-get install bindgen rustc rustfmt libclang-dev libc6-dev`, 0.66.1),
+then `git diff rust/docling-pdf-sys/src/bindings.rs` must be empty (drift check). `pre-commit run --all-files` takes
+about 3 minutes.
 
-**Parity.** `/tmp/step5c2/run_parity.sh` (refresh `/tmp/step5c2/pkg-tip` after a swap:
-`rsync -a --exclude __pycache__ docling_pdf /tmp/step5c2/pkg-tip/`); sample lists `offset-docs.txt` (41) and
-`ann-sample.txt` (53); `parity_selfcheck.py file.pdf [page]`. Whole-corpus probes are the gate's.
+**Parity, the full run (§4).** The venv `/tmp/step5c1/venv-parity` (CPython 3.15, docling-parse 7.28.0,
+docling-core 2.110.0, numpy, Pillow); refresh the package first: `rsync -a --exclude __pycache__ docling_pdf
+/tmp/step5c2/pkg-tip/` after a swap; `DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources
+PYTHONPATH=/tmp/step5c2/pkg-tip`. Regression: `parity.py --pdf-dir tests/data/regression --out reg.jsonl --mode
+render --threads 8 --decoded-images` (the decoded comparison holds every old Pillow image of a page as an array; on
+the 20-document sample it added little time, 10 s in all; drop the flag if the corpus run runs out of memory and run
+it on a sample), `--mode defaults --threads 4`, the bo767 sample `--mode render --threads 4`, the two class-4 pages
+with `DOCLINGCORE_MAX_IMAGE_DECODED_SIZE=400000000`, `link_check.py`; `parity_summary.py file.jsonl` prints the
+decoded-image class table and the `page.crop` line. Scripts: `run_parity.sh`, `run_crop_parity.sh`,
+`run_decoded_parity.sh` in `/tmp/step5c2/`.
 
-**Baselines at the tip.** ctest 14/14; C and C++ conformance 1,189 rows, 0 failures; `cargo test` 27 (1.100.1 and
-1.75); **202 public `dpdf_*` + 1 private**. Full suite not run (L40).
+**Baselines at the tip.** ctest 14/14; C and C++ conformance **1,212 rows**, 0 failures; Python conformance file
+1,238 passed; `cargo test` 27 (1.100.1 and 1.75); **205 public `dpdf_*` + 1 private** (the scoping's count). Full
+suite not run (L40).
 
-**For agent 4.** Table kinds now run to 15 (`DPDF_TABLE_ANNOTATIONS`); a new kind takes 16. The runners' verb
-dispatch has `annotations` after `user_space`; `_annotations_row` in the Python runner was split out for ruff's C901,
-so a `crop` or `decoded_image` verb may need its own helper too. `make_fixtures.py` regenerates the two password
-PDFs with random encryption: write only the new fixture, or `git checkout` the password files afterwards.
+**For agent 5.** B35 closes with `9f3180e`; Q71 and Q72 are implemented as answered. The decoded-image class table
+above is the input for the part report's table and the spec's colour note (spec §9 points at this report).

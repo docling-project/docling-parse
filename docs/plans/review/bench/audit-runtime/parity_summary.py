@@ -8,6 +8,34 @@ TABLES = ["char", "word", "line", "shapes", "images", "image_px", "widgets", "li
           "marked", "intersects", "geom", "render", "crop", "render2", "page_crop", "page_crop2"]
 
 
+def decoded_summary(pages):
+    """--decoded-images (L195 (5)): decoded_image against 7.28.0's Pillow image, per class (filter, colour model,
+    bits per component, mask): images, equal, size differs, refused, the mean and max absolute difference, the
+    share of pixels off by more than 8 (RGB and alpha maxima apart)."""
+    rows = [(p["doc"], p["page"], d) for p in pages for d in p.get("decoded", [])]
+    if not rows:
+        return
+    by = defaultdict(list)
+    for doc, page, d in rows:
+        by[tuple(d["cls"])].append((doc, page, d))
+    print(f"\n== decoded images: {len(rows)} visible images on {len({(r[0], r[1]) for r in rows})} pages in "
+          f"{len({r[0] for r in rows})} documents; {sum(1 for r in rows if 'old_none' in r[2])} without a 7.28.0 "
+          "Pillow image (B35)")
+    print("filter | model | bpc | mask | images | no old image | equal | size differs | refused | mean abs "
+          "| max abs (rgb/alpha) | px > 8 | example")
+    for cls, items in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        cmp = [d for _, _, d in items if "mean" in d]
+        n_px = sum(d["n"] for d in cmp)
+        print(" | ".join(map(str, cls)), "|", len(items), "|", sum(1 for _, _, d in items if "old_none" in d), "|",
+              sum(1 for d in cmp if d["max"] == 0), "|",
+              sum(1 for _, _, d in items if "size" in d), "|",
+              dict(Counter(d["new_error"] for _, _, d in items if "new_error" in d)) or 0, "|",
+              f"{sum(d['mean'] * d['n'] for d in cmp) / n_px:.2f}" if n_px else "-", "|",
+              f"{max(d['rgb_max'] for d in cmp)}/{max(d['alpha_max'] for d in cmp)}" if cmp else "-", "|",
+              f"{100 * sum(d['gt8'] for d in cmp) / n_px:.1f} %" if n_px else "-", "|",
+              next(((doc, page) for doc, page, d in items if d.get("max", 0) > 0 or "size" in d), "-"))
+
+
 def main(path, n_examples=4):
     docs, pages, dests = [], [], []
     for line in open(path):
@@ -63,6 +91,7 @@ def main(path, n_examples=4):
             shape = [p for p in bad if "shape_old" in p[t]]
             print("    shape differs:", len(shape))
     print("page.crop at scale 1 and 2 compared on", sum(1 for p in pages if p.get("page_crops")), "pages")
+    decoded_summary(pages)
     axis = [p for p in pages if p.get("axis_box")]
     axis_rows = defaultdict(Counter)
     for p in axis:

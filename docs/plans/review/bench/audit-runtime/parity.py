@@ -27,6 +27,12 @@ row of that subtype with the same box ("annotation_table" per page; "annotation_
 
 5c part 2 (L194): on the scale-2 pages, page.crop(probe box 4, 1.0) and page.crop(probe box 4, 2.0) against 7.28.0's
 get_image(scale, cropbox) pixel for pixel ("page_crop", "page_crop2"); no difference is allowed.
+
+5c part 2 (L195 (5), --decoded-images, render mode): each visible IMAGES row with a 7.28.0 Pillow image
+(`PdfBitmapResource.image.pil_image`, as RGBA) against the new `decoded_image(i)`: size, mean and max absolute
+difference, the share of pixels off by more than 8, per class (the last filter and the mask from the page's render
+export, the encoded image's colour model and bits per component); "decoded" per page. A listed difference, not a
+pass or fail; parity_summary.py prints the class table.
 """
 
 from __future__ import annotations
@@ -219,6 +225,41 @@ def new_images(page, t, with_bytes):
     return rows, digests, invisible
 
 
+def decoded_record(page, old_pils):
+    """L195 (5): visible IMAGES row k (the old side's resource k) against decoded_image; "old_none" where 7.28.0 had no
+    Pillow image (B35)."""
+    meta = {}
+    for row in json.loads(dp_native._page_render_export(page)[1]):
+        meta.setdefault(row["xobject_key"], row)
+    out, k = [], 0
+    for i, visible in enumerate(page.images().is_visible):
+        if not visible:
+            continue
+        old = old_pils[k] if k < len(old_pils) else None
+        k += 1
+        e = page.encoded_image(i)
+        m = meta.get(e.name, {})
+        mask = "stencil" if m.get("image_mask") else "smask" if m.get("has_soft_mask") else "-"
+        rec = {"cls": [(m.get("filters") or ["none"])[-1], e.color_model.name, e.bits_per_component, mask]}
+        try:
+            new = np.asarray(page.decoded_image(i).pixels)
+        except dp.Error as ex:
+            rec["new_error"] = type(ex).__name__
+            out.append(rec)
+            continue
+        if old is None:  # 7.28.0 had no Pillow image (B35): the new pixels have nothing to compare with
+            rec["old_none"] = 1
+        elif new.shape != old.shape:
+            rec["size"] = [list(old.shape), list(new.shape)]
+        else:
+            d = np.abs(old.astype(np.int16) - new.astype(np.int16))
+            rec.update(n=int(d.shape[0] * d.shape[1]), mean=float(d.mean()), max=int(d.max()),
+                       gt8=int((d.max(axis=2) > 8).sum()), rgb_max=int(d[..., :3].max()),
+                       alpha_max=int(d[..., 3].max()))
+        out.append(rec)
+    return out
+
+
 def ordered(r):
     """7.28.0's box with its corners ordered: the accepted change of L211 (widgets) and L212 (links), where the new
     side orders a /Rect stored reversed. The axis-box check still catches an unordered box on the new side."""
@@ -329,7 +370,7 @@ def pixel_diff(a, b):
 
 
 # ---------------------------------------------------------------- per page
-def old_page_record(res, render, scale2):
+def old_page_record(res, render, scale2, decoded=False):
     rec = {"ok": bool(res.success)}
     if not res.success:
         rec["err"] = res.error_message[:200]
@@ -346,6 +387,9 @@ def old_page_record(res, render, scale2):
         extra.update({f"{kind}:{k}": v for k, v in ex.items()})
     rec["shapes"], rec["multi_subpath_paths"] = old_shapes(sp.shapes)
     rec["images"], rec["image_px"] = old_images(sp.bitmap_resources)
+    if decoded:  # the old Pillow images as RGBA arrays, for decoded_record
+        rec["pil"] = [None if b.image is None else np.asarray(b.image.pil_image.convert("RGBA"))
+                      for b in sp.bitmap_resources]
     rec["widgets"] = old_widgets(sp.widgets)
     rec["links"] = old_links(sp.hyperlinks)
     rec["shape_lines"] = boxes_old(res.get_shape_lines())
@@ -678,6 +722,7 @@ def main():
     ap.add_argument("--chunk", type=int, default=16)
     ap.add_argument("--scale2-every", type=int, default=7, help="also compare scale-2 renders of every Nth page")
     ap.add_argument("--max-pages", type=int, default=0, help="per document, 0 = all")
+    ap.add_argument("--decoded-images", action="store_true", help="render mode: decoded_image against 7.28.0's Pillow")
     a = ap.parse_args()
 
     pdf_dir = Path(a.pdf_dir)
@@ -742,7 +787,8 @@ def main():
                 olds = {}
                 for res in old_parser.iterate_results():
                     try:
-                        olds[res.page_number] = old_page_record(res, render, res.page_number % a.scale2_every == 0)
+                        olds[res.page_number] = old_page_record(res, render, res.page_number % a.scale2_every == 0,
+                                                                render and a.decoded_images)
                     except Exception as e:  # a client-visible failure of the old API is a finding, not a crash
                         olds[res.page_number] = {"ok": False, "err": f"client exception {type(e).__name__}: {e}"}
                 old_parser.unload(key)
@@ -762,6 +808,8 @@ def main():
                                     dest_bad += check_dest_points(r.page, pending.pop(pn), media_left.get(pn))
                                 rec = {"doc": name, "page": pn,
                                        **(compare_page(o, nrec) if o else {"old_missing": 1})}
+                                if o and "pil" in o:
+                                    rec["decoded"] = decoded_record(r.page, o["pil"])
                                 if ed is None:
                                     rec["annotation_table"] = {"no_editor": 1}
                                 else:

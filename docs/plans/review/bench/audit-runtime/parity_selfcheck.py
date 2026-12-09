@@ -60,6 +60,14 @@ with np_.run([dp.PageRequest.range(d, pn, pn, renderable=True, keep_image_bytes=
                 assert 0 < defects.pop("subset_max_abs") < 1e-9, defects
                 assert defects == {"subset_" + kind[1:].lower(): 1}, defects; checks += 1
                 a["subsets"][kind][0] = s
+    # 5c part 2, --decoded-images (L195 (5)): the page's own decoded images as the old side are equal; one changed
+    # sample is measured
+    t = page.images()
+    own = [np.asarray(page.decoded_image(i).pixels).copy() for i in range(len(t)) if t.is_visible[i]]
+    if own:
+        assert all(d.get("max") == 0 for d in parity.decoded_record(page, own)), parity.decoded_record(page, own)
+        own[0][0, 0, 0] ^= 1
+        assert parity.decoded_record(page, own)[0]["max"] == 1; checks += 1
 base = parity.compare_page(o, n)
 assert set(base) <= {"counts", "new_only", "render_rgb_equal", "geom_mapped", "rotation_vs_angle",
                      "page_crops"}, base  # class 5
