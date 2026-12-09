@@ -133,8 +133,8 @@ length limit of 32 bytes for revisions 2–4 and 127 bytes for revisions 5–6.
 
 `remove_encryption()` clears requested output encryption. Output is
 unencrypted unless `encrypt` was called, including when the input was encrypted.
-On an untouched Editor, `is_encrypted` and `encryption` describe the input.
-Once editing starts, they describe the planned output. `to_bytes()` and
+On an untouched Editor, `info().encryption` describes the input. Once
+editing starts, it describes the planned output. `to_bytes()` and
 `write()` preserve that session state and keep existing page handles valid.
 
 To clone a protected document through Writer, open a Reader with its password

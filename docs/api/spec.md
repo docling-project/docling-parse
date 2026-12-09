@@ -1322,7 +1322,7 @@ table of contents; past the last page or negative, no `"page"`). Before 4f.2 suc
 
 | C (`dpdf_editor_…`) | C++ (`PdfEditor`) | Rust (`PdfEditor`, `Send + Sync`, not `Clone`) | Returns | Errors |
 |---|---|---|---|---|
-| `get_fields(const …, char** json, err)` | `std::string get_fields() const` | `get_fields(&self) -> Result<String>` | the fields by fully qualified name: kind, type, value, default, flags, states, choices, names, `pages` (distinct, 1-based), `rects` (Python's typed `bboxes` copy of `rects` is Python's); `{}` without a form | |
+| `get_fields(const …, char** json, err)` | `std::string get_fields() const` | `get_fields(&self) -> Result<String>` | the fields by fully qualified name: kind, type, value, default, flags, states, choices, names, `pages` (distinct, 1-based), `rects`; `{}` without a form | |
 | `has_form`, `has_xfa(const …, bool*, err)`; `has_form_on_page(const …, int32_t page_no, bool*, err)` | `bool has_form() const`, `bool has_xfa() const`, `bool has_form_on_page(int) const` | `has_form(&self) -> Result<bool>`, `has_xfa(&self)`, `has_form_on_page(&self, i32)` | a catalog `/AcroForm`, an XFA definition in it, a field widget on the page | `INVALID_ARGUMENT` (range) |
 | `get_attachment(const …, const char* name, uint8_t** data, size_t* size, err)`; `dpdf_bytes_release(uint8_t*)` | `std::vector<std::uint8_t> get_attachment(const std::string&) const` | `get_attachment(&self, &str) -> Result<Vec<u8>>` (a copy, as C++) | the attachment's content, owned by the caller | `INVALID_ARGUMENT` (no such attachment) |
 

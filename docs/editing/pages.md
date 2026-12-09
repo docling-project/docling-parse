@@ -95,7 +95,7 @@ if you explicitly write to its path. `PdfWriter(clone_from=source)` offers the
 same starting point through the compatibility API.
 
 `duplicate_page` appends by default, or inserts before `before_page_no`.
-For a page handle from any Reader, Writer or Editor, use
+For a page view from any Editor (`get_page(page_no)`), use
 `editor.add_page(page=page)` or `editor.insert_page(page=page, before_page_no=1)`.
 
 `PdfEditor.remove_page` detaches the removed page's widgets and tagged

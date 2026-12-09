@@ -83,7 +83,7 @@ with PdfEditor(source="document.pdf") as editor:
         filename="data.csv", data=b"year,value\n2026,42\n",
         description="Source data", mime_type="text/csv"
     )
-    editor.add_attachment(filename="notes.txt", data="Reviewer notes")
+    editor.add_attachment(filename="notes.txt", data=b"Reviewer notes")
     editor.write(target="with-attachments.pdf")
 
 with PdfReader("with-attachments.pdf") as reader:

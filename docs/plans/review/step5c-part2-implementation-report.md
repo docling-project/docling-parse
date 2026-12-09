@@ -711,3 +711,47 @@ report.
   `img_probe*.py`, `djpeg_cmp.py` in the same folder. The venv is `/tmp/step5c1/venv-parity`; swap the binaries
   first (`/tmp/step5c2/check.sh swap`, `rsync -a --exclude __pycache__ docling_pdf /tmp/step5c2/pkg-tip/`) and copy
   the originals from `/tmp/step5c2/orig/` back at the end.
+
+## Review fix-up (L225)
+
+The host's fix-up of both review halves (`step5c-part2a-…` and `step5c-part2b-external-review-validation.md`):
+A1–A5, B1, B4, each the validation's smallest fix. B2, B3 and A6 are not touched (Q78, B105, Q77). No output
+changes (L139, L143): no row, pixel or file differs; the only behaviour changes are the refusals and the crash fix
+below. Build, scratch and binaries under `/tmp/step5c2-fix/` (the gate's build dir `/tmp/step5c2/build` reused
+incrementally).
+
+### Commits
+
+| Commit | Content |
+|---|---|
+| `201b950` fix(python) | A1, A2, A3, A5, B1, and B4's docstrings (the same lines of `native.cpp`; `docling_pdf.hpp`'s `crop` comment); stub regenerated |
+| (this commit) docs | A4 (three guides, spec §8) and this section |
+
+### Fixes and their tests
+
+| # | Fix | Test | Fails without the fix |
+|---|---|---|---|
+| A1 | `_reopen` copies the `Source` (`const dp::Source local = source`) before releasing the GIL and opens from the copy | `test_unit_pdf_editor_safety.py::test_editor_open_survives_a_concurrent_source_close`: a subprocess, 300 rounds of `editor.open(source)` with a wrong non-ASCII password on `password_aes256.pdf` while a `Timer` closes the only wrapper 0–0.5 ms in (`PasswordError` or `ClosedError` only, exit 0), then 100 rounds with a second wrapper kept, at least one `PasswordError` | **yes**: SIGSEGV in 4 of 4 runs on the unfixed module; with the fix 10 of 10 runs pass (about 3 s each) |
+| A2 | `compat.pypdf`'s `append` resolves every native view with `editor.get_page_no(page=view)` (`_view_index`), `InvalidArgumentError` → `StaleHandleError`, at selection and at the recheck; the `owner is not source` check for shim pages stays | `test_unit_pdf_compat.py::test_append_refuses_views_of_another_document`: another editor's view (alone, and after an own view), a view taken before `open()`: `StaleHandleError`, target 0 pages; an own view after `open()` appends the right page | **yes**: "DID NOT RAISE" for the foreign view; the pre-`open()` view appended a page (probe) |
+| A3 | `add_table_of_contents(before_page_no=1, *, …)`: positional in `native.cpp` and in `docling_pdf.PdfEditor`; stub regenerated | `test_unit_python_editor.py::test_page_numbers_are_positional_and_one_based`: `add_table_of_contents(1)` on the Python and on the native class, and the keyword form | **yes**: `TypeError` from each (the old Python method; the old module) |
+| A4 | `add_attachment(..., data=b"Reviewer notes")`; `add_page` / `insert_page` take a view from any editor (`get_page(page_no)`); `info().encryption` describes the input on an untouched editor and the planned output once editing starts (checked on `password_aes256.pdf`: AES-256 untouched; unencrypted after an edit or `remove_encryption()`; RC4 after `encrypt`); spec §8's `get_fields` row without the `bboxes` remark | none (docs); the three snippets run on the fixed module | — |
+| A5 | the GIL test's child imports `docling_pdf as dp` and sets an `Event` in its `except dp.Error:` branch, asserted after the joins | `test_blocked_editor_open_releases_the_gil[is_modified, page_count]` | **yes**: both fail on `NameError: name 'dp' is not defined` without the import |
+| B1 | Python `crop()` copies its `Rect` before releasing the GIL, as `render(config)` | none, as the validation says (the existing crop tests and the conformance rows pass) | — |
+| B4 | `Page.annotations()`: `rect_*` the `/Rect` in PDF user space as stored, `x0 … y1` the page frame, ordered; Python and C++ `crop()`: `rect` in the page frame; stub regenerated | none (docstrings; the regenerated stub equals a second stubgen run) | — |
+
+### What ran (fixed module swapped in)
+
+| Check | Result |
+|---|---|
+| `cmake --build` (incremental) | ok |
+| ctest | **14/14** |
+| C runner, C++ runner | **1,212 rows, 0 failures** each |
+| touched and related Python files: `test_unit_pdf_editor_safety.py`, `test_unit_pdf_compat.py`, `test_unit_python_editor.py` | **85 passed** |
+| `test_unit_native_conformance.py`, `test_unit_native_editor.py`, `test_unit_pdf_editor_navigation.py`, `test_unit_pdf_editor.py` | **1,391 passed** |
+| stub: `nanobind.stubgen` again after the commit's stub | byte-identical |
+| `pre-commit run --all-files` | all hooks pass (ruff-format reformatted two files once before the commit) |
+| `cargo test` | not run: no Rust and no C header change (only a C++ header comment) |
+| full suite, once at the end (`uv run --no-sync pytest tests -p no:cacheprovider -q -rfE`, `DOCLING_PDF_RESOURCES` set) | **2,601 passed / 2 failed / 4 skipped of 2,607**, 8 min 12 s: the baseline's 2,599 / 2 / 4 of 2,605 plus the two new tests; the 2 failures are the known launcher-cache tests (`test_incremental_launcher_checks_cache_before_building[compatible-…]`, `[after-sync-…]`) |
+
+The binaries in `docling_pdf/` are back to the originals (`da3f5aba…`, `8cfd01fb…`); no scratch outside
+`/tmp/step5c2-fix/`.
