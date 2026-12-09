@@ -349,8 +349,9 @@ validation's probe), 0 after.
 **F2, images in tiling patterns.** A tile renders in the canvas form at its own scale, so from `46f05a1` / `b7f9acd`
 an image in a pattern scaled below 1 decoded coarser than at the eager scale, a difference from 7.28.0 on an eager
 render rendered at its own scale (L236 (3)). The tile renderer now gets a decode floor, the scale the page draws at
-(`decode_floor_`, carried into nested tiles), and decodes for the larger of the floor and its own scale: at the
-eager scale 7.28.0's choice (the stored samples in a coarser tile, a finer decode in a finer one, #429).
+(`decode_floor_`, the page's at every depth: a tile in a tile does not take its parent's, L257), and decodes for the
+larger of the floor and its own scale: at the eager scale 7.28.0's choice (the stored samples in a coarser tile, a
+finer decode in a finer one, #429).
 `pattern_image.pdf` (the noise in a 160-unit cell under `/Matrix [0.5 0 0 0.5 0 0]`), 200 × 200 / 400 × 400:
 
 | route, then render | before (the tip) against 7.28.0's same call | after |
@@ -372,3 +373,6 @@ Tests: `tests/test_unit_pattern_image_render.py` (eager 1 → 1 and 2 → 2 agai
 both fail before), `pattern_image.pdf` `eager 1 1.0`, `eager 1 2.0`, `render_after_eager 1 1 2` and `1 2 1` in all
 four runners (the route guard; they pass before and after). Spec §7 states the reuse rule, the pattern rule and
 class E.
+The second fix-up (L257) adds `pattern_nested.pdf` (that pattern in an outer cell under `/Matrix [2 0 0 2 0 0]`)
+to the test and the same four rows: eager 1 → 1 failed on the first fix-up (11,801 pixels, at most 9 of 255) and is
+0 after; its eager 2 → 1 is class A (11,801).
