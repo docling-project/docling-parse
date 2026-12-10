@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L257**, next question **Q106**, next backlog **B114**.
+   its date, reasoning, and source. Continue the numbering: next decision **L259**, next question **Q107**, next backlog **B117**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -367,4 +367,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L257**, question **Q106**, backlog **B114**.
+Decision **L259**, question **Q107**, backlog **B117**.
