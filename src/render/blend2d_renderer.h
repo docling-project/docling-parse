@@ -2722,9 +2722,10 @@ namespace pdflib
         return src_img;
       }
 
-    // Convert one source sample to the exact PRGB32 value the old full-size
-    // intermediate used. The downsample path below averages these values
-    // directly, so it is pixel-equivalent while avoiding that intermediate.
+    const auto& matte = instr.get_matte_color();
+    const bool preblended = use_soft_mask_alpha and matte.has_value();
+
+    // Convert source pixels to PRGB32 before averaging in the downsample path.
     const auto source_to_prgb32 = [&](int row, int col) -> uint32_t
       {
         const int idx = (row * sw + col) * sc;
@@ -2732,9 +2733,28 @@ namespace pdflib
           *src_data, static_cast<std::size_t>(idx), sc, fmt, instr.get_cmyk_convention(), image_mask, fill_rgb,
           use_soft_mask_alpha ? alpha_data.get() : nullptr, static_cast<size_t>(row) * sw + col);
 
-        const uint32_t pm_r = static_cast<uint32_t>(r) * a / 255u;
-        const uint32_t pm_g = static_cast<uint32_t>(g) * a / 255u;
-        const uint32_t pm_b = static_cast<uint32_t>(b) * a / 255u;
+        uint32_t pm_r, pm_g, pm_b;
+        if(preblended)
+          {
+            // The sample already includes alpha times the source color.
+            // Subtract the matte's contribution to recover that product
+            // directly, in the representable premultiplied range [0, a].
+            const auto remove_matte = [a](uint8_t value, double matte_component)
+              {
+                const int premultiplied =
+                  static_cast<int>(std::lround(value - (255 - a) * matte_component));
+                return static_cast<uint32_t>(std::clamp(premultiplied, 0, static_cast<int>(a)));
+              };
+            pm_r = remove_matte(r, (*matte)[0]);
+            pm_g = remove_matte(g, (*matte)[1]);
+            pm_b = remove_matte(b, (*matte)[2]);
+          }
+        else
+          {
+            pm_r = static_cast<uint32_t>(r) * a / 255u;
+            pm_g = static_cast<uint32_t>(g) * a / 255u;
+            pm_b = static_cast<uint32_t>(b) * a / 255u;
+          }
         return (static_cast<uint32_t>(a) << 24)
           | (pm_r                     << 16)
           | (pm_g                     <<  8)

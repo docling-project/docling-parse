@@ -865,6 +865,8 @@ namespace pdflib
 
     const std::shared_ptr<std::vector<uint8_t> >& get_data() const { return data; }
     const std::shared_ptr<std::vector<uint8_t> >& get_alpha_data() const { return alpha_data; }
+    const std::optional<std::array<double, 3>>& get_matte_color() const { return matte_color; }
+    void set_matte_color(std::optional<std::array<double, 3>> value) { matte_color = value; }
     cmyk_convention get_cmyk_convention() const { return cmyk_conv; }
     const std::array<int, 3>& get_shape() const { return shape; }
     pixel_format get_pixel_format() const { return fmt; }
@@ -904,6 +906,7 @@ namespace pdflib
       copy.filters_ = filters_;
       // A copy shifted by a pattern step decodes as the cell itself on every route (Q106, L258).
       copy.redecode_ = redecode_;
+      copy.matte_color = matte_color;
       return copy;
     }
 
@@ -977,6 +980,7 @@ namespace pdflib
     std::shared_ptr<soft_mask_instruction> soft_mask_;
     std::vector<std::string> filters_;
 
+    std::optional<std::array<double, 3>> matte_color;
     const std::string xobject_key;
     
     std::shared_ptr<std::vector<uint8_t> > data;
