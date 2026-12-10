@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L260; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L267; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L261**, next question **Q107**, next backlog **B118**.
+   its date, reasoning, and source. Continue the numbering: next decision **L268**, next question **Q119**, next backlog **B119**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -288,6 +288,10 @@ that carries the privacy rule.
 - **Next action (L248):** a new top-level conversation writes the **delta report** against 7.28.0: one self-contained HTML
   report with pictures of every difference in the test data (text lines, words, bitmaps, page renders and the rest), each
   rated and explained. Then **5d**.
+- **Delta report done and accepted (L261–L267):** local only, never staged: `review/delta-report-evidence/` (`index.html`,
+  25 MB, self-contained; `collection.md`; scripts) and the untracked `review/delta-report-scoping.md`. 7,099 pages: 7,013
+  identical, 85 differ (all same data in a new form, better, or the too-deep form fixtures), none worse. B118 added. The
+  form-nesting cap stays 8 by the owner's rule (L266). **Next: 5d, on the owner's go.**
 - Pushed to `origin/docling-pdf` through L260 (2026-12-10, on the owner's word, after the privacy scan).
 - Reports: `review/step5c-part3-implementation-report.md` ("Part 3 summary" first; the gate, then the sections "Fix-up after
   the external review", "Second fix-up …" and "Third fix-up …"), `review/step5c-part3-freeze-list.md`,
@@ -363,4 +367,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L261**, question **Q107**, backlog **B118**.
+Decision **L268**, question **Q119**, backlog **B119**.
