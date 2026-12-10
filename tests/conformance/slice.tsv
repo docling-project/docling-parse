@@ -31,7 +31,7 @@ slice.pdf	f64	1 word 0 r_x2	99.336	0.01
 slice.pdf	f64	1 word 0 r_y2	708.616	0.01
 slice.pdf	f64	1 word 1 r_x0	102.672	0.01
 slice.pdf	f64	1 line 0 r_x1	131.34	0.01
-slice.pdf	i32	1 char 0 rendering_mode	-1	-
+slice.pdf	i32	1 char 0 rendering_mode	0	-
 slice.pdf	u8	1 char 0 left_to_right	1	-
 slice.pdf	column	1 char r_x0	72.0,80.664,87.336,90.0,92.664,99.336,102.672,111.336,118.008,122.004,124.668	0.01
 slice.pdf	bad_field	1 word no_such_field	invalid_argument	-

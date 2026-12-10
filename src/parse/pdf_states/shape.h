@@ -103,6 +103,18 @@ namespace pdflib
     bool get_clip_bbox(std::array<double, 4>& bbox) const;
     bool get_current_path_bbox(std::array<double, 4>& bbox) const;
 
+    // True when the clip region in force is exactly its box: every W/W*
+    // capture so far was one axis-aligned rectangle in page space, and the
+    // intersection of such rectangles is the intersection of their boxes.
+    // Also true when nothing clips. Lets a caller rely on the box as the
+    // region a paint is confined to, not only as a bound on it.
+    bool get_clip_bbox_is_exact() const { return clip_bbox_is_exact; }
+
+    // The page-space box of the current path when that path is exactly one
+    // axis-aligned rectangle (a `re`, or four straight edges along the axes);
+    // false for any other path.
+    bool get_current_path_rectangle(std::array<double, 4>& box) const;
+
     // The tile the next painting operator fills its path with, set by the
     // stream decoder once it has resolved the fill's /Pattern colour to a
     // decoded tiling cell. Consumed (and cleared) by register_paths.
@@ -130,6 +142,14 @@ namespace pdflib
 
     // Narrows `clip_bbox` to the box of one more capture.
     void intersect_clip_bbox(const std::array<double, 4>& box);
+
+    // True when the polygon through these points, closed back to its first
+    // point, is an axis-aligned rectangle with positive area; its box is
+    // then returned. Repeated points, as a closing `h` leaves them, are
+    // ignored.
+    static bool is_axis_aligned_rectangle(const std::vector<double>& xs,
+                                          const std::vector<double>& ys,
+                                          std::array<double, 4>& box);
 
     // Path construction and W/W* run whenever shapes are kept or text cells
     // need their clip box (keep_clips); a painting operator then registers
@@ -183,6 +203,7 @@ namespace pdflib
     // as hidden.
     bool has_clip_bbox = false;
     std::array<double, 4> clip_bbox = {0.0, 0.0, 0.0, 0.0};
+    bool clip_bbox_is_exact = true;
 
     std::shared_ptr<const tiling_paint> pending_tiling_paint_;
 
@@ -241,6 +262,7 @@ namespace pdflib
     this->next_clip_group = other.next_clip_group;
     this->has_clip_bbox = other.has_clip_bbox;
     this->clip_bbox = other.clip_bbox;
+    this->clip_bbox_is_exact = other.clip_bbox_is_exact;
     this->pending_tiling_paint_ = other.pending_tiling_paint_;
     this->clipping_path_mode = other.clipping_path_mode;
     this->clipping_path_pending = other.clipping_path_pending;
@@ -540,6 +562,75 @@ namespace pdflib
     return true;
   }
 
+  bool pdf_state<SHAPE>::get_current_path_rectangle(std::array<double, 4>& box) const
+  {
+    bool found = false;
+    for(std::size_t i = 0; i < curr_shapes.size(); i++)
+      {
+        // `h` (and so `re`) leaves a one-point subpath at the start point
+        // behind, and `n` an empty one: neither encloses any area
+        if(curr_shapes[i].get_x().size() < 2) { continue; }
+        if(found) { return false; }
+
+        page_item<PAGE_SHAPE> shape = curr_shapes[i];
+        shape.transform(trafo_matrix);
+        if(not is_axis_aligned_rectangle(shape.get_x(), shape.get_y(), box))
+          {
+            return false;
+          }
+        found = true;
+      }
+    return found;
+  }
+
+  bool pdf_state<SHAPE>::is_axis_aligned_rectangle(const std::vector<double>& xs,
+                                                   const std::vector<double>& ys,
+                                                   std::array<double, 4>& box)
+  {
+    constexpr double eps = 1.e-6;
+    auto same = [](double a, double b) { return std::abs(a - b) <= eps; };
+
+    std::vector<std::pair<double, double>> corners;
+    const std::size_t n = std::min(xs.size(), ys.size());
+    for(std::size_t i = 0; i < n; i++)
+      {
+        if(not std::isfinite(xs[i]) or not std::isfinite(ys[i])) { return false; }
+        if(not corners.empty() and same(corners.back().first, xs[i]) and
+           same(corners.back().second, ys[i]))
+          {
+            continue;
+          }
+        corners.emplace_back(xs[i], ys[i]);
+      }
+    if(corners.size() == 5 and same(corners.front().first, corners.back().first) and
+       same(corners.front().second, corners.back().second))
+      {
+        corners.pop_back();
+      }
+    if(corners.size() != 4) { return false; }
+
+    // Four vertices joined by edges that each run along one axis, closed
+    // back to the first, are the four corners of a rectangle in order.
+    for(std::size_t i = 0; i < 4; i++)
+      {
+        const auto& a = corners[i];
+        const auto& b = corners[(i + 1) % 4];
+        const bool vertical = same(a.first, b.first);
+        const bool horizontal = same(a.second, b.second);
+        if(vertical == horizontal) { return false; }
+      }
+
+    box = {corners[0].first, corners[0].second, corners[0].first, corners[0].second};
+    for(const auto& p : corners)
+      {
+        box[0] = std::min(box[0], p.first);
+        box[1] = std::min(box[1], p.second);
+        box[2] = std::max(box[2], p.first);
+        box[3] = std::max(box[3], p.second);
+      }
+    return box[2] - box[0] > eps and box[3] - box[1] > eps;
+  }
+
   void pdf_state<SHAPE>::n(std::vector<qpdf_stream_instruction>& instructions)
   {
     if(not track_paths()) { return; }
@@ -575,6 +666,8 @@ namespace pdflib
     capture.emplace_back(std::move(outline), bounds, next_clip_group++);
     clipping_state = clipping_state.appended(CLIP_RULE_NONZERO, std::move(capture));
     intersect_clip_bbox({bounds.x0, bounds.y0, bounds.x1, bounds.y1});
+    // glyph outlines admit far less than their box
+    clip_bbox_is_exact = false;
   }
 
   void pdf_state<SHAPE>::capture_pending_clip(bool already_transformed)
@@ -589,6 +682,10 @@ namespace pdflib
     // points.
     bool has_group_box = false;
     std::array<double, 4> group_box = {0.0, 0.0, 0.0, 0.0};
+
+    // The group admits exactly its box when it is one axis-aligned rectangle.
+    std::size_t group_subpaths = 0;
+    bool group_is_rectangle = false;
 
     // Per spec the new clip is the *intersection* of the old and new clip
     // regions; appending approximates that, since the renderer ANDs the
@@ -626,6 +723,11 @@ namespace pdflib
                 group_box[3] = std::max(group_box[3], ys[i]);
               }
 
+            std::array<double, 4> rectangle;
+            group_is_rectangle =
+              is_axis_aligned_rectangle(shape.get_x(), shape.get_y(), rectangle);
+            group_subpaths += 1;
+
             capture.emplace_back(shape.get_x(), shape.get_y(),
                                  shape.get_closing_type(), shape.get_shape_type(), group_id);
           }
@@ -643,6 +745,10 @@ namespace pdflib
     if(has_group_box)
       {
         intersect_clip_bbox(group_box);
+        if(group_subpaths != 1 or not group_is_rectangle)
+          {
+            clip_bbox_is_exact = false;
+          }
       }
 
     clipping_path_pending = false;

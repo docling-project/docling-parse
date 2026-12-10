@@ -686,6 +686,10 @@ namespace pdflib
       {
         LOG_S(WARNING) << "page content is ending with non-zero number of parameters";
       }
+
+    // Before any sanitizer reorders or drops cells: the tracker identifies
+    // glyphs by their drawing order and compares them in page space.
+    stream_decoder.apply_text_visibility();
   }
 
   void pdf_decoder<PAGE>::load_acroform_dr_fonts()

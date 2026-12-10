@@ -344,7 +344,8 @@ namespace pdflib
         for(auto& cell : page_cells)
           {
             if(not cell.active or cell.text.empty()) { continue; }
-            if(cell.rendering_mode == 3 or cell.rendering_mode == 7) { continue; }
+            // only text that leaves ink on the page
+            if(cell.visibility != TEXT_VISIBILITY_PAINTED) { continue; }
 
             std::array<double, 4> cell_bbox = {
               std::min({cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3}),

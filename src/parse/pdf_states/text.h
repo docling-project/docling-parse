@@ -96,6 +96,12 @@ namespace pdflib
 
     std::array<double, 4> compute_bbox(std::array<double, 8>& rect);
 
+    // The visibility class of a glyph from the state it is shown in: its
+    // rendering mode, the clip in force and the constant alpha of the paints
+    // its mode uses. What the page paints afterwards is applied later, by the
+    // stream decoder's text_visibility_tracker.
+    text_visibility_name glyph_visibility(const page_item<PAGE_CELL>& cell) const;
+
   public:
 
     // A Type3 glyph whose CharProc paints with operators that the glyph
@@ -137,7 +143,8 @@ namespace pdflib
     std::array<double, 9> text_matrix;
     std::array<double, 9> line_matrix;
 
-    int rendering_mode = -1;
+    // ISO 32000-1, 9.3.1 (Table 104) and 9.3.6: Tr starts at 0, fill.
+    int rendering_mode = 0;
     int object_index   = 0;
 
     double char_spacing = 0;
@@ -1009,8 +1016,10 @@ namespace pdflib
 	    cell.clip_x1 = clip_bbox[2];
 	    cell.clip_y1 = clip_bbox[3];
 	  }
+
+	cell.visibility = glyph_visibility(cell);
       }
-      
+
       if(need_base_text_cells)
         {
           cells.push_back(cell);
@@ -1555,6 +1564,42 @@ namespace pdflib
       }
 
     return bbox;
+  }
+
+  text_visibility_name pdf_state<TEXT>::glyph_visibility(const page_item<PAGE_CELL>& cell) const
+  {
+    // 9.3.6, Table 106: mode 3 neither fills nor strokes, mode 7 only adds the
+    // glyph to the clip. Whether a later paint shows a Tr 7 glyph through
+    // that clip is decided once the page has been painted.
+    if(rendering_mode == 3) { return TEXT_VISIBILITY_INVISIBLE; }
+    if(rendering_mode == 7) { return TEXT_VISIBILITY_CLIP_ONLY; }
+
+    // 8.5.4: nothing is painted outside the clip. The clip box contains the
+    // clip region, so a glyph box that lies outside it, or a clip box that is
+    // empty, is hidden. A glyph that is only partly outside stays painted.
+    if(cell.has_clip_bbox)
+      {
+        const bool empty_clip = cell.clip_x1 <= cell.clip_x0 or cell.clip_y1 <= cell.clip_y0;
+        const bool outside = cell.x1 < cell.clip_x0 or cell.x0 > cell.clip_x1 or
+                             cell.y1 < cell.clip_y0 or cell.y0 > cell.clip_y1;
+        if(empty_clip or outside) { return TEXT_VISIBILITY_CLIPPED_OUT; }
+      }
+
+    // 11.6.4.4: the constant alpha of the fill (/ca) and of the stroke (/CA).
+    // Modes 0 and 4 only fill, 1 and 5 only stroke, 2 and 6 do both, so a
+    // glyph is transparent only when every paint its mode uses has alpha 0.
+    const bool fills   = rendering_mode == 0 or rendering_mode == 2 or
+                         rendering_mode == 4 or rendering_mode == 6;
+    const bool strokes = rendering_mode == 1 or rendering_mode == 2 or
+                         rendering_mode == 5 or rendering_mode == 6;
+    const bool fill_shows   = fills and grph_state.get_fill_alpha() > 0.0;
+    const bool stroke_shows = strokes and grph_state.get_stroke_alpha() > 0.0;
+    if((fills or strokes) and not fill_shows and not stroke_shows)
+      {
+        return TEXT_VISIBILITY_TRANSPARENT;
+      }
+
+    return TEXT_VISIBILITY_PAINTED;
   }
 
   void pdf_state<TEXT>::TL(std::vector<qpdf_stream_instruction>& instructions)

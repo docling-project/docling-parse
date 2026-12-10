@@ -2290,7 +2290,7 @@ def test_views_keep_their_owner_alive() -> None:
     gc.collect()
     assert [c.text for c in cells] == ["Hello", "world"]
     assert cells[0].r_x0 == pytest.approx(72.0, abs=0.01)
-    assert cells[1].left_to_right is True and cells[1].rendering_mode == -1
+    assert cells[1].left_to_right is True and cells[1].rendering_mode == 0
     del cells  # the row views retain the page too
     gc.collect()
     assert floats(x0) == pytest.approx([72.0, 102.672], abs=0.01)

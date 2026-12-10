@@ -192,6 +192,12 @@ namespace pdflib
     std::vector<double>      get_decode_array() const;
     bool                     is_image_mask() const;
 
+    // True when the image paints every point of its unit square: not a
+    // stencil (/ImageMask, 8.9.6.2), with no /Mask (8.9.6.3, 8.9.6.4), no
+    // /SMask (11.6.5.3) and no alpha taken from a JPX stream (/SMaskInData).
+    // Says nothing about the graphics state it is painted in.
+    bool                     is_opaque() const;
+
     // /CCITTFaxDecode parameters (from /DecodeParms)
     ccitt::decode_parameters get_ccitt_parameters() const;
     bool                     has_jbig2_globals_data() const;
@@ -1629,6 +1635,37 @@ namespace pdflib
   bool pdf_resource<PAGE_XOBJECT_IMAGE>::is_image_mask() const
   {
     return image_mask;
+  }
+
+  bool pdf_resource<PAGE_XOBJECT_IMAGE>::is_opaque() const
+  {
+    if(image_mask or not qpdf_xobject_dict.isDictionary())
+      {
+        return false;
+      }
+
+    if(qpdf_xobject_dict.hasKey("/Mask") and
+       not qpdf_xobject_dict.getKey("/Mask").isNull())
+      {
+        return false;
+      }
+    if(qpdf_xobject_dict.hasKey("/SMask"))
+      {
+        QPDFObjectHandle smask = qpdf_xobject_dict.getKey("/SMask");
+        if(not smask.isNull() and not (smask.isName() and smask.getName() == "/None"))
+          {
+            return false;
+          }
+      }
+    if(qpdf_xobject_dict.hasKey("/SMaskInData"))
+      {
+        QPDFObjectHandle in_data = qpdf_xobject_dict.getKey("/SMaskInData");
+        if(not in_data.isInteger() or in_data.getIntValue() != 0)
+          {
+            return false;
+          }
+      }
+    return true;
   }
 
   ccitt::decode_parameters pdf_resource<PAGE_XOBJECT_IMAGE>::get_ccitt_parameters() const
