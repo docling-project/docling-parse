@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L256; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L260; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L260**, next question **Q107**, next backlog **B118**.
+   its date, reasoning, and source. Continue the numbering: next decision **L261**, next question **Q107**, next backlog **B118**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -266,7 +266,7 @@ that carries the privacy rule.
      chained agents and checkpoint commits. Report: `docs/plans/review/step5c-part2-implementation-report.md`.
    - Then part 2's gate (the full suite once, the full parity run, bindgen), its external review, the validation, the
      fix-up and the fix-up check (rule 4, L208).
-2. **Next: 5c part 3, cleanup, the idiom check (L206) and the freeze list**, on one go; then part 3's review (L208). Plan: "Part 3".
+2. _Done: 5c part 3 (L260)._ **5c part 3, cleanup, the idiom check (L206) and the freeze list**, on one go; then part 3's review (L208). Plan: "Part 3".
    _Scoping done_ (`review/step5c-part3-scoping.md`, `11c323d`); Q79–Q83 answered (L231: Q79 adds the two run_scaling
    timings and a glyph-cache option as public API; Q81 drops the #357 test; Q82 keeps rendering mode and text direction in
    the references). Implementation started on the owner's go (L232): 1a, 3a, 1b done (L234, L235); 2a, 2b done (L237, L238); the lazy-render fix in (L240), Q93 answered (L242) and in (L243); agent 3 in; idiom check `449cdb8`; Q84–Q91, Q94 answered (L244); agent 4 (spec) in (L241). Next: the agents of L245 for L244's changes, then the freeze list, then the gate and part 3's review.
@@ -279,28 +279,24 @@ that carries the privacy rule.
    5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree binaries into the sdist (B13).
 4. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 
-### Where part 3 stands (hand-over, 2026-12-09)
+### Where 5c stands (hand-over, 2026-12-10)
 
-- Done and committed: all of part 3's work (agents 1a–12, L231–L254), the gate `9c46f5b` (L245), the external review
-  `review/step5c-part3-external-review-codex.md` (REQUEST CHANGES, 3 findings) and its validation `…-validation.md`
-  (`4da9b0a`), the Q104 facts `review/step5c-part3-q104-windows-stack.md` (`af0fd67`), the owner's Q104 (cap 8) and Q105
-  (class E) and the fix-up `5e9577d`, `5992699`, `07e2d24`, `4693447` (L255, L256). Every owner question of part 3 is answered
-  (Q79–Q105). Pushed to `origin/docling-pdf` up to `14b2b8b` (L239); later commits are local (their Claude trailers were
-  stripped, L249).
-- **Next action:** the **read-only Codex check of the fix-up** (`b2cf657..4693447`, rule 4 step 4): write
-  `review/step5c-part3-fixup-external-review-prompt.md` (form: `review/step5c-part2-fixup-external-review-prompt.md`), run
-  `/external-review`, validate any finding with a subagent; then record the outcome and ask the owner to **approve part 3**.
-  Mention to the owner: class E on the fix-up's own fixture reaches 9 of 255 per channel (the Q105 question said 4, from the
-  validation's fixtures); the memory probe still allows form depth 32 (backlog); no fixture nests Type 3 glyphs and tiling
-  cells inside 8 form levels (the cap's safety there rests on the Q104 estimate).
-- **Then, once 5c is approved (L248):** start a new top-level conversation for the delta report against 7.28.0.
-- Reports: `review/step5c-part3-implementation-report.md` ("Part 3 summary" first; agent sections, "Gate (agent 11)", "Fix-up
-  after the external review"), `review/step5c-part3-freeze-list.md`, `review/step5c-part3-lazy-render.md` (§1–§8),
-  `review/step5c-part3-q82-references.md`, `review/step5c-part3-idioms.md`. Local only, never staged:
-  `review/step5c2-image-evidence/`, `review/step5c3-lazy-render-evidence/` (the Q93 and Q105 picture pages).
-- Latest counts (fix-up report): C, comma-locale C, C++ and Rust conformance 1,256 rows; Python conformance about 1,280 +
-  26 skipped; full suite 2,647 passed / 2 known failures / 30 skipped; ctest 14/14; `cargo test` 30 (1.100.1, 1.75); 206
-  public `dpdf_*` + 1 private; bindgen byte-equal (gate). Windows (through `utmctl`): runners 1,256 rows, only B51's row fails.
+- **Step 5c is approved** (L260): part 3 is `11c323d..356eacf`: implementation and gate `9c46f5b` (L245), the review and
+  three fix-ups with their checks (L255–L259). Every owner question of 5c is answered (up to Q106). The owner's **render
+  rule** (L258) settles later render cases: in case of doubt, closer to pdfium; rendering ahead or later, and at a canvas
+  size or a scale to the same size, make no difference. The re-review behind it: `review/step5c3-render-decisions-review.md`.
+- **Next action (L248):** a new top-level conversation writes the **delta report** against 7.28.0: one self-contained HTML
+  report with pictures of every difference in the test data (text lines, words, bitmaps, page renders and the rest), each
+  rated and explained. Then **5d**.
+- Pushed to `origin/docling-pdf` through L260 (2026-12-10, on the owner's word, after the privacy scan).
+- Reports: `review/step5c-part3-implementation-report.md` ("Part 3 summary" first; the gate, then the sections "Fix-up after
+  the external review", "Second fix-up …" and "Third fix-up …"), `review/step5c-part3-freeze-list.md`,
+  `review/step5c-part3-lazy-render.md` (§1–§8), `review/step5c-part3-q82-references.md`, `review/step5c-part3-idioms.md`.
+  Local only, never staged: `review/step5c2-image-evidence/`, `review/step5c3-lazy-render-evidence/` (the Q93, Q105, Q106,
+  render-review and case D picture pages).
+- Latest counts (third fix-up): C, comma-locale C, C++ and Rust conformance 1,276 rows, 0 failures; full suite 2,673
+  passed / 2 known failures / 30 skipped; ctest 14/14; `cargo test` 30; route matrix 1,043 pairs, 0 mismatched; 206 public
+  `dpdf_*` + 1 private. Windows (through `utmctl`, first fix-up): runners 1,256 rows, only B51's row fails; not rerun after.
 
 ### Lessons from 5c part 3
 
@@ -367,4 +363,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L260**, question **Q107**, backlog **B118**.
+Decision **L261**, question **Q107**, backlog **B118**.
