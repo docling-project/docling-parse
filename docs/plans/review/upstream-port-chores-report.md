@@ -76,3 +76,35 @@ Steps, from the repository root, once the core lane's binaries are in the tree:
 3. Publish: `UV_NO_SYNC=1 ./scripts/benchmarking/refresh_quality_benchmarks.sh --from-run ./scratch-quality-bo20 --update-docs`
    (writes `docs/quality_benchmarks/bo20/` and the link under the marker). Scan `bo20/index.md` for private data
    before committing.
+
+## bo20 run
+
+Run at `7137409` (the core lane done, L275) with the in-tree binaries (`docling_pdf/`, agent 3's build of `fe13378`;
+no C++ change since; the run records the extension's SHA-256 `3470243a…`):
+`UV_NO_SYNC=1 ./scripts/benchmarking/refresh_quality_benchmarks.sh --dataset bo20 --mode=both --scale 2 --text-backends pypdfium2 --output-dir ./scratch-quality-bo20`,
+then `--from-run ./scratch-quality-bo20 --update-docs`. **41 s** wall (the dataset was already in the HF cache, so
+no download).
+
+Results against PDFium, 496 of 496 pages, 0 unavailable PDFs, 0 size mismatches:
+
+| | Mean | Median | Maximum |
+|---|---:|---:|---:|
+| Normalized pixel delta | 0.0076 | 0.0067 | 0.0592 |
+| Mean absolute error | 1.4023 | 1.2597 | 11.3270 |
+| Plain token F1 | 0.9340 | 0.9856 | |
+| Layout token F1 (position F1 0.2211) | 0.9367 | 0.9866 | |
+
+31 pages are above the reporting tolerance; the eight worst are all in `1375277.pdf`.
+
+Worth knowing: every number matches upstream's own bo20 page (#493) to four decimals, and the two histogram PNGs
+compared are byte-identical. They were measured, not copied: the CSVs name `docling-pdf` as the renderer, the
+metadata records `7137409` and the in-tree extension, and the example panels differ from upstream's (they carry
+docling-pdf's label). This fits the port's goal of rendering and extracting like upstream main.
+
+The page: `docs/quality_benchmarks.md` now starts with docling-pdf's bo20 sections (method, the four histograms,
+"BO767: Not measured on docling-pdf yet" (backlog B119), the reproduce commands, the generated
+`quality_benchmarks/bo20/index.md` link under the marker). Kept as they were, below a heading "Earlier results on the
+regression suite" (upstream dropped them; the owner decides later): "Text extraction agreement" (pypdf F1 histograms
+on the regression page selection) and "Rendering quality" with its subsections Reproducing, How to read a
+visualisation, Metrics, Summary, The tail (five page or colour-space write-ups) and Per-page results.
+`update_performance_docs.py --check` passes.
