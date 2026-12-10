@@ -206,3 +206,28 @@ slower machine or a sanitizer build scales both.
 **In-tree binaries:** the fix's Release build (built outside the checkout, with `365364f` and `5458838`) is now in
 `docling_pdf/` (`_native` and `libdocling_pdf.dylib`, rpath `@loader_path`), so the in-tree binaries match
 HEAD's code.
+
+## Fix-up check (Codex, `upstream-port-fixup-external-review-codex.md`)
+
+Verdict APPROVE WITH CHANGES; one finding: the cost test guards a return of only the per-glyph region scan weakly.
+It found no classification change in 1,252 crafted and randomized pages.
+
+**Classification: LEGITIMATE, introduced (by the fix-up's test), not critical.** Checked: the `Tr 0` page's 40,000
+painted glyphs are compared with up to 16,384 opaque covers (the `0 0 1 1 re f` paints), so the baseline took
+0.56 s and the bound (3× + 1 s) allowed 2.7 s. A scratch build of HEAD with only the binary search turned off
+(`apply` takes the old scan; never committed) **passes** the committed test (1.18 s): the claim holds.
+
+**`d175b42` test(parse): the text-clip cost test isolates the per-glyph region lookup.** Both pages parse with
+`detect_occluded_text=False`, so the bound no longer includes occlusion work; each page counts its best of three
+parses; the bound is `clipping < 2 × ordinary + 0.25 s`. A second test times the lookup alone: `q BT /F1 12 Tf 7 Tr
+72 100 Td (A) Tj ET Q` × 64,000, never painted (in the old scan every glyph scans all regions), against the same
+page with `Tr 0`.
+
+| build | many clips in force + paints | lookup alone (64,000) |
+|---|---|---|
+| HEAD | 0.28 s vs 0.29 s: pass | 0.28 s vs 0.27 s: pass |
+| HEAD with the old scan only (scratch) | pass | **1.78 s vs 0.28 s (bound 0.80 s): fail**, twice |
+| before the fix (the gate's build) | **5.2 s vs 0.28 s: fail** | **1.95 s vs 0.27 s: fail** |
+
+On HEAD the file takes 3.4 s, passing on three serial runs and once beside eight busy CPU loops (3.6 s). The
+first test still guards the paint log and the restores; the second the lookup.
