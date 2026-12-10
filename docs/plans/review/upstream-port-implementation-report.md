@@ -504,3 +504,81 @@ regression test reads both as written and passes. **Nothing is unexplained.**
   builds were not run by this agent.
 - **For the output-change page (L139, L143):** `rendering_mode` 0 where no `Tr` was set (Q119); the two #501 line
   splits; #503's and #516's 43 pages; all equal upstream main's references.
+
+## Gate
+
+macOS arm64, Apple clang, the in-tree `.venv` (CPython 3.15), Rust 1.100.1 and 1.75. A fresh Release build of HEAD
+`8e2a0d1` (agent 1's cmake line: C API, Python, threaded tests) in `/tmp/upstream-port/gate/build`, no warning from
+`src/`; package copy `/tmp/upstream-port/gate/pkg`, cargo targets `/tmp/upstream-port/gate/cargo-target-*`, logs under
+`/tmp/upstream-port/gate/logs/`. The commits after agent 3's code commit `fe13378` touch `docs/` only. **The fresh
+build's binaries are in `docling_pdf/`** (swapped in with the build-folder rpath removed, `@loader_path` kept; agent 3's
+binaries of the same code saved in `/tmp/upstream-port/gate/orig/`). Each check ran once (L40); the other checks ran
+before the suite, pre-commit after it, nothing beside it.
+
+### Results, against 5c part 3's last baseline (third fix-up, `1e5e6a3`)
+
+| Check | Result | 5c part 3 | Change |
+|---|---|---|---|
+| `UV_NO_SYNC=1 DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources uv run pytest tests -p no:cacheprovider -q -rfE` | **2,897 passed / 2 failed / 30 skipped**, 9 min 24 s | 2,673 / 2 / 30 | +224 passed, below |
+| the 2 failures | the known launcher-cache tests in `test_unit_performance_report.py` (`[compatible-…]`, `[after-sync-…]`) | the same 2 | pre-existing (environment) |
+| regression on the new references (`test_regression_parse.py`, `test_regression_threaded_render.py`, in the suite) | **13 passed, 0 failed**: 0 differences | — | as agent 3's end run |
+| ctest (serial) | **14/14** | 14/14 | — |
+| C runner (`c_consumer`), comma-locale C runner (`LC_ALL=de_DE.UTF-8 … locale`), C++ runner (`sdk_conformance`) | **1,289 rows, 0 failures** each (C++ "+ closed") | 1,276 | +13: agent 3's `visibility.pdf` rows |
+| Rust conformance (in `cargo test`) | **1,289 rows, 0 failures**; 6 inputs Rust's types refuse; 26 rows C and C++ only | 1,276 | +13 |
+| Python conformance (`test_unit_native_conformance.py`, in the suite) | **1,289 rows** (1,263 passed, 26 C/C++-only skipped) + 28 other tests: 1,291 passed, 26 skipped | 1,276 rows | +13 rows |
+| `cargo test --locked` 1.100.1 / 1.75 | **30 passed** / **30 passed** | 30 (1.100.1) | — |
+| Q93 route matrix (`mnew.py`) | **1,043 pairs, 0 mismatched** | 1,043, 0 | — |
+| `DPDF_API` functions in `include/docling_pdf.h` | **207** (+ the private `dpdf_private_page_render_export`); the built library exports 208 `dpdf_` symbols | 206 + 1 | +1: `dpdf_request_set_detect_occluded_text` (#501, agent 3 commit 2) |
+| bindgen drift (bindgen 0.66.1, `rustc`, `rustfmt` from apt in a new arm64 `ubuntu:noble` container, `--memory 2g`, `--rm`; header in on stdin, output out on stdout, `bindgen.sh`'s flags) | **byte-identical** to `rust/docling-pdf-sys/src/bindings.rs` (2,313 lines, `cmp`) | identical (2,300 lines) | +13 lines: agent 3's six constants and setter |
+| `UV_NO_SYNC=1 uv run pre-commit run --all-files` | all 5 hooks pass, no file changed | pass | — |
+
+**The +224 passed**, all from the port's tests (per file, from the suite's JUnit report; they add up exactly):
+new files 100 (`test_unit_inherited_page_attributes` 39, `test_unit_text_visibility` 24,
+`test_unit_invisible_text_cells` 12, `test_unit_pdf_editor_invisible_text` 5, `test_unit_rtl_digits` 5,
+`test_unit_rtl_line_runs` 5, `test_unit_zero_width_non_joiner` 4, `test_unit_actualtext_marks` 3,
+`test_unit_off_page_content` 3); new cases in existing files 124 (`test_regression_lazy_render` +64, the four
+synthetic #493 documents at 16 cases each; conformance rows +13; `test_unit_overprinted_text` +11;
+`test_regression_cell_contraction` +7; `test_unit_tounicode_fallback` +6; `test_unit_indexed_images` +6;
+`test_unit_ccitt_images` +4; `test_unit_shadings` +3; `test_unit_invalid_font_metrics` +2; one each in
+`test_unit_groundtruth_page`, `_colorspaces`, `_appearance_streaming`, `_clipping`, `_image_decode`,
+`_pdf_editor_render`, `_transparency`, `_type3_fonts`). The skipped count is unchanged (the 26 C/C++-only rows and
+the 4 earlier skips).
+
+### The route matrix against 7.28.0 and 7.29.0
+
+The matrix itself (every route against eager at the same scale, within docling-pdf) has 0 mismatches. Its 364 values
+against 7.28.0's renders: 273 equal the third fix-up's, and **91 differ, all on `2206.01062.pdf` pp. 1 and 4**: there
+the eager render at a scale, rendered at that scale, no longer equals 7.28.0 (p. 1: 1–2 pixels; p. 4: 123, 238,
+1,039, 482 pixels at 0.5, 1, 1.5, 2). These are #493's render fixes. Checked against upstream: 7.28.0's script
+(`m728.py`) run on PyPI's docling-parse 7.29.0 (agent 3's venv), then the matrix against those renders: eager at a
+scale, rendered at that scale, **0 on every page** (28 of 28), and **all 364 values equal the third fix-up's values
+against 7.28.0, one for one**. So the L242 classes A–D are unchanged against upstream, and the 91 changed values are
+upstream's own output change (accepted, Q130, L276); `2206.01062.pdf`'s scale-2 renders are also among the 1,076
+pixel-identical references of agent 3's regression run.
+
+### A harness incident (dataset restored, no effect on the results above)
+
+To split the count change per file, the gate first collected the 5c part 3 tip's test tree (`git archive 1e5e6a3
+tests`) with `tests/data` linked to the checkout's. The old tree's `data_utils.ensure_test_data_downloaded()` saw its
+old pin (`7f1cfbf1`) and re-downloaded the checkout's `tests/data` at that revision while the first suite run was
+going. That run was stopped (its results are not used), the link removed, and `tests/data` re-downloaded at the pin
+(`1873f15f`) with the same function. Check with the dataset build's `source_check()`: **8,754 of 8,754** files of the
+revision present, every one downloaded at `1873f15f` with its content equal to the revision's hash; the revision has
+no file that 7f1cfbf1 has and it lacks, so no stale file is left (the other local files are test outputs under
+`visualizations/` and `groundtruth_delta/`). The reference tests read `.references/docling-pdf-dataset/`, which the
+download does not write. The full suite above ran after the restore. The per-file split was taken from the JUnit
+report and the agents' sections instead.
+
+### Not run
+
+- Windows and RHEL: not part of this gate; they belong to 5d's sessions (L62).
+- The timing benchmark (not beside the suite, by the brief); the 7.28.0 parity runs (agent 3's regression run and
+  the visibility check against 7.29.0 cover the port).
+
+### Backlog candidates (L42: not fixed)
+
+- `tests/data_utils.py` re-downloads `tests/data` at the pin of whichever test tree runs, so collecting an older
+  checkout's tests against a shared `tests/data` silently rewrites it (above). A test or analysis run on another
+  revision needs its own `tests/data`. Pre-existing (test harness); a note in `tests/README.md` or a refusal when the
+  marker names a newer pin would end it.
+- No new failure, no fix commit: nothing introduced by the port and nothing blocking the gate.
