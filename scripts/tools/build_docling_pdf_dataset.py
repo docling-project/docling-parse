@@ -14,7 +14,10 @@ into a new, empty folder (default .references/docling-pdf-dataset, git-ignored):
   (`groundtruth/render/`) and the textline exports (L143 (4)), each checked by hash;
 - `manifest.json`: every written file with its SHA-256, size and source file, the source
   revision, the files the converter refused with their problems, and the counts of absent
-  strings mapped to "" (L143 (3)).
+  strings mapped to "" (L143 (3)), and every widget or link box it ordered (L272).
+
+Widget and link boxes are ordered (`x0 <= x1`, `y0 <= y1`) as docling-pdf reports them
+(L211, L212, L272); only the order of a box's numbers changes, and each such box is listed.
 
 Every source file is checked against the pinned revision through the Hugging Face download
 metadata (`.cache/huggingface/download/<path>.metadata`: the commit, then the LFS SHA-256 or
@@ -128,6 +131,7 @@ def main() -> int:
     refused: dict[str, list[str]] = {}
     mapped: Counter = Counter()
     mapped_files: Counter = Counter()
+    ordered: list[dict] = []
     for path in old_files:
         relative = path.relative_to(source).as_posix()
         data = path.read_bytes()
@@ -138,6 +142,11 @@ def main() -> int:
         except gp.ConversionError as error:
             refused[relative] = error.problems
             continue
+        doc, page_no = path.name[: -len(OLD_SUFFIX)].split(".page_no_")
+        for change in gp.order_annotation_boxes(record):
+            ordered.append(
+                {"from": relative, "pdf": doc, "page": int(page_no)} | change
+            )
         mapped.update(counts)
         mapped_files.update(counts.keys())
         name = path.name[: -len(OLD_SUFFIX)] + gp.RECORD_SUFFIX
@@ -183,10 +192,12 @@ def main() -> int:
             "copied": sum(f["kind"] == "copy" for f in files),
             "converted": sum(f["kind"] == "converted" for f in files),
             "refused": len(refused),
+            "ordered_annotation_boxes": len(ordered),
             "old_references": len(old_files),
         },
         "bytes": dict(sorted(sizes.items())) | {"total": sum(sizes.values())},
         "mapped_to_empty": {"values": dict(mapped), "files": dict(mapped_files)},
+        "ordered_annotation_boxes": ordered,
         "refused": refused,
         "not_at_revision": not_at_revision,
         "other_parser_files_not_copied": others,

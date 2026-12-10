@@ -226,6 +226,26 @@ def _axis_box(rect: dict, where: str, problems: list[str]) -> list[float]:
     return [rect["r_x0"], rect["r_y0"], rect["r_x2"], rect["r_y2"]]
 
 
+def order_annotation_boxes(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """Orders each widget and link box of a converted record (`x0 <= x1`, `y0 <= y1`),
+    in place, as docling-pdf reports them (L211, L212, L272); the old files store the
+    PDF's `/Rect` corners as given. Only the order of a box's numbers changes.
+    Returns one entry per changed box: table, index, box before and after."""
+    changes = []
+    for table in ("widgets", "hyperlinks"):
+        columns = record[table]
+        for i, box in enumerate(zip(*(columns[f] for f in BOX))):
+            x0, y0, x1, y1 = box
+            after = [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+            if after != list(box):
+                for f, v in zip(BOX, after):
+                    columns[f][i] = v
+                changes.append(
+                    {"table": table, "index": i, "before": list(box), "after": after}
+                )
+    return changes
+
+
 def _absent_string(row: dict, key: str, where: str, problems: list[str], mapped):
     value = row.get(key)
     if value is None:

@@ -351,3 +351,29 @@ def test_qpdf11_exception(monkeypatch):
     assert gp.verify_page(true, pred, name) == []
     assert [p for p, _ in gp.verify_page(true, _record(), name)] == ["tables"]
     assert [p for p, _ in gp.verify_page(true, pred, FILE)] == ["tables"]
+
+
+def test_order_annotation_boxes():
+    """The dataset build orders reversed widget and link boxes and lists each (L272)."""
+    record = {
+        "widgets": {"x0": [449.441, 1.0], "y0": [77.0959, 2.0],
+                    "x1": [559.899, 3.0], "y1": [63.058, 4.0], "text": ["a", "b"]},
+        "hyperlinks": {"x0": [9.0], "y0": [572.405], "x1": [5.0], "y1": [559.04],
+                       "uri": ["u"]},
+    }  # fmt: skip
+    changes = gp.order_annotation_boxes(record)
+    assert record["widgets"] == {
+        "x0": [449.441, 1.0], "y0": [63.058, 2.0],
+        "x1": [559.899, 3.0], "y1": [77.0959, 4.0], "text": ["a", "b"],
+    }  # fmt: skip
+    assert record["hyperlinks"] == {
+        "x0": [5.0], "y0": [559.04], "x1": [9.0], "y1": [572.405], "uri": ["u"],
+    }  # fmt: skip
+    assert changes == [
+        {"table": "widgets", "index": 0,
+         "before": [449.441, 77.0959, 559.899, 63.058],
+         "after": [449.441, 63.058, 559.899, 77.0959]},
+        {"table": "hyperlinks", "index": 0,
+         "before": [9.0, 572.405, 5.0, 559.04], "after": [5.0, 559.04, 9.0, 572.405]},
+    ]  # fmt: skip
+    assert gp.order_annotation_boxes(record) == []
