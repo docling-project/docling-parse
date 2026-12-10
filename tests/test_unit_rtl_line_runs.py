@@ -23,6 +23,9 @@ GLYPHS = {
     "k": ("06A9", 500),  # keheh
     "n": ("0646", 500),  # noon
     "d": ("062F", 500),  # dal
+    "a": ("0639", 500),  # ain
+    "w": ("0648", 500),  # waw
+    "e": ("0629", 500),  # teh marbuta
     "p": ("067E", 500),  # peh
     "A": ("0627", 500),  # alef
     "h": ("0647", 500),  # heh
@@ -134,6 +137,29 @@ def test_word_runs_of_rtl_line_are_joined(runs, lines):
     assert [cell.text for cell in page.textline_cells] == [
         _text(line) for line in lines
     ]
+
+
+def test_mixed_digits_in_adjacent_calendar_entries_stay_apart():
+    # The entries share a baseline but their edges are 14 points apart.
+    page = _parse([(12, 126, 40, "38"), (12, 100, 40, "21")])
+    assert [cell.text for cell in page.textline_cells] == [_text("38"), _text("21")]
+
+
+def test_overlaid_space_separates_words_after_joining_rtl_runs():
+    page = _parse(
+        [
+            (12, 162.5, 40, "1405 At"),
+            (12, 130, 40, "mwadm"),
+            (12, 124, 40, " "),
+            (12, 124, 40, "e"),
+            (12, 110, 40, "dS"),
+        ]
+    )
+    words = ["tA", "1405", "mdawme", "Sd"]
+    assert sorted(cell.text for cell in page.word_cells) == sorted(
+        _text(word) for word in words
+    )
+    assert [cell.text for cell in page.textline_cells] == [_text(" ".join(words))]
 
 
 def test_small_label_next_to_large_text_stays_apart():

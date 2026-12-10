@@ -1639,9 +1639,14 @@ namespace pdflib
 
     if(split_overprints) { return runs; }
 
-    struct extent { int kind; double left, right, base, height, advance; };
+    struct extent
+    {
+      int kind;
+      bool mixed_direction, digits_only;
+      double left, right, base, height, advance;
+    };
     auto measure = [&](const line_run& run) {
-      extent e{0, std::numeric_limits<double>::infinity(),
+      extent e{0, false, true, std::numeric_limits<double>::infinity(),
                -std::numeric_limits<double>::infinity(), 0.0, 0.0, 0.0};
       std::size_t n = 0, rtl = 0, strong = 0;
       for(const auto& c : run.cells)
@@ -1654,6 +1659,14 @@ namespace pdflib
             {
               if(ch >= 0x80 or std::isalpha(ch)) { if(c.left_to_right) { ++strong; } break; }
             }
+          if(e.digits_only)
+            {
+              e.digits_only = utf8::is_valid(c.text.begin(), c.text.end());
+              for(auto itr = c.text.begin(); e.digits_only and itr != c.text.end();)
+                {
+                  e.digits_only = utils::string::is_digit_char(utf8::next(itr, c.text.end()));
+                }
+            }
           e.left = std::min(e.left, c.text_origin_x);
           e.right = std::max(e.right, c.text_advance_x);
           e.base += c.text_origin_y;
@@ -1665,7 +1678,12 @@ namespace pdflib
       e.advance /= n;
       // a run with right-to-left glyphs and no left-to-right letter is right
       // to left too: a number such as «۳0» mixes Persian and Latin digits
-      if(2 * rtl > n or (rtl > 0 and strong == 0)) { e.kind = 1; }
+      if(2 * rtl > n) { e.kind = 1; }
+      else if(rtl > 0 and strong == 0)
+        {
+          e.kind = 1;
+          e.mixed_direction = true;
+        }
       else if(rtl == 0 and strong == 0) { e.kind = 2; }
       return e;
     };
@@ -1692,12 +1710,15 @@ namespace pdflib
                 const double h = std::min(ext[a].height, ext[b].height);
                 const double adv = std::min(ext[a].advance, ext[b].advance);
                 const double gap = ext[a].left - ext[b].right;
-                // consecutive runs: the same gap bounds as continues_line();
-                // runs painted apart: only when they touch
+                // A wider gap between standalone numbers can separate
+                // fields on the same baseline, such as calendar entries.
                 const bool consecutive = (b == a + 1);
-                const bool near = consecutive
-                  ? (-adv <= gap and gap <= 4.0 * adv)
-                  : (std::abs(gap) <= 0.5 * adv);
+                const bool numeric_fields = ext[a].digits_only and ext[b].digits_only and
+                  (ext[a].mixed_direction or ext[b].mixed_direction);
+                const bool allow_word_gap = consecutive and not numeric_fields;
+                const double min_gap = consecutive ? -adv : -0.5 * adv;
+                const double max_gap = allow_word_gap ? 4.0 * adv : 0.5 * adv;
+                const bool near = min_gap <= gap and gap <= max_gap;
                 if(h <= 0.0 or std::abs(ext[a].base - ext[b].base) > 0.1 * h or
                    not near)
                   {
@@ -1831,6 +1852,35 @@ namespace pdflib
         for(std::size_t k : order)
           {
             sorted.insert(sorted.end(), pieces[k].begin(), pieces[k].end());
+          }
+
+        // A space painted before and on top of a right-to-left glyph can
+        // sort between that glyph and its touching continuation. Keep the
+        // separator on the visual left of the glyph and its combining marks.
+        for(std::size_t k = 1; k + 1 < sorted.size(); ++k)
+          {
+            const auto& space = sorted[k];
+            const auto& glyph = sorted[k - 1];
+            const auto& next = sorted[k + 1];
+            if(not is_semantic_space(space) or is_semantic_space(glyph) or
+               is_semantic_space(next) or glyph.left_to_right or next.left_to_right or
+               not space.has_text_placement or not glyph.has_text_placement or
+               not next.has_text_placement or space.instr_count >= glyph.instr_count or
+               std::hypot(space.text_origin_x - glyph.text_origin_x,
+                          space.text_origin_y - glyph.text_origin_y) > 1.e-3 or
+               not word_baselines_compatible(glyph, next) or
+               std::abs(forward_gap(glyph, next)) > 0.1 * cell_advance_length(glyph))
+              {
+                continue;
+              }
+
+            std::size_t first = k - 1;
+            while(first > 0 and mark_lies_on(sorted[first - 1], &glyph) and
+                  is_attached_mark(sorted[first - 1], nullptr, &glyph))
+              {
+                --first;
+              }
+            std::rotate(sorted.begin() + first, sorted.begin() + k, sorted.begin() + k + 1);
           }
         run_cells = std::move(sorted);
       }
