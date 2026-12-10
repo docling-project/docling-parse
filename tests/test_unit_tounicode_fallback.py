@@ -13,6 +13,8 @@ These tests build the PDFs in memory: a simple TrueType font, text bytes
 on the variant — omits the ligature entry for 0x23.
 """
 
+import pytest
+
 import docling_pdf as dp
 from tests.pdf_builder import parse_results
 
@@ -23,6 +25,8 @@ def _build_pdf(
     with_tounicode: bool = True,
     with_encoding: bool = True,
     basefont: str = "/Arial",
+    tounicode_object: str | None = None,
+    cid_system_info: str = "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
 ) -> bytes:
     bfchars = ["<21> <0634>", "<22> <0623>"]  # ش , أ
     if include_ligature:
@@ -31,7 +35,7 @@ def _build_pdf(
         "/CIDInit /ProcSet findresource begin\n"
         "12 dict begin\n"
         "begincmap\n"
-        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        f"{cid_system_info}\n"
         "/CMapName /Adobe-Identity-UCS def\n"
         "/CMapType 2 def\n"
         "1 begincodespacerange\n"
@@ -58,7 +62,7 @@ def _build_pdf(
         + ("/ToUnicode 6 0 R " if with_tounicode else "")
         + ">>",
         f"<< /Length {len(content)} >>\nstream\n{content}\nendstream",
-        f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream",
+        tounicode_object or f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream",
         f"<< /Type /FontDescriptor /FontName {basefont} /Flags {flags} "
         "/FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 "
         "/CapHeight 700 /StemV 80 >>",
@@ -89,9 +93,19 @@ def _extract_text(
     with_tounicode: bool = True,
     with_encoding: bool = True,
     basefont: str = "/Arial",
+    tounicode_object: str | None = None,
+    cid_system_info: str = "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
 ) -> str:
     page = parse_results(
-        _build_pdf(include_ligature, symbolic, with_tounicode, with_encoding, basefont),
+        _build_pdf(
+            include_ligature,
+            symbolic,
+            with_tounicode,
+            with_encoding,
+            basefont,
+            tounicode_object,
+            cid_system_info,
+        ),
         keep_glyphs=keep_glyphs,
         page_numbers=[1],
     )[1].page
@@ -171,3 +185,45 @@ def test_default_config_strips_glyph_markers():
     assert "GLYPH" not in text
     assert "#" not in text
     assert "\u0634" in text and "\u0623" in text  # covered codes still resolve
+
+
+@pytest.mark.parametrize("tounicode_object", ["<< /MCID 4 >>", "(abc)", "[1 2]"])
+def test_non_stream_tounicode_is_ignored(tounicode_object: str):
+    # docling-parse#447: a /ToUnicode that is neither a stream nor a name
+    # decodes like no /ToUnicode at all, instead of dropping the page.
+    text = _extract_text(
+        include_ligature=False,
+        symbolic=True,
+        tounicode_object=tounicode_object,
+    )
+    assert text.strip() == '!"#'
+
+
+@pytest.mark.parametrize("name", ["/CIDSystemInfo", "CIDSystemInfo"])
+def test_tounicode_with_unclosed_header_dictionary_keeps_its_mapping(name: str):
+    # A CMap header whose `<<` is never closed, as some producers write it,
+    # must not swallow the mapping sections that follow it.
+    text = _extract_text(
+        include_ligature=True,
+        symbolic=True,
+        cid_system_info=f"{name} << /Registry (Adobe) /Ordering (UCS) /Supplement 0",
+    )
+    assert "\u0634" in text and "\u0623" in text and "\u0641\u064a" in text
+
+
+def test_tounicode_with_unclosed_header_and_bad_section_keeps_the_page():
+    # A section the parser rejects (a bfrange missing its destination) after
+    # an unclosed header decodes like the empty map, instead of dropping the page.
+    cmap = (
+        "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n"
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0\n"
+        "1 begincodespacerange <00> <FF> endcodespacerange\n"
+        "1 beginbfrange <21> <23> endbfrange\n"
+        "endcmap CMapName currentdict /CMap defineresource pop end end"
+    )
+    text = _extract_text(
+        include_ligature=False,
+        symbolic=True,
+        tounicode_object=f"<< /Length {len(cmap)} >>\nstream\n{cmap}\nendstream",
+    )
+    assert text == "GLYPH<33>GLYPH<34>GLYPH<35>"
