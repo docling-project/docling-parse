@@ -867,8 +867,9 @@ decodes each JPEG and JPEG 2000 image at the size an eager render at that scale 
 is oversampled, §6.1). The canvas form (a config without a scale: a canvas size, or neither) decodes them the same
 way for the scale it draws at, the canvas size over the page size (the larger of the two axes), on every route
 (L242). An image inside a tiling pattern decodes for the scale the page draws at, or for the tile's when finer
-(L255). So one output size and one scale drawn at give one image, whatever the form: a render whose canvas size,
-scale drawn at and options equal the eager render's returns the eager image (b4). A canvas the size of a scale's
+(L255); a copy of it shifted by a step, where a cell wider or taller than its step overlaps its neighbours, decodes as
+the cell itself (Q106, L258). So one output size and one scale drawn at give one image, whatever the form: a render
+whose canvas size, scale drawn at and options equal the eager render's returns the eager image (b4). A canvas the size of a scale's
 render draws at that scale only up to the rounding of the size to whole pixels, so the two forms of one size can
 draw other samples (`fractional.pdf`: a 401 × 401 canvas draws at 2.005, `render(2.0001)` at 2.0001, both 401 ×
 401). Against 7.28.0 (L236 (3), L242, L255), these decode for the scale they draw at where 7.28.0 drew other
@@ -876,7 +877,14 @@ samples: a coarser render after a finer eager render (7.28.0: the finer samples)
 render at a scale (7.28.0: the eager samples, or a decode for the canvas when finer), a render at a scale after an
 eager canvas render and the eager canvas render itself (7.28.0: full resolution), and inside a tiling pattern a
 finer render after a coarser eager render (7.28.0: the coarser eager samples). An eager render at a scale, rendered
-at that scale, is unchanged.
+at that scale, is unchanged, but for an overlapping cell drawn finer than the page: 7.28.0 decodes the cell's image
+for the tile's scale and draws its shifted copy with the eager samples, coarser, where pdfium and docling-pdf draw
+both as the cell (`pattern_overlap_magnified.pdf`: 17,940 of 40,000 pixels, at most 109 of 255, at 1; 72,241 of
+160,000, at most 182, at 2), a difference by the owner's choice (Q106, L258).
+
+**The render rule (the owner, L258).** Rendering ahead (an eager render) or later makes no difference, and a render
+at a canvas size or at a scale of the same size makes no difference (up to the rounding above); where 7.28.0 is
+itself route-dependent or a case is in doubt, the pixels follow what is closer to pdfium.
 
 | C | C++ (`Page`) | Python (`Page`) | Rust (`Page`, `Clone + Send + Sync`) | Parameters | Errors |
 |---|---|---|---|---|---|

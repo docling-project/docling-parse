@@ -376,3 +376,32 @@ class E.
 The second fix-up (L257) adds `pattern_nested.pdf` (that pattern in an outer cell under `/Matrix [2 0 0 2 0 0]`)
 to the test and the same four rows: eager 1 → 1 failed on the first fix-up (11,801 pixels, at most 9 of 255) and is
 0 after; its eager 2 → 1 is class A (11,801).
+
+The third fix-up (Q106, L258) closes the last route difference in a pattern. A cell wider or taller than its step
+overlaps its neighbours, and the tile draws the cell's content again shifted by a step (`translated()`,
+`src/parse/page_items/render_instructions.h`). The shifted copy of an image dropped the re-decoder, as in 7.28.0,
+so it drew the stored samples (those of the eager scale, or full resolution without an eager render) and the routes
+differed at one requested scale. The copy now keeps the re-decoder and decodes as the cell itself (fix B, the
+owner's choice under the render rule of L258: rendering ahead or later, and at a canvas size or at a scale of the
+same size, makes no difference; in doubt, closer to pdfium). `pattern_overlap.pdf` (`pattern_image.pdf`'s pattern,
+`/BBox [0 0 240 160]`, step 160) and `pattern_overlap_magnified.pdf` (the cell under `/Matrix [2 0 0 2 0 0]`,
+`/BBox [0 0 120 80]`, step 80), differing pixels / largest channel difference:
+
+| fixture, scale | before: lazy vs eager at s; eager at the other scale vs eager at s | after | eager s → s against 7.28.0, after |
+|---|---|---|---|
+| `pattern_overlap.pdf`, 1 | 4,437 / 2; 4,437 / 2 | 0; 0 | 0 |
+| `pattern_overlap.pdf`, 2 | 0; 28,764 / 7 | 0; 0 | 0 |
+| `pattern_overlap_magnified.pdf`, 1 | 17,924 / 109; 17,940 / 109 | 0; 0 | 17,940 / 109 |
+| `pattern_overlap_magnified.pdf`, 2 | 72,241 / 182; 71,007 / 73 | 0; 0 | 72,241 / 182 |
+
+On the magnified cell the eager render at its own scale differs from 7.28.0 by the owner's choice: 7.28.0 decodes
+the cell's image for the tile's scale but draws the spilled copy with the eager samples, so the strip that spills
+over is coarser than the cell. Against pdfium (pypdfium2 5.14.0, summed absolute channel differences) 7.28.0 is at
+1,480,059 at 1 and 12,521,973 at 2, docling-pdf at 53,808 and 0. The cross-scale calls against 7.28.0's same call
+are class A and class E in kind (`pattern_overlap.pdf` eager 2 → 1: 7,091 / 2, eager 1 → 2: 45,614 / 9;
+`pattern_overlap_magnified.pdf` 2 → 1: 0, 1 → 2: 72,259 / 170). None of the 213 tiling patterns of the regression
+corpus overlaps (the second fix-up check's validation), so no corpus page changes. Tests: the 8 route rows of the
+two files in all four runners (7 fail before), `tests/test_unit_pattern_image_render.py` (`pattern_overlap.pdf`
+against 7.28.0's hashes; `pattern_overlap_magnified.pdf` against docling-pdf's own, and closer to pdfium than
+7.28.0), and rule (b)'s rows `render_after_eager 1 1 200x200` and `1 400x400 2` for the four pattern fixtures (3 of
+the 8 fail before, all on the overlapping cells).

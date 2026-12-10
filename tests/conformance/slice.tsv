@@ -456,6 +456,25 @@ pattern_nested.pdf	eager	1 1.0	200 200 800	-
 pattern_nested.pdf	eager	1 2.0	400 400 1600	-
 pattern_nested.pdf	render_after_eager	1 1 2	equal equal	-
 pattern_nested.pdf	render_after_eager	1 2 1	equal equal	-
+# 5c part 3 third fix-up (Q106, L258): pattern_overlap.pdf and pattern_overlap_magnified.pdf (make_fixtures.py)
+# have a cell wider than its step; the copies shifted by a step decode as the cell itself on every route
+pattern_overlap.pdf	eager	1 1.0	200 200 800	-
+pattern_overlap.pdf	eager	1 2.0	400 400 1600	-
+pattern_overlap.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_overlap.pdf	render_after_eager	1 2 1	equal equal	-
+pattern_overlap_magnified.pdf	eager	1 1.0	200 200 800	-
+pattern_overlap_magnified.pdf	eager	1 2.0	400 400 1600	-
+pattern_overlap_magnified.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_overlap_magnified.pdf	render_after_eager	1 2 1	equal equal	-
+# the owner's render rule (b) (L258): a canvas of the page size times the scale equals that scale, in a pattern too
+pattern_image.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_image.pdf	render_after_eager	1 400x400 2	equal equal	-
+pattern_nested.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_nested.pdf	render_after_eager	1 400x400 2	equal equal	-
+pattern_overlap.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_overlap.pdf	render_after_eager	1 400x400 2	equal equal	-
+pattern_overlap_magnified.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_overlap_magnified.pdf	render_after_eager	1 400x400 2	equal equal	-
 # 4c.2: encoded images (spec §9). encoded page row -> format, colour model, width, height, bits per
 # component, byte count (within the tolerance), the first bytes in hex. They need keep_image_bytes,
 # also on a renderable page; one per IMAGES row, invisible placements included.

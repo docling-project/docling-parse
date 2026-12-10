@@ -718,6 +718,48 @@ def pattern_nested_pdf() -> bytes:
     )
 
 
+def pattern_overlap_pdf() -> bytes:
+    """5c part 3 third fix-up (Q106, L258): pattern_image.pdf's pattern with a cell wider than its step (BBox 240,
+    XStep 160) and the noise at x = 100, so the tile draws the image again shifted by a step (8.7.3.1). The shifted
+    copy decodes as the cell itself on every route, and at the eager scale as 7.28.0."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /Pattern << /P0 6 0 R >> >> /Contents 4 0 R >>",
+            content_stream("/Pattern cs /P0 scn 0 0 200 200 re f\n"),
+            stream_object(NOISE_IMAGE, noise_jpeg()),
+            stream_object(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 240 160] /XStep 160"
+                " /YStep 160 /Matrix [0.5 0 0 0.5 0 0] /Resources << /XObject << /Im0 5 0 R >> >>",
+                b"q 128 0 0 128 100 0 cm /Im0 Do Q\n",
+            ),
+        ]
+    )
+
+
+def pattern_overlap_magnified_pdf() -> bytes:
+    """As pattern_overlap.pdf, the tile at twice the page's scale (/Matrix [2 0 0 2 0 0], BBox 120, XStep 80, the
+    noise 64 units wide at x = 50): the cell's image and its shifted copy both decode for the tile's scale, closer
+    to pdfium than 7.28.0, which draws the copy with the samples of the page's scale (Q106, L258)."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]"
+            " /Resources << /Pattern << /P0 6 0 R >> >> /Contents 4 0 R >>",
+            content_stream("/Pattern cs /P0 scn 0 0 200 200 re f\n"),
+            stream_object(NOISE_IMAGE, noise_jpeg()),
+            stream_object(
+                "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 120 80] /XStep 80"
+                " /YStep 80 /Matrix [2 0 0 2 0 0] /Resources << /XObject << /Im0 5 0 R >> >>",
+                b"q 64 0 0 64 50 0 cm /Im0 Do Q\n",
+            ),
+        ]
+    )
+
+
 def shape_lines_pdf() -> bytes:
     """5c part 3 (audit-2 §3.2 (1)): one 200 x 200 page with 7.28.0's shape geometry content stream
     (tests/test_regression_threaded_parse.py, _write_shape_geometry_pdf): two straight lines, a Bezier curve,
@@ -776,4 +818,8 @@ if __name__ == "__main__":
     (HERE / "fractional.pdf").write_bytes(fractional_pdf())
     (HERE / "pattern_image.pdf").write_bytes(pattern_image_pdf())
     (HERE / "pattern_nested.pdf").write_bytes(pattern_nested_pdf())
+    (HERE / "pattern_overlap.pdf").write_bytes(pattern_overlap_pdf())
+    (HERE / "pattern_overlap_magnified.pdf").write_bytes(
+        pattern_overlap_magnified_pdf()
+    )
     (HERE / "not_a_pdf.bin").write_bytes(b"this is not a PDF\n")

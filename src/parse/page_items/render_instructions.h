@@ -902,6 +902,8 @@ namespace pdflib
                               source, clip_state.translated(dx, dy, cache));
       copy.blend_mode_ = blend_mode_;
       copy.filters_ = filters_;
+      // A copy shifted by a pattern step decodes as the cell itself on every route (Q106, L258).
+      copy.redecode_ = redecode_;
       return copy;
     }
 
