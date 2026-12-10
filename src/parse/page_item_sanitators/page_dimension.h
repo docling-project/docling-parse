@@ -134,8 +134,12 @@ namespace pdflib
 
     std::array<double, 4> page_bbox = get_page_boundary(page_boundary);
     
-    // filter everything out
-    for(auto itr=cells.begin(); itr!=cells.end(); )
+    // filter everything out: keep the cells inside the page in one stable pass,
+    // compacting them to the front, and drop the rest with a single erase.
+    // Erasing each dropped cell in place shifts the whole tail every time,
+    // which is quadratic in the cells of a page that draws many outside it.
+    auto kept = cells.begin();
+    for(auto itr=cells.begin(); itr!=cells.end(); itr++)
       {
 	std::array<double, 4> cell_bbox = {itr->x0, itr->y0, itr->x1, itr->y1};
 
@@ -171,16 +175,19 @@ namespace pdflib
 		itr->clip_y1 -= page_bbox[1];
 	      }
 	    
-	    itr++;
+	    if(kept!=itr)
+	      {
+		*kept = std::move(*itr);
+	      }
+	    kept++;
 	  }
 	else
 	  {
 	    LOG_S(INFO) << "deleting cell: ("
 			<< itr->x0 << ", " << itr->y0 << ", " << itr->x1 << ", " << itr->y1 << ")";
-	      
-	    itr = cells.erase(itr);
 	  }
       }
+    cells.erase(kept, cells.end());
 
     // I might need it later for rotated pages ...
     
@@ -307,8 +314,9 @@ namespace pdflib
 
     std::array<double, 4> page_bbox = get_page_boundary(page_boundary);
     
-    // filter everything out
-    for(auto itr=images.begin(); itr!=images.end(); )
+    // filter everything out, in one stable pass as for the cells
+    auto kept = images.begin();
+    for(auto itr=images.begin(); itr!=images.end(); itr++)
       {
 	std::array<double, 4> image_bbox = {itr->x0, itr->y0, itr->x1, itr->y1};
 
@@ -329,7 +337,6 @@ namespace pdflib
 			<< itr->x0 << ", " << itr->y0 << ", " << itr->x1 << ", " << itr->y1 << ")";
 	    
 	    // No visible area, remove
-	    itr = images.erase(itr);
 	  }
 	else
 	  {
@@ -369,7 +376,11 @@ namespace pdflib
 	    LOG_S(INFO) << "keeping image: ("
 			<< itr->x0 << ", " << itr->y0 << ", " << itr->x1 << ", " << itr->y1 << ")";
 	    
-	    itr++;	    
+	    if(kept!=itr)
+	      {
+		*kept = std::move(*itr);
+	      }
+	    kept++;
 	  }
 	
 	/*
@@ -391,6 +402,7 @@ namespace pdflib
 	  }
 	*/
       }
+    images.erase(kept, images.end());
 
     // I might need it later for rotated pages ...
     

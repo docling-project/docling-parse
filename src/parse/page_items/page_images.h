@@ -30,6 +30,7 @@ namespace pdflib
     itr_type end() { return images.end(); }
 
     itr_type erase(itr_type itr) { return images.erase(itr); }
+    itr_type erase(itr_type itr_0, itr_type itr_1) { return images.erase(itr_0, itr_1); }
     
   private:
 

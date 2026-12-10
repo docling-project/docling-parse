@@ -502,10 +502,12 @@ namespace pdflib
       }
     else if(has_parent)
       {
-        auto parent = qpdf_page.getKey("/Parent");
-        if(parent.hasKey("/Resources"))
+        // /Resources is inheritable (sec 7.7.3.4): a page without its own takes
+        // those of the nearest ancestor, which may be any number of levels up
+        QPDFObjectHandle parent_resources = QPDFPageObjectHelper(qpdf_page.getKey("/Parent")).getAttribute("/Resources", false);
+        if(parent_resources.isDictionary())
           {
-            qpdf_resources = parent.getKey("/Resources");
+            qpdf_resources = parent_resources;
 
             LOG_S(INFO) << "parent of page has resources!";
 
