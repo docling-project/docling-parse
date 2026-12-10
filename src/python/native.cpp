@@ -134,8 +134,8 @@ namespace
     if(q.records.size() < log_queue::capacity) { q.records.push_back({level, std::move(text)}); }
     else
       {
+        q.dropped_level = q.dropped == 0 ? level : std::max(q.dropped_level, level); // no floor: a newer level may be below info
         ++q.dropped;
-        q.dropped_level = std::max(q.dropped_level, level);
       }
   }
 
