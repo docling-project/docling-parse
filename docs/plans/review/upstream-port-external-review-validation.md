@@ -148,3 +148,61 @@ measurements above.
   32 s, growing 4× per doubling (hours for 1 MB); the worst real page costs microseconds; the fix changes no
   output. Options: (a) fix now (an algorithmic difference from upstream main, output identical, with a scaling
   test), and report upstream (recommended); (b) backlog with these measurements, as L41's quadratic outline item.
+
+## Fix-up after the owner's answers (L278)
+
+Q131: findings 2 and 3 go to the backlog (B122, B123), no code change. Q132: finding 4 is fixed now, with no
+output change.
+
+**`5458838` perf(parse): text-clip visibility in about linear time** (`src/parse/pdf_decoders/text_visibility_tracker.h`).
+Three changes, each keeping upstream main's classification rules exactly:
+
+- `apply` finds a clip-only glyph's region by binary search on the regions' ends instead of scanning all of
+  them. Regions are recorded at `ET`, text objects do not nest and the show count only grows, so the regions do
+  not overlap and their ends increase; at most one region can hold a glyph, the one the search finds. If a stream
+  ever broke that order (checked at each `ET`), `apply` falls back to the old scan.
+- A paint made while text clips are in force is logged once (box, or "everywhere"), not added to every region in
+  force; each region keeps the range of the log made while it was in force (from its `ET` to its restore). A
+  prefix count of "everywhere" paints and the range's length give the same 64-paint cap as before (more than 64
+  box paints count as painted everywhere), and at most 64 boxes are compared per glyph.
+- `restore_to`, which runs before every observed operator, pops the deeper regions off the end of the list of
+  regions in force instead of scanning the whole list. A region is made after `restore_to` has removed the
+  deeper ones, so depths never decrease along the list and the deeper ones are its tail: the same removals as the
+  old `remove_if`.
+
+Memory: one log entry (40 bytes) per paint made while a text clip is in force, instead of up to 64 boxes per
+region.
+
+**Cost** (one page, default options, the fix's build against HEAD before it):
+
+| page | before | after |
+|---|---:|---:|
+| `q BT … 7 Tr (A) Tj ET Q` × 128,000 (16.3 KB) | 8.05 s | 0.60 s |
+| the same × 256,000 (31.9 KB) | 31.7 s | 1.20 s |
+| `BT … 7 Tr (A) Tj ET` × 64,000, clips left in force (7.7 KB) | 8.5 s | 0.28 s |
+| 32,000 such objects, then 32,000 paints (5.0 KB) | 3.40 s | 0.23 s |
+
+The time now grows linearly (2× per doubling); peak memory is unchanged (it is the cells).
+
+**Scaling test** `tests/test_unit_text_visibility_cost.py`: 40,000 clip-only text objects left in force and
+40,000 paints (a few KB) must parse in under 3× the same page with `Tr 0` plus 1 s. Before the fix 5.3 s against
+0.56 s (fails); after it 0.85 s for the whole test (passes). The bound compares two pages of the same build, so a
+slower machine or a sanitizer build scales both.
+
+**No output change, proven:**
+
+- visibility (char, word and line rows, with `rendering_mode`) on all 6,908 regression pages, among them the 8
+  pages that use text clips (`2212867.pdf` p1, `1687911.pdf` p23, `1170211.pdf` pp. 2, 4, 6, 10, 11, 15):
+  equal to HEAD before the fix on every page;
+- 15 crafted pages, equal before and after: this review's probes (findings 2 and 3, their controls, a 64,000-object
+  page) and eight tracker cases (70 and 64 far paints at the cap, nested depths, a clip restored before the paint,
+  `sh`, a partial hit, two shows in one clipping object, a `BT` inside a `BT`);
+- `test_regression_parse.py` and `test_regression_threaded_render.py` on the new references (13), the visibility
+  unit files (`test_unit_text_visibility.py`, `_cost`, `test_unit_invisible_text_cells.py`,
+  `test_unit_pdf_editor_invisible_text.py`) and the Python conformance runner with its `visibility.pdf` rows:
+  **1,347 passed, 26 skipped, 0 failed**; ctest (C, comma-locale C and C++ conformance, threaded) **14/14**.
+  Rust was not rerun (no binding change).
+
+**In-tree binaries:** the fix's Release build (built outside the checkout, with `365364f` and `5458838`) is now in
+`docling_pdf/` (`_native` and `libdocling_pdf.dylib`, rpath `@loader_path`), so the in-tree binaries match
+HEAD's code.
