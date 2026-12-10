@@ -7,9 +7,31 @@ have exposed a defect.
 from typing import Dict, List
 
 REGRESSION_PAGE_SELECTION: Dict[str, List[int]] = {
+    "1096078.pdf": [1, 2],  # large difference in quality control
+    "1687911.pdf": [8, 23, 43],  # large difference in quality control
+    "1064120.pdf": [1, 28, 34],  # large difference in quality control
+    "2212867.pdf": [1],  # large difference in quality control
+    "2102641.pdf": [5, 10, 23, 13],  # large difference in quality control
+    "2312271.pdf": [25, 41, 98, 96, 72, 74],  # large difference in quality control
+    "1662984.pdf": [27],  # large difference in quality control
+    "1468459.pdf": [18, 1, 15],  # large difference in quality control
+    "1167316.pdf": [51],  # large difference in quality control
+    "1275901.pdf": [42],  # large difference in quality control
+    "1170211.pdf": [4, 15],  # large difference in quality control
+    "1408320.pdf": [87, 105, 91],  # large difference in quality control
+    "1460829.pdf": [1],  # large difference in quality control
+    "1067785.pdf": [28],  # large difference in quality control
+    "1293644.pdf": [387],  # large difference in quality control
+    "1680225.pdf": [1],  # large difference in quality control
+    "1678786.pdf": [21],  # large difference in quality control
+    "2033290.pdf": [34],  # large difference in quality control
+    "2232872.pdf": [1],  # large difference in quality control
+    "2182429.pdf": [1],  # large difference in quality control
+    "boe-a-2022-7191-p1.pdf": [1],
     "IterMethBook_2ndEd.pdf": [1],
     "PLAW-117publ169.pdf": [1, 2, 3],
     "tr254.pdf": [1, 2, 3],
+    "fawiki-iran-p1.pdf": [1],
     "0060e2bf-aba6-417a-94a6-f6776664ad7d-2.pdf": [1],
     "024805ca-0473-491f-8e49-6444ecac3d4b-5.pdf": [1],
     "06789070-26e8-44e2-9d53-8d1e307b721f-1.pdf": [1],
@@ -87,7 +109,15 @@ REGRESSION_PAGE_SELECTION: Dict[str, List[int]] = {
     "11502661831409318491_002.pdf": [1, 2, 3, 5, 6],
     "11516920924344231708_004.pdf": [3, 4, 6, 7, 8],
     "11564548392525182445_007.pdf": [1, 2, 3, 4, 8],
-    "11586287754644715199-16.pdf": [6, 11, 13, 28, 30],
+    "11586287754644715199-16.pdf": [
+        6,
+        11,
+        13,
+        28,
+        30,
+        # repainted table-of-contents leader dot (#498)
+        2,
+    ],
     "11597969043996393028-1.pdf": [1, 2],
     "11794545469969901016-2.pdf": [1, 2],
     "11816493302388412838-4.pdf": [1, 2, 6, 7, 8],
@@ -307,7 +337,28 @@ REGRESSION_PAGE_SELECTION: Dict[str, List[int]] = {
     "CN102017000717986CN00001077030360BPDFZH20200630CN00Q-1.pdf": [1, 3, 4, 7, 10],
     "CN112019000093292CN00001135187520BPDFZH20230728CN00H-1.pdf": [1, 3, 4, 6, 7],
     "NAB-22-29.pdf": [29],  # Subpixel stroked curve (#393).
-    "PDF32000_2008.pdf": [1, 2, 745, 748, 752],
+    "TSX_TSB_2004.pdf": [21],  # Hidden table behind the visible index (#76).
+    "page_98.pdf": [1],  # Text hidden by a clipping path (#134).
+    "PDF32000_2008.pdf": [
+        1,
+        2,
+        745,
+        748,
+        752,
+        # repainted hyphen in fraction rules (#498)
+        102,
+        157,
+        194,
+        260,
+        312,
+        313,
+        314,
+        330,
+        336,
+        339,
+        340,
+        533,
+    ],
     "WOCN22110969_20220808_WO2024031287A1_20240215-15.pdf": [11, 16, 17, 27, 35],
     "WOJP25000663_20250110_WO2025203994A1_20251002-21.pdf": [21, 23, 28, 29, 31],
     "WOJP25011522_20250324_WO2025205647A1_20251002-16.pdf": [5, 8, 16, 23, 35],
