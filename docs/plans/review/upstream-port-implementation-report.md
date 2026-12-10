@@ -195,3 +195,160 @@ No other difference is unexplained.
   (scoping §2.1).
 - **Pre-commit:** run it with `UV_NO_SYNC=1` (backlog 1), or the hook rebuilds the in-tree binaries from your
   working tree.
+
+## Agent 2 — Q126 (dataset box order), #493
+
+macOS arm64, fresh Release build `/tmp/upstream-port/agent2/build` (same cmake line as agent 1's); scratch, logs and
+scripts under `/tmp/upstream-port/agent2/`. Started at `4dd2e49` with agent 1's in-tree binaries.
+
+### Commits
+
+- `5c01865` test(references): the dataset build orders reversed widget and link boxes (L272 Q126)
+- `485b2eb` fix(images): port upstream #493's image decoding: CMYK JPEG /Decode, CCITT Group 3, codec soft masks, /Matte
+- the commit with this section: fix(render): port upstream #493's shadings, clips, annotation appearances,
+  transparency and strip seams
+
+### What each ports
+
+| Commit | Upstream | Code | Tests |
+|---|---|---|---|
+| 1 | — (Q126, L272) | `tests/groundtruth_page.py` `order_annotation_boxes()` (orders each widget and link box of a converted record, returns one entry per changed box); `scripts/tools/build_docling_pdf_dataset.py` calls it after `convert_page` and lists every change under `ordered_annotation_boxes` in `manifest.json` (and its count under `counts`). `convert_page` stays pure. | `test_unit_groundtruth_page.py::test_order_annotation_boxes` |
+| 2 | #493, image decoding | `page_xobject_image.h` (JPEG / JPEG 2000 / CCITT / JBIG2 soft masks through the image codec; `/Matte` read for DeviceGray and DeviceRGB images), `page_image.h` (`soft_mask_matte`), `bitmap.h` (matte handed to the instruction; CMYK JPEG: a declared CMYK space is process ink after the decoder applied `/Decode`), `ccitt_utils.h` (Group 3 rows with or without EOL), `render_instructions.h` (`matte_color`, kept beside `copy.redecode_` in the shifted copy), `blend2d_renderer.h` (matte removal before premultiplication) | upstream's new cases in `test_unit_ccitt_images.py` (+4), `test_unit_colorspaces.py` (+1), `test_unit_indexed_images.py` (+6); route rows in `test_regression_lazy_render.py` (below) |
+| 3 | #493, the rest | `page_shading.h` (Type 7 tensor-product meshes; the moved `/BBox` block), `render_instructions.h` (clip outlines and rules, tensor mesh on the shading instruction), `shape.h`, `text.h` (text and Type 3 glyph clips kept as outlines), `stream.h`, `page_font.h`, `bitmap.h` (outline clips skipped for the image placement), `page.h` (non-widget appearances: own `/XObject`s, own paint order), `blend2d_renderer.h` (tensor mesh, compound and triangular clips, page as an isolated group, strip seams) | upstream's new cases in `test_unit_appearance_streaming.py` (+1), `test_unit_clipping.py` (+1), `test_unit_image_decode.py` (+1), `test_unit_invalid_font_metrics.py` (+2), `test_unit_pdf_editor_render.py` (+1), `test_unit_shadings.py` (+3), `test_unit_transparency.py` (+1), `test_unit_type3_fonts.py` (+1) |
+
+**Merge.** Each file was merged three-way (`git merge-file`, base `6f7de18^`, theirs `6f7de18`, ours HEAD) in
+`/tmp/upstream-port/agent2/merge/`; commit 2 took the image hunks of `bitmap.h`, `render_instructions.h` and
+`blend2d_renderer.h`, commit 3 the rest. `page.h`, `stream.h`, `page_font.h` and `blend2d_renderer.h` merged without
+a conflict (agent 1's `decode_resources()` change did not touch #493's appearance block). Three conflicts, resolved as
+scoping §2.1 says: the shifted bitmap copy keeps both `copy.redecode_` and `copy.matte_color`; `page_shading.h`'s
+`/BBox` block exists once, at upstream's new place, with the locale-safe read; `page_xobject_image.h` adds
+`jpx_utils.h` without `qpdf_compat.h`. Adaptations: the four new `getNumericValue()` reads in `page_shading.h`
+(`/BBox`, Type 7 `/Decode` twice) and the `/Matte` read use `utils::numeric::locale_safe_numeric_value`; `to_shared_ptr(stream.getStreamData(...))` is plain `getStreamData(...)`. A line-by-line
+comparison of the change with upstream's (`git diff 6f7de18^ 6f7de18` against `git diff 4dd2e49`, per file) shows
+no other difference. Skipped as briefed: `tests/rendering_regression.py` (in `6fe7a9f`), the benchmark docs and
+scripts, the workflow, `tests/constants.py`, `tests/regression_page_selection.py` (in `e66440f`),
+`tests/test_regression_threaded_parse.py` (gone in docling-pdf).
+
+**Test ports.** docling-pdf's copies of these 11 files already use upstream's helper names (`render_page`,
+`simple_page_pdf`, `stream_object`, `region_image`), so most cases apply unchanged. Changed: `_export_bitmap_artifacts()`
+→ `render_export(result.page)[1]`; `page.textline_cells` → `page.cells(dp.CellKind.line_cells)`;
+`bitmap_resources[0].rect` (parsed vs rendered page) → `visible_image_boxes(...)[0]`; `docling_parse.pdf_editor`
+→ `docling_pdf.PdfEditor` with `editor_reads.rendered_page`. Expected values unchanged.
+
+**Re-decoder (L236, L258).** docling-pdf's re-decoder calls the same `decode_samples()` as the first decode, so the
+CMYK `/Decode` fix reaches it; soft-masked, CCITT and JBIG2 images never get a re-decoder (`decode_shift` is 0 for
+them), and `redecoded_for` copies the instruction, `matte_color` included. The route matrix
+(`test_regression_lazy_render.py`) now runs on five documents: `2206.01062.pdf` as before, and four synthetic pages:
+an oversampled CMYK JPEG with `/Decode [1 0 1 0 1 0 1 0]` (256 px drawn at 60 pt, so it decodes reduced and later
+renders re-decode), JPEG and JPEG 2000 soft masks with `/Matte`, a CCITT Group 3 image; each lazy, eager at scale 1
+and 2, and in the canvas form, rendered at both scales (80 cases, 16 per document).
+
+### Tests run
+
+| Check | Result |
+|---|---|
+| build (Python module, C API, threaded tests), commits 2 and 3 | ok, no warning from `src/parse` or `src/render` |
+| `test_unit_groundtruth_page.py` (commit 1) | 92 passed |
+| commit 2: `test_unit_ccitt_images`, `_colorspaces`, `_indexed_images`, `test_regression_lazy_render` | 110 passed; on the pre-#493 binaries 9 fail (2 Group 3 without EOL, 1 CMYK with `/Decode`, 3 matte, 3 codec soft masks; the route rows pass there too: they test route equality) |
+| commit 2 neighbours (every unit file naming SMask, CCITT, DeviceCMYK or JBIG2, `test_unit_image_decode`, `_bitmap_artifacts`) | 1452 passed, 26 skipped |
+| commit 3: the eight test files | 113 passed; on the pre-#493 binaries 10 fail (the new cases but the signature-widget one, which upstream added as a guard and which passes before and after) |
+| commit 3 neighbours (25 render, widget, appearance, pattern, shading, soft-mask, Type 3, editor and route files) | 1669 passed, 26 skipped |
+| `pre-commit run --files` per commit (`UV_NO_SYNC=1`) | clean (ruff reformatted commit 1's test once; rerun clean before the commit) |
+
+### The dataset rebuild with the ordered boxes (Q126)
+
+`DOCLING_PDF_GT_FORMAT=gz uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py --target
+.references/docling-pdf-dataset.new`, after commit 1 (manifest `built_by` = `5c01865`, not dirty): **1,076 converted,
+0 refused, 0 not at the revision, 7,493 copied, 3 boxes ordered**. The manifest's `ordered_annotation_boxes`:
+
+| File | Page | Table, index | Before (`x0 y0 x1 y1`) | After |
+|---|---|---|---|---|
+| `fillable_form.pdf` | 1 | widgets 58 | 449.441 77.096 559.899 63.058 | 449.441 63.058 559.899 77.096 |
+| `1680225.pdf` | 1 | hyperlinks 0 | 142.108 572.405 390.143 559.04 | 142.108 559.04 390.143 572.405 |
+| `1680225.pdf` | 1 | hyperlinks 1 | 442.58 572.405 540.314 559.04 | 442.58 559.04 540.314 572.405 |
+
+No other record changed: against agent 1's build, by the two manifests' hashes, only these two record files differ
+(8,569 files each). The new build replaced `.references/docling-pdf-dataset/`; agent 1's build is kept beside it as
+`.references/docling-pdf-dataset.1873f15f-unordered/` (can be deleted); the `7f1cfbf1` copies are untouched. With
+it, both pages equal their references but for #501's `rendering_mode` (agent 1's findings 1 and 2 are closed);
+`1680225.pdf` p1's image needed #493 too (8.7 mean before, pixel-equal after).
+
+### Exact check (once, on the commit-3 build)
+
+- **Page renders, eager at scale 2** (agent 1's per-page driver plus an exact comparison of every channel of every
+  pixel with the reference PNG, no threshold; `/tmp/upstream-port/agent2/scripts/diffs2.py`): **1,076 of 1,076
+  render pages identical**, among them all 454 changed and 38 new #493 pages. No page has a difference, so there
+  is no max/mean/share to report.
+- **Page renders, lazy** (fetched without an eager render, rendered later at scale 2; `exact_lazy.py`): the 492
+  #493 pages, **492 identical**.
+- **Instructions and bitmap records** (`exact_bi.py`: the normalized instruction export and the bitmap record
+  compared with `==` to the reference JSON, stricter than the regression's comparators, see backlog 1): the 38 new
+  pages and the 9 other pages with a #493-changed instruction, bitmap or bitmap-data file, **47 of 47 equal** in
+  both.
+- `1167316.pdf` p51 (the seven Type 3 character cells) and `13570074629782512488-1.pdf` p2 (shapes 9 vs 7) now equal
+  their references but for `rendering_mode`.
+
+### Remaining difference list (after commit 3)
+
+The regression on the new references, run once: `test_regression_parse.py` fails with 2,777 page kinds (the first
+being `rendering_mode`), `test_regression_threaded_render.py` stops at its first page on `rendering_mode`; the 11
+other tests of the two files pass. The per-page driver (`end.jsonl`, `end-pages.json`): **911 pages differ, all in
+parse fields; no instruction, bitmap or image difference anywhere.** Per PR (a page counts under every PR that
+changed one of its differing files):
+
+| PR | Pages | What differs |
+|---|---|---|
+| #501 | 906 + 2 new (`TSX_TSB_2004.pdf` p21, `page_98.pdf` p1) | `rendering_mode` −1 → 0; beyond it only the two line splits, `10749817875312063576_009.pdf` p6 (58 vs 57 lines), `redp5110_sampled.pdf` p5 (24 vs 23) |
+| #503 | 40 (agent 1's list) | word and line counts, digit/punctuation order, joined runs |
+| #516 | 3 (`4160141760688927471-1.pdf` p1, `60d7bccfcfdf7ae6_0004.pdf` p1, `fawiki-iran-p1.pdf` p1) | the zero-width non-joiner |
+
+911 = the 908 #501 pages plus three whose reference #501's pin did not change: `f41b4838d5d45f01_0004.pdf` p1 and
+`b6855cce7fbfd31b_0004.pdf` p1 (#503 text) and `inherited-rotate-cropbox.pdf` p1 (#510's file, added at #503's pin:
+only `rendering_mode`, as in agent 1's list). The #493, #494, #499, #502, #510 and #512
+pages differ only in `rendering_mode` (and the #503/#516 text where a page is also theirs). **Nothing else differs;
+nothing is unexplained.**
+
+### Backlog candidates (L42: not fixed)
+
+1. **`compare_render_instructions` passes when only instruction parameters differ**: after `actual != expected`
+   it asserts the size instruction, the count and the type list only (`tests/rendering_regression.py`). A
+   changed colour, matrix or clip passes the regression. Pre-existing (test).
+2. **The render image measurement counts changed pixels on the luma of the difference above a threshold**, so a
+   1-level colour change can count as unchanged; only `max_abs_error` sees it. Pre-existing (test); the exact check
+   above does not use it.
+3. Upstream's `test_signature_widget_local_form_keeps_page_text_unchanged` passes before #493 too (upstream added
+   it as a guard). Upstream; kept as ported.
+
+### How to rebuild
+
+- Build: as agent 1's, in `/tmp/upstream-port/agent2/build`, `make -j10`.
+- Package copy: `/tmp/upstream-port/agent2/pkg.sh <repo>`; run tests with `.venv/bin/pytest` (not `python -m
+  pytest`, which puts the repo's in-tree `docling_pdf` first), `PYTHONPATH=/tmp/upstream-port/agent2/pkg
+  --import-mode=append` and `DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources`.
+- In-tree binaries: `/tmp/upstream-port/agent2/swap-in.sh <repo>` (done: the in-tree `docling_pdf/` holds the
+  commit-3 build).
+- Checks: `PYTHONPATH=<pkg>:. .venv/bin/python /tmp/upstream-port/agent2/scripts/diffs2.py <out.jsonl> [doc.pdf …]`
+  (rows `route: exact` are the pixel check), then `attribute_rows.py` (on the rows without `exact`) and `per_pr.py`;
+  `exact_bi.py` and `exact_lazy.py` take `/tmp/upstream-port/agent2/pages493.json` (the 38 new, 454 changed and 17
+  #493 instruction/bitmap files).
+- Dataset: `.references/docling-pdf-dataset/` is the commit-1 build; to rebuild, empty target, the command above.
+
+### Hand-over for agent 3 (#501, then #503, #516; L271)
+
+- **Start state:** HEAD is this section's commit; in-tree binaries = that build. The regression's remainder is
+  exactly the table above, and every render, instruction and bitmap reference already matches exactly, so after
+  #501 each render page must stay pixel-identical (re-run `diffs2.py`; any `exact` row other than `equal` is a
+  regression of #501's port).
+- **#501 builds on #493's lines** in `shape.h`, `text.h`, `stream.h`, `page_xobject_image.h` (L270): they are now in
+  the tree exactly as upstream has them (adaptations only the locale-safe reads in `page_shading.h`, the
+  `getStreamData()` call and the dropped `qpdf_compat.h`), so #501's hunks should apply as on upstream.
+- Expected after #501: 0 `rendering_mode` differences, the two line splits fixed; then #503's 40 and #516's 3 pages.
+
+### Hand-over for the picture-page agent (Q125, L270)
+
+- **Snapshot:** this section's commit (`git archive <sha>` into `/tmp/upstream-port/…`); build with the cmake line
+  above outside the checkout. The binaries of that build are also the in-tree ones now.
+- **Pages:** the 38 new #493 pages and the 454 changed render pages (`/tmp/upstream-port/hf/render_changed.txt`,
+  and `pages493.json` here: keys `new`, `changed`, `bi_changed`); the image picture page for the 7 bitmap pages
+  (`bi_changed` with kind `bitmaps`). docling-pdf equals upstream main's references on all of them, eager and lazy,
+  so its column equals upstream main's pixel for pixel.

@@ -345,6 +345,10 @@ namespace pdflib
     bool applied_clip = false;
     for(const auto& clip_path : clip_state.get_paths())
       {
+        // Glyph outlines are collected by the renderer. Keep the extracted
+        // image placement consistent with the parse-only pipeline.
+        if(not clip_path.get_outline().is_empty()) { continue; }
+
         std::array<double, 4> clip_bbox = {0.0, 0.0, 0.0, 0.0};
         if(not get_clip_path_bbox(clip_path, clip_bbox))
           {
