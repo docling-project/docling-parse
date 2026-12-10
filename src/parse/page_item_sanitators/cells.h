@@ -132,9 +132,11 @@ namespace pdflib
     /**
      * @brief Normalizes extracted text stored in every cell.
      *
-     * Applies the substitutions in `text_constants::replacements`, then
-     * converts PDF-style names such as `/A_B` and `/A_B_C` into `AB` and
-     * `ABC`. Geometry, font metadata, ordering, and active state are unchanged.
+     * Moves every zero-width non-joiner glyph onto the glyph beside it (see
+     * attach_zero_width_non_joiners()), applies the substitutions in
+     * `text_constants::replacements`, then converts PDF-style names such as
+     * `/A_B` and `/A_B_C` into `AB` and `ABC`. Geometry, font metadata,
+     * ordering, and active state are unchanged.
      *
      * @param[in,out] cells Cells whose text fields are normalized in place.
      * @param do_char_normalization Also applies
@@ -147,6 +149,30 @@ namespace pdflib
      */
     void sanitize_text(page_item<PAGE_CELLS>& cells,
                        bool do_char_normalization);
+
+    /**
+     * @brief Keeps zero-width non-joiners that a font paints as glyphs.
+     *
+     * A zero-width non-joiner (U+200C) is part of the spelling in Persian
+     * (`می‌شود`, `آن‌ها`). A glyph that maps to it has (almost) no width, so
+     * it is appended to the glyph before it in reading order: the glyph
+     * touching it on its right in right-to-left text, on its left in
+     * left-to-right text.
+     * The glyph's own cell is emptied, as before, so that the geometry of
+     * words and lines does not change. A non-joiner with no glyph touching
+     * it is dropped.
+     *
+     * @param[in,out] cells Character cells in content-stream order.
+     */
+    static void attach_zero_width_non_joiners(page_item<PAGE_CELLS>& cells);
+
+    /**
+     * @brief Drops the zero-width non-joiners that separate no letters.
+     *
+     * Keeps one U+200C between two letters and removes every other one: at
+     * either end of @p text, next to whitespace, digits or punctuation.
+     */
+    static void trim_zero_width_non_joiners(std::string& text);
 
   private:
     /**
@@ -276,6 +302,47 @@ namespace pdflib
      * @par Complexity O(length of the cell text).
      */
     static bool is_semantic_space(const page_item<PAGE_CELL>& cell);
+
+    /**
+     * @brief Detects a placed glyph that belongs to a base letter.
+     *
+     * A combining mark (Arabic harakat, Hebrew points, Latin accents in
+     * decomposed form) usually has a zero advance (ISO 32000-1, 9.4.4: the
+     * displacement is the glyph width, here 0). Some fonts give it a width
+     * and the producer moves the cursor back with a TJ offset. Either way
+     * its origin says where the cursor was, not which letter it sits on,
+     * so it must not be used to decide paint-order jumps.
+     *
+     * A mark with a width only counts when it sits on a neighbouring glyph,
+     * covering at least half of its own advance: a font whose /ToUnicode
+     * maps letters to mark code points gives them slots of their own.
+     *
+     * @param cell Character cell to classify.
+     * @param before Glyph painted before @p cell, or nullptr.
+     * @param after Glyph painted after @p cell, or nullptr.
+     * @return True for a non-space cell with placement and either a zero
+     *         advance, or a text of combining marks that lies on
+     *         @p before or @p after.
+     * @par Complexity O(length of the cell text).
+     */
+    static bool is_attached_mark(const page_item<PAGE_CELL>& cell,
+                                 const page_item<PAGE_CELL>* before,
+                                 const page_item<PAGE_CELL>* after);
+
+    /**
+     * @brief Tells whether a mark sits on a glyph.
+     *
+     * Along the mark's writing axis, at least half of the mark's advance
+     * lies on the glyph's advance; a zero-advance mark sits on a glyph when
+     * its origin does. A tenth of the glyph's advance is allowed for the
+     * placement of the mark's origin just before its base letter.
+     *
+     * @param mark Mark cell.
+     * @param glyph Glyph cell, or nullptr.
+     * @return False for a missing glyph, a space or a glyph without placement.
+     */
+    static bool mark_lies_on(const page_item<PAGE_CELL>& mark,
+                             const page_item<PAGE_CELL>* glyph);
 
     /**
      * @brief Measures the directed gap from one cell to the next.
@@ -656,7 +723,171 @@ namespace pdflib
                             text_prefixes& prefixes);
 
     static void finish_text(page_item<PAGE_CELL>& aggregate,
-                            text_prefixes& prefixes);
+                            text_prefixes& prefixes,
+                            bool latin_left_to_right = false);
+
+    /**
+     * @brief Tells whether a line run is right-to-left text.
+     *
+     * Counts the visible cells with right-to-left text against those with a
+     * strong left-to-right letter; digits and neutral punctuation count for
+     * neither side (UAX #9: their direction is resolved from the context).
+     *
+     * @param run Line run to classify.
+     * @return True when right-to-left cells are the majority.
+     * @par Complexity O(total text length of the run).
+     */
+    static bool is_right_to_left_run(const line_run& run);
+
+    /**
+     * @brief Tells whether a word of a right-to-left run reads right to left.
+     *
+     * @param cells Cells of the run.
+     * @param begin First cell of the word in @p cells.
+     * @param end One past the last cell of the word in @p cells.
+     * @return True when the word has a right-to-left letter and no strong
+     *         left-to-right letter.
+     * @par Complexity O(total text length of the word).
+     */
+    static bool is_right_to_left_word(const std::vector<page_item<PAGE_CELL>>& cells,
+                                      std::size_t begin, std::size_t end);
+
+    /**
+     * @brief Tells whether a cell holds neutral punctuation only.
+     *
+     * Brackets, periods, commas, quotes and dashes (UAX #9 classes ON, CS
+     * and ES): their direction comes from the text around them. Digits and
+     * terminators (`%`, `$`) are not neutral here, since they belong to a
+     * number (W4, W5).
+     *
+     * @param cell Character cell to classify.
+     * @return True for a non-empty text of neutral punctuation.
+     * @par Complexity O(length of the cell text).
+     */
+    static bool is_neutral_cell(const page_item<PAGE_CELL>& cell);
+
+    /**
+     * @brief Finds the word a right-to-left line is read from.
+     *
+     * @param words Words of the run.
+     * @param members Indices into @p words of the line's words.
+     * @return The index into @p words of the word whose right end lies
+     *         furthest along the writing direction.
+     * @par Complexity O(number of members).
+     */
+    static std::size_t reading_start(const std::vector<page_item<PAGE_CELL>>& words,
+                                     const std::vector<std::size_t>& members);
+
+    /**
+     * @brief Gives a line the font of one of its words.
+     *
+     * Copies the font name, key, encoding, size and style; the geometry and
+     * text of @p line are kept.
+     *
+     * @param[in,out] line Line to update.
+     * @param word Word whose font the line takes.
+     */
+    static void take_font(page_item<PAGE_CELL>& line, const page_item<PAGE_CELL>& word);
+
+    /**
+     * @brief Finds a cell in the font that most glyphs of a line are in.
+     *
+     * Counts the visible cells of the line's words per font key. A tie goes
+     * to the font of @p preferred.
+     *
+     * @param cells Cells of the run.
+     * @param spans The cells [first, second) of each word of the run.
+     * @param members Indices into @p spans of the line's words.
+     * @param preferred Index into @p cells of the cell that wins a tie.
+     * @return The index into @p cells of the first cell in the winning font
+     *         (or @p preferred when it is in that font).
+     * @par Complexity O(cells of the line × distinct fonts of the line).
+     */
+    static std::size_t dominant_font_cell(
+      const std::vector<page_item<PAGE_CELL>>& cells,
+      const std::vector<std::pair<std::size_t, std::size_t>>& spans,
+      const std::vector<std::size_t>& members,
+      std::size_t preferred);
+
+    /**
+     * @brief Puts the punctuation around a number in right-to-left order.
+     *
+     * A word of European digits and neutral punctuation is left to right,
+     * so its cells are appended in paint order, and a bracket or period
+     * painted on the right of the number ends up after it: `127(` for
+     * `(127`. A word of Arabic-Indic digits is prepended instead, which
+     * leaves a bracket that the font names by shape mirrored. Inside
+     * right-to-left text, UAX #9 gives the separators and terminators that
+     * touch the number its direction (W4, W5) and every other neutral the
+     * direction of the right-to-left context (N1, N2). The text is rebuilt
+     * from the cells in visual order, cut into numbers and single neutrals
+     * that are read from the right end, each number left to right inside.
+     * A bracket right after a number closes and one right before a number
+     * opens, so a font that
+     * names its brackets by shape (`(1360)` painted as `(` `1360` `)`) and
+     * one that names them by meaning (`127` `(`) both give the logical
+     * text. A word of neutrals alone reads from its right end; its
+     * brackets are left to `mirror_right_to_left_brackets()`. A word with
+     * a letter is left unchanged.
+     *
+     * @param[in,out] word Word built from `cells[begin, end)`.
+     * @param cells Cells of the run the word was built from.
+     * @param begin First cell of the word in `cells`.
+     * @param end One past the last cell of the word in `cells`.
+     * @par Complexity O(k log k) for the k cells of the word.
+     */
+    static void order_number_neutrals_right_to_left(
+      page_item<PAGE_CELL>& word,
+      const std::vector<page_item<PAGE_CELL>>& cells,
+      std::size_t begin, std::size_t end);
+
+    /**
+     * @brief Tells whether a page names its right-to-left brackets by shape.
+     *
+     * Inside right-to-left text an opening bracket is drawn with the
+     * mirrored glyph (UAX #9, rule L4): `(قال)` shows `)` on its right end.
+     * ISO 32000-1 (9.10) does not say whether a /ToUnicode entry names a
+     * glyph's shape or its meaning, and producers do both. One that names
+     * shapes gives `)قال(` in logical order, one that names meanings gives
+     * `(قال)`. A single bracket cannot tell them apart, since one at the end
+     * of a word may open the next token (`والسياسية(` before a footnote),
+     * so this is a deliberate heuristic: the adjacent bracket pairs of the
+     * page's right-to-left lines vote, `)…(` for shape and `(…)` for meaning,
+     * counting only pairs around a right-to-left letter.
+     *
+     * @param texts Logical-order texts of the right-to-left lines of a page.
+     * @return True when the `)…(` pairs outnumber the `(…)` pairs.
+     * @par Complexity O(total text length).
+     */
+    static bool brackets_named_by_shape(const std::vector<std::string>& texts);
+
+    /**
+     * @brief Mirrors the paired brackets of right-to-left text.
+     *
+     * Used when `brackets_named_by_shape()` holds, per space-separated
+     * token. A token with a Latin letter is left-to-right text, not drawn
+     * mirrored, and a token of digits without letters is a number word
+     * whose brackets are already turned; both are kept.
+     *
+     * @param[in,out] cell Word or line of a right-to-left run.
+     * @par Complexity O(length of the cell text).
+     */
+    static void mirror_right_to_left_brackets(page_item<PAGE_CELL>& cell);
+
+    /**
+     * @brief Turns the brackets next to a number in a right-to-left word.
+     *
+     * The rule of `order_number_neutrals_right_to_left()` for a word that
+     * also has letters (`ﺒﻴﻜﻭﻥ(1996).`): in logical order a bracket right
+     * before a digit opens and one right after a digit closes, whatever
+     * the font names it. `mirror_right_to_left_brackets()` leaves these
+     * brackets alone.
+     *
+     * @param[in,out] word Word of a right-to-left run, in logical order.
+     * @par Complexity O(length of the word text).
+     */
+    static void orient_brackets_at_digits(page_item<PAGE_CELL>& word);
+
 
     /**
      * @brief Constructs word and line cells in a single contraction pass.
@@ -761,6 +992,51 @@ namespace pdflib
     return (cell.is_pdf_word_space and cell.text_is_suppressed_glyph) or
            (not cell.text_is_suppressed_glyph and
             utils::string::is_space(cell.text));
+  }
+
+  inline bool page_item_sanitator<PAGE_CELLS>::is_attached_mark(
+      const page_item<PAGE_CELL>& cell,
+      const page_item<PAGE_CELL>* before,
+      const page_item<PAGE_CELL>* after)
+  {
+    if(not cell.has_text_placement or cell.text.empty() or
+       is_semantic_space(cell))
+      {
+        return false;
+      }
+    const double advance = std::hypot(cell.text_advance_x - cell.text_origin_x,
+                                      cell.text_advance_y - cell.text_origin_y);
+    if(std::isfinite(advance) and advance <= 1.e-6) { return true; }
+    if(not utf8::is_valid(cell.text.begin(), cell.text.end())) { return false; }
+    for(auto itr = cell.text.begin(); itr != cell.text.end();)
+      {
+        if(not utils::string::is_combining_mark_char(utf8::next(itr, cell.text.end())))
+          {
+            return false;
+          }
+      }
+    return mark_lies_on(cell, before) or mark_lies_on(cell, after);
+  }
+
+  inline bool page_item_sanitator<PAGE_CELLS>::mark_lies_on(
+      const page_item<PAGE_CELL>& mark,
+      const page_item<PAGE_CELL>* glyph)
+  {
+    if(glyph == nullptr or not glyph->has_text_placement or
+       not mark.has_text_placement or is_semantic_space(*glyph))
+      {
+        return false;
+      }
+    const double ux = mark.writing_axis_x, uy = mark.writing_axis_y;
+    auto span = [ux, uy](const page_item<PAGE_CELL>& c) {
+      const double a = c.text_origin_x * ux + c.text_origin_y * uy;
+      const double b = c.text_advance_x * ux + c.text_advance_y * uy;
+      return std::make_pair(std::min(a, b), std::max(a, b));
+    };
+    const auto m = span(mark);
+    const auto g = span(*glyph);
+    const double overlap = std::min(m.second, g.second) - std::max(m.first, g.first);
+    return overlap >= 0.5 * (m.second - m.first) - 0.1 * (g.second - g.first);
   }
 
   inline double page_item_sanitator<PAGE_CELLS>::forward_gap(
@@ -1192,6 +1468,65 @@ namespace pdflib
                                        lhs.text_origin_y - rhs.text_origin_y);
       return offset < std::min(0.5, 0.5 * advance);
     };
+    // Word paints a right-to-left line as
+    // runs whose glyphs go left to right, the runs following each other right
+    // to left. A glyph that jumps back past the left end of such a run starts
+    // the next run; touching right-to-left runs are joined below.
+    auto is_horizontal = [](const page_item<PAGE_CELL>& c) {
+      return c.has_text_placement and c.writing_axis_x > 0.999;
+    };
+    auto starts_leftward_run = [&](const line_run& run,
+                                   const page_item<PAGE_CELL>& prev,
+                                   const page_item<PAGE_CELL>& next) {
+      if(prev.left_to_right or next.left_to_right or
+         not is_horizontal(prev) or not is_horizontal(next))
+        {
+          return false;
+        }
+      const page_item<PAGE_CELL>* before = nullptr;
+      double run_left = std::numeric_limits<double>::infinity();
+      bool seen_prev = false;
+      for(auto itr = run.cells.rbegin(); itr != run.cells.rend(); ++itr)
+        {
+          if(is_semantic_space(*itr)) { continue; }
+          run_left = std::min(run_left, itr->text_origin_x);
+          if(not seen_prev) { seen_prev = true; continue; }
+          if(before == nullptr) { before = &*itr; }
+        }
+      if(before == nullptr or prev.text_origin_x <= before->text_origin_x)
+        {
+          return false; // the run is not painted left to right
+        }
+      const double advance = std::max(1.e-6, cell_advance_length(next));
+      return next.text_origin_x < prev.text_origin_x and
+             next.text_advance_x <= run_left + 0.5 * advance;
+    };
+
+    // A space leads into the glyph after it when it ends at that glyph's
+    // origin on its baseline, or lies on a space that does (Word may paint
+    // two spaces at one spot), and does not start where the glyph before
+    // it ended.
+    auto leads_into = [](const page_item<PAGE_CELL>& space,
+                         const page_item<PAGE_CELL>& before,
+                         const page_item<PAGE_CELL>& after) {
+      if(not is_semantic_space(space) or not space.has_text_placement or
+         not before.has_text_placement or not after.has_text_placement)
+        {
+          return false;
+        }
+      const double tolerance = 0.5 * std::max(1.e-6, std::min(cell_advance_length(space),
+                                                              cell_advance_length(after)));
+      const double to_after = std::hypot(after.text_origin_x - space.text_advance_x,
+                                         after.text_origin_y - space.text_advance_y);
+      const double on_after = is_semantic_space(after)
+        ? std::hypot(after.text_origin_x - space.text_origin_x,
+                     after.text_origin_y - space.text_origin_y)
+        : std::numeric_limits<double>::infinity();
+      const double from_before = std::hypot(space.text_origin_x - before.text_advance_x,
+                                            space.text_origin_y - before.text_advance_y);
+      return (to_after <= tolerance or on_after <= tolerance) and from_before > tolerance;
+    };
+
     std::vector<line_run> runs;
     for(std::size_t i = 0; i < cells.size(); ++i)
       {
@@ -1230,6 +1565,7 @@ namespace pdflib
           }
         if(previous_visible != nullptr and
            (not continues_line(*previous_visible, cell) or
+            starts_leftward_run(runs.back(), *previous_visible, cell) or
             (split_overprints and restarts_at_same_glyph(*previous_visible, cell))))
           {
             std::size_t source_begin = i;
@@ -1246,11 +1582,228 @@ namespace pdflib
                   }
                 runs.back().source_end = source_begin;
               }
+            // A space painted just before the glyph that starts the new run,
+            // ending at that glyph's origin and away from the glyph before
+            // it, opens the new run: Word paints the space at the left end
+            // of a right-to-left run first, while the previous line is
+            // still open, and that line would otherwise swallow it.
+            std::vector<page_item<PAGE_CELL>> leading_spaces;
+            if(not split_overprints)
+              {
+                const page_item<PAGE_CELL>* follower = &cell;
+                auto& previous_cells = runs.back().cells;
+                while(not previous_cells.empty() and
+                      leads_into(previous_cells.back(), *previous_visible, *follower))
+                  {
+                    leading_spaces.insert(leading_spaces.begin(), previous_cells.back());
+                    previous_cells.pop_back();
+                    follower = &leading_spaces.front();
+                  }
+              }
             runs.emplace_back();
             runs.back().source_begin = source_begin;
+            // spaces before the first glyph separate no words of the run, so
+            // they leave its word-gap measure (has_semantic_spaces) alone
+            runs.back().cells = std::move(leading_spaces);
           }
         runs.back().cells.push_back(cell);
         runs.back().source_end = i + 1;
+      }
+
+    if(split_overprints) { return runs; }
+
+    struct extent { int kind; double left, right, base, height, advance; };
+    auto measure = [&](const line_run& run) {
+      extent e{0, std::numeric_limits<double>::infinity(),
+               -std::numeric_limits<double>::infinity(), 0.0, 0.0, 0.0};
+      std::size_t n = 0, rtl = 0, strong = 0;
+      for(const auto& c : run.cells)
+        {
+          if(is_semantic_space(c)) { continue; }
+          if(not is_horizontal(c)) { e.kind = 0; return e; }
+          ++n;
+          if(not c.left_to_right) { ++rtl; }
+          for(unsigned char ch : c.text)
+            {
+              if(ch >= 0x80 or std::isalpha(ch)) { if(c.left_to_right) { ++strong; } break; }
+            }
+          e.left = std::min(e.left, c.text_origin_x);
+          e.right = std::max(e.right, c.text_advance_x);
+          e.base += c.text_origin_y;
+          e.height = std::max(e.height, c.nominal_text_height);
+          e.advance += cell_advance_length(c);
+        }
+      if(n == 0) { return e; }
+      e.base /= n;
+      e.advance /= n;
+      if(2 * rtl > n) { e.kind = 1; }
+      else if(rtl == 0 and strong == 0) { e.kind = 2; }
+      return e;
+    };
+    std::vector<bool> merged_flag(runs.size(), false);
+    bool joined = true;
+    while(joined)
+      {
+        joined = false;
+        std::vector<extent> ext;
+        ext.reserve(runs.size());
+        for(const auto& run : runs) { ext.push_back(measure(run)); }
+        for(std::size_t a = 0; a < runs.size() and not joined; ++a)
+          {
+            if(ext[a].kind == 0) { continue; }
+            for(std::size_t b = 0; b < runs.size(); ++b)
+              {
+                if(a == b or ext[b].kind == 0 or
+                   (ext[a].kind != 1 and ext[b].kind != 1))
+                  {
+                    continue;
+                  }
+                // the baselines must agree within a tenth of the smaller
+                // text height, so a small label next to large text stays apart
+                const double h = std::min(ext[a].height, ext[b].height);
+                const double adv = std::min(ext[a].advance, ext[b].advance);
+                const double gap = ext[a].left - ext[b].right;
+                // consecutive runs: the same gap bounds as continues_line();
+                // runs painted apart: only when they touch
+                const bool consecutive = (b == a + 1);
+                const bool near = consecutive
+                  ? (-adv <= gap and gap <= 4.0 * adv)
+                  : (std::abs(gap) <= 0.5 * adv);
+                if(h <= 0.0 or std::abs(ext[a].base - ext[b].base) > 0.1 * h or
+                   not near)
+                  {
+                    continue;
+                  }
+                // run b ends where run a starts: b is the left part. Spaces
+                // that end run b but are painted left of it go first.
+                line_run merged;
+                std::vector<page_item<PAGE_CELL>> left_cells = runs[b].cells;
+                std::vector<page_item<PAGE_CELL>> moved;
+                while(not left_cells.empty() and is_semantic_space(left_cells.back()) and
+                      left_cells.back().has_text_placement and
+                      left_cells.back().text_origin_x < ext[b].left)
+                  {
+                    moved.insert(moved.begin(), left_cells.back());
+                    left_cells.pop_back();
+                  }
+                merged.cells = moved;
+                merged.cells.insert(merged.cells.end(), left_cells.begin(), left_cells.end());
+                merged.cells.insert(merged.cells.end(), runs[a].cells.begin(),
+                                    runs[a].cells.end());
+                merged.has_semantic_spaces =
+                  runs[a].has_semantic_spaces or runs[b].has_semantic_spaces;
+                merged.source_begin = std::min(runs[a].source_begin, runs[b].source_begin);
+                merged.source_end = std::max(runs[a].source_end, runs[b].source_end);
+                const std::size_t keep = std::min(a, b), drop = std::max(a, b);
+                runs[keep] = std::move(merged);
+                runs.erase(runs.begin() + drop);
+                merged_flag[keep] = true;
+                merged_flag.erase(merged_flag.begin() + drop);
+                joined = true;
+                break;
+              }
+          }
+      }
+    // A joined line goes in visual order, left to right on the page: cut it
+    // into pieces that are painted left to right, keep the paint order inside
+    // each piece, and sort the pieces by their left end.
+    for(std::size_t r = 0; r < runs.size(); ++r)
+      {
+        if(not merged_flag[r]) { continue; }
+        auto& run_cells = runs[r].cells;
+        std::vector<std::vector<page_item<PAGE_CELL>>> pieces;
+        std::vector<double> piece_left;
+        bool has_last = false;
+        double last_origin = 0.0, last_end = 0.0, last_advance = 0.0;
+        // Combining marks wait here for the glyph painted after them. Word
+        // paints a right-to-left word left to right, so a mark comes just
+        // before its base letter, at an origin inside or past that letter: a
+        // mark judged as a glyph of its own looks like a jump, becomes a piece
+        // of its own and can be sorted behind its base letter.
+        std::vector<page_item<PAGE_CELL>> pending_marks;
+        // the span along the line of the last glyph, to tell whether marks
+        // that wait at a jump sit on it rather than on the glyph after them
+        auto origin_within = [](const page_item<PAGE_CELL>& mark, double from, double to) {
+          return std::min(from, to) - 1.e-6 <= mark.text_origin_x and
+                 mark.text_origin_x <= std::max(from, to) + 1.e-6;
+        };
+        for(std::size_t k = 0; k < run_cells.size(); ++k)
+          {
+            const auto& c = run_cells[k];
+            if(is_attached_mark(c, k > 0 ? &run_cells[k - 1] : nullptr,
+                                k + 1 < run_cells.size() ? &run_cells[k + 1] : nullptr))
+              {
+                pending_marks.push_back(c);
+                continue;
+              }
+            // a new piece starts where the paint order jumps back, or jumps
+            // forward over a gap that another glyph may fill later; a glyph
+            // that ends where the last one starts lies wholly on its left,
+            // which is a jump back too (a space painted after a wide `%`)
+            const double advance = std::max(last_advance, cell_advance_length(c));
+            const bool jump = has_last and c.has_text_placement and
+              (c.text_origin_x < last_origin - 0.5 * last_advance or
+               c.text_advance_x <= last_origin + 1.e-3 * advance or
+               c.text_origin_x > last_end + 0.1 * advance);
+            if(jump and not pending_marks.empty() and c.has_text_placement)
+              {
+                // marks painted after their base letter, just before a jump,
+                // stay on that letter when they sit on it and not on the
+                // glyph after the jump
+                std::size_t keep = 0;
+                while(keep < pending_marks.size() and
+                      origin_within(pending_marks[keep], last_origin, last_end) and
+                      not origin_within(pending_marks[keep], c.text_origin_x, c.text_advance_x))
+                  {
+                    ++keep;
+                  }
+                pieces.back().insert(pieces.back().end(), pending_marks.begin(),
+                                     pending_marks.begin() + static_cast<std::ptrdiff_t>(keep));
+                pending_marks.erase(pending_marks.begin(),
+                                    pending_marks.begin() + static_cast<std::ptrdiff_t>(keep));
+              }
+            if(pieces.empty() or jump)
+              {
+                pieces.emplace_back();
+                piece_left.push_back(std::numeric_limits<double>::infinity());
+              }
+            // the marks go with this glyph; they do not move the piece's left end
+            pieces.back().insert(pieces.back().end(), pending_marks.begin(),
+                                 pending_marks.end());
+            pending_marks.clear();
+            pieces.back().push_back(c);
+            if(c.has_text_placement)
+              {
+                piece_left.back() = std::min(piece_left.back(), c.text_origin_x);
+                has_last = true;
+                last_origin = c.text_origin_x;
+                last_end = c.text_advance_x;
+                last_advance = std::max(1.e-6, cell_advance_length(c));
+              }
+          }
+        // marks after the last glyph stay at the end of the last piece
+        if(not pending_marks.empty())
+          {
+            if(pieces.empty())
+              {
+                pieces.emplace_back();
+                piece_left.push_back(pending_marks.front().text_origin_x);
+              }
+            pieces.back().insert(pieces.back().end(), pending_marks.begin(),
+                                 pending_marks.end());
+          }
+        std::vector<std::size_t> order(pieces.size());
+        for(std::size_t k = 0; k < order.size(); ++k) { order[k] = k; }
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t x, std::size_t y) {
+          return piece_left[x] < piece_left[y];
+        });
+        std::vector<page_item<PAGE_CELL>> sorted;
+        sorted.reserve(run_cells.size());
+        for(std::size_t k : order)
+          {
+            sorted.insert(sorted.end(), pieces[k].begin(), pieces[k].end());
+          }
+        run_cells = std::move(sorted);
       }
     return runs;
   }
@@ -1616,7 +2169,8 @@ namespace pdflib
   }
 
   inline void page_item_sanitator<PAGE_CELLS>::finish_text(
-      page_item<PAGE_CELL>& aggregate, text_prefixes& prefixes)
+      page_item<PAGE_CELL>& aggregate, text_prefixes& prefixes,
+      bool latin_left_to_right)
   {
     if(prefixes.empty()) { return; }
 
@@ -1694,6 +2248,82 @@ namespace pdflib
         begin = end;
       }
 
+    // Latin words inside right-to-left text are read left to right, from
+    // the leftmost Latin word on the page to the rightmost, with what lies
+    // between them. The parts are in reverse visual order, so that stretch
+    // goes back to visual order. A number beside it stays right to left:
+    // `1.1` on the right of `EW-7238IL` reads first, as a section number
+    // does; that it could also be `Windows 10` (UAX #9, W7) does not show
+    // in the glyph positions. Only for a line of a right-to-left run, whose
+    // words all arrive as parts: elsewhere a Latin word may be appended.
+    enum class part_direction { right_to_left, latin, number, neutral };
+    std::vector<part_direction> directions;
+    directions.reserve(parts.size());
+    for(const auto& [text, space] : parts)
+      {
+        if(not latin_left_to_right) { break; }
+        std::vector<uint32_t> code_points;
+        if(not text.empty() and utf8::is_valid(text.begin(), text.end()))
+          {
+            utf8::utf8to32(text.begin(), text.end(), std::back_inserter(code_points));
+          }
+        part_direction direction = part_direction::neutral;
+        for(uint32_t cp : code_points)
+          {
+            if(utils::string::is_digit_char(cp))
+              {
+                if(direction == part_direction::neutral) { direction = part_direction::number; }
+              }
+            else if(utils::string::is_strong_left_to_right_char(cp))
+              {
+                if(direction != part_direction::right_to_left) { direction = part_direction::latin; }
+              }
+            else if(utils::string::is_rtl_char(cp) and
+                    not utils::string::is_bidi_neutral_punctuation_char(cp))
+              {
+                direction = part_direction::right_to_left;
+              }
+          }
+        directions.push_back(direction);
+      }
+    for(std::size_t begin = 0; latin_left_to_right and begin < parts.size();)
+      {
+        if(directions[begin] == part_direction::right_to_left)
+          {
+            ++begin;
+            continue;
+          }
+        std::size_t end = begin;
+        while(end < parts.size() and directions[end] != part_direction::right_to_left) { ++end; }
+
+        // [begin, end) has no right-to-left letter; the leftmost Latin word
+        // on the page is the last one here
+        std::size_t last_latin = end;
+        for(std::size_t i = begin; i < end; ++i)
+          {
+            if(directions[i] == part_direction::latin) { last_latin = i; }
+          }
+        if(last_latin != end)
+          {
+            std::size_t first = begin;
+            while(directions[first] != part_direction::latin) { ++first; }
+            const std::size_t stop = last_latin + 1;
+            if(stop - first > 1)
+              {
+                std::vector<bool> gaps;
+                for(std::size_t i = first; i + 1 < stop; ++i) { gaps.push_back(parts[i].second); }
+                const bool trailing_space = parts[last_latin].second;
+                std::reverse(parts.begin() + first, parts.begin() + stop);
+                for(std::size_t k = 0; k + 1 < stop - first; ++k)
+                  {
+                    parts[first + k].second = gaps[gaps.size() - 1 - k];
+                  }
+                parts[last_latin].second = trailing_space;
+              }
+          }
+        begin = end;
+      }
+
     std::size_t size = 0;
     for(const auto& [text, space] : parts) { size += text.size() + space; }
     std::string combined;
@@ -1707,12 +2337,403 @@ namespace pdflib
     prefixes.clear();
   }
 
+  inline bool page_item_sanitator<PAGE_CELLS>::is_right_to_left_run(
+      const line_run& run)
+  {
+    std::size_t rtl = 0, ltr = 0;
+    for(const auto& cell : run.cells)
+      {
+        if(cell.text.empty() or is_semantic_space(cell)) { continue; }
+        if(not cell.left_to_right)
+          {
+            ++rtl;
+            continue;
+          }
+        if(not utf8::is_valid(cell.text.begin(), cell.text.end())) { continue; }
+        std::vector<uint32_t> code_points;
+        utf8::utf8to32(cell.text.begin(), cell.text.end(),
+                       std::back_inserter(code_points));
+        // digits, terminators, neutral punctuation, spaces and combining
+        // marks have no strong direction of their own
+        if(std::any_of(code_points.begin(), code_points.end(),
+                       utils::string::is_strong_left_to_right_char))
+          {
+            ++ltr;
+          }
+      }
+    return rtl > ltr;
+  }
+
+  inline bool page_item_sanitator<PAGE_CELLS>::is_right_to_left_word(
+      const std::vector<page_item<PAGE_CELL>>& cells,
+      std::size_t begin, std::size_t end)
+  {
+    bool right_to_left = false;
+    for(std::size_t index = begin; index < end and index < cells.size(); ++index)
+      {
+        const std::string& text = cells[index].text;
+        if(not utf8::is_valid(text.begin(), text.end())) { return false; }
+        for(auto itr = text.begin(); itr != text.end();)
+          {
+            const uint32_t cp = utf8::next(itr, text.end());
+            if(utils::string::is_strong_left_to_right_char(cp)) { return false; }
+            if(utils::string::is_right_to_left_letter_char(cp)) { right_to_left = true; }
+          }
+      }
+    return right_to_left;
+  }
+
+  inline bool page_item_sanitator<PAGE_CELLS>::is_neutral_cell(
+      const page_item<PAGE_CELL>& cell)
+  {
+    if(cell.text.empty() or not utf8::is_valid(cell.text.begin(), cell.text.end()))
+      {
+        return false;
+      }
+    for(auto itr = cell.text.begin(); itr != cell.text.end();)
+      {
+        if(not utils::string::is_bidi_neutral_punctuation_char(utf8::next(itr, cell.text.end())))
+          {
+            return false;
+          }
+      }
+    return true;
+  }
+
+  inline std::size_t page_item_sanitator<PAGE_CELLS>::reading_start(
+      const std::vector<page_item<PAGE_CELL>>& words,
+      const std::vector<std::size_t>& members)
+  {
+    const auto& front = words[members.front()];
+    double ux = front.r_x1 - front.r_x0;
+    double uy = front.r_y1 - front.r_y0;
+    const double norm = std::hypot(ux, uy);
+    if(norm <= 1.e-9) { ux = 1.0; uy = 0.0; }
+    else              { ux /= norm; uy /= norm; }
+    std::size_t best = members.front();
+    double best_end = -std::numeric_limits<double>::infinity();
+    for(std::size_t index : members)
+      {
+        const auto& word = words[index];
+        const double end = std::max({word.r_x0 * ux + word.r_y0 * uy,
+                                     word.r_x1 * ux + word.r_y1 * uy,
+                                     word.r_x2 * ux + word.r_y2 * uy,
+                                     word.r_x3 * ux + word.r_y3 * uy});
+        if(end > best_end) { best_end = end; best = index; }
+      }
+    return best;
+  }
+
+  inline std::size_t page_item_sanitator<PAGE_CELLS>::dominant_font_cell(
+      const std::vector<page_item<PAGE_CELL>>& cells,
+      const std::vector<std::pair<std::size_t, std::size_t>>& spans,
+      const std::vector<std::size_t>& members,
+      std::size_t preferred)
+  {
+    // font key -> (glyph count, first cell in it)
+    std::vector<std::pair<std::string, std::pair<std::size_t, std::size_t>>> counts;
+    for(std::size_t member : members)
+      {
+        for(std::size_t index = spans[member].first; index < spans[member].second; ++index)
+          {
+            if(is_semantic_space(cells[index])) { continue; }
+            const std::string& key = cells[index].font_key;
+            auto itr = std::find_if(counts.begin(), counts.end(),
+                                    [&key](const auto& entry) { return entry.first == key; });
+            if(itr == counts.end()) { counts.push_back({key, {1, index}}); }
+            else                    { ++itr->second.first; }
+          }
+      }
+    std::size_t best = preferred, best_count = 0;
+    for(const auto& [key, entry] : counts)
+      {
+        const bool is_preferred = key == cells[preferred].font_key;
+        if(entry.first > best_count or (entry.first == best_count and is_preferred))
+          {
+            best_count = entry.first;
+            best = is_preferred ? preferred : entry.second;
+          }
+      }
+    return best;
+  }
+
+  inline void page_item_sanitator<PAGE_CELLS>::take_font(
+      page_item<PAGE_CELL>& line, const page_item<PAGE_CELL>& word)
+  {
+    line.enc_name = word.enc_name;
+    line.font_enc = word.font_enc;
+    line.font_key = word.font_key;
+    line.font_name = word.font_name;
+    line.font_size = word.font_size;
+    line.italic = word.italic;
+    line.bold = word.bold;
+  }
+
+  inline void page_item_sanitator<PAGE_CELLS>::order_number_neutrals_right_to_left(
+      page_item<PAGE_CELL>& word,
+      const std::vector<page_item<PAGE_CELL>>& cells,
+      std::size_t begin, std::size_t end)
+  {
+    // Arabic-Indic digits make a right-to-left word; it is judged by its
+    // code points like any other, and a letter ends the check below.
+    std::vector<const page_item<PAGE_CELL>*> members;
+    for(std::size_t i = begin; i < end and i < cells.size(); ++i)
+      {
+        if(cells[i].text.empty() or is_semantic_space(cells[i])) { continue; }
+        members.push_back(&cells[i]);
+      }
+    if(members.size() < 2) { return; }
+
+    // visual order: position along the writing direction
+    auto position = [](const page_item<PAGE_CELL>* cell) {
+      if(cell->has_text_placement)
+        {
+          double wx = cell->writing_axis_x, wy = cell->writing_axis_y;
+          const double wn = std::hypot(wx, wy);
+          if(wn <= 1.e-9) { wx = 1.0; wy = 0.0; }
+          else            { wx /= wn; wy /= wn; }
+          return cell->text_origin_x * wx + cell->text_origin_y * wy;
+        }
+      return std::min(cell->r_x0, cell->r_x3);
+    };
+    std::stable_sort(members.begin(), members.end(),
+                     [&](const auto* lhs, const auto* rhs) {
+                       return position(lhs) < position(rhs);
+                     });
+
+    std::vector<uint32_t> visual;
+    for(const auto* cell : members)
+      {
+        if(not utf8::is_valid(cell->text.begin(), cell->text.end())) { return; }
+        utf8::utf8to32(cell->text.begin(), cell->text.end(),
+                       std::back_inserter(visual));
+      }
+
+    bool has_digit = false;
+    for(uint32_t cp : visual)
+      {
+        if(utils::string::is_digit_char(cp))
+          {
+            has_digit = true;
+          }
+        else if(not utils::string::is_number_terminator_char(cp) and
+                not utils::string::is_bidi_neutral_punctuation_char(cp))
+          {
+            return; // a letter: the word has a direction of its own
+          }
+      }
+    if(not has_digit)
+      {
+        // only neutrals: all of them take the right-to-left direction (N1,
+        // N2), so the word reads from its right end, `.)` as `).`
+        std::vector<uint32_t> logical(visual.rbegin(), visual.rend());
+        std::string text;
+        utf8::utf32to8(logical.begin(), logical.end(), std::back_inserter(text));
+        word.text = std::move(text);
+        return;
+      }
+
+    // The word is cut into numbers and single neutrals. A number is a run
+    // of digits joined by single separators (W4: `1401/05/12`, `9٬039`,
+    // `1-87`) with the terminators next to it (W5: `%3.8`); a bracket or a
+    // second separator ends it (`[6][7]` holds two numbers).
+    auto is_separator = [](uint32_t cp) {
+      return utils::string::is_number_separator_char(cp) or
+             cp == 0x002B or cp == 0x002D;  // + - (ES)
+    };
+    struct segment { std::size_t begin, end; bool number; };
+    std::vector<segment> segments;
+    for(std::size_t i = 0; i < visual.size();)
+      {
+        std::size_t j = i;
+        while(j < visual.size() and utils::string::is_number_terminator_char(visual[j])) { ++j; }
+        if(j < visual.size() and utils::string::is_digit_char(visual[j]))
+          {
+            while(j < visual.size() and utils::string::is_digit_char(visual[j])) { ++j; }
+            while(j + 1 < visual.size() and is_separator(visual[j]) and
+                  utils::string::is_digit_char(visual[j + 1]))
+              {
+                ++j;
+                while(j < visual.size() and utils::string::is_digit_char(visual[j])) { ++j; }
+              }
+            while(j < visual.size() and utils::string::is_number_terminator_char(visual[j])) { ++j; }
+            segments.push_back({i, j, true});
+            i = j;
+          }
+        else
+          {
+            segments.push_back({i, i + 1, false});
+            ++i;
+          }
+      }
+    if(segments.size() < 2) { return; }
+
+    // Read from the right end: the segments in reverse, each number left to
+    // right inside. A bracket right after a number closes and one right
+    // before a number opens, whether the font names a bracket by its
+    // meaning (`(` on the right of `127`) or by its shape (`)` there, the
+    // mirrored glyph).
+    std::vector<segment> order(segments.rbegin(), segments.rend());
+    std::vector<uint32_t> logical;
+    logical.reserve(visual.size());
+    for(std::size_t k = 0; k < order.size(); ++k)
+      {
+        const segment& part = order[k];
+        if(part.number)
+          {
+            logical.insert(logical.end(),
+                           visual.begin() + static_cast<std::ptrdiff_t>(part.begin),
+                           visual.begin() + static_cast<std::ptrdiff_t>(part.end));
+            continue;
+          }
+        uint32_t cp = visual[part.begin];
+        const int direction = utils::string::bracket_direction(cp);
+        int wanted = 0;
+        if(k > 0 and order[k - 1].number)                      { wanted = -1; }
+        else if(k + 1 < order.size() and order[k + 1].number) { wanted = +1; }
+        if(direction != 0 and wanted != 0 and direction != wanted)
+          {
+            cp = utils::string::mirror_bracket(cp);
+          }
+        logical.push_back(cp);
+      }
+
+    std::string text;
+    utf8::utf32to8(logical.begin(), logical.end(), std::back_inserter(text));
+    word.text = std::move(text);
+  }
+
+  inline bool page_item_sanitator<PAGE_CELLS>::brackets_named_by_shape(
+      const std::vector<std::string>& texts)
+  {
+    std::size_t shape = 0, meaning = 0;
+    for(const auto& text : texts)
+      {
+        if(not utf8::is_valid(text.begin(), text.end())) { continue; }
+        std::vector<uint32_t> code_points;
+        utf8::utf8to32(text.begin(), text.end(), std::back_inserter(code_points));
+        uint32_t previous = 0;
+        bool content = false;
+        for(uint32_t cp : code_points)
+          {
+            const int direction = utils::string::bracket_direction(cp);
+            if(direction == 0)
+              {
+                // a pair around a bare number is no evidence: the brackets
+                // of a number word are already turned by their position
+                if(utils::string::is_right_to_left_letter_char(cp))
+                  {
+                    content = true;
+                  }
+                continue;
+              }
+            // two brackets of one kind with text, and no bracket, between them
+            if(previous != 0 and content and
+               utils::string::mirror_bracket(previous) == cp)
+              {
+                if(utils::string::bracket_direction(previous) > 0) { ++meaning; }
+                else                                               { ++shape; }
+              }
+            previous = cp;
+            content = false;
+          }
+      }
+    return shape > meaning;
+  }
+
+  inline void page_item_sanitator<PAGE_CELLS>::mirror_right_to_left_brackets(
+      page_item<PAGE_CELL>& cell)
+  {
+    if(cell.text.empty() or not utf8::is_valid(cell.text.begin(), cell.text.end()))
+      {
+        return;
+      }
+    std::vector<uint32_t> code_points;
+    utf8::utf8to32(cell.text.begin(), cell.text.end(), std::back_inserter(code_points));
+    bool changed = false;
+    for(std::size_t begin = 0; begin < code_points.size();)
+      {
+        std::size_t end = begin;
+        while(end < code_points.size() and code_points[end] != 0x20) { ++end; }
+
+        // a token with a Latin letter is left-to-right text, and one with
+        // digits but no letter is a number word whose brackets
+        // order_number_neutrals_right_to_left() already turned
+        bool latin = false, digit = false, letter = false;
+        for(std::size_t i = begin; i < end; ++i)
+          {
+            const uint32_t cp = code_points[i];
+            if(utils::string::is_strong_left_to_right_char(cp)) { latin = true; }
+            else if(utils::string::is_digit_char(cp)) { digit = true; }
+            else if(utils::string::is_right_to_left_letter_char(cp)) { letter = true; }
+          }
+        if(not latin and not (digit and not letter))
+          {
+            for(std::size_t i = begin; i < end; ++i)
+              {
+                if(utils::string::bracket_direction(code_points[i]) == 0) { continue; }
+                // orient_brackets_at_digits() turned a bracket next to a digit
+                if((i > begin and utils::string::is_digit_char(code_points[i - 1])) or
+                   (i + 1 < end and utils::string::is_digit_char(code_points[i + 1])))
+                  {
+                    continue;
+                  }
+                code_points[i] = utils::string::mirror_bracket(code_points[i]);
+                changed = true;
+              }
+          }
+        begin = end + 1;
+      }
+    if(not changed) { return; }
+    std::string text;
+    utf8::utf32to8(code_points.begin(), code_points.end(), std::back_inserter(text));
+    cell.text = std::move(text);
+  }
+
+
+  inline void page_item_sanitator<PAGE_CELLS>::orient_brackets_at_digits(
+      page_item<PAGE_CELL>& word)
+  {
+    if(word.text.empty() or not utf8::is_valid(word.text.begin(), word.text.end()))
+      {
+        return;
+      }
+    std::vector<uint32_t> code_points;
+    utf8::utf8to32(word.text.begin(), word.text.end(), std::back_inserter(code_points));
+    bool changed = false;
+    for(std::size_t i = 0; i < code_points.size(); ++i)
+      {
+        const int direction = utils::string::bracket_direction(code_points[i]);
+        if(direction == 0) { continue; }
+        int wanted = 0;
+        if(i + 1 < code_points.size() and utils::string::is_digit_char(code_points[i + 1]))
+          {
+            wanted = +1;
+          }
+        else if(i > 0 and utils::string::is_digit_char(code_points[i - 1]))
+          {
+            wanted = -1;
+          }
+        if(wanted != 0 and wanted != direction)
+          {
+            code_points[i] = utils::string::mirror_bracket(code_points[i]);
+            changed = true;
+          }
+      }
+    if(not changed) { return; }
+    std::string text;
+    utf8::utf32to8(code_points.begin(), code_points.end(), std::back_inserter(text));
+    word.text = std::move(text);
+  }
+
   inline typename page_item_sanitator<PAGE_CELLS>::contraction_result
   page_item_sanitator<PAGE_CELLS>::contract(page_item<PAGE_CELLS>& cells,
                                           bool split_overprints)
   {
     contraction_result result;
     const bool split_visibility = not split_overprints;
+    // words and lines of right-to-left runs, for the bracket vote below
+    std::vector<std::size_t> right_to_left_words, right_to_left_lines;
     for(auto& collected : collect_line_runs(cells, split_overprints))
       {
         std::vector<line_run> parts;
@@ -1734,8 +2755,8 @@ namespace pdflib
             const double spaced_word_gap = run.has_semantic_spaces
               ? infer_spaced_word_gap(run)
               : spaced_word_gap_advances;
-            std::vector<page_item<PAGE_CELL>> words;
-            text_prefixes prefixes;
+            // the cells [first, second) of the run that each word is built from
+            std::vector<std::pair<std::size_t, std::size_t>> word_spans;
             page_item<PAGE_CELL>* previous_visible = nullptr;
             bool explicit_boundary = false;
 
@@ -1748,7 +2769,34 @@ namespace pdflib
                     continue;
                   }
 
-                bool starts_word = words.empty() or explicit_boundary;
+                // A combining mark goes with the letter it sits on: its
+                // origin is where the cursor was, not a gap. On the letter
+                // before it, it extends the word; otherwise it goes with the
+                // glyph after it (Word paints a mark just before its base),
+                // and the gap is judged at that glyph, from the letter
+                // before the mark.
+                const page_item<PAGE_CELL>* next_visible = nullptr;
+                for(std::size_t k = index + 1; k < run.cells.size(); ++k)
+                  {
+                    if(not is_semantic_space(run.cells[k])) { next_visible = &run.cells[k]; break; }
+                  }
+                const page_item<PAGE_CELL>* judged = &cell;
+                bool mark_on_next = false;
+                if(not word_spans.empty() and not explicit_boundary and
+                   previous_visible != nullptr and
+                   is_attached_mark(cell, previous_visible, next_visible) and
+                   word_baselines_compatible(*previous_visible, cell))
+                  {
+                    if(next_visible == nullptr or mark_lies_on(cell, previous_visible))
+                      {
+                        word_spans.back().second = index + 1;
+                        continue;
+                      }
+                    judged = next_visible;
+                    mark_on_next = true;
+                  }
+
+                bool starts_word = word_spans.empty() or explicit_boundary;
                 // TOC leaders may omit the boundary before their first dot while
                 // explicitly spacing every subsequent dot. Keep that first dot
                 // with the leader instead of attaching it to the heading.
@@ -1764,46 +2812,84 @@ namespace pdflib
                   }
                 if(not starts_word and previous_visible != nullptr)
                   {
-                    if(clip_boundary(*previous_visible, cell) or
-                       not word_baselines_compatible(*previous_visible, cell))
+                    if(clip_boundary(*previous_visible, *judged) or
+                       not word_baselines_compatible(*previous_visible, *judged))
                       {
                         starts_word = true;
                       }
                     else if(run.has_semantic_spaces)
                       {
-                        starts_word = advance_gap(*previous_visible, cell) >
+                        starts_word = advance_gap(*previous_visible, *judged) >
                                       spaced_word_gap;
                       }
                     else
                       {
                         starts_word =
-                          em_gap(*previous_visible, cell) - profile.tracking >
+                          em_gap(*previous_visible, *judged) - profile.tracking >
                           profile.word_gap;
                       }
                   }
 
-                if(starts_word)
-                  {
-                    if(not words.empty()) { finish_text(words.back(), prefixes); }
-                    words.push_back(cell);
-                  }
-                else
-                  {
-                    append_cell(words.back(), cell, false, prefixes);
-                  }
-                previous_visible = &cell;
+                if(starts_word) { word_spans.emplace_back(index, index + 1); }
+                else            { word_spans.back().second = index + 1; }
+                // a mark that joins the word leaves its letters' gaps to
+                // the letter before it; one that starts a word is the start
+                if(not mark_on_next or starts_word) { previous_visible = &cell; }
                 explicit_boundary = false;
               }
 
-            if(words.empty())
+            if(word_spans.empty())
               {
                 continue;
               }
 
-            finish_text(words.back(), prefixes);
+            const bool right_to_left_run = is_right_to_left_run(run);
+            std::vector<page_item<PAGE_CELL>> words;
+            words.reserve(word_spans.size());
+            text_prefixes prefixes;
+            std::vector<bool> right_to_left_letter_words;
+            right_to_left_letter_words.reserve(word_spans.size());
+            for(const auto& span : word_spans)
+              {
+                // Neutral punctuation between or next to right-to-left
+                // letters takes their direction (UAX #9, N1 and N2): in a
+                // word painted in visual order, `.` `]` on the left of
+                // `الاجتماعي` read `].`, not `.]` appended left to right.
+                // A word with a Latin letter keeps its neutrals left to
+                // right (`Wi-Fi`, `(CET1)`).
+                const bool right_to_left_word =
+                  right_to_left_run and is_right_to_left_word(run.cells, span.first, span.second);
+                right_to_left_letter_words.push_back(right_to_left_word);
+                bool first = true;
+                for(std::size_t index = span.first; index < span.second; ++index)
+                  {
+                    if(is_semantic_space(run.cells[index])) { continue; }
+                    // the cell itself, not a copy: the prefixes view its text
+                    auto& cell = run.cells[index];
+                    if(right_to_left_word and is_neutral_cell(cell)) { cell.left_to_right = false; }
+                    if(first) { words.push_back(cell); first = false; }
+                    else      { append_cell(words.back(), cell, false, prefixes); }
+                  }
+                finish_text(words.back(), prefixes);
+              }
+            // a number inside right-to-left text keeps its punctuation on
+            // the right-to-left side, in the words and in the line
+            if(right_to_left_run)
+              {
+                for(std::size_t w = 0; w < words.size(); ++w)
+                  {
+                    order_number_neutrals_right_to_left(words[w], run.cells,
+                                                        word_spans[w].first,
+                                                        word_spans[w].second);
+                    if(right_to_left_letter_words[w]) { orient_brackets_at_digits(words[w]); }
+                  }
+              }
             for(auto& word : words)
               {
-                if(not word.text.empty()) { result.words.push_back(word); }
+                trim_zero_width_non_joiners(word.text);
+                if(word.text.empty()) { continue; }
+                if(right_to_left_run) { right_to_left_words.push_back(result.words.size()); }
+                result.words.push_back(word);
               }
 
             // The words of a run form one line per line class (see
@@ -1831,6 +2917,12 @@ namespace pdflib
             for(const auto& members : line_words)
               {
                 page_item<PAGE_CELL> line = words[members.front()];
+                // A right-to-left line is read from its first word on: a
+                // run joined in visual order starts at its left end, and
+                // numbers there must not be appended left to right
+                // (`2023- 2021` for `2021 -2023`). Latin words go back to
+                // left-to-right order in finish_text().
+                if(right_to_left_run) { line.left_to_right = false; }
                 for(std::size_t k = 1; k < members.size(); ++k)
                   {
                     const auto& word = words[members[k]];
@@ -1838,9 +2930,18 @@ namespace pdflib
                       not line.text.empty() and not word.text.empty();
                     append_cell(line, word, insert_space, prefixes);
                   }
-                finish_text(line, prefixes);
+                finish_text(line, prefixes, right_to_left_run);
+                // a right-to-left line takes the font that most of its
+                // glyphs are in, not that of a period or colon that ends it
+                // on the left or of a number or lead word that starts it
+                if(right_to_left_run)
+                  {
+                    take_font(line, run.cells[dominant_font_cell(run.cells, word_spans, members,
+                                                                 word_spans[reading_start(words, members)].first)]);
+                  }
                 if(not line.text.empty())
                   {
+                    if(right_to_left_run) { right_to_left_lines.push_back(result.lines.size()); }
                     result.lines.push_back(line);
                     if(split_overprints)
                       {
@@ -1849,6 +2950,17 @@ namespace pdflib
                   }
               }
           }
+      }
+
+    // A page whose font names right-to-left brackets by shape gets them
+    // mirrored, in its words and lines alike.
+    std::vector<std::string> right_to_left_texts;
+    right_to_left_texts.reserve(right_to_left_lines.size());
+    for(std::size_t i : right_to_left_lines) { right_to_left_texts.push_back(result.lines[i].text); }
+    if(brackets_named_by_shape(right_to_left_texts))
+      {
+        for(std::size_t i : right_to_left_words) { mirror_right_to_left_brackets(result.words[i]); }
+        for(std::size_t i : right_to_left_lines) { mirror_right_to_left_brackets(result.lines[i]); }
       }
     return result;
   }
@@ -2591,6 +3703,8 @@ namespace pdflib
       page_item<PAGE_CELLS>& cells,
       bool do_char_normalization)
   {
+    attach_zero_width_non_joiners(cells);
+
     static const std::regex pattern(R"(^\/([A-Za-z])_([A-Za-z])(_([A-Za-z]))?$)");
     for(auto& cell : cells)
       {
@@ -2618,6 +3732,139 @@ namespace pdflib
           }
         cell.text_was_normalized = cell.text_was_normalized or cell.text != source_text;
       }
+  }
+
+  inline void page_item_sanitator<PAGE_CELLS>::attach_zero_width_non_joiners(
+      page_item<PAGE_CELLS>& cells)
+  {
+    static const std::string zwnj = "‌";
+    auto only_zwnj = [](const std::string& text) {
+      if(text.empty() or text.size() % zwnj.size() != 0) { return false; }
+      for(std::size_t i = 0; i < text.size(); i += zwnj.size())
+        {
+          if(text.compare(i, zwnj.size(), zwnj) != 0) { return false; }
+        }
+      return true;
+    };
+    // only a letter takes the non-joiner: a bracket or digit that took it
+    // would no longer read as one
+    auto ends_with_letter = [](const std::string& text) {
+      if(text.empty() or not utf8::is_valid(text.begin(), text.end())) { return false; }
+      std::vector<uint32_t> code_points;
+      utf8::utf8to32(text.begin(), text.end(), std::back_inserter(code_points));
+      std::size_t end = code_points.size();
+      while(end > 0 and utils::string::is_combining_mark_char(code_points[end - 1])) { --end; }
+      return end > 0 and
+             (utils::string::is_right_to_left_letter_char(code_points[end - 1]) or
+              utils::string::is_strong_left_to_right_char(code_points[end - 1]));
+    };
+
+    for(std::size_t i = 0; i < cells.size(); ++i)
+      {
+        auto& mark = cells[i];
+        if(not mark.active or not only_zwnj(mark.text)) { continue; }
+
+        // the glyphs painted just before and just after it
+        std::array<page_item<PAGE_CELL>*, 2> neighbours = {nullptr, nullptr};
+        for(std::size_t j = i; j > 0; --j)
+          {
+            auto& cell = cells[j - 1];
+            if(cell.active and not only_zwnj(cell.text)) { neighbours[0] = &cell; break; }
+          }
+        for(std::size_t j = i + 1; j < cells.size(); ++j)
+          {
+            auto& cell = cells[j];
+            if(cell.active and not only_zwnj(cell.text)) { neighbours[1] = &cell; break; }
+          }
+
+        page_item<PAGE_CELL>* target = nullptr;
+        if(mark.has_text_placement)
+          {
+            for(auto* cell : neighbours)
+              {
+                if(cell == nullptr or not cell->has_text_placement or
+                   is_semantic_space(*cell) or not ends_with_letter(cell->text))
+                  {
+                    continue;
+                  }
+                const double tolerance = 0.5 * std::max(1.e-6, cell_advance_length(*cell));
+                // right-to-left: the glyph on its right starts where it ends,
+                // or where it starts (Word paints the space glyph for it and
+                // moves back over its width); left-to-right: the glyph on its
+                // left ends where it starts
+                const double distance = cell->left_to_right
+                  ? std::hypot(cell->text_advance_x - mark.text_origin_x,
+                               cell->text_advance_y - mark.text_origin_y)
+                  : std::min(std::hypot(cell->text_origin_x - mark.text_advance_x,
+                                        cell->text_origin_y - mark.text_advance_y),
+                             std::hypot(cell->text_origin_x - mark.text_origin_x,
+                                        cell->text_origin_y - mark.text_origin_y));
+                if(distance <= tolerance) { target = cell; break; }
+              }
+          }
+
+        if(target != nullptr)
+          {
+            target->text += zwnj;
+            target->text_was_normalized = true;
+          }
+        mark.text.clear();
+        mark.text_was_normalized = true;
+      }
+  }
+
+  inline void page_item_sanitator<PAGE_CELLS>::trim_zero_width_non_joiners(
+      std::string& text)
+  {
+    constexpr uint32_t zwnj = 0x200C;
+    if(text.find("‌") == std::string::npos or
+       not utf8::is_valid(text.begin(), text.end()))
+      {
+        return;
+      }
+    std::vector<uint32_t> code_points;
+    utf8::utf8to32(text.begin(), text.end(), std::back_inserter(code_points));
+
+    auto is_mark = [](uint32_t cp) {
+      return utils::string::is_combining_mark_char(cp);
+    };
+    auto is_letter = [](uint32_t cp) {
+      return utils::string::is_right_to_left_letter_char(cp) or
+             utils::string::is_strong_left_to_right_char(cp);
+    };
+
+    std::vector<uint32_t> kept;
+    kept.reserve(code_points.size());
+    for(std::size_t i = 0; i < code_points.size(); ++i)
+      {
+        const uint32_t cp = code_points[i];
+        if(cp != zwnj)
+          {
+            kept.push_back(cp);
+            continue;
+          }
+        // marks after the non-joiner belong to the letter before it
+        std::size_t next = i + 1;
+        while(next < code_points.size() and
+              (code_points[next] == zwnj or is_mark(code_points[next])))
+          {
+            if(code_points[next] != zwnj) { kept.push_back(code_points[next]); }
+            ++next;
+          }
+        // one non-joiner between two letters
+        std::size_t before = kept.size();
+        while(before > 0 and is_mark(kept[before - 1])) { --before; }
+        if(before > 0 and is_letter(kept[before - 1]) and
+           next < code_points.size() and is_letter(code_points[next]))
+          {
+            kept.push_back(zwnj);
+          }
+        i = next - 1;
+      }
+
+    std::string result;
+    utf8::utf32to8(kept.begin(), kept.end(), std::back_inserter(result));
+    text = std::move(result);
   }
 
 }

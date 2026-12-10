@@ -49,8 +49,9 @@ namespace pdflib
       {"\u2009", " "},      
       {"\u200A", " "},
 
+      // U+200C (zero-width non-joiner) is not removed: it is part of the
+      // spelling in Persian. See attach_zero_width_non_joiners().
       {"\u200B", ""},
-      {"\u200C", ""},
       {"\u200D", ""},
       {"\u200E", ""},
       {"\u200F", ""},      

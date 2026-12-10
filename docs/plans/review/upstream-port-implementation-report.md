@@ -352,3 +352,155 @@ nothing is unexplained.**
   and `pages493.json` here: keys `new`, `changed`, `bi_changed`); the image picture page for the 7 bitmap pages
   (`bi_changed` with kind `bitmaps`). docling-pdf equals upstream main's references on all of them, eager and lazy,
   so its column equals upstream main's pixel for pixel.
+
+## Agent 3 — #501, #503, #516
+
+macOS arm64, fresh Release build `/tmp/upstream-port/agent3/build` (agent 1's cmake line); scratch, logs and scripts
+under `/tmp/upstream-port/agent3/`. Started at `79a75d6` with agent 2's in-tree binaries.
+
+### Commits
+
+- `f2fcd3e` feat(text): port upstream #501's per-glyph visibility core
+- `f06c69e` feat(api): text visibility and detect_occluded_text in four languages (#501, Q120-Q122)
+- the commit with this section: fix(text): port upstream #503's right-to-left line runs and #516's zero-width
+  non-joiner
+
+### What each ports
+
+| Commit | Upstream | Code | Tests |
+|---|---|---|---|
+| 1 | #501 core | `text_visibility_tracker.h` (new), `stream.h` (paint reports, `apply_text_visibility()`), `shape.h`, `text.h` (`rendering_mode` starts at 0, Q119), `page_xobject_image.h`, `cells.h` (words and lines split by visibility class), `page_cell.h`, `enums.h`, `config.h` (`do_detect_occluded_text`), `parse.h`; `page.h` calls `apply_text_visibility()` at the end of the content decode; `page_storage.h`'s `intersects` (chars) skips every cell that is not painted (upstream's `page.h` hunk, moved where docling-pdf keeps it). The `rendering_mode` spec row and conformance row (`slice.pdf` char 0: −1 → 0) and `test_unit_native_conformance.py`'s `== -1` change here, with the behaviour | upstream's `test_unit_invisible_text_cells.py` (12) on `page.cells(...)` |
+| 2 | #501 public API (Q120, Q121, Q122) | C: `DPDF_TEXT_VISIBILITY_PAINTED 0` … `_OCCLUDED 5`, the cell column `visibility` (I32, appended after `artifact_subtype`), `dpdf_request_set_detect_occluded_text`; C++: `enum class TextVisibility`, `CellTable::visibility()`, `DecodeOptions::detect_occluded_text`; Python: `TextVisibility` (`IntEnum`), `Cell.visibility` returns it, the column, `detect_occluded_text=` on `PageRequest.all/pages/range` and `PdfEditor.page`, the stub regenerated; Rust: `#[non_exhaustive] enum TextVisibility` with `from_code`/`code` and `Unrecognized(i32)` (as `EncryptionMethod`), `CellTable::visibility()`, `DecodeOptions::detect_occluded_text`, `bindings.rs` regenerated with the pinned bindgen 0.66.1 (`ubuntu:noble` container; the diff is exactly the six constants and the setter, so no earlier drift). Spec §6.1 option row, §8.1 `visibility` row, `intersects` row; README (options list, "Hidden text"); `docs/editing/pages.md` and `docs/editing.md` show the filter on `visibility` (Q122: no editor call). `run_scaling --detect-occluded-text` for the cost measurement | upstream's `test_unit_text_visibility.py` (24; `do_detect_occluded_text` → `detect_occluded_text`, names compared as upstream's: `clip_only` reads `clip-only`) and `test_unit_pdf_editor_invisible_text.py` (5, on the filter over `editor.page(n).cells(...)`; upstream's argument-check case of the removed call has no counterpart); 13 conformance rows on a new fixture `visibility.pdf` (`make_fixtures.py`): the three words' visibility 0/1/5, a char and a line row, `detect_occluded_text=0`, `keep_shapes=0 keep_clips=0`, `rendering_mode` 3, four `intersects` rows; runners: C (`DPDF_FLAG`), C++ and Rust option maps, Python generic |
+| 3 | #503, #516 | `cells.h` (`collect_line_runs()`, `continues_line()`, the neutral order in `finish_text()`; #516's `attach_zero_width_non_joiners()`, `trim_zero_width_non_joiners()`), `string.h`, `pdf_sanitators/constants.h` (U+200C no longer removed) | `test_regression_cell_contraction.py` (+7 cases, `page.word_cells` → `page.cells(dp.CellKind.word_cells)`), `test_unit_rtl_line_runs.py` (5), `test_unit_zero_width_non_joiner.py` (4) |
+
+**Merge.** Three-way per file (`git merge-file`, base `<pr>^`, theirs `<pr>`, ours HEAD) in
+`/tmp/upstream-port/agent3/merge/` and `m3/`. #501: every file but `page.h` merged without a conflict; `page.h`
+conflicted on one large region (docling-pdf moved code), so its two hunks were applied by hand (the
+`apply_text_visibility()` call; the `intersects` hunk went to `page_storage.h`). #503 merged cleanly; #516 conflicted
+on one context region (the declaration of `sanitize_bbox()`, deleted in docling-pdf): the two new declarations kept,
+`sanitize_bbox()` left out. Check: for each file, the sorted added and removed lines of `git diff HEAD` equal
+upstream's (`git diff <pr>^ <pr>`, #503 and #516 summed for `cells.h`): **identical** for all 13 source files (11 of
+#501, 3 of #503/#516). Skipped as briefed: pybind, `docling_parse/*.py`, the editor half (`exported_text_cell.h`,
+`docling_editor.h`, `edit.h`, `edit_bindings.h`; Q122), the workflow, `tests/constants.py`, the page selection
+(agent 1), `test_regression_threaded_parse.py` (gone), the streaming changes of `test_regression_threaded_render.py`.
+
+### Tests run
+
+| Check | Result |
+|---|---|
+| build (Python module, C API, threaded tests), each commit | ok, no warning from `src/` |
+| commit 1: `test_unit_invisible_text_cells.py` + `test_unit_native_conformance.py` | 1290 passed, 26 skipped; the new file fails 7 of 12 on the pre-#501 binaries |
+| commit 1 neighbours (17 unit files on cells, clips, text, duplicates, marked content, ActualText, widgets, Type 3; without the not yet working `test_unit_text_visibility.py`) | 200 passed |
+| commit 1: the four #501 pages (`diffs2.py` on `10749817875312063576_009.pdf`, `redp5110_sampled.pdf`, `TSX_TSB_2004.pdf`, `page_98.pdf`) | no parse, instruction, bitmap or render difference; every render `exact: equal` |
+| commit 2: `test_unit_text_visibility.py`, `test_unit_invisible_text_cells.py`, `test_unit_native_conformance.py`, `test_unit_pdf_editor_invisible_text.py` | 1332 passed, 26 skipped (one new row first failed: a `keep_shapes=0` request is refused as renderable, so the row says `renderable=0`); the two ported #501 files fail 29 of 29 on the pre-#501 binaries |
+| ctest (C ABI consumer, comma locale, C++ SDK conformance, threaded) | 14/14 (after raising the C runner's row cap, below) |
+| `cargo test` 1.100.1 and 1.75 | 30 passed each; `rustfmt --check` clean |
+| commit 3: `test_unit_rtl_line_runs.py`, `test_unit_zero_width_non_joiner.py`, `test_regression_cell_contraction.py` | 40 passed; 14 fail on agent 2's binaries |
+| commit 3 neighbours (25 unit files: the commit-1 set plus the RTL, joiner and visibility files) + `test_unit_native_conformance.py` | 1561 passed, 26 skipped |
+| `pre-commit run --files` per commit (`UV_NO_SYNC=1`) | clean (ruff reformatted commit 3's ported test once; rerun clean before the commit) |
+
+### Occlusion cost (Q121, measured before commit 2)
+
+The performance benchmark's native executable (`run_scaling`, `--mode parse --threads 1`, word and line cells on)
+over `tests/data/regression` (490 documents, 6,908 pages), detection on and off alternating, three runs each:
+
+| Shapes | `detect_occluded_text` on (s) | off (s) | Cost |
+|---|---:|---:|---:|
+| off (clips on, `run_scaling`'s default) | 182.6, 184.4, 184.2 (mean 183.8) | 183.9, 182.9, 183.3 (183.4) | **+0.2 %** (0.06 ms/page) |
+| on | 184.8, 184.2, 184.2 (184.4) | 184.9, 183.7, 183.6 (184.1) | **+0.2 %** (0.05 ms/page) |
+
+The difference is below the run-to-run spread (about 1 %). `detect_occluded_text=False` switches only the occlusion
+part; the rest of #501's tracker (rendering mode, clip, alpha) always runs. For scale, all of #501 against agent 2's
+build (same command, two runs each): 181.0, 181.8 s before, 182.8, 183.6 s after: **+1.0 %**. (An earlier single run
+of the same command took 82 s; the machine was slower for the whole measurement, consistently for every run.) Not
+large, so not asked again (Q121).
+
+### Visibility against upstream main
+
+PyPI's docling-parse 7.29.0 (upstream up to `8e01591`: #501 and #503, not #516) in its own venv
+(`/tmp/upstream-port/agent3/upvenv`), read through upstream's raw decoder (`_ensure_page_decoder(p,
+ContentConfig()).get_char_cells()` … `.visibility`, `DecodeConfig()` defaults), against docling-pdf's `Cell.visibility`
+with the default `PageRequest` (`scripts/vis_upstream.py`, `vis_dpdf.py`, `vis_compare.py`):
+
+- **The four pages of scoping §4**, every char, word and line cell compared as (text, visibility, `rendering_mode`)
+  in order: **equal** on commit 2's and on commit 3's build. Counts: `10749817875312063576_009.pdf` p6 1,778 chars
+  (12 occluded), 342 words, 58 lines (1 occluded: the split `UNESCO` line); `redp5110_sampled.pdf` p5 1,300 chars
+  (10 occluded), 218 words, 24 lines (1 occluded: `Chapter 1.`); `TSX_TSB_2004.pdf` p21 3,504 chars (3,058
+  occluded), 555 words, 154 lines (132 occluded); `page_98.pdf` p1 3,232 chars (125 clipped out), 525 words, 79
+  lines (4 clipped out).
+- **Every page of `tests/data/regression`** (6,908 pages, `vis_all_up.py`, `vis_all_dp.py`), compared as the
+  sequence of (visibility, `rendering_mode`) per cell kind (text left out: 7.29.0 lacks #516): **0 of 20,724 page
+  kinds differ**. Chars: 12,606,294 painted, 48,618 invisible, 9,919 occluded, 8,761 clipped out, 4 transparent, no
+  clip-only; non-painted text on 465 pages; no `rendering_mode` −1 left.
+
+### Remaining difference list (after commit 3): none
+
+The regression on the new references, run once on the commit-3 build: `test_regression_parse.py` and
+`test_regression_threaded_render.py` **13 passed, 0 failed** (agent 2 ended at 2 failed with 2,777 page kinds).
+The per-page driver (`diffs2.py`, `end.jsonl`): **no parse, `rendering_mode`, text-line count, instruction, bitmap or
+image row on any page**, and **1,076 of 1,076 scale-2 eager renders pixel-identical** with the references (`exact:
+equal`), so #501 changed no render. Agent 2's 911 pages are closed: the 908 #501 pages (`rendering_mode`, the two line
+splits `10749817875312063576_009.pdf` p6 and `redp5110_sampled.pdf` p5, the two new pages), #503's 40 and #516's 3.
+
+The driver's analysis-only `textline-exact` route (an exact string comparison of the text-line export with the
+reference `.txt`, stricter than the regression) still lists 16 page kinds on two documents, the same 16 as in agent
+2's run, so not from this port: `font_10.pdf` p1 (char) and `921843749409059316-11.pdf` pp. 3, 5, 8, 10, 11 (char,
+word, line). Both are artifacts of the script: it reads the `.txt` with universal newlines, so a `\r` inside a cell's
+text reads as `\n` (with `newline=""` `font_10.pdf` p1 is equal), and it parses without `keep_glyphs`, so
+`921843749409059316-11.pdf` gives U+FFFD where the reference, written with `keep_glyphs`, has `GLYPH<45>`; the
+regression test reads both as written and passes. **Nothing is unexplained.**
+
+### Backlog candidates (L42: not fixed)
+
+1. **The C conformance runner holds a fixed number of rows** (`tests/c/c_consumer.c` `MAX_ROWS`, 1280, shared by
+   `slice.tsv`, `editor.tsv`, `editor4f.tsv`); this port's 13 rows passed it, and the runner then refused the next
+   file's line with "expected 5 tab-separated fields", which names neither cause. Raised to 1536 in commit 2 (a test
+   runner's buffer, not a product limit, L188); a growing array or a message naming the cap would end it.
+   Pre-existing (test).
+2. `diffs2.py`'s `textline-exact` route (above): read the `.txt` with `newline=""` and parse with `keep_glyphs`, as
+   the regression does. Pre-existing (local analysis script, not in the repo).
+3. Python's `Cell.visibility` converts through the `IntEnum`, so a value newer than the bindings would raise; Rust
+   has `Unrecognized(i32)`, C and C++ read the integer. Bindings and library ship together, so unreachable today.
+   Introduced (Q120's `IntEnum`); for the ABI freeze (§1.6).
+4. `scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py` still filters cells on
+   `rendering_mode` (`_INVISIBLE_RENDERING_MODES`), as Docling did; with #501, `visibility` is the field to read. For
+   the Docling integration (L192), not this step. Pre-existing.
+
+### For the owner
+
+- **Placement of the `rendering_mode` rows.** The brief put the `rendering_mode` spec row in commit 2; it went into
+  commit 1 with the behaviour change (and the `slice.pdf` conformance row and one Python assertion), so every commit's
+  spec and tests stay true.
+- **Names.** C `DPDF_TEXT_VISIBILITY_*` (0–5 in upstream's order), C++ `TextVisibility::painted` … `occluded`,
+  Python `TextVisibility.clip_only` and `clipped_out` (upstream's `clip-only`, `clipped-out` are not identifiers),
+  Rust `ClipOnly`, `ClippedOut`. The column is appended after `artifact_subtype`, so the earlier field order is kept.
+- **Option name** `detect_occluded_text` (upstream's `do_` prefix dropped, as for `char_normalization`), also on
+  `PdfEditor.page(...)`, whose keywords are the request's.
+- **Q122.** Upstream's `get_invisible_text_cells` is not added; its tests are ported onto the documented filter. Its
+  last case (an unknown unit, a page past the end) has no counterpart and is left out.
+
+### How to rebuild
+
+- Build: agent 1's cmake line in `/tmp/upstream-port/agent3/build`, `make -j10`.
+- Package copy: `/tmp/upstream-port/agent3/pkg.sh <repo>`; tests with `.venv/bin/pytest`,
+  `PYTHONPATH=/tmp/upstream-port/agent3/pkg --import-mode=append`, `DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources`.
+- In-tree binaries: `/tmp/upstream-port/agent3/swap-in.sh <repo>` (done: the in-tree `docling_pdf/` holds the
+  commit-3 build).
+- Rust: `DOCLING_PDF_LIB_DIR` and `DYLD_LIBRARY_PATH` = the build folder, `cargo test` in `rust/` with the 1.100.1 or
+  1.75 toolchain. Bindings: `rust/docling-pdf-sys/bindgen.sh`'s command in an `ubuntu:noble` container with apt's
+  bindgen 0.66.1 (header in on stdin, `bindings.rs` out on stdout).
+- Stub: `python -m nanobind.stubgen -q -m docling_pdf._native -o <out>` run outside the repo with the package copy
+  first on `PYTHONPATH` (inside the repo it imports the in-tree module).
+- Checks: `diffs2.py` as agent 2's; the cost run `scripts/occl_cost.sh <repo>`; the visibility check
+  `upvenv/bin/python -I scripts/vis_all_up.py <out> <repo>/tests/data/regression`, `vis_all_dp.py` with the package
+  copy, then compare (the four-page form: `vis_upstream.py`, `vis_dpdf.py`, `vis_compare.py`).
+
+### Hand-over for the gate
+
+- **State:** HEAD is this section's commit; in-tree binaries = its build. The core lane is done: the regression has
+  0 differences, so the chores lane's bo20 run is due (L271).
+- **Gate runs:** the full suite, ctest, `cargo test` (1.100.1, 1.75), pre-commit over all files, the bindgen drift
+  check (this commit's `bindings.rs` came from the pinned generator, so it should be clean). The Windows and Linux
+  builds were not run by this agent.
+- **For the output-change page (L139, L143):** `rendering_mode` 0 where no `Tr` was set (Q119); the two #501 line
+  splits; #503's and #516's 43 pages; all equal upstream main's references.
