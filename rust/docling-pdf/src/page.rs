@@ -71,6 +71,56 @@ pub enum TextMode {
     Layout = sys::DPDF_TEXT_LAYOUT,
 }
 
+/// [`CellTable::visibility`]'s values: whether a cell's glyphs leave ink on the page, and if not, why
+/// (spec §8.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+#[repr(i32)]
+pub enum TextVisibility {
+    /// Filled and/or stroked.
+    Painted = sys::DPDF_TEXT_VISIBILITY_PAINTED,
+    /// `Tr` 3: neither filled nor stroked.
+    Invisible = sys::DPDF_TEXT_VISIBILITY_INVISIBLE,
+    /// `Tr` 7: only added to the clip, never painted through.
+    ClipOnly = sys::DPDF_TEXT_VISIBILITY_CLIP_ONLY,
+    /// Entirely outside the clip in force.
+    ClippedOut = sys::DPDF_TEXT_VISIBILITY_CLIPPED_OUT,
+    /// Every paint its mode uses has alpha 0.
+    Transparent = sys::DPDF_TEXT_VISIBILITY_TRANSPARENT,
+    /// Covered entirely by a later opaque paint ([`DecodeOptions::detect_occluded_text`](crate::DecodeOptions)).
+    Occluded = sys::DPDF_TEXT_VISIBILITY_OCCLUDED,
+    /// A value newer than this crate (output value sets may grow, spec §1.6): the C number.
+    Unrecognized(i32),
+}
+
+impl TextVisibility {
+    /// The value of a `visibility` column entry.
+    pub fn from_code(code: i32) -> TextVisibility {
+        match code {
+            sys::DPDF_TEXT_VISIBILITY_PAINTED => TextVisibility::Painted,
+            sys::DPDF_TEXT_VISIBILITY_INVISIBLE => TextVisibility::Invisible,
+            sys::DPDF_TEXT_VISIBILITY_CLIP_ONLY => TextVisibility::ClipOnly,
+            sys::DPDF_TEXT_VISIBILITY_CLIPPED_OUT => TextVisibility::ClippedOut,
+            sys::DPDF_TEXT_VISIBILITY_TRANSPARENT => TextVisibility::Transparent,
+            sys::DPDF_TEXT_VISIBILITY_OCCLUDED => TextVisibility::Occluded,
+            other => TextVisibility::Unrecognized(other),
+        }
+    }
+
+    /// The C number (`DPDF_TEXT_VISIBILITY_*`).
+    pub fn code(self) -> i32 {
+        match self {
+            TextVisibility::Painted => sys::DPDF_TEXT_VISIBILITY_PAINTED,
+            TextVisibility::Invisible => sys::DPDF_TEXT_VISIBILITY_INVISIBLE,
+            TextVisibility::ClipOnly => sys::DPDF_TEXT_VISIBILITY_CLIP_ONLY,
+            TextVisibility::ClippedOut => sys::DPDF_TEXT_VISIBILITY_CLIPPED_OUT,
+            TextVisibility::Transparent => sys::DPDF_TEXT_VISIBILITY_TRANSPARENT,
+            TextVisibility::Occluded => sys::DPDF_TEXT_VISIBILITY_OCCLUDED,
+            TextVisibility::Unrecognized(code) => code,
+        }
+    }
+}
+
 /// [`Page::shape_lines`]'s options; the defaults are both directions and `1e-3`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeLineOptions {
@@ -692,6 +742,7 @@ table! {
         widget: Column<u8>, has_clip_bbox: Column<u8>,
         clip_x0: Column<f64>, clip_y0: Column<f64>, clip_x1: Column<f64>, clip_y1: Column<f64>,
         mcid: Column<i32>, artifact_type: TextColumn, artifact_subtype: TextColumn,
+        visibility: Column<i32>,
     }
 }
 

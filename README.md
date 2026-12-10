@@ -80,9 +80,9 @@ calling thread when a docling-pdf call returns.
 What a page computes is set per request, on `PageRequest.all`, `pages` and
 `range`: `keep_char_cells`, `create_word_cells`, `create_line_cells`,
 `keep_shapes`, `keep_bitmaps`, `keep_clips`, `keep_image_bytes`,
-`page_boundary`, `keep_glyphs`, `char_normalization`, `apply_actual_text` and
-`remove_duplicate_cells`. There is no separate content config: a page holds
-what its request computed.
+`page_boundary`, `keep_glyphs`, `char_normalization`, `apply_actual_text`,
+`detect_occluded_text` and `remove_duplicate_cells`. There is no separate
+content config: a page holds what its request computed.
 
 Duplicate removal is enabled by default. It removes exact overprints across
 the page and nearby same-line copies before building words and lines. The
@@ -111,6 +111,17 @@ bounding box of the clip it was painted under (`has_clip_bbox`, `clip_x0`,
 tail belongs to. Two glyphs under different clips, of which one is cut by its
 clip, never join into one word or line. Clip paths are tracked even when
 shapes are skipped; `keep_clips=False` on the request turns that off.
+
+### Hidden text
+
+Every char, word and line cell says whether its glyphs leave ink on the page:
+`visibility` is a `TextVisibility`, `painted` or the reason it is not
+(`invisible` for text rendering mode 3, `clip_only` for mode 7, `clipped_out`,
+`transparent`, `occluded` under a later opaque fill or image). Words and lines
+never mix painted text with text that paints nothing. Hidden text is the cells
+whose `visibility` is not `TextVisibility.painted`. Occlusion detection needs
+the clip, so `keep_shapes` or `keep_clips`; `detect_occluded_text=False` on the
+request turns it off. `intersects` with chars counts painted cells only.
 
 ### v7 -> v8 migration
 

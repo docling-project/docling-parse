@@ -56,6 +56,7 @@ zero-based positions within their parent.
 | Count pages | `editor.page_count()` |
 | Inspect first-page geometry or annotations | `editor.get_page(1)` |
 | Extract text from the first page | `editor.page(1).text()` |
+| List text that leaves no ink (hidden, clipped out, covered) | the cells of `editor.page(1)` whose `visibility` is not `TextVisibility.painted` ([Pages](editing/pages.md)) |
 | Remove the first page | `editor.remove_page(page_no=1)` |
 | Copy the first and third source pages | `editor.append(source=other, page_nos=[1, 3])` |
 
@@ -160,7 +161,7 @@ Python argument and stream operations can also raise `TypeError`,
 | Workflow | Current support and limits |
 |---|---|
 | Input and pages | Paths, bytes, binary streams, passwords, and read-only page views |
-| Text extraction | `editor.page(n).text()`, `TextMode.plain` and `TextMode.layout` |
+| Text extraction | `editor.page(n).text()`, `TextMode.plain` and `TextMode.layout`; invisible text as char, word or line cells filtered on `visibility` |
 | Assembly | Clone, append, insert, delete, reorder, duplicate and blank pages |
 | Geometry and composition | Boxes, rotation, scale, affine transforms, vector overlays and underlays |
 | Navigation | Read/add/edit/move/remove bookmarks; contents pages; read/add named destinations; page labels and viewer settings |

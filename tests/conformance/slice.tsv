@@ -600,3 +600,18 @@ annotations.pdf	f64	1 annotations 3 rect_x0	300	0
 annotations.pdf	f64	1 annotations 3 x0	100	0
 annotations.pdf	f64	1 annotations 3 y1	700	0
 offset_crop.pdf	f64	page_boundary=media 2 hyperlinks 0 x0	300	1e-9
+# upstream #501 (Q120, Q121): visibility.pdf's words Shown (painted), Hidden (Tr 3), Covered (under a later white fill)
+visibility.pdf	text	1 word 0	Shown	-
+visibility.pdf	i32	1 word 0 visibility	0	-
+visibility.pdf	i32	1 word 1 visibility	1	-
+visibility.pdf	i32	1 word 2 visibility	5	-
+visibility.pdf	i32	1 char 0 visibility	0	-
+visibility.pdf	i32	1 line 2 visibility	5	-
+visibility.pdf	i32	detect_occluded_text=0 1 word 2 visibility	0	-
+visibility.pdf	i32	keep_shapes=0 keep_clips=0 renderable=0 1 word 2 visibility	0	-
+visibility.pdf	i32	1 word 1 rendering_mode	3	-
+# intersects with chars skips every cell that is not painted
+visibility.pdf	intersects	1 chars 70 695 120 712	1	-
+visibility.pdf	intersects	1 chars 70 595 120 612	0	-
+visibility.pdf	intersects	1 chars 70 495 120 512	0	-
+visibility.pdf	intersects	detect_occluded_text=0 1 chars 70 495 120 512	1	-

@@ -86,8 +86,8 @@ pub use info::{
 pub use page::{
     AnnotationTable, BoxTable, CellKind, CellTable, ColorModel, Column, ContentMask, Element,
     EncodedImage, Geometry, Image, ImageFormat, ImageTable, LinkTable, Page, PixelFormat, Rect,
-    RenderConfig, ShapeLineOptions, ShapeTable, SpanColumn, TextColumn, TextMode, TimingTable,
-    WidgetTable,
+    RenderConfig, ShapeLineOptions, ShapeTable, SpanColumn, TextColumn, TextMode, TextVisibility,
+    TimingTable, WidgetTable,
 };
 pub use run::{
     Canceller, DecodeOptions, DocumentId, PageBoundary, PageRequest, PageResult, Parser,

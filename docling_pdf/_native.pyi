@@ -68,6 +68,23 @@ class TextMode(enum.Enum):
 
     layout = 2
 
+class TextVisibility(enum.IntEnum):
+    """
+    Cell.visibility: whether a cell's glyphs leave ink on the page, and if not, why (spec §8.1).
+    """
+
+    painted = 0
+
+    invisible = 1
+
+    clip_only = 2
+
+    clipped_out = 3
+
+    transparent = 4
+
+    occluded = 5
+
 class PageBoundary(enum.Enum):
     crop = 2
 
@@ -469,6 +486,9 @@ class CellTable(Table):
     def artifact_subtype(self) -> list[str]:
         """Every row's value, copied into str."""
 
+    @property
+    def visibility(self) -> Annotated[memoryview, dict(dtype='int32', shape=(None,), device='cpu', writable=False)]: ...
+
 class Cell:
     def __copy__(self) -> Cell: ...
 
@@ -554,6 +574,9 @@ class Cell:
 
     @property
     def artifact_subtype(self) -> str: ...
+
+    @property
+    def visibility(self) -> TextVisibility: ...
 
 class ShapeTable(Table):
     def __copy__(self) -> ShapeTable: ...
@@ -2042,15 +2065,15 @@ class Run:
 
 class PageRequest:
     @staticmethod
-    def all(doc: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> PageRequest:
+    def all(doc: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, detect_occluded_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> PageRequest:
         """Every page of the document."""
 
     @staticmethod
-    def pages(doc: int, pages: Sequence[int], renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> PageRequest:
+    def pages(doc: int, pages: Sequence[int], renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, detect_occluded_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> PageRequest:
         """These pages (1-based), sorted and de-duplicated."""
 
     @staticmethod
-    def range(doc: int, first: int, last: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> PageRequest:
+    def range(doc: int, first: int, last: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, detect_occluded_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> PageRequest:
         """
         Pages first..last inclusive (1-based); a last beyond the document is clipped.
         """
@@ -2172,7 +2195,7 @@ class PdfEditor:
 
     def page_count(self) -> int: ...
 
-    def page(self, page_no: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> Page:
+    def page(self, page_no: int, renderable: bool = False, *, keep_shapes: bool = True, keep_bitmaps: bool = True, keep_clips: bool = True, keep_char_cells: bool = True, create_word_cells: bool = True, create_line_cells: bool = True, keep_glyphs: bool = False, char_normalization: bool = True, apply_actual_text: bool = True, detect_occluded_text: bool = True, remove_duplicate_cells: bool = True, page_boundary: PageBoundary = PageBoundary.crop, min_visible_clip_extent: float = 0.001, keep_image_bytes: bool = False, max_num_lines: int | None = None, max_num_bitmaps: int | None = None, eager: RenderConfig | None = None) -> Page:
         """
         Page `page_no` decoded now under the editor's lock, as a Parser page; no eager render.
         """

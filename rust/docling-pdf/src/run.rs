@@ -279,6 +279,9 @@ pub struct DecodeOptions {
     /// Typographic dashes and the minus sign to `-`.
     pub char_normalization: bool,
     pub apply_actual_text: bool,
+    /// Text that a later opaque rectangle fill or unmasked image covers entirely reads
+    /// [`TextVisibility::Occluded`](crate::TextVisibility::Occluded); needs `keep_shapes` or `keep_clips`.
+    pub detect_occluded_text: bool,
     pub remove_duplicate_cells: bool,
     pub page_boundary: PageBoundary,
     /// A narrower clip path does not clip an image; finite, `>= 0`.
@@ -312,6 +315,7 @@ impl Default for DecodeOptions {
             keep_glyphs: false,
             char_normalization: true,
             apply_actual_text: true,
+            detect_occluded_text: true,
             remove_duplicate_cells: true,
             page_boundary: PageBoundary::Crop,
             min_visible_clip_extent: 1e-3,
@@ -408,7 +412,7 @@ impl PageRequest {
             bool,
             *mut *mut sys::dpdf_error_t,
         ) -> sys::dpdf_status;
-        let flags: [(SetBool, bool); 12] = [
+        let flags: [(SetBool, bool); 13] = [
             (sys::dpdf_request_set_renderable, o.renderable),
             (sys::dpdf_request_set_keep_shapes, o.keep_shapes),
             (sys::dpdf_request_set_keep_bitmaps, o.keep_bitmaps),
@@ -422,6 +426,10 @@ impl PageRequest {
                 o.char_normalization,
             ),
             (sys::dpdf_request_set_apply_actual_text, o.apply_actual_text),
+            (
+                sys::dpdf_request_set_detect_occluded_text,
+                o.detect_occluded_text,
+            ),
             (
                 sys::dpdf_request_set_remove_duplicate_cells,
                 o.remove_duplicate_cells,

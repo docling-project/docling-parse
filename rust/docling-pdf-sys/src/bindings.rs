@@ -47,6 +47,12 @@ pub const DPDF_BOX_TRIM: i32 = 4;
 pub const DPDF_BOX_ART: i32 = 5;
 pub const DPDF_TEXT_PLAIN: i32 = 1;
 pub const DPDF_TEXT_LAYOUT: i32 = 2;
+pub const DPDF_TEXT_VISIBILITY_PAINTED: i32 = 0;
+pub const DPDF_TEXT_VISIBILITY_INVISIBLE: i32 = 1;
+pub const DPDF_TEXT_VISIBILITY_CLIP_ONLY: i32 = 2;
+pub const DPDF_TEXT_VISIBILITY_CLIPPED_OUT: i32 = 3;
+pub const DPDF_TEXT_VISIBILITY_TRANSPARENT: i32 = 4;
+pub const DPDF_TEXT_VISIBILITY_OCCLUDED: i32 = 5;
 pub const DPDF_DTYPE_F64: i32 = 1;
 pub const DPDF_DTYPE_I32: i32 = 2;
 pub const DPDF_DTYPE_U8: i32 = 3;
@@ -595,6 +601,13 @@ extern "C" {
     pub fn dpdf_request_set_apply_actual_text(
         request: *mut dpdf_request_t,
         apply: bool,
+        err: *mut *mut dpdf_error_t,
+    ) -> dpdf_status;
+}
+extern "C" {
+    pub fn dpdf_request_set_detect_occluded_text(
+        request: *mut dpdf_request_t,
+        detect: bool,
         err: *mut *mut dpdf_error_t,
     ) -> dpdf_status;
 }

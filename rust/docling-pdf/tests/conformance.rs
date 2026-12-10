@@ -334,6 +334,7 @@ fn options(row: &Row, renderable: bool) -> Option<DecodeOptions> {
             "keep_glyphs" => o.keep_glyphs = on,
             "char_normalization" => o.char_normalization = on,
             "apply_actual_text" => o.apply_actual_text = on,
+            "detect_occluded_text" => o.detect_occluded_text = on,
             "remove_duplicate_cells" => o.remove_duplicate_cells = on,
             "page_boundary" => {
                 o.page_boundary = match value.as_str() {

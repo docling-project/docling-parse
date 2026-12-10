@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_ROWS 1280
+#define MAX_ROWS 1536
 #define MAX_TOKENS 32
 #define TOKEN_LEN 128
 #define EXP_LEN 512 /* the expected field unsplit (4f.2: a get_fields entry) */
@@ -458,6 +458,7 @@ static dpdf_status apply_options(const row_t* r, dpdf_request_t* request, dpdf_e
         DPDF_FLAG(keep_glyphs);
         DPDF_FLAG(char_normalization);
         DPDF_FLAG(apply_actual_text);
+        DPDF_FLAG(detect_occluded_text);
         DPDF_FLAG(remove_duplicate_cells);
         DPDF_FLAG(keep_image_bytes);
 #undef DPDF_FLAG

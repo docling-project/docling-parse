@@ -735,7 +735,12 @@ namespace
     DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, mcid),
     DPDF_SPAN(cell_type, "artifact_type", DPDF_DTYPE_SPAN_UTF8, r.get_artifact_type()),
     DPDF_SPAN(cell_type, "artifact_subtype", DPDF_DTYPE_SPAN_UTF8, r.get_artifact_subtype()),
+    DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, visibility),
   };
+  static_assert(sizeof(pdflib::text_visibility_name) == sizeof(std::int32_t), "visibility is read as I32");
+  static_assert(pdflib::TEXT_VISIBILITY_PAINTED == DPDF_TEXT_VISIBILITY_PAINTED
+                  and pdflib::TEXT_VISIBILITY_OCCLUDED == DPDF_TEXT_VISIBILITY_OCCLUDED,
+                "DPDF_TEXT_VISIBILITY_* are the engine's values");
 
   // x0 ... y1 of SHAPES are the computed bounds (dpdf_table::bounds), not in this list.
   const field_def shape_fields[] = {
@@ -1596,6 +1601,7 @@ DPDF_REQUEST_FLAG(create_line_cells, bool, create_line_cells)
 DPDF_REQUEST_FLAG(keep_glyphs, bool, keep_glyphs)
 DPDF_REQUEST_FLAG(char_normalization, bool, do_char_normalization)
 DPDF_REQUEST_FLAG(apply_actual_text, bool, apply_actual_text)
+DPDF_REQUEST_FLAG(detect_occluded_text, bool, do_detect_occluded_text)
 DPDF_REQUEST_FLAG(remove_duplicate_cells, bool, do_remove_duplicate_cells)
 #undef DPDF_REQUEST_FLAG
 

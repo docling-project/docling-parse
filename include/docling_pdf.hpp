@@ -478,6 +478,7 @@ namespace docling_pdf
     DOCLING_PDF_FIELD(Column<std::int32_t>, mcid)
     DOCLING_PDF_FIELD(TextColumn, artifact_type)
     DOCLING_PDF_FIELD(TextColumn, artifact_subtype)
+    DOCLING_PDF_FIELD(Column<std::int32_t>, visibility) // a TextVisibility
   };
 
   class ShapeTable : public Table
@@ -749,6 +750,18 @@ namespace docling_pdf
   {
     plain = DPDF_TEXT_PLAIN,
     layout = DPDF_TEXT_LAYOUT,
+  };
+
+  // CellTable::visibility: whether a cell's glyphs leave ink on the page, and if not, why (spec §8.1). An output
+  // value set: it may grow (spec §1.6).
+  enum class TextVisibility : std::int32_t
+  {
+    painted = DPDF_TEXT_VISIBILITY_PAINTED,
+    invisible = DPDF_TEXT_VISIBILITY_INVISIBLE,
+    clip_only = DPDF_TEXT_VISIBILITY_CLIP_ONLY,
+    clipped_out = DPDF_TEXT_VISIBILITY_CLIPPED_OUT,
+    transparent = DPDF_TEXT_VISIBILITY_TRANSPARENT,
+    occluded = DPDF_TEXT_VISIBILITY_OCCLUDED,
   };
 
   // Page::shape_lines: which axis-aligned stroked segments, within `tolerance` of the axis.
@@ -1608,6 +1621,7 @@ namespace docling_pdf
     bool keep_glyphs = false;       // GLYPH<...> instead of U+FFFD for an unmapped glyph
     bool char_normalization = true; // typographic dashes and the minus sign to '-'
     bool apply_actual_text = true;
+    bool detect_occluded_text = true; // TextVisibility::occluded; needs keep_shapes or keep_clips
     bool remove_duplicate_cells = true;
     PageBoundary page_boundary = PageBoundary::crop;
     double min_visible_clip_extent = 1e-3; // a narrower clip path does not clip an image
@@ -1741,6 +1755,7 @@ namespace docling_pdf
       detail::check(dpdf_request_set_keep_glyphs(c, o.keep_glyphs, &err), err);
       detail::check(dpdf_request_set_char_normalization(c, o.char_normalization, &err), err);
       detail::check(dpdf_request_set_apply_actual_text(c, o.apply_actual_text, &err), err);
+      detail::check(dpdf_request_set_detect_occluded_text(c, o.detect_occluded_text, &err), err);
       detail::check(dpdf_request_set_remove_duplicate_cells(c, o.remove_duplicate_cells, &err), err);
       detail::check(dpdf_request_set_page_boundary(c, static_cast<std::int32_t>(o.page_boundary), &err), err);
       detail::check(dpdf_request_set_min_visible_clip_extent(c, o.min_visible_clip_extent, &err), err);

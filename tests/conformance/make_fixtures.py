@@ -3,7 +3,7 @@
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, jpx.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
 form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
-shape_lines.pdf, fractional.pdf, pattern_image.pdf, pattern_nested.pdf, not_a_pdf.bin).
+shape_lines.pdf, fractional.pdf, pattern_image.pdf, pattern_nested.pdf, visibility.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
 The files are committed so the conformance rows need neither Python nor the
@@ -779,6 +779,24 @@ def shape_lines_pdf() -> bytes:
     )
 
 
+def visibility_pdf() -> bytes:
+    """Upstream #501 (Q120, Q121): one painted word, one Tr 3 word, one word under a later opaque white fill."""
+    return build_pdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+            FONT,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >>"
+            " /Contents 5 0 R >>",
+            content_stream(
+                "BT /F1 12 Tf 72 700 Td (Shown) Tj ET\n"
+                "q BT /F1 12 Tf 72 600 Td 3 Tr (Hidden) Tj ET Q\n"
+                "BT /F1 12 Tf 72 500 Td (Covered) Tj ET 1 g 60 490 200 30 re f\n"
+            ),
+        ]
+    )
+
+
 if __name__ == "__main__":
     (HERE / "slice.pdf").write_bytes(slice_pdf())
     (HERE / "pages.pdf").write_bytes(pages_pdf())
@@ -815,6 +833,7 @@ if __name__ == "__main__":
     (HERE / "annotations.pdf").write_bytes(annotations_pdf())
     (HERE / "decoded.pdf").write_bytes(decoded_pdf())
     (HERE / "shape_lines.pdf").write_bytes(shape_lines_pdf())
+    (HERE / "visibility.pdf").write_bytes(visibility_pdf())
     (HERE / "fractional.pdf").write_bytes(fractional_pdf())
     (HERE / "pattern_image.pdf").write_bytes(pattern_image_pdf())
     (HERE / "pattern_nested.pdf").write_bytes(pattern_nested_pdf())

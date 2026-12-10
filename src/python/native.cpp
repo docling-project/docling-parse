@@ -544,7 +544,8 @@ namespace
     nb::class_<Table, dp::Table> table;
     std::optional<nb::class_<row_t>> rows;
 
-    template<typename T>
+    // `Row` is the row view's type: T, or an enum class over T (the column stays T).
+    template<typename T, typename Row = T>
     field_binder& scalar(const char* name)
     {
       const scalar_kind kind = std::is_same_v<T, double>         ? scalar_kind::f64
@@ -563,7 +564,7 @@ namespace
           rows->def_prop_ro(name, [name, slot](const row_t& r) {
             const T v = r.c->template get<T>(slot, name)[r.i];
             if constexpr(std::is_same_v<T, std::uint8_t>) { return v != 0; }
-            else { return v; }
+            else { return static_cast<Row>(v); }
           });
         }
       return *this;
@@ -769,6 +770,15 @@ NB_MODULE(_native, m)
   nb::enum_<dp::PixelFormat>(m, "PixelFormat").value("rgba8", dp::PixelFormat::rgba8);
 
   nb::enum_<dp::TextMode>(m, "TextMode").value("plain", dp::TextMode::plain).value("layout", dp::TextMode::layout);
+  nb::enum_<dp::TextVisibility>(m, "TextVisibility", nb::is_arithmetic(),
+                                "Cell.visibility: whether a cell's glyphs leave ink on the page, and if not, why "
+                                "(spec §8.1).")
+    .value("painted", dp::TextVisibility::painted)
+    .value("invisible", dp::TextVisibility::invisible)
+    .value("clip_only", dp::TextVisibility::clip_only)
+    .value("clipped_out", dp::TextVisibility::clipped_out)
+    .value("transparent", dp::TextVisibility::transparent)
+    .value("occluded", dp::TextVisibility::occluded);
 
   nb::enum_<dp::PageBoundary>(m, "PageBoundary")
     .value("crop", dp::PageBoundary::crop)
@@ -991,7 +1001,7 @@ NB_MODULE(_native, m)
     .box().scalar<double>("space_width").text("font_name").text("font_key").scalar<std::uint8_t>("widget")
     .scalar<std::uint8_t>("has_clip_bbox").scalar<double>("clip_x0").scalar<double>("clip_y0")
     .scalar<double>("clip_x1").scalar<double>("clip_y1").scalar<std::int32_t>("mcid").text("artifact_type")
-    .text("artifact_subtype");
+    .text("artifact_subtype").scalar<std::int32_t, dp::TextVisibility>("visibility");
 
   bind_rows<shape_table, shape_tag>(m, "ShapeTable", "Shape", "ShapeIterator")
     .spans("x").spans("y").box().scalar<std::uint8_t>("has_graphics_state").scalar<double>("line_width")
@@ -1410,12 +1420,13 @@ NB_MODULE(_native, m)
 #define DOCLING_PDF_DECODE_PARAMS                                                                                    \
   bool renderable, bool keep_shapes, bool keep_bitmaps, bool keep_clips, bool keep_char_cells, bool create_word_cells, \
     bool create_line_cells, bool keep_glyphs, bool char_normalization, bool apply_actual_text,                         \
-    bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent, bool keep_image_bytes, \
+    bool detect_occluded_text, bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent, bool keep_image_bytes, \
     std::optional<int> max_num_lines, std::optional<int> max_num_bitmaps, std::optional<dp::RenderConfig> eager
 #define DOCLING_PDF_DECODE_OPTIONS                                                                                \
   dp::DecodeOptions{renderable,      keep_shapes,        keep_bitmaps,      keep_clips,                         \
                     keep_char_cells, create_word_cells,  create_line_cells, keep_glyphs,                        \
-                    char_normalization, apply_actual_text, remove_duplicate_cells, page_boundary,              \
+                    char_normalization, apply_actual_text, detect_occluded_text, remove_duplicate_cells,       \
+                    page_boundary,                                                                             \
                     min_visible_clip_extent, keep_image_bytes, max_num_lines, max_num_bitmaps, eager}
 #define DOCLING_PDF_DECODE_ARG(name) nb::arg(#name) = dp::DecodeOptions{}.name
 #define DOCLING_PDF_DECODE_ARGS                                                                                     \
@@ -1423,7 +1434,8 @@ NB_MODULE(_native, m)
     DOCLING_PDF_DECODE_ARG(keep_bitmaps), DOCLING_PDF_DECODE_ARG(keep_clips), DOCLING_PDF_DECODE_ARG(keep_char_cells), \
     DOCLING_PDF_DECODE_ARG(create_word_cells), DOCLING_PDF_DECODE_ARG(create_line_cells),                          \
     DOCLING_PDF_DECODE_ARG(keep_glyphs), DOCLING_PDF_DECODE_ARG(char_normalization),                               \
-    DOCLING_PDF_DECODE_ARG(apply_actual_text), DOCLING_PDF_DECODE_ARG(remove_duplicate_cells),                     \
+    DOCLING_PDF_DECODE_ARG(apply_actual_text), DOCLING_PDF_DECODE_ARG(detect_occluded_text),                       \
+    DOCLING_PDF_DECODE_ARG(remove_duplicate_cells),                                                                \
     DOCLING_PDF_DECODE_ARG(page_boundary), DOCLING_PDF_DECODE_ARG(min_visible_clip_extent),                       \
     DOCLING_PDF_DECODE_ARG(keep_image_bytes), DOCLING_PDF_DECODE_ARG(max_num_lines),                              \
     DOCLING_PDF_DECODE_ARG(max_num_bitmaps), DOCLING_PDF_DECODE_ARG(eager)

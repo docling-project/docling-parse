@@ -106,6 +106,15 @@ typedef int32_t dpdf_box;
 #define DPDF_TEXT_PLAIN  1
 #define DPDF_TEXT_LAYOUT 2
 
+/* A cell's visibility column (spec §8.1): whether its glyphs leave ink on the page, and if not, why. An output
+ * value set: it may grow (spec §1.6). */
+#define DPDF_TEXT_VISIBILITY_PAINTED     0 /* filled and/or stroked */
+#define DPDF_TEXT_VISIBILITY_INVISIBLE   1 /* Tr 3: neither filled nor stroked */
+#define DPDF_TEXT_VISIBILITY_CLIP_ONLY   2 /* Tr 7: only added to the clip, never painted through */
+#define DPDF_TEXT_VISIBILITY_CLIPPED_OUT 3 /* entirely outside the clip in force */
+#define DPDF_TEXT_VISIBILITY_TRANSPARENT 4 /* every paint its mode uses has alpha 0 */
+#define DPDF_TEXT_VISIBILITY_OCCLUDED    5 /* covered entirely by a later opaque paint */
+
 #define DPDF_DTYPE_F64       1
 #define DPDF_DTYPE_I32       2
 #define DPDF_DTYPE_U8        3
@@ -392,6 +401,10 @@ DPDF_API dpdf_status dpdf_request_set_char_normalization(dpdf_request_t* request
 /* [true] substitute /ActualText for the text it replaces. */
 DPDF_API dpdf_status dpdf_request_set_apply_actual_text(dpdf_request_t* request, bool apply,
                                                         dpdf_error_t** err);
+/* [true] mark text that a later opaque rectangle fill or unmasked image covers entirely as
+ * DPDF_TEXT_VISIBILITY_OCCLUDED; needs keep_shapes or keep_clips (the clip in force). */
+DPDF_API dpdf_status dpdf_request_set_detect_occluded_text(dpdf_request_t* request, bool detect,
+                                                           dpdf_error_t** err);
 /* [true] drop text drawn twice over itself. */
 DPDF_API dpdf_status dpdf_request_set_remove_duplicate_cells(dpdf_request_t* request, bool remove,
                                                              dpdf_error_t** err);

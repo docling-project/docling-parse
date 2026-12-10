@@ -280,6 +280,7 @@ namespace
     bool create_word_cells = false;
     bool create_line_cells = false;
     bool keep_glyphs = false;
+    bool detect_occluded_text = true;
     std::optional<int> max_num_lines;   // -1 on the command line: no cap
     std::optional<int> max_num_bitmaps;
   };
@@ -302,6 +303,7 @@ namespace
     options.create_word_cells = flags.create_word_cells;
     options.create_line_cells = flags.create_line_cells;
     options.keep_glyphs = flags.keep_glyphs;
+    options.detect_occluded_text = flags.detect_occluded_text;
     options.max_num_lines = flags.max_num_lines;
     options.max_num_bitmaps = flags.max_num_bitmaps;
     options.keep_shapes = render or flags.keep_shapes;
@@ -341,6 +343,7 @@ namespace
     print_row(out, "keep_glyphs", o.keep_glyphs);
     print_row(out, "char_normalization", o.char_normalization);
     print_row(out, "apply_actual_text", o.apply_actual_text);
+    print_row(out, "detect_occluded_text", o.detect_occluded_text);
     print_row(out, "remove_duplicate_cells", o.remove_duplicate_cells);
     print_row(out, "min_visible_clip_extent", o.min_visible_clip_extent);
     print_row(out, "keep_image_bytes", o.keep_image_bytes);
@@ -1018,6 +1021,7 @@ namespace
       ("create-word-cells", "Build word-level cells", cxxopts::value<std::string>())
       ("create-line-cells", "Build line-level cells", cxxopts::value<std::string>())
       ("keep-glyphs", "Keep unmapped GLYPH<...> tokens", cxxopts::value<std::string>())
+      ("detect-occluded-text", "Mark text under a later opaque paint as occluded (default: true)", cxxopts::value<std::string>())
       ("h,help", "Print usage");
 
     options.parse_positional({"input"});
@@ -1102,6 +1106,7 @@ namespace
     if(result.count("create-word-cells")) { flags.create_word_cells = parse_bool(result["create-word-cells"].as<std::string>()); }
     if(result.count("create-line-cells")) { flags.create_line_cells = parse_bool(result["create-line-cells"].as<std::string>()); }
     if(result.count("keep-glyphs")) { flags.keep_glyphs = parse_bool(result["keep-glyphs"].as<std::string>()); }
+    if(result.count("detect-occluded-text")) { flags.detect_occluded_text = parse_bool(result["detect-occluded-text"].as<std::string>()); }
 
     return cli;
   }

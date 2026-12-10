@@ -356,6 +356,7 @@ namespace
       {"keep_glyphs", &dp::DecodeOptions::keep_glyphs},
       {"char_normalization", &dp::DecodeOptions::char_normalization},
       {"apply_actual_text", &dp::DecodeOptions::apply_actual_text},
+      {"detect_occluded_text", &dp::DecodeOptions::detect_occluded_text},
       {"remove_duplicate_cells", &dp::DecodeOptions::remove_duplicate_cells},
       {"keep_image_bytes", &dp::DecodeOptions::keep_image_bytes}};
     const std::map<std::string, std::int32_t> boxes = {

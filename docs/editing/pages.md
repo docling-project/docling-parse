@@ -30,6 +30,28 @@ places words on a character grid to retain columns, indentation and vertical
 spacing. Neither promises character-for-character agreement with pypdf.
 Visitor functions and other pypdf text extraction options are unavailable.
 
+The page's cells carry a `visibility`: `TextVisibility.painted`, or why the
+text leaves no ink (`invisible` for rendering mode 3, `clip_only` for mode 7
+never painted through, `clipped_out` outside the clip, `transparent` at alpha
+0, `occluded` under a later opaque fill or image). The text that leaves no ink
+is a filter on the cells, of one page or of every page:
+
+```python
+from docling_pdf import CellKind, PdfEditor, TextVisibility
+
+with PdfEditor("document.pdf") as editor:
+    for page_no in range(1, editor.page_count() + 1):
+        with editor.page(page_no) as page:
+            for cell in page.cells(CellKind.word_cells):
+                if cell.visibility != TextVisibility.painted:
+                    print(page_no, cell.visibility.name, cell.text, cell.x0, cell.y0)
+```
+
+`CellKind.char_cells`, `word_cells` and `line_cells` give chars, words and
+lines. A word or line that a clip or a cover cuts through is visible and not
+listed; its hidden glyphs are, among the chars. `editor.page(n,
+detect_occluded_text=False)` reads covered text as painted.
+
 On an Editor's page view, `mediabox`, `cropbox`, `trimbox`, `bleedbox` and
 `artbox` are `Rect(x0, y0, x1, y1)` values (left, bottom, right, top); a
 Reader's or Writer's page has pypdf-style boxes with `width` and `height`.
