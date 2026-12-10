@@ -267,13 +267,14 @@ Before 4f the Python editor kept the NUL.
   `struct_size`, so every picture carries the same size (else `INVALID_ARGUMENT`); with no pictures none is read.
 - **Output value sets may grow** (5c part 3, Q94, L244). The closed sets of values the library returns, the pixel
   format (`DPDF_PIXEL_*`), the encoded image's format (`DPDF_IMAGE_FORMAT_*`) and colour model
-  (`DPDF_COLOR_MODEL_*`) and the encryption method (`DPDF_CRYPT_*`), may gain values within ABI 1, so a caller must
-  expect a number it does not know. No binding fails on one. C gives the number. C++ gives it in the enum (the four
-  `enum class`es are `std::int32_t`, and the getters cast, so the value is the number, with no enumerator). Python
-  gives a member of the enum that carries the number, named `unrecognized_<n>` (`ImageFormat(99)` is
-  `ImageFormat.unrecognized_99`, value 99, the same object every time, not in `list(ImageFormat)`). Rust's four
+  (`DPDF_COLOR_MODEL_*`), the encryption method (`DPDF_CRYPT_*`) and the text visibility (`DPDF_TEXT_VISIBILITY_*`,
+  §8.1), may gain values within ABI 1, so a caller must expect a number it does not know. No binding fails on one. C
+  gives the number. C++ gives it in the enum (the five `enum class`es are `std::int32_t`, and the getters cast, so
+  the value is the number, with no enumerator). Python gives a member of the enum that carries the number, named
+  `unrecognized_<n>` (`ImageFormat(99)` is `ImageFormat.unrecognized_99`, value 99, the same object every time, not
+  in `list(ImageFormat)`; `TextVisibility` is an `IntEnum`, so its member also equals the plain int). Rust's five
   enums are `#[non_exhaustive]` (a `match` needs a `_` arm) with `Unrecognized(i32)`, the number;
-  `PixelFormat::code()` and `EncryptionMethod::code()` give the number of any value.
+  `PixelFormat::code()`, `EncryptionMethod::code()` and `TextVisibility::code()` give the number of any value.
 - **Input value sets may grow** (5c part 3, Q97, L252). The sets a caller passes in may gain values within ABI 1:
   the eight editor sets (§11), `DPDF_BOX_*` as a page boundary, the text modes, the log levels, the bit sets
   `DPDF_EDITOR_*`, `DPDF_OVERLAY_*`, `DPDF_CONTENT_*`, `DPDF_OUTLINE_*` and `DPDF_FIELD_*`, and `DPDF_TABLE_*`,

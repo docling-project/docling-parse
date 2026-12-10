@@ -2127,11 +2127,31 @@ def test_a_newer_output_value_keeps_its_number() -> None:
         dp.ColorModel,
         dp.EncryptionMethod,
         dp.LogLevel,
+        dp.TextVisibility,
     ):
         newer = enum(99)
         assert isinstance(newer, enum) and newer.value == 99 and enum(99) is newer
         assert newer.name == "unrecognized_99" and newer not in list(enum)
     assert dp.ImageFormat(dp.ImageFormat.jpx.value) is dp.ImageFormat.jpx
+    assert dp.TextVisibility(99) == 99  # an IntEnum: it also reads as the plain int
+
+
+def test_a_newer_visibility_in_a_row_keeps_its_number() -> None:
+    """Q94 for a column of an output value set: a cell row's `visibility` converts through the enum, so a value
+    newer than the module reads as its number, not a ValueError. The table's column is patched in memory."""
+    import ctypes
+
+    np = pytest.importorskip("numpy")
+    cells = _doc(CONFORMANCE / "slice.pdf").pages[1].cells(dp.CellKind.char_cells)
+    slot = ctypes.c_int32.from_address(np.asarray(cells.visibility).ctypes.data)
+    assert slot.value == cells[0].visibility == dp.TextVisibility.painted
+    slot.value = 99
+    try:
+        assert cells.visibility[0] == 99
+        newer = cells[0].visibility
+        assert newer is dp.TextVisibility(99) and newer == 99
+    finally:
+        slot.value = int(dp.TextVisibility.painted)
 
 
 def test_a_newer_status_code_keeps_its_error() -> None:

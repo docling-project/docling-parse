@@ -77,7 +77,11 @@ namespace
   nb::object unrecognized_member(nb::handle cls, nb::handle value)
   {
     if(not nb::isinstance<nb::int_>(value)) { return nb::none(); }
-    nb::object member = nb::module_::import_("builtins").attr("object").attr("__new__")(cls);
+    const nb::module_ builtins = nb::module_::import_("builtins");
+    // An IntEnum (TextVisibility) is an int: its member must be made by int.__new__, and reads as the plain int.
+    const nb::object int_type = builtins.attr("int");
+    nb::object member = nb::issubclass(cls, int_type) ? int_type.attr("__new__")(cls, value)
+                                                      : builtins.attr("object").attr("__new__")(cls);
     member.attr("_value_") = value;
     member.attr("_name_") = nb::str("unrecognized_{}").format(value);
     return cls.attr("_value2member_map_").attr("setdefault")(value, member);
@@ -561,11 +565,25 @@ namespace
       if(rows)
         {
           const std::size_t slot = Tag::fields++;
-          rows->def_prop_ro(name, [name, slot](const row_t& r) {
-            const T v = r.c->template get<T>(slot, name)[r.i];
-            if constexpr(std::is_same_v<T, std::uint8_t>) { return v != 0; }
-            else { return static_cast<Row>(v); }
-          });
+          if constexpr(std::is_enum_v<Row>) // an output value set: a newer value keeps its number (Q94)
+            {
+              const std::string sig = std::string("def ") + name + "(self) -> " +
+                                      nb::cast<std::string>(nb::type<Row>().attr("__name__"));
+              rows->def_prop_ro(
+                name,
+                [name, slot](const row_t& r) {
+                  return output_enum(static_cast<Row>(r.c->template get<T>(slot, name)[r.i]));
+                },
+                nb::sig(sig.c_str()));
+            }
+          else
+            {
+              rows->def_prop_ro(name, [name, slot](const row_t& r) {
+                const T v = r.c->template get<T>(slot, name)[r.i];
+                if constexpr(std::is_same_v<T, std::uint8_t>) { return v != 0; }
+                else { return v; }
+              });
+            }
         }
       return *this;
     }
@@ -821,7 +839,7 @@ NB_MODULE(_native, m)
     nb::module_::import_("builtins").attr("classmethod")(nb::cpp_function(&unrecognized_member));
   for(const nb::handle type : {nb::type<dp::PixelFormat>(), nb::type<dp::ImageFormat>(), nb::type<dp::ColorModel>(),
                                nb::type<dp::EncryptionMethod>(), nb::type<dp::ErrorCategory>(),
-                               nb::type<dp::LogLevel>()})
+                               nb::type<dp::LogLevel>(), nb::type<dp::TextVisibility>()})
     {
       nb::setattr(type, "_missing_", missing);
     }
