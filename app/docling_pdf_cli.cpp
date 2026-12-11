@@ -12,14 +12,12 @@
 #include "cli/tables.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <charconv>
 #include <exception>
 #include <fstream>
 #include <functional>
-#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -281,7 +279,7 @@ namespace
     "the single-file command's, byte for byte (except the measured timings values). The options apply to every\n"
     "input; --pages is resolved per file. A file that fails is reported with its path and skipped; a failure of the\n"
     "batch itself (a run, a write) stops it, finished files stay. The exit status is the first failed file's.\n"
-    "Files are loaded in groups that close at 64 x threads selected pages or 64 MiB of files, two parsers in turn,\n"
+    "Files are loaded in groups that close at 64 x threads selected pages or 1 GiB of files, one group at a time,\n"
     "and read in runs of at most 64 x threads pages; pages are written on up to --threads writer threads.\n";
 
   // ---- a command's command line -----------------------------------------------
@@ -1090,10 +1088,11 @@ namespace
     std::vector<int> pages;
   };
 
-  // A group closes at 64 x threads selected pages or at this many bytes of files (shown in batch_notes).
-  constexpr std::uintmax_t group_bytes = std::uintmax_t(64) << 20;
+  // A group closes at 64 x threads selected pages or at this many bytes of files (shown in batch_notes): a memory
+  // guard, since a loaded file keeps its bytes; high enough that a large file shares its group with others.
+  constexpr std::uintmax_t group_bytes = std::uintmax_t(1) << 30;
 
-  // §2.6: groups of files loaded on two parsers in turn (the next group loads on the other parser while one runs),
+  // §2.6: groups of files loaded on one parser, one group at a time (load, run, unload; loading is a small share),
   // each group read in runs of at most 64 x threads pages, pages serialized and written on the writer pool, at most two
   // runs outstanding. A file that fails is reported and skipped; a failure of the batch itself (a run, a write) stops
   // it: no new run, the running one cancelled, the writers joined, unfinished files removed, finished files kept.
@@ -1153,14 +1152,13 @@ namespace
       };
     };
 
-    dp::Parser parsers[2] = {dp::Parser(read.parser), dp::Parser(read.parser)};
-    std::size_t cursor = 0; // the next input to load; one load_group at a time
-    std::atomic<bool> stopping{false};
-    const auto load_group = [&](dp::Parser* parser) {
+    dp::Parser parser(read.parser);
+    std::size_t cursor = 0; // the next input to load
+    const auto load_group = [&] {
       std::vector<Loaded> group;
       std::size_t pages = 0;
       std::uintmax_t bytes = 0;
-      while(cursor < inputs.size() and not stopping)
+      while(cursor < inputs.size())
         {
           std::error_code ec;
           std::uintmax_t size = fs::file_size(inputs[cursor].path, ec);
@@ -1172,14 +1170,14 @@ namespace
               dp::DocumentId doc{};
               {
                 const dp::Source source = dp::Source::from_file(path_utf8(inputs[i].path), read.password);
-                doc = parser->load(source);
+                doc = parser.load(source);
               }
-              const int count = parser->page_count(doc);
+              const int count = parser.page_count(doc);
               std::vector<int> selected = docling_pdf_cli::read_pages(read.pages, count);
               // Resolved per file: one request naming a page beyond its document fails the whole run (spec §6.1).
               if(selected.empty() or selected.back() > count)
                 {
-                  parser->unload(doc);
+                  parser.unload(doc);
                   throw dp::InvalidArgumentError(selected.empty() ? std::string("no page is selected")
                                                                   : "page " + std::to_string(selected.back()) + " is beyond the document's " +
                                                                       std::to_string(count) + " pages");
@@ -1194,7 +1192,7 @@ namespace
               continue;
             }
           // The file that reaches a bound closes the group (its page count is known only once it is loaded); a group
-          // past the page bound runs in slices, so a file larger than the bound runs in slices on one parser.
+          // past the page bound runs in slices.
           if(pages >= bound or bytes >= group_bytes) { break; }
         }
       return group;
@@ -1204,18 +1202,14 @@ namespace
     std::size_t stop_input = 0; // the input a failure of the reading thread is ranked with
     {
       WriterPool pool(writer_threads(read.parser));
-      std::future<std::vector<Loaded>> next;
       try
         {
           try
             {
-              next = std::async(std::launch::async, load_group, &parsers[0]);
-              for(std::size_t g = 0, run = 0;; ++g)
+              for(std::size_t run = 0;;)
                 {
-                  const std::vector<Loaded> group = next.get();
+                  const std::vector<Loaded> group = load_group();
                   if(group.empty()) { break; }
-                  dp::Parser& parser = parsers[g % 2];
-                  next = std::async(std::launch::async, load_group, &parsers[(g + 1) % 2]);
                   std::map<dp::DocumentId, std::size_t> by_doc;
                   std::vector<std::pair<std::size_t, int>> flat; // (file in the group, page), in input then page order
                   for(std::size_t k = 0; k < group.size(); ++k)
@@ -1279,9 +1273,7 @@ namespace
         {
           fail(stop_input, 0, dp::InternalError(e.what()));
         }
-      stopping = true;
-      if(next.valid()) { next.wait(); } // then the pool drops what is queued and joins
-    }
+    } // the pool drops what is queued and joins
     writers.clear(); // a stopped batch's unfinished files: no temporary file is left
     for(const auto& [at, e] : failures)
       {
