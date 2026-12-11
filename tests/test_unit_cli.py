@@ -74,6 +74,8 @@ def columns(table) -> dict[str, list]:
         if name.startswith("_") or name in NOT_FIELDS:
             continue
         value = getattr(table, name)
+        if isinstance(value, type):
+            continue  # nanobind adds the iterator class (CellIterator ...) once a table was iterated
         value = value() if callable(value) else value
         if isinstance(value, memoryview):
             out[name] = [bool(v) for v in value] if value.format == "B" else list(value)
