@@ -1666,11 +1666,11 @@ namespace pdflib
                 // consecutive runs: the same gap bounds as continues_line();
                 // runs painted apart: only when they touch
                 const bool consecutive = (b == a + 1);
-                const bool near = consecutive
+                const bool close_enough = consecutive
                   ? (-adv <= gap and gap <= 4.0 * adv)
                   : (std::abs(gap) <= 0.5 * adv);
                 if(h <= 0.0 or std::abs(ext[a].base - ext[b].base) > 0.1 * h or
-                   not near)
+                   not close_enough)
                   {
                     continue;
                   }
