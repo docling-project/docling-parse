@@ -855,22 +855,33 @@ namespace
     return s;
   }
 
-  // -o DIR, required. A file there that this input's outputs could replace (<stem>-<digit>..., letter case folded) must
-  // not be the input (§1.7, a link or a hard link to it); checked before the load, so before anything is written.
-  // write_file() checks each output again by the file system's lookup (other Unicode case or normalization forms).
+  // `entry`, a file in `dir`, is one that <stem>-<digit>... (a page or image file of `stem`) names, by the file system's
+  // own lookup: in any letter case or Unicode form where the file system folds them, in none where it does not.
+  bool output_name_of(const fs::path& entry, const fs::path& dir, const std::string& stem)
+  {
+    const std::string name = path_utf8(entry.filename());
+    for(std::size_t k = 0; k + 1 < name.size(); ++k)
+      {
+        if(name[k] == '-' and std::isdigit(static_cast<unsigned char>(name[k + 1])) and
+           same_file(dir / utf8_path(stem + name.substr(k)), entry))
+          {
+            return true;
+          }
+      }
+    return false;
+  }
+
+  // -o DIR, required. A file there that this input's outputs could replace must not be the input (§1.7, a link or a
+  // hard link to it); checked before the load, so before anything is written. write_file() checks each output again.
   fs::path output_folder(const Read& read)
   {
     if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required"); }
     const fs::path dir = utf8_path(read.output);
-    const std::string prefix = folded(utf8_path(read.input).stem()) + "-";
+    const std::string stem = path_utf8(utf8_path(read.input).stem());
     std::error_code ec;
     for(fs::directory_iterator it(dir, ec), end; not ec and it != end; it.increment(ec))
       {
-        const std::string name = folded(it->path().filename());
-        if(name.size() > prefix.size() and name.starts_with(prefix) and std::isdigit(static_cast<unsigned char>(name[prefix.size()])))
-          {
-            refuse_output_over_inputs(path_utf8(it->path()), {read.input});
-          }
+        if(output_name_of(it->path(), dir, stem)) { refuse_output_over_inputs(path_utf8(it->path()), {read.input}); }
       }
     return dir;
   }
@@ -1048,21 +1059,21 @@ namespace
         for(const BatchInput& in : inputs) { refuse(in.folder / utf8_path(path_utf8(in.path.stem()) + out.extension)); }
         return inputs;
       }
-    std::set<std::string> seen; // render: <stem>-<digit>... in each output folder, as output_folder() does for one file
+    // render: a file in an output folder that an input's page files there name (output_name_of) must not be an input.
+    // run_batch checks each page file again, against every input.
+    std::set<std::string> seen;
     for(const BatchInput& in : inputs)
       {
         if(not seen.insert(folded(in.folder)).second) { continue; }
         std::error_code ec;
         for(fs::directory_iterator it(in.folder, ec), end; not ec and it != end; it.increment(ec))
           {
-            const std::string name = path_utf8(it->path().filename());
-            for(std::size_t k = 0; k + 1 < name.size(); ++k)
+            if(index.find(it->path()) == InputIndex::npos) { continue; }
+            for(const BatchInput& other : inputs)
               {
-                if(name[k] == '-' and std::isdigit(static_cast<unsigned char>(name[k + 1])) and
-                   stems.contains(folded(in.folder / utf8_path(name.substr(0, k)))))
+                if(other.folder == in.folder and output_name_of(it->path(), other.folder, path_utf8(other.path.stem())))
                   {
                     refuse(it->path());
-                    break;
                   }
               }
           }
@@ -1090,6 +1101,8 @@ namespace
   {
     if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required with several inputs or a folder"); }
     const std::vector<BatchInput> inputs = batch_inputs(read, out, utf8_path(read.output));
+    InputIndex index(inputs); // render: each page file against every input, not only its own (§1.7)
+    for(std::size_t i = 0; i < inputs.size(); ++i) { index.add(i); }
     const std::size_t bound = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
 
     // By (input, page or 0 for the file, -1), reported in this order, never by arrival.
@@ -1111,8 +1124,14 @@ namespace
       PagePut put;
       if(out.file_per_page)
         {
-          put = [&in, count = f.count](int page_number, std::optional<std::string> png) {
-            if(png) { write_file(in.folder / utf8_path(page_file_stem(path_utf8(in.path), count, page_number) + ".png"), *png, in.path); }
+          put = [&in, &inputs, &index, count = f.count](int page_number, std::optional<std::string> png) {
+            if(not png) { return; }
+            const fs::path target = in.folder / utf8_path(page_file_stem(path_utf8(in.path), count, page_number) + ".png");
+            if(const std::size_t j = index.find(target); j != InputIndex::npos)
+              {
+                throw dp::InvalidArgumentError("the output " + path_utf8(target) + " is the input " + inputs[j].shown);
+              }
+            write_file(target, *png, in.path);
           };
         }
       else
@@ -1600,6 +1619,11 @@ namespace
     if(in_place) { return input; }
     const std::string output = r["output"].as<std::string>();
     if(output == "-") { throw dp::InvalidArgumentError("an edit writes a file: -o - (stdout) is not one"); }
+    std::error_code ec; // as the reads' FileSink (status 20), not the library's write refusal (12)
+    if(fs::exists(utf8_path(output), ec) and not fs::is_regular_file(utf8_path(output), ec))
+      {
+        throw dp::InvalidArgumentError("the output " + output + " is not a regular file");
+      }
     std::vector<std::string> inputs = {input};
     inputs.insert(inputs.end(), sources.begin(), sources.end());
     refuse_output_over_inputs(output, inputs);

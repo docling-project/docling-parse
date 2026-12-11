@@ -167,6 +167,7 @@ namespace docling_pdf_cli
     }
 
     std::size_t rows() const { return rows_; }
+    std::size_t size() const { return columns_.size(); }
 
     // Row i's values, tab-separated (TSV) or as object members "name":value (JSON); no newline, no braces.
     void put_row(std::string& out, std::size_t i, FileType type) const
@@ -242,7 +243,7 @@ namespace docling_pdf_cli
       {
         if(type == FileType::jsonl) { out += "{\"page_number\":"; }
         put_integer(out, page_number);
-        out += type == FileType::tsv ? '\t' : ',';
+        if(columns.size() > 0) { out += type == FileType::tsv ? '\t' : ','; } // --fields page_number: no other column
         columns.put_row(out, i, type);
         out += type == FileType::jsonl ? "}\n" : "\n";
       }

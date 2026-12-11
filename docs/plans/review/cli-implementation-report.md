@@ -1023,3 +1023,51 @@ All the new pytest cases fail on the binary before the fix-up. 4 and 5 were chec
 - ctest serial: 17/17.
 - pre-commit: green.
 - The full suite was not rerun.
+
+## Second fix-up (the fix-up check)
+
+The read-only check `cli-fixup-check-codex.md` (REQUEST CHANGES, 3 findings) was validated against `c481485`, with
+a rebuilt binary on macOS (case-insensitive file system) and, for the letter-case cases, a case-sensitive APFS disk
+image as a stand-in for Linux. One commit.
+
+| Finding | Class | Introduced by | Reproduced on `c481485` |
+|---|---|---|---|
+| 1: batch `render` replaces another input | LEGITIMATE (data loss) | the CLI step; the fix-up closed it only for a file's own input | `render d1/ä.pdf d2/victim.pdf --pages 1 -o out`, with a link `out/Ä-1.png -> ../d2/victim.pdf`: exit 0, `victim.pdf` became a PNG |
+| 2: `--fields page_number` writes broken rows | LEGITIMATE | the fix-up | `{"page_number":1,}` (not JSON); TSV `page_number`, then `1\t` (two columns) |
+| 3: edits refuse a non-regular `-o` with 12 | LEGITIMATE-MINOR | the CLI step (B); the library's refusal is older | `append`, `remove-page`, `remove-encryption -o /dev/null` or a FIFO: 12, the FIFO stays |
+
+**1.** Batch page-order files (`text`, `table`, `page`, `geometry`) were already safe: their preflight checks each
+actual output path against the whole batch by the file system's lookup (`out/ä.txt` linked to another input was
+refused, 20). Single-file outputs have one input, so `write_file`'s check is complete. Only batch `render` was open:
+its write checked only its own input, and its preflight matched the folder's names to the stems by an ASCII fold.
+Fixed:
+- each batch page file is checked against every input (the batch's `InputIndex`) before it is written;
+- both preflights (`output_folder` for one file, `batch_inputs` for a batch) now ask the file system instead of
+  folding names: a file in the output folder is refused if it is an input and `<stem>-<digit>...` of an input there
+  names it (`output_name_of`). So they fold non-ASCII case and Unicode forms exactly where the file system does, and
+  not at all where it does not.
+- The last point also fixes a fix-up defect the check missed: on a case-sensitive file system the ASCII fold refused
+  `render case.pdf` with an unrelated link `CASE-2.png -> case.pdf` (20), and `test_render_refusals` expects 0 there,
+  so it failed on the case-sensitive image (and would on Linux) with `c481485`.
+- With the preflight switched off, the write-time check alone refused the reproduction (20, `victim.pdf` unchanged).
+
+**2.** `put_page_rows` writes the separator after `page_number` only when another column follows.
+
+**3.** Aligned: it is three lines and the same user error then has one status. `get_edit_output` refuses an existing
+`-o` that is not a regular file (a FIFO, a device, a folder) with 20, before the editor opens. The message is
+`the output X is not a regular file`, without the reads' `-o -` hint, since the edits refuse `-o -` (L289).
+`--in-place` is unchanged (its target is the input, which must load as a PDF).
+
+**Tests** (each fails on `c481485` and passes after):
+- `test_render_refusals`: a batch of `d1/<stem>.pdf` and `d2/victim.pdf` with a link `<STEM>-1.png -> victim.pdf`,
+  ASCII and non-ASCII case: both PDFs unchanged (20 where the file system folds, else 0).
+- `test_table_nan_and_fields`: `--fields page_number`, single file and batch, TSV and JSONL: every TSV row has one
+  column and every JSON line parses to `{"page_number": N}`.
+- `test_output_not_a_regular_file`: the three edits with a FIFO and `/dev/null`: 20 and the new message; the FIFO stays.
+
+**Verification (L40).**
+- Build `/tmp/cli/a1/build`, no warning. `output.h` and the writer pool were not touched, so no `cli_writer` loop.
+- `tests/test_unit_cli.py` with `test_unit_cli_entry_point.py`: 177 passed; `tests/test_unit_cli.py` on the
+  case-sensitive image: 176 passed.
+- ctest serial: 17/17. pre-commit: green.
+- The in-tree `docling_pdf/` binaries rebuilt from this commit with `local_build.py`. The full suite was not rerun.

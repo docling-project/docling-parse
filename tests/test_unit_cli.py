@@ -207,7 +207,7 @@ def test_table(name: str, kind: str, file_type: str) -> None:
                 assert same(got[field], json_value(value)), (field, got[field], value)
 
 
-def test_table_nan_and_fields() -> None:
+def test_table_nan_and_fields(tmp_path: Path) -> None:
     out = cli(
         "table",
         HERE / "annotations.pdf",
@@ -233,7 +233,23 @@ def test_table_nan_and_fields() -> None:
     want = cli(*args, "text").stdout
     assert cli(*args, "page_number,text").stdout == want
     assert cli(*args, "text,page_number").stdout == want
-    assert cli(*args, "page_number").stdout.splitlines()[0] == b"page_number"
+    # page_number alone: one column in every row, valid JSON lines, single file and batch (fix-up check finding 2)
+    tsv = cli(*args, "page_number").stdout.decode().splitlines()
+    assert tsv[0] == "page_number" and len(tsv) > 1
+    assert all(len(row.split("\t")) == 1 for row in tsv)
+    jsonl = cli(*args, "page_number", "--file-type", "jsonl").stdout.decode()
+    assert {tuple(json.loads(line)) for line in jsonl.splitlines()} == {
+        ("page_number",)
+    }
+    for kind, more in [("tsv", []), ("jsonl", ["--file-type", "jsonl"])]:
+        cli(*args, "page_number", *more, HERE / "rotated.pdf", "-o", tmp_path / kind)
+        assert len(list((tmp_path / kind).iterdir())) == 2
+        for f in (tmp_path / kind).iterdir():
+            rows = f.read_text().splitlines()
+            if kind == "tsv":
+                assert all(len(row.split("\t")) == 1 for row in rows)
+            else:
+                assert all(tuple(json.loads(row)) == ("page_number",) for row in rows)
 
 
 def test_table_timings_rows() -> None:
@@ -730,6 +746,31 @@ def test_render_refusals(tmp_path: Path) -> None:
             check=20 if folds else 0,
         )
         assert (batch / src.name).read_bytes() == before
+        # a link to another input of the batch (fix-up check finding 1): both inputs stay
+        d1, d2, bout = (
+            tmp_path / f"d1-{stem}",
+            tmp_path / f"d2-{stem}",
+            tmp_path / f"bout-{stem}",
+        )
+        for d in (d1, d2, bout):
+            d.mkdir()
+        shutil.copy(src, d1 / src.name)
+        shutil.copy(HERE / "rotated.pdf", d2 / "victim.pdf")
+        victim = (d2 / "victim.pdf").read_bytes()
+        (bout / link.replace("-2", "-1")).symlink_to(d2 / "victim.pdf")
+        folds = (bout / f"{stem}-1.png").exists()
+        cli(
+            "render",
+            d1 / src.name,
+            d2 / "victim.pdf",
+            "--pages",
+            "1",
+            "-o",
+            bout,
+            check=20 if folds else 0,
+        )
+        assert (d1 / src.name).read_bytes() == before
+        assert (d2 / "victim.pdf").read_bytes() == victim
     # an output folder that is a file
     (tmp_path / "file").write_text("x")
     run = cli("render", pdf, "-o", tmp_path / "file", check=12)
@@ -989,6 +1030,19 @@ def test_output_not_a_regular_file(tmp_path: Path) -> None:
     assert b"not a regular file (-o - writes to stdout)" in run.stderr
     assert fifo.is_fifo()
     cli("info", HERE / "pages.pdf", "-o", os.devnull, check=20)
+    # the edits too: 20, not the library's write refusal 12, and no -o - offered (fix-up check finding 3)
+    pdf = HERE / "pages.pdf"
+    for edit in [
+        ["append", pdf, pdf],
+        ["remove-page", pdf, "--pages", "1"],
+        ["remove-encryption", pdf],
+    ]:
+        for target in [fifo, os.devnull]:
+            run = cli(*edit, "-o", target, check=20)
+            assert run.stderr.decode().endswith(
+                f"the output {target} is not a regular file\n"
+            )
+    assert fifo.is_fifo()
 
 
 def test_batch_failed_files_skipped(tmp_path: Path) -> None:
