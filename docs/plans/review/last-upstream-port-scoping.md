@@ -163,10 +163,11 @@ and the new `index` values are contiguous (0…n−1). So the converter's check 
 upstream's 3 (the two lines above the crop box and the one above the media box are kept); media box keeps the line
 above the media box.
 
-**What follows the change in docling-pdf (no extra code):** the shapes table (`docling_pdf.cpp:2119`), its bounds
-columns (`:2482`), and `shape_lines`, `connected_shape_bounds` and `intersects(…, SHAPES)`. They all read the
-decoder's `page_shapes` after the sanitizer, through `page_storage.h:35`, so they lose the same off-page shapes.
-Renders are not affected: the render instructions keep their own copy of each subpath (`src/parse/pdf_states/
+**What follows the change in docling-pdf (no extra code):** the shapes table (`docling_pdf.cpp:2119`) and its bounds
+columns (`:2482`). Both read the decoder's `page_shapes` after the sanitizer, through `page_storage.h:35`, so they
+lose the off-page shapes. `shape_lines`, `connected_shape_bounds` and `intersects(…, SHAPES)` do not change: they
+read the shape render instructions (`page_storage.h:362`, `:444`, `:528`), which the sanitizer does not filter.
+_(Corrected after the external review; `last-upstream-port-external-review-validation.md`.)_ Renders are not affected: the render instructions keep their own copy of each subpath (`src/parse/pdf_states/
 shape.h:938–945`). Upstream changed no render, instruction or bitmap reference with this pin.
 
 ## 2. The dataset (one rebuild from the latest pin, L301)
@@ -205,7 +206,7 @@ all three commits together. Checkpoint commits get a build and their own unit te
 | Fix | C ABI | C++ SDK | Python | Rust | CLI |
 |---|---|---|---|---|---|
 | #518 | no API change; word and line table values | — | — | — | `text`, `table` and `page` output follow |
-| #519 | no API change; shapes rows, bounds, `shape_lines`, `connected_shape_bounds`, `intersects(SHAPES)` follow | — | — | — | `table shapes` and `page` output follow |
+| #519 | no API change; shapes rows and bounds follow (the instruction-based shape queries do not) | — | — | — | `table shapes` and `page` output follow |
 | #521 | no change: `dpdf_source_from_*` already prepare the password and its alternatives | no change (wraps the C source) | no change (`Source.from_file`/`from_bytes` take `bytes | str`, already documented as "SASLprep, then Latin-1, then the raw UTF-8") | no change (`Password` → the same C call) | no change (`--password` is `Password::text`; probe: exit 0 on all four algorithms) |
 
 No header, binding or `.pyi` change, so no bindgen run and no `cargo test` are needed (`rust/` is unchanged). The
