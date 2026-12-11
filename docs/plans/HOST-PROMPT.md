@@ -412,4 +412,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L313**, question **Q154**, backlog **B131**.
+Decision **L315**, question **Q154**, backlog **B131**.
