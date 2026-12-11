@@ -50,7 +50,7 @@ uses roughly four times the pixel memory. Font programs and image samples are
 requested when rendering; opening an editor does not rasterize its pages.
 
 Missing embedded fonts can require system font substitution. Results then
-depend on the available fonts; see [system-font setup](../../README.md#system-fonts).
+depend on the available fonts; see [system-font setup](../getting_started/installation.md#system-fonts).
 Rendering remains subject to the renderer's supported PDF features.
 
 `PdfReader` and `PdfWriter` do not render; use an Editor when a preview is

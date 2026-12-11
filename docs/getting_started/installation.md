@@ -8,7 +8,10 @@
 pip install docling-pdf
 ```
 
-The first release, `0.1.0`, is not published yet. Until it is, [install from a checkout](#from-a-checkout).
+<!-- not-final: packaging | workaround: install from a checkout until 0.1.0 is on PyPI; remove this note when it is published -->
+!!! warning "Workaround"
+    The first release, `0.1.0`, is not published on PyPI yet, so `pip install docling-pdf` does not work today.
+    Until it is, [install from a checkout](#from-a-checkout).
 
 The wheels need no compiler and bring everything with them: the library, its bundled libraries and its assets.
 They are built for CPython 3.11, 3.12, 3.13, 3.14 and 3.15 on:
@@ -142,7 +145,7 @@ docling-pdf = { path = "<repo>/rust/docling-pdf" }
 ```
 
 Point `DOCLING_PDF_LIB_DIR` at the folder that holds the library, as an absolute path. The build fails with a clear message when it is
-not set. Your program must also find the library when it runs; on Linux and macOS, an rpath does that:
+not set.
 
 ```rust
 fn main() {
@@ -150,11 +153,16 @@ fn main() {
 }
 ```
 
-```sh
-$ export DOCLING_PDF_LIB_DIR=<prefix>/lib
-$ RUSTFLAGS="-C link-arg=-Wl,-rpath,$DOCLING_PDF_LIB_DIR" cargo run -q
-docling-pdf 0.1.0
-```
+<!-- not-final: packaging | workaround: the rpath in RUSTFLAGS, because the binding records the library's folder only for its own tests (rust/docling-pdf/build.rs); remove it when the crates find the library themselves (packaging step) -->
+!!! warning "Workaround"
+    The binding does not yet record where the library is for your program, so on Linux and macOS give it an rpath
+    when you build (or use a `build.rs`, see [Rust](../usage/rust.md#build-and-link)):
+
+    ```sh
+    $ export DOCLING_PDF_LIB_DIR=<prefix>/lib
+    $ RUSTFLAGS="-C link-arg=-Wl,-rpath,$DOCLING_PDF_LIB_DIR" cargo run -q
+    docling-pdf 0.1.0
+    ```
 
 On Windows, put the folder that holds `docling_pdf.dll` on `PATH` instead.
 

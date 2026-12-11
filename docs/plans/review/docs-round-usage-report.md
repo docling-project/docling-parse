@@ -348,3 +348,54 @@ Output of the programs (pasted from the run):
 1190 1588
 ```
 
+
+## README
+
+`README.md` is rewritten as the short front page, following `docs/plans/readme-requirements.md`: 247 lines.
+
+**Snippets.** All run as written with the checker, output pasted from the run; program stderr is empty.
+
+| Snippet | Result |
+|---|---|
+| Python, short (text of page 1) | ok |
+| Python, details (words, render to `page-1.png`) | ok |
+| C++, short | ok |
+| C++, details (first word, its x0, render size) | ok |
+| Rust, short | ok |
+| Rust, details (first word, its x0, render size) | ok |
+| CLI `docling-pdf text report.pdf --pages 1 \| head -3` | ok |
+| CLI details (table, render, `ls pages`) | ok |
+
+8/8 ok. `docs/usage/rust.md` rerun after the workaround edit: 6/6 ok.
+
+**PyPI render.** `readme_renderer` renders the file without errors; 4 `<details>` and 4 `<summary>` survive,
+comments are stripped, the two badge images remain. So the closed sections stay.
+
+**Badges.**
+- PyPI version and Python versions: dropped for now (only a placeholder on PyPI), kept inside a
+  `not-final: packaging` comment for the release.
+- uv and nanobind: dropped.
+- Platforms (linux, macos, windows): kept; it matches `.github/workflows/wheels.yml` (manylinux x86_64/aarch64,
+  macOS arm64, Windows amd64/arm64).
+- License MIT: points at `docling-project/docling-parse` and its `LICENSE`.
+- All links are full `github.com/docling-project/docling-parse/blob/main/...` URLs, with a `not-final: packaging`
+  marker (repository name after the merge is open, L305; no docs site URL yet).
+
+**Install.** The README shows only `pip install docling-pdf`, with a `not-final: packaging` marker that 0.1.0 is not
+on PyPI yet, and links to the installation guide. Reason: the plan publishes 0.1.0 as `docling-pdf` on PyPI (L20,
+L290), and the README holds no workaround hints. The line does not work today. What works today: `pip install .`
+from a clean copy of `HEAD` into a fresh Python 3.13 venv built and installed `docling-pdf-0.1.0`; the README Python
+snippet ran and `docling-pdf --version` printed `0.1.0 (ABI 0)`. That route is in the installation guide, marked as
+a workaround.
+
+**Workarounds marked** (each a `!!! warning "Workaround"` admonition with one sentence on why, plus a
+`<!-- not-final: packaging | ... -->` marker next to it):
+- `docs/getting_started/installation.md`: "0.1.0 is not on PyPI yet; install from a checkout".
+- `docs/getting_started/installation.md`, Rust: the rpath through `RUSTFLAGS`.
+- `docs/usage/rust.md`, Build and link: the `build.rs` that adds the rpath.
+
+Looked at and not marked: the PAM files and `set_log_level(fatal)` in examples are plain usage; the Fedora font
+advice (install the packages without `-vf-`) is a lasting limitation, not a workaround with a removal point.
+
+**Other change.** `docs/editing/rendering.md:53` now links to `../getting_started/installation.md#system-fonts`
+instead of the README.

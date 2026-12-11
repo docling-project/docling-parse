@@ -31,22 +31,25 @@ export DOCLING_PDF_LIB_DIR="$PREFIX/lib"
 cargo run
 ```
 
-The binding does not record where the library is for your program. On macOS and Linux, a `build.rs` in your
-crate adds that folder as the program's run-time search path:
+<!-- not-final: packaging | workaround: a build.rs that adds the rpath, because the binding records the library's folder only for its own tests (rust/docling-pdf/build.rs); remove it when the crates find the library themselves (packaging step) -->
+!!! warning "Workaround"
+    The binding does not yet record where the library is for your program, so on macOS and Linux a `build.rs` in
+    your crate adds that folder as the program's run-time search path:
 
-<!-- no-run: this is the build.rs of the example crate -->
-```rust
-// build.rs: lets the program find libdocling_pdf at run time (macOS and Linux).
-fn main() {
-    println!("cargo:rerun-if-env-changed=DOCLING_PDF_LIB_DIR");
-    if let Ok(dir) = std::env::var("DOCLING_PDF_LIB_DIR") {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+    <!-- no-run: this is the build.rs of the example crate -->
+    ```rust
+    // build.rs: lets the program find libdocling_pdf at run time (macOS and Linux).
+    fn main() {
+        println!("cargo:rerun-if-env-changed=DOCLING_PDF_LIB_DIR");
+        if let Ok(dir) = std::env::var("DOCLING_PDF_LIB_DIR") {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
+        }
     }
-}
-```
+    ```
 
-Without it, the program stops at start with a message that `libdocling_pdf` was not found. The library finds its
-`pdf_resources` folder beside itself, so keep the two together.
+    Without it, the program stops at start with a message that `libdocling_pdf` was not found.
+
+The library finds its `pdf_resources` folder beside itself, so keep the two together.
 
 The examples on this page are `src/main.rs` of such a crate, built with `cargo run` on macOS and run in a folder
 that holds `report.pdf`, a three-page paper.
