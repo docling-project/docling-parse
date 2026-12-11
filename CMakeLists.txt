@@ -329,6 +329,12 @@ if(DOCLING_PDF_BUILD_C_API)
     if(NOT DOCLING_PDF_BUILD_PYTHON)
         install(TARGETS docling_pdf LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
         install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION include)
+        # pdf_resources beside the installed library, where src/resources.h looks (the DLL is in bin/ on Windows).
+        if(WIN32)
+            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION bin)
+        else()
+            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION lib)
+        endif()
     endif()
 
     # The header-only C++ SDK (include/docling_pdf.hpp), written only against the C ABI.
@@ -340,13 +346,24 @@ if(DOCLING_PDF_BUILD_C_API)
     # internal timing header it includes by path (its key filter and tree printout; loguru for timer.h).
     add_executable(run_scaling.exe app/run_scaling.cpp)
     set_target_properties(run_scaling.exe PROPERTIES INCLUDE_DIRECTORIES "")
-    target_link_libraries(run_scaling.exe PRIVATE docling_pdf_sdk cxxopts json loguru)
+    # glibc before 2.34 (manylinux_2_28) keeps dl (loguru's dladdr) and pthread (Threads) in their own libraries.
+    target_link_libraries(run_scaling.exe PRIVATE docling_pdf_sdk cxxopts json loguru ${CMAKE_DL_LIBS})
+    find_package(Threads REQUIRED)
 
     # The command-line tool (docs/plans/review/cli-scoping.md), experimental in v1: the C++ SDK, cxxopts, and zlib for
     # its PNG files (libdocling_pdf links zlib privately, so the tool links it itself).
     add_executable(docling-pdf app/docling_pdf_cli.cpp)
     set_target_properties(docling-pdf PROPERTIES INCLUDE_DIRECTORIES "")
-    target_link_libraries(docling-pdf PRIVATE docling_pdf_sdk cxxopts ZLIB::ZLIB)
+    target_link_libraries(docling-pdf PRIVATE docling_pdf_sdk cxxopts ZLIB::ZLIB Threads::Threads)
+    # The native install: bin/, with the library in lib/ (Windows: both in bin/).
+    if(NOT DOCLING_PDF_BUILD_PYTHON)
+        install(TARGETS docling-pdf RUNTIME DESTINATION bin)
+        if(APPLE)
+            set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "@loader_path/../lib")
+        elseif(UNIX)
+            set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+        endif()
+    endif()
 endif()
 
 # The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).
@@ -419,10 +436,21 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(cli_version PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "^docling-pdf [0-9]")
     add_test(NAME cli_text COMMAND docling-pdf text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
     set_tests_properties(cli_text PROPERTIES TIMEOUT 60 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
+    # The native install: the installed tool finds the library and pdf_resources by itself.
+    if(NOT DOCLING_PDF_BUILD_PYTHON)
+        add_test(NAME cli_install COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+                 --prefix "${CMAKE_BINARY_DIR}/cli_install")
+        set_tests_properties(cli_install PROPERTIES TIMEOUT 120 FIXTURES_SETUP cli_install)
+        add_test(NAME cli_installed_text
+                 COMMAND "${CMAKE_BINARY_DIR}/cli_install/bin/docling-pdf${CMAKE_EXECUTABLE_SUFFIX}"
+                         text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
+        set_tests_properties(cli_installed_text PROPERTIES
+            TIMEOUT 60 FIXTURES_REQUIRED cli_install ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+    endif()
     add_executable(cli_writer tests/cpp/test_cli_writer.cpp)
     set_target_properties(cli_writer PROPERTIES INCLUDE_DIRECTORIES "")
     target_include_directories(cli_writer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app")
-    target_link_libraries(cli_writer PRIVATE docling_pdf_sdk)
+    target_link_libraries(cli_writer PRIVATE docling_pdf_sdk Threads::Threads)
     add_test(NAME cli_writer COMMAND cli_writer)
     set_tests_properties(cli_writer PROPERTIES TIMEOUT 60)
 endif()
