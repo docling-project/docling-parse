@@ -37,11 +37,11 @@ def _plain_pdf() -> bytes:
     )
 
 
-def _encrypted_pdf(password: str) -> bytes:
+def _encrypted_pdf(password: str, algorithm: str | None = None) -> bytes:
     pypdf = pytest.importorskip("pypdf", reason="pypdf writes the encrypted fixture")
 
     writer = pypdf.PdfWriter(clone_from=BytesIO(_plain_pdf()))
-    writer.encrypt(password)
+    writer.encrypt(password, algorithm=algorithm)
 
     out = BytesIO()
     writer.write(out)
@@ -62,11 +62,12 @@ def test_encrypted_document_without_password():
     assert "invalid password" in str(exc)
 
 
-def test_encrypted_document_with_wrong_password():
+@pytest.mark.parametrize("password", ["not-it", "wröng"])
+def test_encrypted_document_with_wrong_password(password):
     parser = dp.Parser(threads=1)
 
     with pytest.raises(dp.PasswordError) as exc_info:
-        parser.load(dp.Source.from_bytes(_encrypted_pdf("secret"), "not-it"))
+        parser.load(dp.Source.from_bytes(_encrypted_pdf("secret"), password))
 
     exc = exc_info.value
     assert exc.password_supplied is True
@@ -82,11 +83,25 @@ def test_encrypted_document_with_the_right_password_loads():
     assert parser.page_count(loaded) == 1
 
 
-def test_damaged_document_is_not_mistaken_for_a_password_problem():
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
+def test_non_ascii_password_loads(algorithm):
+    # RC4 and AES-128 expect the Latin-1 bytes, AES-256 the SASLprep UTF-8; the
+    # source tries the prepared alternatives in order (L110)
+    parser = dp.Parser(threads=1)
+
+    loaded = parser.load(
+        dp.Source.from_bytes(_encrypted_pdf("pässwörd", algorithm), "pässwörd")
+    )
+
+    assert parser.page_count(loaded) == 1
+
+
+@pytest.mark.parametrize("password", [None, "pässwörd"])
+def test_damaged_document_is_not_mistaken_for_a_password_problem(password):
     parser = dp.Parser(threads=1)
 
     with pytest.raises(dp.Error) as exc_info:
-        parser.load(dp.Source.from_bytes(GARBAGE))
+        parser.load(dp.Source.from_bytes(GARBAGE, password))
 
     exc = exc_info.value
     assert not isinstance(exc, dp.PasswordError)
