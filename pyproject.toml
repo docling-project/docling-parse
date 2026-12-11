@@ -89,6 +89,12 @@ perf = [
     "huggingface-hub>=1.11.0",
     "tabulate>=0.9.0,<1.0.0",
 ]
+# The documentation site (mkdocs.yml), built with Zensical as Docling's.
+docs = [
+    "zensical>=0.0.40,<0.1",
+    "mkdocstrings[python]>=0.27,<2",
+    "pymdown-extensions>=10.0,<13",
+]
 
 
 [tool.uv]

@@ -1,0 +1,130 @@
+site_name: docling-pdf
+site_description: Parse PDFs, render pages to images and edit PDFs, from Python, C, C++ and Rust.
+# not-final: packaging | the site address and repository after docling-project/docling-parse#513 is merged (L305); set site_url with the deploy in the release step (L314 (1))
+repo_name: docling-project/docling-parse
+repo_url: https://github.com/docling-project/docling-parse
+edit_uri: edit/main/docs/
+
+theme:
+  variant: modern
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: deep orange
+      accent: orange
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: deep orange
+      accent: orange
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - content.tabs.link
+    - content.code.annotate
+    - content.code.copy
+    - navigation.footer
+    - navigation.tabs
+    - navigation.indexes
+    - navigation.path
+    - navigation.top
+    - navigation.tracking
+    - search.suggest
+    - toc.follow
+
+# The internal plans and reviews are not part of the site (docs/plans/readme-requirements.md).
+exclude_docs: |
+  plans/
+
+nav:
+  - Documentation:
+    - Documentation: index.md
+    - Getting started:
+      - Installation: getting_started/installation.md
+      - Quick start: getting_started/quickstart.md
+    - Usage:
+      - Usage: usage/index.md
+      - Python: usage/python.md
+      - Editing PDFs (Python):
+        - Editing PDFs: editing.md
+        - Pages: editing/pages.md
+        - Text and images: editing/text-and-images.md
+        - Rendering: editing/rendering.md
+        - Navigation: editing/navigation.md
+        - Forms: editing/forms.md
+        - Annotations and attachments: editing/annotations-and-attachments.md
+        - Output and encryption: editing/output-and-encryption.md
+      - C: usage/c.md
+      - C++: usage/cpp.md
+      - Rust: usage/rust.md
+      - Command line: usage/cli.md
+    - Migration from docling-parse: migration/docling-parse.md
+    - FAQ: faq.md
+  - Concepts:
+    - Concepts: concepts/index.md
+    - Documents and pages: concepts/documents-and-pages.md
+    - Text: concepts/text.md
+    - Rendering: concepts/rendering.md
+    - Threads, errors and memory: concepts/threads-errors-memory.md
+  - Reference:
+    - Reference: reference/index.md
+    - API specification: api/spec.md
+    - Python: reference/python.md
+    - C: reference/c.md
+    - C++: reference/cpp.md
+    - Rust: reference/rust.md
+    - Command line: reference/cli.md
+  - Project:
+    - Versions and stability: stability.md
+    - Comparison: comparison.md
+    - Performance benchmarks: performance_benchmarks.md
+    - Quality benchmarks: quality_benchmarks.md
+    - Licenses: licenses.md
+    - Development:
+      - Development: development/index.md
+      - Building: development/building.md
+      - Testing: development/testing.md
+      - Benchmarking: development/benchmarking.md
+      - Releasing: development/releasing.md
+
+markdown_extensions:
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  # mkdocstrings under Zensical needs autorefs as a markdown extension (as in Docling's mkdocs.yml).
+  - mkdocs_autorefs._internal.references:AutorefsExtension
+
+plugins:
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          # Read statically from the sources and docling_pdf/_native.pyi: the docs build needs no native build.
+          paths: ["."]
+          options:
+            allow_inspection: false
+            docstring_style: google
+            show_root_heading: true
+            show_root_full_path: false
+            show_if_no_docstring: true
+            heading_level: 3
+            show_source: false
+            members_order: source
+            filters: ["!^_"]
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/docling-project/docling-parse
