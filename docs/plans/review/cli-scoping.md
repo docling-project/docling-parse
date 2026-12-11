@@ -1,6 +1,7 @@
 # A docling-pdf command-line tool: scoping
 
-**Rev 3** (2026-12-11): the owner's answers to §7 (Q134–Q147, ledger L281) are built in, and the owner's batch mode
+**Rev 4** (2026-12-11): §2.6 closes the external review of rev 3 (`cli-scoping-rev3-external-review-codex.md`,
+validated in `cli-scoping-rev3-external-review-validation.md`; Q148), with §1.2, §5 and §6. **Rev 3** (2026-12-11): the owner's answers to §7 (Q134–Q147, ledger L281) are built in, and the owner's batch mode
 (Q146) is new in §2.6. What rev 3 changed: §0, §1.6, §1.9, §2.2 (the v1 edits), §2.3 (experimental), §2.6, §5, §6,
 §7. Rev 2 (`19a712c`) followed the external review `cli-scoping-external-review-codex.md` and its validation
 `cli-scoping-external-review-validation.md` (14 findings legitimate, 2 minor, all answered). Rev 1 was at
@@ -58,7 +59,7 @@ The CLI is a fifth binding of the spec, for a shell. Each rule names the spec se
 
 ### 1.2 Arguments and options
 
-- **Positionals are files only**: the input, and for `append` the sources. Every API parameter is a named option,
+- **Positionals are paths only**: the input, for `append` the sources, and for a batch its files or folders (§2.6). Every API parameter is a named option,
   also a required one (`move-page in.pdf --page-no 3 --to-page-no 1 -o out.pdf`).
 - **An API-bound option is the parameter's name, kebab-cased**: `page_boundary` → `--page-boundary`,
   `min_stroke_width` → `--min-stroke-width`, `before_page_no` → `--before-page-no`, `user_password` →
@@ -400,31 +401,54 @@ The owner's wish: parse or render a whole set of PDFs, as efficiently as possibl
   or one or more folders (`docling-pdf render docs/ more/ -o out/`). Files and folders in one command are refused
   (status 20). A folder means its files ending in `.pdf` (any case), with `--recursive` those of its subfolders too,
   taken in path order. No list file (§1.10 leaves out `@argfile`). One input file is the single-file command of §2.1.
-- **Options** are the command's own and apply to every input: one `--pages` (a page beyond a document is that
-  document's failure; `A-` clips), one `--password` (a file it does not open fails with `password`).
+- **The input list is complete before anything is written** (rev 4): every folder is walked first. A link to a file
+  is followed (it is a file); a link to a folder is not followed, so the walk is finite and has no cycles. The same
+  file reached twice (two arguments, overlapping folders, a link; compared by file identity as in §1.7) is refused,
+  as is an `-o` folder that is, or is inside, an input folder (status 20).
+- **Options** are the command's own and apply to every input: one `--pages`, one `--password`. After a file is loaded,
+  the CLI resolves `--pages` against its page count, because the API refuses a whole run if one request names a page
+  beyond its document (spec §6.1, `dpdf_run_create`): a file whose selection names a page beyond it, or selects no
+  page, fails with `invalid_argument` (the single-file command's category) and is skipped; only valid requests go into
+  a run, and no run is made without one. A file the password does not open fails with `password`.
 - **Outputs**: files only, so `-o DIR` is required (made if missing). The input tree is mirrored: a folder's file
-  `docs/sub/report.pdf` writes under `out/docs/sub/`, a file argument directly under `out/`; the file names are those of
-  one file (`report.txt` for `text`, `report.tsv` or `report.jsonl` for `table` and `geometry`, `report.jsonl` for
-  `page`, `report-007.png` for `render`). Two inputs that would write the same output path (two file arguments of the
-  same name, two folders of the same name) are refused before anything is written. §1.7's checks apply to every
-  output.
+  `docs/sub/report.pdf` writes under `out/docs/sub/` (the folder argument's last name: `docs` for `docs/`, `./docs` or
+  an absolute path ending in `docs`; the current folder's name for `.`), a file argument directly under `out/`; the
+  file names are those of one file (`report.txt` for `text`, `report.tsv` or `report.jsonl` for `table` and
+  `geometry`, `report.jsonl` for `page`, `report-007.png` for `render`). Two inputs that would write the same output
+  path (two file arguments of the same name, two folders of the same name) are refused before anything is written.
+  Every output path is checked against the whole input list with §1.7's rule.
 - **Results equal the single-file command's, byte for byte** (L236: the route makes no difference); a test checks it.
+  The one exception is the measured durations of the `timings` table (`table --kind timings`, `page --kind timings`),
+  which differ between any two runs: their rows and steps match, their values may not (Q148).
 - **Failures**: a file that fails to load (password, damaged) or fails on a page is reported with its path and
-  skipped, or its page left out, as §1.8; the others are written. The exit status is the category of the first failed
-  file in input order (Q140).
+  skipped, or its page left out, as §1.8; the others are written. A failure of the batch itself (a run that cannot
+  start, a fatal run, a file that cannot be written or renamed: status 12) **stops the batch**: no new run starts, the
+  running one is cancelled and drained, the writers are joined, unfinished temporary files are
+  removed, finished files stay. Failures are reported and ranked by input order, then page number, never by arrival;
+  the exit status is the first one's category (Q140), chosen after the writers are joined.
 - **How it is fast, within the current API** (no library change):
-  - one process: the resources are loaded once, the parsers made once;
+  - one process: the resources are loaded once (worker threads and their caches are still made per run,
+    `src/engine/docling_threaded_base.h`, so a run should be large);
   - the pages of many files go into one run, so the parser's worker threads do not idle at the end of a file. A run
     takes requests of several documents and delivers pages as they finish (spec §6.2);
-  - a parser refuses a load while its run is running (spec §5), so the CLI uses two parsers in turn: while one runs
-    a group of files (up to the `64 × threads` pages of §1.7), a loader thread loads the next group into the other;
-    when the first run ends the second starts at once, and the first group is unloaded. Only one run works at a time,
-    so the machine is not oversubscribed;
-  - serializing and writing (TSV, JSON, PNG compression) run on a pool of writer threads with a bounded queue, not on
-    the thread that reads the run; each output file is written to a temporary name and renamed (§1.7). The same
-    writer serves the single-file `render`;
+  - a parser refuses a load while its run is running (spec §5), so the CLI uses two parsers in turn, each owned by one
+    thread at a time: while one runs a group, a loader thread loads the next group into the other; when the first run
+    has delivered its last result, its documents are unloaded and the second run starts as soon as its group is
+    loaded (at once when loading kept up, otherwise when it is done);
+  - **a group is bounded** by its selected pages (`64 × threads`, §1.7) and by the summed size of its files (a byte
+    budget the agent sets from its measurement and documents in `--help`); each `Source` is released after its load.
+    A file larger than either bound is a group of its own: it stays loaded on its parser and runs in slices of
+    `64 × threads` pages, one run after the other, and is unloaded after its last slice;
+  - serializing and writing (TSV, JSON, PNG compression) run on a pool of writer threads, not on the thread that reads
+    the run. Writers never wait for page order: each page is serialized as it arrives, and a per-file assembler appends
+    serialized pages to the file's temporary output in page order (a failed page counts as done; the TSV header and
+    the form feeds as in the single-file command), keeping the ones that arrived early. Held output is bounded by the
+    groups: at most the current and the previous group's pages. A file's temporary output is renamed when its last
+    page is written, across slices too. The same writer serves the single-file commands;
+  - parser threads and writer threads together are budgeted against the machine (the writer count is set from the
+    measurement, at most `--threads`);
   - the implementing agent measures the batch against a shell loop over the single-file command on a sample (not the
-    corpus) and records both times in its report.
+    corpus), elapsed time and peak memory, and records both in its report.
 
 ---
 
@@ -508,7 +532,10 @@ Two need more than a call, and so a decision each when they come up:
   leaves the other pages written. The batch mode (§2.6): each file's batch output equals its single-file output byte
   for byte, for each of the five commands; files and folders mixed are refused; two inputs that would write one
   output path are refused; a damaged or locked file among good ones is reported and skipped, the others written;
-  `--recursive`. A ctest smoke run of `--version` and `text`.
+  `--recursive`. Rev 4 adds: a batch over several groups and a file larger than the group bound (sliced), files of
+  different lengths under one `--pages` (one beyond a short file), a password that opens some files only, a folder
+  link not followed, the same file reached twice, an `-o` inside an input folder, an unwritable output that stops the
+  batch and leaves no temporary file, and the `timings` exception (rows equal, values free). A ctest smoke run of `--version` and `text`.
 
 ---
 
@@ -521,7 +548,9 @@ Two need more than a call, and so a decision each when they come up:
 | B | the edits (`append` with its option split, `remove-page`, `remove-encryption`, the encrypted-input refusal), their tests, the README section (experimental, Q143) | about 350–500 lines of C++, 250 of tests |
 
 Three writing agents in a chain on `docling-pdf`, one at a time: A1, A2, B (part A was briefed as one agent in rev 2;
-with the batch mode it is split up front, as the host prompt's budget lessons ask). One external review after B.
+with the batch mode it is split up front, as the host prompt's budget lessons ask). A1 builds the per-file writer
+(serialize, assemble in page order, temporary file and rename) that the single-file reads use, so A2's batch and
+render reuse it unchanged; A2's tests run the whole read set again, single file and batch. One external review after B.
 The Windows build is checked on the Windows VM route already used for the wheels. A read-only probe for Q147 (§7 C3)
 may run beside A1; packaging is a separate small part once Q147 is answered.
 
