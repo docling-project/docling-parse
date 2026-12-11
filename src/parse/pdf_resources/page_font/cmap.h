@@ -320,13 +320,13 @@ namespace pdflib
           }
         catch(const utf8::invalid_utf16& e)
           {
-            LOG_S(WARNING) << "Invalid UTF-16 sequence in hex-string \""
+            LOG_S(ERROR) << "Invalid UTF-16 sequence in hex-string \""
                          << unparsed << "\": " << e.what();
             result = "GLYPH<cmap:" + unparsed + ">";
           }
         catch(const utf8::exception& e)
           {
-            LOG_S(WARNING) << "UTF-8 error parsing hex-string \""
+            LOG_S(ERROR) << "UTF-8 error parsing hex-string \""
                          << unparsed << "\": " << e.what();
             result = "GLYPH<cmap:" + unparsed + ">";
           }
@@ -350,14 +350,14 @@ namespace pdflib
               }
             catch(const utf8::invalid_code_point& e)
               {
-                LOG_S(WARNING) << "Invalid code point 0x" << std::hex << static_cast<uint32_t>(e.code_point())
+                LOG_S(ERROR) << "Invalid code point 0x" << std::hex << static_cast<uint32_t>(e.code_point())
                              << " in unicode string '" << tmp << "' with unparsed '" << unparsed << "'";
 
 		result = "GLYPH<cmap:" + unparsed + ">";
               }
             catch(const utf8::exception& e)
               {
-                LOG_S(WARNING) << "UTF-8 error for value 0x" << std::hex << i32
+                LOG_S(ERROR) << "UTF-8 error for value 0x" << std::hex << i32
                              << " in unicode string \"" << tmp << "\": " << e.what();
 
 		result = "GLYPH<cmap:" + unparsed + ">";
@@ -418,7 +418,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(WARNING) << "index " << src_codepoint << " is outside the codespace ranges";
+                LOG_S(ERROR) << "index " << src_codepoint << " is outside the codespace ranges";
               }
 
             if(not is_identity)
@@ -546,7 +546,7 @@ namespace pdflib
     if(parameters.size()<num_params)
       {
         std::string message = "parameters.size() < " + std::to_string(num_params) + ", defaulting to `bf_cnt=0`";
-        LOG_S(WARNING) << message;
+        LOG_S(ERROR) << message;
 
 	return;
         //throw std::logic_error(message);	
@@ -671,7 +671,7 @@ namespace pdflib
           }
         else
           {
-            LOG_S(WARNING) << "could not interprete the target";
+            LOG_S(ERROR) << "could not interprete the target";
           }
       }
   }
@@ -754,7 +754,7 @@ namespace pdflib
 	  }
 	catch (const std::exception& e)
 	  {
-	    LOG_S(WARNING) << "Invalid UTF-8 in tgt near offset "
+	    LOG_S(ERROR) << "Invalid UTF-8 in tgt near offset "
 			 << std::distance(tgt.begin(), itr_tgt)
 			 << ": " << e.what();
 	    break; // or replace with U+FFFD and advance carefully
@@ -806,7 +806,7 @@ namespace pdflib
 	       << ", beg: " << begin
 	       << ", end: " << end;  
 	    
-	    LOG_S(WARNING) << ss.str();
+	    LOG_S(ERROR) << ss.str();
 	    break;
 	  }
       }
@@ -827,7 +827,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(WARNING) << "parameters.size()!=1 for parse_beginbfchar";
+        LOG_S(ERROR) << "parameters.size()!=1 for parse_beginbfchar";
       }
   }
 

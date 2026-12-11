@@ -3179,7 +3179,7 @@ namespace pdflib
 
             default:
               {
-                LOG_S(WARNING) << "unknown xobject subtype with name " << xobj_name;
+                LOG_S(ERROR) << "unknown xobject subtype with name " << xobj_name;
               }
             }
         }

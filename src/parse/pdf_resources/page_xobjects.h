@@ -227,7 +227,7 @@ namespace pdflib
         return parent_->get_subtype(name);
       }
 
-    LOG_S(WARNING) << "unknown xobject: " << name;
+    LOG_S(ERROR) << "unknown xobject: " << name;
     return XOBJECT_UNKNOWN;
   }
 

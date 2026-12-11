@@ -853,7 +853,7 @@ namespace pdflib
             }
           else
             {
-              LOG_S(WARNING) << "could not decode character with value=" << c
+              LOG_S(ERROR) << "could not decode character with value=" << c
 			     << " for encoding=" << to_string(encoding)
 			     << ", fontname=" << font_name
 			     << " and subtype=" << subtype;
@@ -894,7 +894,7 @@ namespace pdflib
             }
 	  else
 	    {
-	      LOG_S(WARNING) << "could not decode character with value=" << c
+	      LOG_S(ERROR) << "could not decode character with value=" << c
 			     << " for encoding=" << to_string(encoding)
 			     << ", fontname=" << font_name
 			     << " and subtype=" << subtype;
@@ -905,7 +905,7 @@ namespace pdflib
 
       default:
         {
-          LOG_S(WARNING) << "could not decode character with value=" << c
+          LOG_S(ERROR) << "could not decode character with value=" << c
                        << " for encoding=" << to_string(encoding)
                        << ", fontname=" << font_name
                        << " and subtype=" << subtype;
@@ -1193,7 +1193,7 @@ namespace pdflib
 
             unknown_numbs[c] += 1;
 
-            LOG_S(WARNING) << "Symbol not found: " << int(c)
+            LOG_S(ERROR) << "Symbol not found: " << int(c)
                          << "; Encoding: "  << to_string(encoding)
                          << "; font-name: " << font_name;
 	    
@@ -1218,7 +1218,7 @@ namespace pdflib
       }
       catch(std::exception e)
       {
-      LOG_S(INFO) << "could not dump the json-representation of the font [key=" 
+      LOG_S(ERROR) << "could not dump the json-representation of the font [key=" 
       << font_key_ << "] with error: " << e.what();
       }
       }
@@ -1391,7 +1391,7 @@ namespace pdflib
       }
     catch(const std::exception& e)
       {
-        LOG_S(WARNING) << "could not decode the embedded cmap: " << e.what();
+        LOG_S(ERROR) << "could not decode the embedded cmap: " << e.what();
         return;
       }
 
@@ -2265,8 +2265,17 @@ namespace pdflib
     if(std::abs( ascent)<1.e-3 and 
        std::abs(descent)<1.e-3   )
       {
-        LOG_S(WARNING) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
-                     << "equal to zero. This might lead to weird representation!";
+        // an error only when the font box cannot replace them either
+        if(font_bbox_bottom_usable or font_bbox_top_usable)
+          {
+            LOG_S(WARNING) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
+                           << "equal to zero. This might lead to weird representation!";
+          }
+        else
+          {
+            LOG_S(ERROR) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
+                         << "equal to zero. This might lead to weird representation!";
+          }
 
 	if(font_bbox_bottom_usable)
 	  {
@@ -2993,7 +3002,7 @@ namespace pdflib
            not qpdf_object::get_name_or_string(qpdf_desc_font, {"/CIDSystemInfo", "/Ordering"}, ordering_) or
            not qpdf_object::get_int(qpdf_desc_font, {"/CIDSystemInfo", "/Supplement"}, supplement_))
           {
-            LOG_S(WARNING) << "incomplete /CIDSystemInfo in descendant font";
+            LOG_S(ERROR) << "incomplete /CIDSystemInfo in descendant font";
             cmap_initialized = false;
             return;
           }
@@ -3007,7 +3016,7 @@ namespace pdflib
 
 	if(supplement_>supplement)
 	  {
-	    LOG_S(WARNING) << "Unknown CIDSystemInfo with "
+	    LOG_S(ERROR) << "Unknown CIDSystemInfo with "
 			   << "registry: " << registry_ << " "
 			   << "ordering: " << ordering_ << " "
 			   << "supplement: " << supplement_ << " "
@@ -3047,7 +3056,7 @@ namespace pdflib
 	  }
 	else
 	  {
-	    LOG_S(WARNING) << "Unknown CIDSystemInfo with "
+	    LOG_S(ERROR) << "Unknown CIDSystemInfo with "
 			   << "registry: " << registry_ << " "
 			   << "ordering: " << ordering_ << " "
 			   << "supplement: " << supplement_ << " "

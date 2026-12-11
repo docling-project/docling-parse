@@ -810,10 +810,10 @@ namespace pdflib
 
     if(instructions.size()>num_instr)
       {
-        LOG_S(WARNING) << "#-instructions " << instructions.size()
+        LOG_S(ERROR) << "#-instructions " << instructions.size()
                      << " exceeds expected value " << num_instr << " for "
                      << name;
-        LOG_S(WARNING) << " => we can continue but might have incorrect results!";
+        LOG_S(ERROR) << " => we can continue but might have incorrect results!";
 
         return true;
       }
@@ -822,7 +822,7 @@ namespace pdflib
     // rest of the page (a bit-flipped Flate stream leaves tokens such as
     // `Tj41.749` behind, and the `Tw` that follows arrives with nothing).
     // Skip the operator, as other readers do, and carry on.
-    LOG_S(WARNING) << "#-instructions " << instructions.size()
+    LOG_S(ERROR) << "#-instructions " << instructions.size()
                  << " does not match expected value " << num_instr
                  << " for PDF operation: " << name
                  << " => skipping the operator";

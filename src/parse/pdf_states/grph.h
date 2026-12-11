@@ -486,7 +486,7 @@ namespace pdflib
 
     // Too few operands: skip the operator rather than end the page; see
     // pdf_state<TEXT>::verify.
-    LOG_S(WARNING) << "#-instructions " << instructions.size()
+    LOG_S(ERROR) << "#-instructions " << instructions.size()
                  << " does not match expected value " << num_instr
                  << " for PDF operation: " << name
                  << " => skipping the operator";

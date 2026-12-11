@@ -94,7 +94,7 @@ namespace pdflib
         return "";
       }
 
-    LOG_S(WARNING) << "could not find a glyph with name=" << key;
+    LOG_S(ERROR) << "could not find a glyph with name=" << key;
     unknown_glyphs.insert(key);
 
     return "glyph["+key+"]";
@@ -209,7 +209,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(WARNING) << key << "  -->  " << val;               
+                LOG_S(ERROR) << key << "  -->  " << val;               
                 name_to_utf8[key] = "glyph["+val_+"]";
               }
           }

@@ -3,89 +3,146 @@
 ## What changed
 
 The engine logged harmless fallbacks at error level, so the plainest example printed error lines on ordinary
-PDFs. Every `LOG_S(ERROR)` call in the engine has been checked: 177 calls in 37 files, all under `src/`
-(`include/` has none). The default level stays `error`. Only log levels change, so the output, the behaviour and
-the API stay the same.
+PDFs. Every `LOG_S(ERROR)` in the engine has been checked. `git grep` finds 177 of them in 37 files, all under
+`src/` (`include/` has none). 10 of the 177 are inside comments, which leaves 167 live calls. The default level
+stays `error`. Only log levels change, so the output, the behaviour and the API stay the same.
+
+The change landed in two commits: `b144ab8`, and the fix-up after the review (see "The review and the fix-up"
+below). Together they give:
 
 | Result | Calls |
 |---|---|
-| ERROR to WARNING | 85 |
-| ERROR to INFO | 13 |
-| ERROR, unchanged | 70 |
-| split in two: WARNING on one path, ERROR on the other | 1 (`font_cid.h:471`) |
-| in a comment, not compiled, left as is | 8 |
+| ERROR to WARNING | 43 |
+| ERROR to INFO | 12 |
+| ERROR, unchanged | 111 |
+| split in two: WARNING when the font box can stand in, ERROR when it cannot (`page_font.h:2268`) | 1 |
+| in a comment, not compiled, left as is | 10 |
 | **total** | **177** |
 
 ## The rule used
 
-- **ERROR stays** when an operation fails (it throws, returns a failure, a page or document fails to load), when the
-  engine drops content the PDF does contain (text in a font the page lacks, with no fallback: `text.h:482`), when
-  a result is wrong (a page without any `/MediaBox` keeps a zero-size box: `page_dimension.h:393`), or when an
-  internal state is not expected ("should never arrive here", a tripwire, an internal misuse).
-- **WARNING** when the PDF is damaged, incomplete or does not follow the spec, and the engine goes on with a
-  fallback, so the output may differ from what the PDF intends. Examples: a default width, a substitute font,
-  a skipped damaged operator, a skipped malformed CMap entry, the readable part of a damaged stream.
-- **INFO** when the fallback gives what the PDF intends, or only a debug aid fails. Examples: the built-in data
-  of a standard font has no `Ascender`, so the font box gives it (`base_font.h:245`, `:273`); a crop box larger
-  than the media box is clipped to it, as the spec says (`page_dimension.h:419`); a debug dump of a font failed.
-
-One judgment call needs a look. A character code the PDF gives no Unicode for (no `/ToUnicode`, no known
-encoding) becomes WARNING (`page_font.h:856`, `:897`, `:908`, `:1196`, `glyphs.h:97`, the CMap entries in
-`cmap.h` and `font_cid.h`). The page goes on, and the text keeps a visible `GLYPH<…>` marker at that spot. The
-cause is the PDF, not the engine, and these lines come once per character, so a single document can print
-thousands. The code had already done this for one sibling: `page_font.h:1010` ("Symbol not found in special
-font") was at WARNING before this change. If the owner wants a lost character to count as an error, these
-calls go back to ERROR.
+- **ERROR stays** in these cases:
+  - an operation fails: it throws, it returns a failure, or a page or document fails to load;
+  - content is lost or comes out wrong: a character with no Unicode (in the default output its marker becomes
+    U+FFFD), a lost CMap mapping, a damaged content stream, an operator that is dropped or reads the wrong
+    operands, an image whose data cannot be read, a page without any `/MediaBox`;
+  - an internal state is not expected: a tripwire, "should never arrive here", an internal misuse.
+- **WARNING** when the PDF is damaged or does not follow the spec, and the engine goes on with a sound fallback,
+  so the output may still differ from what the PDF intends. Examples:
+  - a default width;
+  - the "Unknown" substitute font;
+  - a font without a name or subtype;
+  - a `Q` without a `q`;
+  - a skipped XObject that the resources do not define or that has an unknown type;
+  - a form without its `/BBox`;
+  - a `/Rotate` that is not a multiple of 90.
+- **INFO** when the fallback gives what the PDF intends, or only a debug aid fails. Examples:
+  - the built-in data of a standard font has no `Ascender`, so the font box gives it (`base_font.h:245`, `:273`).
+    These were 18 of the 28 lines before;
+  - a crop box larger than the media box is clipped to it, as the spec says (`page_dimension.h:419`);
+  - a debug dump of a font failed.
 
 ### The one call that is split
 
-`font_cid.h:471` logged "filename does not exists" before a branch. For an optional parent CMap (`usecmap`), the
-function returns and keeps the file's own entries. For a required file, it throws. One call cannot have both
-levels, so the log moved into the two branches: `LOG_S(WARNING)` before the `return` and `LOG_S(ERROR)` before
-the `throw`. The message text and the control flow are the same as before. This adds three lines, so the later
-lines of `font_cid.h` move down by 3.
+`page_font.h:2268` says that a font's ascent and descent are both zero. Two branches follow it. When the font box
+has a usable top or bottom, that value replaces the zero. When it has neither, the text keeps a height of zero. The
+call now runs after a check: `LOG_S(WARNING)` when either value is usable, `LOG_S(ERROR)` when neither is. The
+message text and the fallbacks are as before. The change adds nine lines, so the lines of `page_font.h` below
+2268 move down by 9.
+
+## The review and the fix-up
+
+Codex reviewed `b144ab8` (`log-levels-external-review-codex.md`) and asked for changes: 7 major findings and 1
+minor. The validation (`log-levels-external-review-validation.md`) checked each finding against the code. It
+found most of them right. The first version had applied WARNING too widely: to failures that lose content.
+
+- **42 calls are back at ERROR.** These are:
+  - characters with no Unicode. The `GLYPH<…>` marker the first version relied on becomes U+FFFD in the default
+    output (`keep_glyphs` is false, `text.h:546–554`), so the character is lost;
+  - mapping failures in `cmap.h`, `font_cid.h` and `page_font.h`, which leave codes to be read as unrelated
+    characters;
+  - damaged content streams;
+  - operators with too few operands (dropped) or too many (they read the first operands, not the last);
+  - `page_xobject_image.h:1143`;
+  - two tripwires that cannot fire (`stream.h:3182`, `page_xobjects.h:230`);
+  - one call inside a comment (`page_font.h:1221`), which the first version had changed. It is changed back.
+- **`font_cid.h:471` is no longer split.** The first version logged a missing `usecmap` parent at WARNING. A
+  parent supplies the codespaces and mappings its child does not restate, so losing it loses text. The call is
+  back to the single ERROR it was.
+- **`page_font.h:2268` is split**, as described above.
+- **Kept at the new level, against the review**, because the validation found the result sound:
+  - `cmap.h:850`: no text is lost;
+  - `text.h:1234`: the odd byte is not a whole code;
+  - `stream.h:3166`: the name is not defined, so there is nothing to draw;
+  - `page_xobject_form.h:348` and `:362`: the normal path is sound. The soft-mask gap goes to the backlog.
+- **The counts are corrected.** There are 10 commented calls, not 8. The first version missed `page_font.h:1221`
+  and `utils/files.h:80`.
+
+## An open question for the owner
+
+`page_font.h:856`, `:897`, `:908` and `:1196` log a character code that has no Unicode. Each call serves two
+paths, and it cannot tell them apart:
+
+- a blank glyph later becomes a correct space, so nothing is lost;
+- a visible glyph becomes U+FFFD, so the character is lost.
+
+By the rule, the calls stay ERROR. On `case_14.pdf`, all 9 of these lines are blank glyphs (code 1), so in that
+file they are noise.
+
+One way out: log the loss where the marker becomes U+FFFD, and log the code at WARNING here. That moves a log
+call to a new place, which this task did not allow, so it is left to the owner (the ledger's question).
 
 ## Checks
 
 The build is in `/tmp/loglevels/build`, configured as in `cli-implementation-report.md` (Release, C API, threaded
-tests, Python), with `make -j10`. The package copy is `/tmp/loglevels/pkg` (the same `pkg.sh`).
+tests, Python), with `make -j10`. The package copy is `/tmp/loglevels/pkg` (the same `pkg.sh`). The numbers below
+are for the fix-up.
 
-- **The 18 `tests/data/cases` PDFs, the quick start's "Read the text of every page"** (`docs/getting_started/quickstart.md`,
-  with the path as its argument), at the default level:
-  - before (the in-tree module of the parent commit): 6 of 18 files printed error lines, 28 lines in total:
-    `case_01`, `case_02`, `case_04` and `case_08` 3 each, `case_03` 6, `case_14` 10. The lines were 12 "no
-    'Ascender'", 6 "no 'Descender'", 9 "could not decode character" (`case_14`, code 1, Identity-H, no
-    `/ToUnicode`) and 1 "Unknown CIDSystemInfo … Identity" (`case_14`).
-  - after: **0 of 18 files print anything on stderr.** No file has a real failure.
-  - the text of every page is the same before and after (compared page by page, because pages arrive in the
-    order they finish). `case_14`'s text has no `GLYPH<` marker: the code-1 characters are dropped later on,
-    as before.
-  - The docs-round report counted 15 of 18 files with error lines. This run, on the module of the parent
-    commit, found 6. The difference was not looked into; what matters is that the count after the change is 0.
-- **The CLI's `page` and `render` on the same 18 files with `--log-level error`:** all exit 0, no error lines.
+- **The 18 `tests/data/cases` PDFs, through the quick start's "Read the text of every page"**
+  (`docs/getting_started/quickstart.md`, with the path as its argument), at the default level:
+  - before (the in-tree module of the parent commit): 6 of 18 files printed error lines, 28 in total:
+    - `case_01`, `case_02`, `case_04` and `case_08`: 3 each;
+    - `case_03`: 6;
+    - `case_14`: 10.
+
+    By message: 12 "no 'Ascender'", 6 "no 'Descender'", 9 "could not decode character" (all in `case_14`) and
+    1 "Unknown CIDSystemInfo … Identity" (`case_14`);
+  - after: **17 of 18 files print nothing on stderr.** `case_14` prints its 10 lines, and both kinds are real
+    failures by the rule:
+    - "Unknown CIDSystemInfo" (`page_font.h:3010`): the page draws a bullet, and the text reads `r`, 9 times;
+    - "could not decode character" (`page_font.h:856`, 9 lines): see the open question above. Here the glyphs
+      are blank and come out as correct spaces;
+  - the text of every page is the same before and after. The pages were compared one by one, because they arrive
+    in the order they finish;
+  - the docs-round report counted 15 of 18 files with error lines. This run, on the module of the parent commit,
+    found 6. The difference was not looked into.
+- **The CLI's `page` and `render` on the same 18 files with `--log-level error`:** all exit 0. Only `case_14`
+  prints error lines, the same 10.
 - **ctest** (`ctest -j6`): 17 of 17 passed. This includes the C runner and the C++ SDK runner, whose
-  `log_callback` and default-level rows expect at least one ERROR record from `not_a_pdf.bin`. That load
-  failure (`document.h:287`) stays ERROR.
+  `log_callback` and default-level rows expect at least one ERROR record from `not_a_pdf.bin`. That load failure
+  (`document.h:287`) stays ERROR.
 - **pytest** `tests/test_unit_cli.py tests/test_unit_native_conformance.py -k log`: 7 passed. This includes
-  `test_log_level_default_fatal`, which expects an `ERR|` line for `damaged_page.pdf`. A missing page object
+  `test_log_level_default_fatal`, which expects an `ERR|` line from `damaged_page.pdf`. A missing page object
   (`document.h:435`) stays ERROR.
-- **Tests that check a log line's level:** none tests a level that changed, so no test was updated.
-- The full suite and `uv run pre-commit run --all-files` run once at the end, after the review's fix-up. Their
-  counts are in the ledger row.
+- **`cargo test --locked`** (on `b144ab8`): 30 passed.
+- **Tests that check a log line's level:** none checks a level that changed, so no test was updated.
+- The full suite and `uv run pre-commit run --all-files` run once at the end. Their counts are in the ledger row.
 
 ## Noticed, not changed (port, not bug hunt)
 
-- A `/Rotate` that is not a multiple of 90: the parser applies the angle as given (`page.h:1478`), but the
-  renderer draws the page unrotated (`blend2d_renderer.h:2137`). Both now log WARNING. This is older code and was
-  not checked further.
-- Some WARNING calls are not warnings, e.g. "finished decoding content-stream!" (`stream_decoder.h:136`). That
-  is out of scope here (only ERROR calls were checked). The default level `error` hides them.
+- **`/Rotate`:** for a `/Rotate` that is not a multiple of 90, the parser applies the angle as given
+  (`page.h:1478`), but the renderer draws the page unrotated (`blend2d_renderer.h:2137`). Both log WARNING.
+- **Warnings that are not warnings:** some WARNING calls report nothing wrong, e.g. "finished decoding
+  content-stream!" (`stream_decoder.h:136`). Only ERROR calls were in scope. The default level `error` hides
+  them.
+- **The validation's list:** the validation names 12 older behaviour bugs. They go to the ledger's Post-v1
+  backlog.
 
 ## Every call
 
-Line numbers are those before this change. In `font_cid.h`, the lines after 471 have moved down by 3.
-"Throws" means the call is followed by a `throw`. The exception then fails the operator (`stream.h:628`), the
-page or the load.
+Line numbers are those before this change (`git show b144ab8~1:<file>`). In `page_font.h`, the lines below 2268
+have moved down by 9. "Throws" means the call is followed by a `throw`, and the exception then fails the operator
+(`stream.h:628`), the page or the load.
 
 ### `src/edit/editor.h`
 
@@ -195,8 +252,8 @@ page or the load.
 | 746 | ERROR | WARNING | Q without a matching q; the base state is kept, as other readers do |
 | 2224 | ERROR | WARNING | stray operands left after a form's stream; ignored |
 | 2709 | ERROR | ERROR (unchanged) | a marked-content range that runs backwards: an internal state that is not expected; its /ActualText is not applied |
-| 3166 | ERROR | WARNING | Do names an XObject the resources do not define; skipped (nothing to draw) |
-| 3182 | ERROR | WARNING | Do on an XObject of an unknown type; skipped |
+| 3166 | ERROR | WARNING | Do names an XObject the resources do not define; skipped (nothing to draw) (the review asked for ERROR; kept: the name is not defined, so nothing exists to draw) |
+| 3182 | ERROR | ERROR (unchanged) | cannot fire (the name was found just above): a tripwire (restored after the review) |
 | 3288 | ERROR | ERROR (unchanged) | a tripwire: the font keys of two states disagree, an internal state that is not expected |
 
 ### `src/parse/pdf_decoders/stream_enums.h`
@@ -216,28 +273,28 @@ page or the load.
 | Line | Old | New | Reason |
 |---|---|---|---|
 | 412 | ERROR | ERROR (unchanged) | the resources folder is missing; the parser throws |
-| 856 | ERROR | WARNING | a code with no Unicode mapping in the PDF; the text gets a GLYPH<…> marker and the page goes on |
-| 897 | ERROR | WARNING | same as :856, for a CMap encoding |
-| 908 | ERROR | WARNING | same as :856, for an unknown encoding; GLYPH<UNKNOWN> marker |
+| 856 | ERROR | ERROR (unchanged) | a code with no Unicode mapping in the PDF; a GLYPH<…> marker that the default output turns into U+FFFD, so the character is lost (a blank glyph does become a correct space, but the call cannot tell; see Q) (restored after the review) |
+| 897 | ERROR | ERROR (unchanged) | same as :856, for a CMap encoding (restored after the review) |
+| 908 | ERROR | ERROR (unchanged) | same as :856, for an unknown encoding (restored after the review) |
 | 1002 | ERROR, in a comment | unchanged | inside a /* … */ block, not compiled; left as is |
-| 1196 | ERROR | WARNING | a code not in the font's encoding; GLYPH<…> marker, the page goes on (the sibling at :1010 is already WARNING) |
-| 1221 | ERROR | INFO | only the debug dump of the font failed; parsing is not affected |
-| 1394 | ERROR | WARNING | an embedded CMap stream cannot be decoded; the font goes on without it |
+| 1196 | ERROR | ERROR (unchanged) | a code not in the font's encoding; the character is lost as at :856 (restored after the review) |
+| 1221 | ERROR, in a comment | unchanged | inside a /* … */ block (:1210–1225), not compiled; left as is |
+| 1394 | ERROR | ERROR (unchanged) | an embedded CMap stream cannot be decoded; the font loses its mapping and codes may come out as unrelated characters (restored after the review) |
 | 1458 | ERROR | ERROR (unchanged) | a Type0 font with a broken /DescendantFonts; throws |
 | 1475 | ERROR | WARNING | a font without /Subtype; treated as unknown type and parsing goes on |
 | 1494 | ERROR | WARNING | a font without /BaseFont; the name stays "null" and parsing goes on |
 | 1522 | ERROR | WARNING | a font without any name; the name stays "null" and parsing goes on |
 | 1568 | ERROR | WARNING | a malformed /FontBBox; the default box is kept (the sibling "could not find font-bbox" is already WARNING) |
-| 2268 | ERROR | WARNING | ascent and descent are zero; falls back on the font box |
+| 2268 | ERROR | WARNING / ERROR | ascent and descent are zero: split in two calls, WARNING when the font box can replace one of them, ERROR when it cannot (zero-height text) (split after the review) |
 | 2602 | ERROR | WARNING | /Widths has the wrong length; the widths present are used |
 | 2611 | ERROR | WARNING | a code past the end of /Widths; it gets no width and the default is used |
 | 2719 | ERROR | ERROR (unchanged) | an entry of /W of an unknown type; throws |
 | 2777 | ERROR | WARNING | a /ToUnicode that is a name; ignored, as the sibling for other non-streams (already WARNING) |
 | 2951 | ERROR | INFO | only the debug dump of the descendant font failed |
 | 2982 | ERROR | INFO | only the debug dump of the descendant font failed |
-| 2996 | ERROR | WARNING | incomplete /CIDSystemInfo; the font goes on without a predefined CMap (as "could not find cmap", already WARNING) |
-| 3010 | ERROR | WARNING | a CIDSystemInfo the resources do not know; the font goes on without a predefined CMap |
-| 3050 | ERROR | WARNING | same as :3010, when the CMap resource cannot be loaded |
+| 2996 | ERROR | ERROR (unchanged) | incomplete /CIDSystemInfo; no predefined CMap, so codes may come out as unrelated characters (restored after the review) |
+| 3010 | ERROR | ERROR (unchanged) | a CIDSystemInfo the resources do not know; no CMap, codes may come out wrong (case_14: a bullet comes out as "r") (restored after the review) |
+| 3050 | ERROR | ERROR (unchanged) | same as :3010, when the CMap resource cannot be loaded (restored after the review) |
 | 3957 | ERROR | ERROR (unchanged) | a /CharProcs entry that is not a stream; throws |
 
 ### `src/parse/pdf_resources/page_font/base_font.h`
@@ -264,37 +321,37 @@ page or the load.
 | Line | Old | New | Reason |
 |---|---|---|---|
 | 289 | ERROR | ERROR (unchanged) | a CMap target that is not a string; throws |
-| 323 | ERROR | WARNING | a malformed UTF-16 target in a CMap; that entry becomes a GLYPH<cmap:…> marker and parsing goes on |
-| 329 | ERROR | WARNING | same as :323, for a UTF-8 error |
-| 353 | ERROR | WARNING | same as :323, for an invalid code point |
-| 360 | ERROR | WARNING | same as :323, for a UTF-8 error |
-| 421 | ERROR | WARNING | a range entry outside the codespace; that code is skipped (the identity sibling is already WARNING) |
+| 323 | ERROR | ERROR (unchanged) | a malformed UTF-16 target in a CMap; that character is lost (its marker becomes U+FFFD) (restored after the review) |
+| 329 | ERROR | ERROR (unchanged) | same as :323 (restored after the review) |
+| 353 | ERROR | ERROR (unchanged) | same as :323 (restored after the review) |
+| 360 | ERROR | ERROR (unchanged) | same as :323 (restored after the review) |
+| 421 | ERROR | ERROR (unchanged) | a range entry outside the codespace; that mapping is lost (restored after the review) |
 | 497 | ERROR | ERROR (unchanged) | a CMap operator with too few operands; throws |
 | 519 | ERROR | ERROR (unchanged) | a CMap operator with too few operands; throws |
-| 549 | ERROR | WARNING | beginbfrange without a count; the count defaults to 0 and parsing goes on |
+| 549 | ERROR | ERROR (unchanged) | beginbfrange without a count; the count is not set (not defaulted), so the range can be misread (restored after the review) |
 | 597 | ERROR | WARNING | an empty endbfrange; skipped |
 | 606 | ERROR | ERROR (unchanged) | endbfrange with fewer operands than its count; throws |
 | 619 | ERROR, in a comment | unchanged | a // comment, not compiled; left as is |
 | 629 | ERROR, in a comment | unchanged | a // comment, not compiled; left as is |
-| 674 | ERROR | WARNING | a bfrange target of an unknown type; that range is skipped |
+| 674 | ERROR | ERROR (unchanged) | a bfrange target of an unknown type; that range of mappings is lost (restored after the review) |
 | 686 | ERROR | WARNING | a mapping outside the codespace; kept as the PDF gives it |
 | 691 | ERROR | WARNING | a code mapped twice; the later mapping wins |
-| 757 | ERROR | WARNING | invalid UTF-8 in a range target; the rest of that target is dropped |
-| 809 | ERROR | WARNING | a range longer than its target array; the rest of the range is skipped |
-| 830 | ERROR | WARNING | beginbfchar without a count; the previous count is kept and parsing goes on |
-| 850 | ERROR | WARNING | endbfchar with fewer entries than its count; the missing ones are skipped |
+| 757 | ERROR | ERROR (unchanged) | invalid UTF-8 in a range target; the rest of the target is lost (restored after the review) |
+| 809 | ERROR | ERROR (unchanged) | a range longer than its target array; the rest of the range is lost (restored after the review) |
+| 830 | ERROR | ERROR (unchanged) | beginbfchar without a count; the previous count is reused, so entries can be lost (restored after the review) |
+| 850 | ERROR | WARNING | endbfchar with fewer entries than its count; the missing ones are skipped (the review asked for ERROR; kept, the validation found no text lost) |
 
 ### `src/parse/pdf_resources/page_font/font_cid.h`
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 248 | ERROR | WARNING | a malformed codespace range in a CMap; that entry is ignored |
-| 273 | ERROR | WARNING | a malformed CID range in a CMap; that entry is ignored |
-| 293 | ERROR | WARNING | a malformed CID char in a CMap; that entry is ignored |
-| 471 | ERROR | ERROR / WARNING | a CMap resource file is missing: split in two calls, WARNING for a missing usecmap parent (not required: its entries are skipped and the file's own are kept), ERROR when the file is required (throws) |
+| 248 | ERROR | ERROR (unchanged) | a malformed codespace range; codes of that range may be misread (restored after the review) |
+| 273 | ERROR | ERROR (unchanged) | a malformed CID range; those mappings are lost (restored after the review) |
+| 293 | ERROR | ERROR (unchanged) | a malformed CID char; that mapping is lost (restored after the review) |
+| 471 | ERROR | ERROR (unchanged) | a CMap resource file is missing; for a usecmap parent the inherited mappings and codespaces are lost (only on a broken install: every bundled parent is there), otherwise throws (restored after the review) |
 | 516 | ERROR | ERROR (unchanged) | a resource file is missing; throws |
-| 559 | ERROR | WARNING | a line of a CID table with fewer columns; that column is skipped for the CID |
-| 610 | ERROR | WARNING | a CID table entry that is not a code point; the CID gets a GLYPH<cid:…> marker |
+| 559 | ERROR | ERROR (unchanged) | a CID table line with fewer columns; that CID loses its mapping (restored after the review) |
+| 610 | ERROR | ERROR (unchanged) | a CID table entry that is not a code point; that CID is lost (its marker becomes U+FFFD) (restored after the review) |
 | 617 | ERROR | ERROR (unchanged) | unreachable (the two branches before it cover every case); left as is |
 | 655 | ERROR, in a comment | unchanged | a // comment, not compiled; left as is |
 | 676 | ERROR, in a comment | unchanged | a // comment, not compiled; left as is |
@@ -303,10 +360,10 @@ page or the load.
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 97 | ERROR | WARNING | a glyph name the glyph lists do not know; the text gets a glyph[name] marker |
+| 97 | ERROR | ERROR (unchanged) | a glyph name the glyph lists do not know; the character comes out as made-up text glyph[name] (restored after the review) |
 | 156 | ERROR | ERROR (unchanged) | a resource file is missing; throws |
 | 208 | ERROR | WARNING | a glyph name defined twice in a glyph list; the first one is kept |
-| 212 | ERROR | WARNING | a glyph-list value that is not a code point; the name gets a glyph[…] marker |
+| 212 | ERROR | ERROR (unchanged) | a glyph-list value that is not a code point; that name maps to made-up text (restored after the review) |
 | 218 | ERROR | WARNING | a glyph-list line that cannot be read; ignored |
 | 251 | ERROR | ERROR (unchanged) | a resource file is missing; throws |
 | 285 | ERROR | WARNING | a glyph name defined twice in a glyph list; the first one is kept |
@@ -323,14 +380,14 @@ page or the load.
 |---|---|---|---|
 | 284 | ERROR | ERROR (unchanged) | a form /Matrix of the wrong length; throws |
 | 333 | ERROR | ERROR (unchanged) | a form /BBox of the wrong length; throws |
-| 348 | ERROR | WARNING | a /BBox entry that is not a number; the default is kept |
-| 362 | ERROR | WARNING | a form without its required /BBox; the default box is kept |
+| 348 | ERROR | WARNING | a /BBox entry that is not a number; the default is kept (the review asked for ERROR; kept: the normal path is sound, the soft-mask gap is a backlog item) |
+| 362 | ERROR | WARNING | a form without its required /BBox; the default box is kept (the review asked for ERROR; kept: the normal path is sound, the soft-mask gap is a backlog item) |
 
 ### `src/parse/pdf_resources/page_xobject_image.h`
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 1143 | ERROR | WARNING | the raw data of an image stream cannot be read; goes on without it (the sibling for the decoded data is already WARNING) |
+| 1143 | ERROR | ERROR (unchanged) | the raw image data cannot be read; if the decoded read fails too, the image is lost (restored after the review) |
 | 1883 | ERROR | ERROR (unchanged) | an image file cannot be written; throws |
 | 1899 | ERROR | ERROR (unchanged) | an image file cannot be read; throws |
 
@@ -338,7 +395,7 @@ page or the load.
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 230 | ERROR | WARNING | a name the resources do not define; the caller skips it (nothing to draw) |
+| 230 | ERROR | ERROR (unchanged) | cannot fire for a name that has() found: a tripwire (restored after the review) |
 | 245 | ERROR | ERROR (unchanged) | a lookup of an image that is not there; throws |
 | 260 | ERROR | ERROR (unchanged) | a lookup of a form that is not there; throws |
 | 275 | ERROR | ERROR (unchanged) | a lookup of a PostScript XObject that is not there; throws |
@@ -354,15 +411,15 @@ page or the load.
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 153 | ERROR | WARNING | a state operator with extra operands; the expected ones are used |
-| 156 | ERROR | WARNING | second line of the :153 message |
-| 161 | ERROR | WARNING | a state operator with too few operands; skipped, as text.h:269 |
+| 153 | ERROR | ERROR (unchanged) | extra operands; the operator reads the first ones, not the last, so the result is wrong (restored after the review) |
+| 156 | ERROR | ERROR (unchanged) | second line of the :153 message (restored after the review) |
+| 161 | ERROR | ERROR (unchanged) | too few operands; the operator is dropped and its effect lost (restored after the review) |
 
 ### `src/parse/pdf_states/grph.h`
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 489 | ERROR | WARNING | a graphics operator with too few operands (a damaged stream); skipped, as text.h:269 |
+| 489 | ERROR | ERROR (unchanged) | too few operands; the graphics operator is dropped (restored after the review) |
 | 632 | ERROR, in a comment | unchanged | a // comment, not compiled; left as is |
 | 661 | ERROR | WARNING | a dash array of the wrong type; defaults to an empty array (solid line) |
 | 676 | ERROR | WARNING | a dash phase of the wrong type; defaults to 0 |
@@ -372,17 +429,17 @@ page or the load.
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 813 | ERROR | WARNING | a path operator with extra operands; the expected ones are used |
-| 816 | ERROR | WARNING | second line of the :813 message |
-| 825 | ERROR | WARNING | a path operator with too few operands (a damaged stream); skipped, as text.h:269 |
+| 813 | ERROR | ERROR (unchanged) | extra operands; read from the first, so the path is wrong (restored after the review) |
+| 816 | ERROR | ERROR (unchanged) | second line of the :813 message (restored after the review) |
+| 825 | ERROR | ERROR (unchanged) | too few operands; the path operator is dropped (restored after the review) |
 
 ### `src/parse/pdf_states/text.h`
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 257 | ERROR | WARNING | a text operator with extra operands; the expected ones are used and parsing goes on |
-| 260 | ERROR | WARNING | second line of the :257 message |
-| 269 | ERROR | WARNING | a text operator with too few operands (a damaged stream); the operator is skipped, as other readers do |
+| 257 | ERROR | ERROR (unchanged) | extra operands; read from the first, so the text position or state is wrong (restored after the review) |
+| 260 | ERROR | ERROR (unchanged) | second line of the :257 message (restored after the review) |
+| 269 | ERROR | ERROR (unchanged) | too few operands; the text operator is dropped (restored after the review) |
 | 352 | ERROR | WARNING | Tf with operands of the wrong type; the current font is kept |
 | 365 | ERROR | WARNING | Tf names a font the page does not have; falls back on the previous font (if there is none, :482 logs the loss at ERROR) |
 | 409 | ERROR | WARNING | Tj with a number instead of a string (a damaged stream); nothing to show, the operator is skipped |
@@ -390,16 +447,16 @@ page or the load.
 | 482 | ERROR | ERROR (unchanged) | text in a font the page does not have and with no fallback; the text is dropped |
 | 485 | ERROR | ERROR (unchanged) | the font keys that belong to the :482 message |
 | 487 | ERROR | ERROR (unchanged) | last line of the :482 message |
-| 1234 | ERROR | WARNING | a 2-byte string with an odd byte at the end; the last byte is dropped (the sibling "non-even values" is already WARNING) |
+| 1234 | ERROR | WARNING | a 2-byte string with an odd byte at the end; the last byte is dropped (the sibling "non-even values" is already WARNING) (the review asked for ERROR; kept: the odd byte is not a whole code) |
 | 1369 | ERROR | ERROR (unchanged) | "should never arrive here": an internal state that is not expected |
 
 ### `src/parse/qpdf/stream_decoder.h`
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 119 | ERROR | WARNING | a damaged content stream; the operators read before the damage are kept and a recovery follows (its "keeping … bytes" line is already WARNING) |
-| 165 | ERROR | WARNING | same as :119, for one stream of a /Contents array; the others are still read |
-| 222 | ERROR | WARNING | the recovered prefix of a damaged stream also stops early; what was read is kept |
+| 119 | ERROR | ERROR (unchanged) | a damaged content stream; the rest of the stream, or all of it, can be lost even with the recovery (restored after the review) |
+| 165 | ERROR | ERROR (unchanged) | same as :119, for one stream of a /Contents array (restored after the review) |
+| 222 | ERROR | ERROR (unchanged) | the recovery of a damaged stream fails as well; content is lost (restored after the review) |
 
 ### `src/parse/qpdf/stream_instruction.h`
 
@@ -420,7 +477,7 @@ page or the load.
 
 | Line | Old | New | Reason |
 |---|---|---|---|
-| 80 | ERROR | ERROR (unchanged) | a folder that does not exist; the listing fails |
+| 80 | ERROR, in a comment | unchanged | inside a /* … */ block (:70–106), not compiled; left as is |
 | 130 | ERROR | ERROR (unchanged) | a folder that cannot be read; the listing fails |
 
 ### `src/parse/utils/jpeg/jpeg_utils.h`
