@@ -155,6 +155,8 @@ __pycache__/
 docling_pdf/*.dylib
 docling_pdf/*.dll
 docling_pdf/*.pyd
+docling_pdf/docling-pdf
+docling_pdf/docling-pdf.exe
 
 # Distribution / packaging
 .Python

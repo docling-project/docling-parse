@@ -355,14 +355,25 @@ if(DOCLING_PDF_BUILD_C_API)
     add_executable(docling-pdf app/docling_pdf_cli.cpp)
     set_target_properties(docling-pdf PROPERTIES INCLUDE_DIRECTORIES "")
     target_link_libraries(docling-pdf PRIVATE docling_pdf_sdk cxxopts ZLIB::ZLIB Threads::Threads)
-    # The native install: bin/, with the library in lib/ (Windows: both in bin/).
-    if(NOT DOCLING_PDF_BUILD_PYTHON)
+    # Windows: the DLL is delay-loaded, so the tool can add the wheel's docling_pdf.libs (delvewheel's renamed C++
+    # runtime) to the DLL search first (wmain).
+    if(MSVC)
+        target_link_options(docling-pdf PRIVATE "/DELAYLOAD:$<TARGET_FILE_NAME:docling_pdf>")
+        target_link_libraries(docling-pdf PRIVATE delayimp)
+    endif()
+    # The wheel: beside the library in the package (started by the console script docling_pdf._cli). The native
+    # install: bin/, with the library in lib/ (Windows: both in bin/).
+    if(DOCLING_PDF_BUILD_PYTHON)
+        set(cli_rpath "")
+        install(TARGETS docling-pdf RUNTIME DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+    else()
+        set(cli_rpath "/../lib")
         install(TARGETS docling-pdf RUNTIME DESTINATION bin)
-        if(APPLE)
-            set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "@loader_path/../lib")
-        elseif(UNIX)
-            set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
-        endif()
+    endif()
+    if(APPLE)
+        set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "@loader_path${cli_rpath}")
+    elseif(UNIX)
+        set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "$ORIGIN${cli_rpath}")
     endif()
 endif()
 

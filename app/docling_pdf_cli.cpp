@@ -1859,6 +1859,17 @@ namespace
 // Arguments arrive as UTF-16 and reach the library as UTF-8 (spec §1.5); stdout is binary, so text keeps its \n.
 int wmain(int argc, wchar_t** wargv)
 {
+  // docling_pdf.dll is delay-loaded (CMakeLists.txt): before its first call, search this folder and, in the wheel,
+  // delvewheel's docling_pdf.libs beside it, which holds the DLL's renamed C++ runtime.
+  std::wstring exe(32768, L'\0');
+  exe.resize(GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size())));
+  const std::filesystem::path dir = std::filesystem::path(exe).parent_path();
+  const std::filesystem::path libs = dir.parent_path() / L"docling_pdf.libs";
+  std::error_code ec;
+  SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  AddDllDirectory(dir.c_str());
+  if(std::filesystem::is_directory(libs, ec)) { AddDllDirectory(libs.c_str()); }
+
   std::vector<std::string> utf8;
   for(int i = 0; i < argc; ++i)
     {

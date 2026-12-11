@@ -1,7 +1,7 @@
 """The docling-pdf command-line tool against the Python API (docs/plans/review/cli-scoping.md §5).
 
-The binary is not in the wheel yet (Q147): set DOCLING_PDF_CLI to it (the CMake target `docling-pdf`) or put it on
-PATH; otherwise the module is skipped.
+Set DOCLING_PDF_CLI to the binary (the CMake target `docling-pdf`), or have `docling-pdf` on PATH (the wheel's
+console script); otherwise the module is skipped.
 """
 
 import json

@@ -261,10 +261,15 @@ of pypdf workflows, including zero-based `pages` sequences. See the
 
 ## Command-line tool (experimental)
 
-`docling-pdf` (the CMake target of that name) is a shell binding of the [API](./docs/api/spec.md): each command is
+`docling-pdf` is a shell binding of the [API](./docs/api/spec.md): each command is
 an API call or object, each option a parameter's name and each value an enum member's name. **It is experimental:
 there is no stability promise in v1, and commands, options and output names may change.**
 `docling-pdf <command> --help` lists a command's options with the API name each sets.
+
+`pip install docling-pdf` puts the command on `PATH` (it starts the binary `docling_pdf/docling-pdf` of the package,
+which can also be called directly to save the Python start). A native build installs it with
+`cmake -B build -DDOCLING_PDF_BUILD_PYTHON=OFF && cmake --build build && cmake --install build --prefix <prefix>`:
+`<prefix>/bin/docling-pdf`, with the library and `pdf_resources` in `<prefix>/lib` (on Windows all in `bin`).
 
 ```sh
 docling-pdf info report.pdf                                # DocumentInfo as one JSON object

@@ -31,6 +31,9 @@ requires-python = ">=3.11"
 dependencies = [
     "pillow>=10.0.0,<14.0.0",
 ]
+[project.scripts]
+docling-pdf = "docling_pdf._cli:main"
+
 [project.urls]
 Homepage = "https://github.com/docling-project/docling-pdf"
 Repository = "https://github.com/docling-project/docling-pdf"
@@ -100,7 +103,7 @@ include = ["docling_pdf*"]
 
 [tool.setuptools.package-data]
 "docling_pdf" = [
-    "*.so", "*.pyd", "*.dll", "*.dylib",
+    "*.so", "*.pyd", "*.dll", "*.dylib", "docling-pdf", "docling-pdf.exe",
     "*.pyi", "py.typed",
     "pdf_resources/*"
 ]
