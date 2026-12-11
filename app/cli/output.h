@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The CLI's outputs (scoping review/cli-scoping.md §1.7, §2.6): the output-path check, sinks that write through a
-// temporary file and a rename, the per-file page-order writer, and the run window that bounds output in memory.
+// temporary file and a rename, the per-file page-order writer, the run window that bounds output in memory, and the
+// writer pool.
 
 #ifndef DOCLING_PDF_CLI_OUTPUT_H
 #define DOCLING_PDF_CLI_OUTPUT_H
@@ -11,8 +12,11 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
+#include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -21,6 +25,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace docling_pdf_cli
@@ -332,6 +337,105 @@ namespace docling_pdf_cli
     std::condition_variable cv_;
     std::vector<std::size_t> remaining_;
     bool stopped_ = false;
+  };
+
+  // ---- the writer pool ------------------------------------------------------------
+
+  // Serializing and writing off the reading thread (§2.6): tasks run on `threads` threads as they are posted, in no
+  // order, and never wait for the engine. The first task that throws fails the pool: the tasks still queued are
+  // dropped, later posts are ignored, and finish() rethrows it. With 0 threads a task runs inline in post().
+  class WriterPool
+  {
+  public:
+    explicit WriterPool(unsigned threads)
+    {
+      for(unsigned i = 0; i < threads; ++i) { workers_.emplace_back([this] { work(); }); }
+    }
+    ~WriterPool() { join(true); } // a stopped command: queued tasks are dropped, running ones finish
+
+    WriterPool(const WriterPool&) = delete;
+    WriterPool& operator=(const WriterPool&) = delete;
+
+    void post(std::function<void()> task)
+    {
+      if(workers_.empty())
+        {
+          if(not failed()) { execute(task); }
+          return;
+        }
+      {
+        std::lock_guard<std::mutex> lock(m_);
+        if(failed_) { return; }
+        queue_.push_back(std::move(task));
+      }
+      cv_.notify_one();
+    }
+
+    bool failed() const
+    {
+      std::lock_guard<std::mutex> lock(m_);
+      return failed_;
+    }
+
+    // Waits for every posted task, joins the threads and rethrows the first task's exception.
+    void finish()
+    {
+      join(false);
+      if(error_) { std::rethrow_exception(error_); }
+    }
+
+  private:
+    void execute(std::function<void()>& task)
+    {
+      try
+        {
+          task();
+        }
+      catch(...)
+        {
+          std::lock_guard<std::mutex> lock(m_);
+          if(not failed_) { error_ = std::current_exception(); }
+          failed_ = true;
+          queue_.clear();
+        }
+    }
+
+    void work()
+    {
+      while(true)
+        {
+          std::function<void()> task;
+          {
+            std::unique_lock<std::mutex> lock(m_);
+            cv_.wait(lock, [&] { return closing_ or not queue_.empty(); });
+            if(queue_.empty()) { return; }
+            task = std::move(queue_.front());
+            queue_.pop_front();
+          }
+          execute(task);
+        }
+    }
+
+    void join(bool drop)
+    {
+      {
+        std::lock_guard<std::mutex> lock(m_);
+        if(drop) { queue_.clear(); }
+        closing_ = true;
+      }
+      cv_.notify_all();
+      for(std::thread& w : workers_)
+        {
+          if(w.joinable()) { w.join(); }
+        }
+    }
+
+    mutable std::mutex m_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()>> queue_;
+    std::vector<std::thread> workers_;
+    std::exception_ptr error_;
+    bool failed_ = false, closing_ = false;
   };
 }
 

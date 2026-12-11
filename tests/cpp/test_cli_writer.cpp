@@ -2,6 +2,7 @@
 // The CLI's per-file writer (app/cli/output.h) with synthetic pages, no engine (scoping review/cli-scoping.md §5,
 // rev 4.1): pages put late and out of order across runs into a slow sink come out in page order, with at most two
 // runs' pages outstanding; a sink that fails after writing has started stops the file and leaves no temporary file.
+// The same through the writer pool (§2.6): two files across slices, and a batch that stops on a failing sink.
 
 #include "cli/output.h"
 
@@ -183,6 +184,130 @@ namespace
     check(threw, "a folder as the output is a write error");
   }
 
+  // A page's task as the CLI posts it (app/docling_pdf_cli.cpp, post_page): a random delay for the serializing, the
+  // put, then done; a failure stops the window.
+  void post(WriterPool& pool, RunWindow& window, std::size_t run, PageOrderWriter& writer, int page, unsigned seed)
+  {
+    pool.post([&window, &writer, run, page, seed] {
+      try
+        {
+          std::this_thread::sleep_for(std::chrono::microseconds(std::mt19937(seed)() % 2000));
+          writer.put(page, chunk(page));
+          window.done(run);
+        }
+      catch(...)
+        {
+          window.stop();
+          throw;
+        }
+    });
+  }
+
+  // The writer pool over a batch of two files in runs of 8 pages, file A's 20 pages in three slices with file B's 12
+  // pages after them, each run's pages posted shuffled: both files in page order, at most two runs outstanding.
+  void pool_across_slices()
+  {
+    const std::size_t per_run = 8;
+    std::vector<std::pair<int, int>> flat; // (file, page)
+    std::vector<int> pages_a, pages_b;
+    for(int p = 1; p <= 20; ++p)
+      {
+        flat.emplace_back(0, p);
+        pages_a.push_back(p);
+      }
+    for(int p = 1; p <= 12; ++p)
+      {
+        flat.emplace_back(1, p);
+        pages_b.push_back(p);
+      }
+    std::string bytes[2];
+    bool committed[2] = {}, discarded[2] = {};
+    PageOrderWriter a(std::make_unique<TestSink>(bytes[0], committed[0], discarded[0]), pages_a, "A\n", "|");
+    PageOrderWriter b(std::make_unique<TestSink>(bytes[1], committed[1], discarded[1]), pages_b, "B\n", "|");
+    PageOrderWriter* writers[2] = {&a, &b};
+    RunWindow window;
+    std::size_t max_outstanding = 0;
+    {
+      WriterPool pool(4);
+      std::mt19937 random(11);
+      for(std::size_t start = 0, run = 0; start < flat.size(); start += per_run, ++run)
+        {
+          check(window.admit(run, per_run), "admit");
+          max_outstanding = std::max(max_outstanding, window.outstanding());
+          std::vector<std::pair<int, int>> part(flat.begin() + static_cast<std::ptrdiff_t>(start),
+                                                flat.begin() + static_cast<std::ptrdiff_t>(start + per_run));
+          std::shuffle(part.begin(), part.end(), random);
+          for(const auto& [file, page] : part) { post(pool, window, run, *writers[file], page, random()); }
+        }
+      pool.finish(); // the batch ends
+    }
+    std::string want_a = "A\n", want_b = "B\n";
+    for(const int p : pages_a) { want_a += (p == 1 ? "" : "|") + chunk(p); }
+    for(const int p : pages_b) { want_b += (p == 1 ? "" : "|") + chunk(p); }
+    check(bytes[0] == want_a and bytes[1] == want_b, "the pool writes each file in page order");
+    check(committed[0] and committed[1] and not discarded[0] and not discarded[1], "the pool commits both files");
+    check(max_outstanding <= 2 * per_run, "the pool keeps at most two runs outstanding");
+    check(window.outstanding() == 0, "every page is done");
+  }
+
+  // Fails at write number `fail_at` of a FileSink.
+  class FailingFileSink final : public Sink
+  {
+  public:
+    FailingFileSink(const fs::path& target, int fail_at): file_(target), fail_at_(fail_at) {}
+    void write(std::string_view b) override
+    {
+      if(++writes_ == fail_at_) { throw docling_pdf::WriteError("test file fails"); }
+      file_.write(b);
+    }
+    void commit() override { file_.commit(); }
+    void discard() noexcept override { file_.discard(); }
+
+  private:
+    FileSink file_;
+    int fail_at_, writes_ = 0;
+  };
+
+  // A batch of three files on the pool: one finished, then a sink that fails after writing started while a third file
+  // is half written. The pool stops (later posts ignored, the window stopped), finish() rethrows the write error, the
+  // finished file stays and no temporary file is left.
+  void pool_batch_stop(const fs::path& dir)
+  {
+    const fs::path root = dir / "batch";
+    fs::create_directories(root);
+    std::vector<int> pages = {1, 2, 3, 4};
+    RunWindow window;
+    bool threw = false;
+    {
+      PageOrderWriter one(std::make_unique<FileSink>(root / "one.txt"), pages);
+      PageOrderWriter two(std::make_unique<FailingFileSink>(root / "two.txt", 2), pages);
+      PageOrderWriter three(std::make_unique<FileSink>(root / "three.txt"), pages);
+      WriterPool pool(3);
+      check(window.admit(0, 4), "admit");
+      for(const int p : pages) { post(pool, window, 0, one, p, static_cast<unsigned>(p)); }
+      while(not one.committed() and not pool.failed()) { std::this_thread::yield(); }
+      check(window.admit(1, 8), "admit");
+      three.put(1, chunk(1)); // half written
+      for(const int p : pages) { post(pool, window, 1, two, p, static_cast<unsigned>(p)); }
+      while(not pool.failed()) { std::this_thread::yield(); }
+      for(int p = 2; p <= 4; ++p) { post(pool, window, 1, three, p, static_cast<unsigned>(p)); } // ignored now
+      check(not window.admit(3, 1), "the window is stopped");
+      try
+        {
+          pool.finish();
+        }
+      catch(const docling_pdf::WriteError&)
+        {
+          threw = true;
+        }
+    } // the unfinished writers go: their temporary files are removed
+    check(threw, "finish() rethrows the write error");
+    std::ifstream f(root / "one.txt", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    check(text == "p1p2p3p4", "the finished file stays");
+    check(files_in(root) == 1, "no temporary file and no unfinished file is left");
+  }
+
   void window_stop()
   {
     RunWindow window;
@@ -205,6 +330,8 @@ int main()
   failing_sink();
   file_sink(dir);
   window_stop();
+  pool_across_slices();
+  pool_batch_stop(dir);
   fs::remove_all(dir);
   if(failures == 0) { std::printf("cli_writer: OK\n"); }
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

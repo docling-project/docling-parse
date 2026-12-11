@@ -12,19 +12,24 @@
 #include "cli/tables.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <charconv>
 #include <exception>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <map>
 #include <new>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <tuple>
 #include <vector>
 
 #ifdef _WIN32
@@ -67,12 +72,14 @@ namespace
     return std::to_string(static_cast<int>(c));
   }
 
-  // One line on stderr: "docling-pdf: <category>: <message> (page N)", or "(page N, image I)" for an IMAGES row.
-  void report(const dp::Error& e, std::optional<int> page = std::nullopt, int image = -1)
+  // One line on stderr: "docling-pdf: <category>: <message> (page N)", "(page N, image I)" for an IMAGES row, and in a
+  // batch "(<file>)" or "(<file>, page N)".
+  void report(const dp::Error& e, std::optional<int> page = std::nullopt, int image = -1, const std::string& file = {})
   {
-    std::string line = "docling-pdf: " + category_name(e.category()) + ": " + e.what();
+    std::string line = "docling-pdf: " + category_name(e.category()) + ": " + e.what(), at = file;
     if(not page) { page = e.page_number(); }
-    if(page) { line += " (page " + std::to_string(*page) + (image >= 0 ? ", image " + std::to_string(image) : "") + ")"; }
+    if(page) { at += (at.empty() ? "page " : ", page ") + std::to_string(*page) + (image >= 0 ? ", image " + std::to_string(image) : ""); }
+    if(not at.empty()) { line += " (" + at + ")"; }
     std::fprintf(stderr, "%s\n", line.c_str());
   }
 
@@ -229,6 +236,17 @@ namespace
     return d;
   }
 
+  // §2.6, shown by the five commands with a batch mode.
+  constexpr const char* batch_notes =
+    "\nBatch mode: several PDF files, or one or more folders (their .pdf files; with --recursive their sub-folders'\n"
+    "too; folder links are not followed), never both, write one file per input under -o DIR, which mirrors the input\n"
+    "tree (a folder argument's name, then its sub-folders; a file argument directly in DIR). Each file's output is\n"
+    "the single-file command's, byte for byte (except the measured timings values). The options apply to every\n"
+    "input; --pages is resolved per file. A file that fails is reported with its path and skipped; a failure of the\n"
+    "batch itself (a run, a write) stops it, finished files stay. The exit status is the first failed file's.\n"
+    "Files are loaded in groups that close at 64 x threads selected pages or 64 MiB of files, two parsers in turn,\n"
+    "and read in runs of at most 64 x threads pages; pages are written on up to --threads writer threads.\n";
+
   // ---- a command's command line -----------------------------------------------
 
   struct CommandLine
@@ -236,6 +254,7 @@ namespace
     cxxopts::Options options;
     std::vector<std::string> groups;
     std::string notes;
+    bool batch = false; // --help adds batch_notes
 
     CommandLine(const std::string& command, const std::string& summary, const std::string& positional):
       options("docling-pdf " + command, summary + "\n" + experimental)
@@ -253,7 +272,7 @@ namespace
       auto r = options.parse(static_cast<int>(args.size()), args.data());
       if(r.count("help"))
         {
-          std::printf("%s%s", options.help(groups).c_str(), notes.c_str());
+          std::printf("%s%s%s", options.help(groups).c_str(), notes.c_str(), batch ? batch_notes : "");
           return std::nullopt;
         }
       if(r.count("version"))
@@ -314,6 +333,8 @@ namespace
     dp::DecodeOptions decode;
     std::optional<Selection> pages;
     std::string output = "-";
+    std::vector<std::string> inputs; // a batch's (§2.6): several files, or folders
+    bool batch = false, recursive = false;
   };
 
   // A page's serialized output; a dp::Error fails that page only (§1.8).
@@ -329,10 +350,56 @@ namespace
   // Opens the outputs once the document is loaded, from its page count and the sorted selected pages.
   using OpenOutputs = std::function<PagePut(int count, const std::vector<int>& pages)>;
 
-  // Loads the input, reads its selected pages in runs of 64 x threads pages and puts each page's output. A page that
-  // fails is reported and left out; the status is the category of the first failure in (page, image) order.
-  // `failures` may already hold, or be given by `serialize`, failures of single images (images).
-  int run_page_read(const Read& read, const OpenOutputs& open, const PageSerializer& serialize, Failures& failures)
+  // Writer threads beside the parser's (§2.6): the cores the parser leaves free, at least 1 and at most --threads.
+  unsigned writer_threads(const dp::ParserOptions& p)
+  {
+    const unsigned threads = static_cast<unsigned>(std::max(p.threads, 1)), cores = std::thread::hardware_concurrency();
+    return std::clamp(cores > threads ? cores - threads : 1u, 1u, threads);
+  }
+
+  // One page's work on the writer pool (§2.6): serialize it, release it, put it, count it done in the run window. A
+  // page failure goes to `fail`; anything else (a write error) fails the pool and stops the window, so the reader stops.
+  void post_page(WriterPool& pool, RunWindow& window, std::size_t run, dp::PageResult result, const PageSerializer& serialize,
+                 PagePut put, std::function<void(int, const dp::Error&)> fail)
+  {
+    pool.post([&window, run, result = std::optional<dp::PageResult>(std::move(result)), &serialize, put = std::move(put),
+               fail = std::move(fail)]() mutable {
+      try
+        {
+          const int page_number = result->page_number();
+          std::optional<std::string> chunk;
+          if(const auto e = result->error()) { fail(page_number, *e); }
+          else
+            {
+              try
+                {
+                  chunk = serialize(result->page(), page_number);
+                }
+              catch(const dp::Error& e)
+                {
+                  // A file the CLI cannot write (images writes in `serialize`) stops the command; a read never
+                  // raises the write category.
+                  if(e.category() == dp::ErrorCategory::write) { throw; }
+                  fail(page_number, e);
+                }
+            }
+          result.reset(); // the page handle goes before the write
+          put(page_number, std::move(chunk));
+          window.done(run);
+        }
+      catch(...)
+        {
+          window.stop();
+          throw;
+        }
+    });
+  }
+
+  // Loads the input, reads its selected pages in runs of 64 x threads pages and puts each page's output, serialized on
+  // `writers` threads (0: on this one). A page that fails is reported and left out; the status is the category of the
+  // first failure in (page, image) order. `failures` may already hold, or be given by `serialize`, failures of single
+  // images (images, which needs writers = 0).
+  int run_page_read(const Read& read, const OpenOutputs& open, const PageSerializer& serialize, Failures& failures, unsigned writers)
   {
     dp::Parser parser(read.parser);
     dp::DocumentId doc{};
@@ -350,38 +417,33 @@ namespace
       }
     PagePut put; // opened once the first run is made, so a request the API refuses leaves no output behind
     RunWindow window;
-    const std::size_t slice = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
-    for(std::size_t start = 0, run = 0; start < pages.size(); start += slice, ++run)
-      {
-        const std::vector<std::int32_t> part(pages.begin() + static_cast<std::ptrdiff_t>(start),
-                                             pages.begin() + static_cast<std::ptrdiff_t>(std::min(start + slice, pages.size())));
-        window.admit(run, part.size());
-        dp::Run r = parser.run({dp::PageRequest::pages(doc, part, read.decode)});
-        if(not put) { put = open(count, pages); }
-        while(auto result = r.next())
-          {
-            const int page_number = result->page_number();
-            std::optional<std::string> chunk;
-            if(const auto e = result->error()) { failures.emplace(std::pair(page_number, -1), *e); }
-            else
-              {
-                try
-                  {
-                    chunk = serialize(result->page(), page_number);
-                  }
-                catch(const dp::Error& e)
-                  {
-                    // A file the CLI cannot write (images writes in `serialize`) stops the command; a read never
-                    // raises the write category.
-                    if(e.category() == dp::ErrorCategory::write) { throw; }
-                    failures.emplace(std::pair(page_number, -1), e);
-                  }
-              }
-            result.reset(); // the page handle goes before the write
-            put(page_number, std::move(chunk));
-            window.done(run);
-          }
-      }
+    std::mutex failures_m;
+    const auto fail = [&](int page_number, const dp::Error& e) {
+      std::lock_guard<std::mutex> lock(failures_m);
+      failures.emplace(std::pair(page_number, -1), e);
+    };
+    {
+      WriterPool pool(writers); // joined before `put`'s writer and `failures` go
+      const std::size_t slice = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
+      for(std::size_t start = 0, run = 0; start < pages.size() and not pool.failed(); start += slice, ++run)
+        {
+          const std::vector<std::int32_t> part(pages.begin() + static_cast<std::ptrdiff_t>(start),
+                                               pages.begin() + static_cast<std::ptrdiff_t>(std::min(start + slice, pages.size())));
+          if(not window.admit(run, part.size())) { break; }
+          dp::Run r = parser.run({dp::PageRequest::pages(doc, part, read.decode)});
+          if(not put) { put = open(count, pages); }
+          while(auto result = r.next())
+            {
+              post_page(pool, window, run, std::move(*result), serialize, put, fail);
+              if(pool.failed())
+                {
+                  r.cancel();
+                  break;
+                }
+            }
+        }
+      pool.finish();
+    }
     if(not put) { put = open(count, pages); } // no page selected: the header only
     for(const auto& [at, e] : failures) { report(e, at.first, at.second); }
     return failures.empty() ? 0 : status_of(failures.begin()->second);
@@ -398,16 +460,23 @@ namespace
         writer = std::make_unique<PageOrderWriter>(open_output(read.output), pages, header, separator);
         return PagePut([&](int page_number, std::optional<std::string> bytes) { writer->put(page_number, std::move(bytes)); });
       },
-      serialize, failures);
+      serialize, failures, writer_threads(read.parser));
   }
 
   CommandLine page_read_command_line(const std::string& command, const std::string& summary,
-                                     const std::string& output_help = "the output file; - or none: stdout")
+                                     const std::string& output_help = "the output file; - or none: stdout; with several "
+                                                                      "inputs, the output folder (required)",
+                                     bool batch = true)
   {
-    CommandLine c(command, summary, "IN");
+    CommandLine c(command, summary, batch ? "IN... | DIR..." : "IN");
     c.options.add_options("Selection and output")
       ("pages", "the pages: a comma list of N, A-B and A- (1-based; default every page)", cxxopts::value<std::string>(), "SEL")
       ("o,output", output_help, cxxopts::value<std::string>(), "OUT");
+    if(batch)
+      {
+        c.options.add_options("Selection and output")("recursive", "with folders: their sub-folders' .pdf files too");
+        c.batch = true;
+      }
     add_source(c.options);
     add_parser(c.options);
     add_decode(c.options);
@@ -417,18 +486,33 @@ namespace
     return c;
   }
 
-  Read get_read(const cxxopts::ParseResult& r)
+  // `batch`: the command has a batch mode, taken for several inputs or a folder (§2.6).
+  Read get_read(const cxxopts::ParseResult& r, bool batch = false)
   {
     Read read;
-    read.input = single_input(r);
+    read.inputs = r.count("input") ? r["input"].as<std::vector<std::string>>() : std::vector<std::string>{};
+    read.batch = batch and (read.inputs.size() > 1 or (read.inputs.size() == 1 and fs::is_directory(utf8_path(read.inputs[0]))));
+    if(not read.batch) { read.input = single_input(r); }
+    read.recursive = r.count("recursive") > 0;
     read.output = get_output(r);
     read.pages = get_pages(r);
     read.parser = get_parser(r);
     read.decode = get_decode(r);
-    refuse_output_over_inputs(read.output, {read.input}); // before any file is opened
+    if(not read.batch) { refuse_output_over_inputs(read.output, {read.input}); } // before any file is opened
     read.password = get_password(r, "password");
     return read;
   }
+
+  // What a page read writes per input (§1.7, §2.6): one file of the pages in page order (header first, separator
+  // between pages), or for render one PNG file per page. `extension` names a batch's files.
+  struct ReadOutput
+  {
+    std::string header, separator, extension;
+    bool file_per_page = false;
+    PageSerializer serialize;
+  };
+
+  int run_read(const Read& read, const ReadOutput& out);
 
   int command_text(int argc, char** argv)
   {
@@ -438,8 +522,8 @@ namespace
     if(not r) { return 0; }
     const dp::TextMode mode = get_enum(*r, "mode", std::map<std::string, dp::TextMode>{{"plain", dp::TextMode::plain}, {"layout", dp::TextMode::layout}},
                                        dp::TextMode::plain);
-    const Read read = get_read(*r);
-    return read_pages_to_output(read, "", "\f", [mode](const dp::Page& page, int) { return page.text(mode); });
+    const Read read = get_read(*r, true);
+    return run_read(read, {"", "\f", ".txt", false, [mode](const dp::Page& page, int) { return page.text(mode); }});
   }
 
   dp::Table page_table(const dp::Page& page, int kind)
@@ -476,13 +560,13 @@ namespace
     const std::vector<std::string> fields =
       r->count("fields") ? comma_list("fields", (*r)["fields"].as<std::string>(), table_fields(kind)) : table_fields(kind);
     const FileType type = get_file_type(*r);
-    const Read read = get_read(*r);
-    return read_pages_to_output(read, type == FileType::tsv ? tsv_header(fields, true) : "", "",
-                                [&](const dp::Page& page, int page_number) {
-                                  std::string out;
-                                  put_page_rows(out, Columns(page_table(page, kind), fields), page_number, type);
-                                  return out;
-                                });
+    const Read read = get_read(*r, true);
+    return run_read(read, {type == FileType::tsv ? tsv_header(fields, true) : "", "", type == FileType::tsv ? ".tsv" : ".jsonl", false,
+                           [&](const dp::Page& page, int page_number) {
+                             std::string out;
+                             put_page_rows(out, Columns(page_table(page, kind), fields), page_number, type);
+                             return out;
+                           }});
   }
 
   int command_geometry(int argc, char** argv)
@@ -492,14 +576,14 @@ namespace
     const auto r = c.parse(argc, argv);
     if(not r) { return 0; }
     const FileType type = get_file_type(*r);
-    const Read read = get_read(*r);
+    const Read read = get_read(*r, true);
     std::vector<std::string> fields = {"width", "height", "rotation", "user_unit"};
     for(const char* box : {"media", "crop", "bleed", "trim", "art"})
       {
         for(const char* edge : {"x0", "y0", "x1", "y1"}) { fields.push_back(std::string(box) + "." + edge); }
       }
-    return read_pages_to_output(read, type == FileType::tsv ? tsv_header(fields, true) : "", "",
-                                [&](const dp::Page& page, int page_number) {
+    return run_read(read, {type == FileType::tsv ? tsv_header(fields, true) : "", "", type == FileType::tsv ? ".tsv" : ".jsonl", false,
+                           [&](const dp::Page& page, int page_number) {
                                   const dp::Geometry g = page.geometry();
                                   const double values[] = {g.width, g.height, double(g.rotation), g.user_unit,
                                                            g.media.x0, g.media.y0, g.media.x1, g.media.y1,
@@ -518,7 +602,7 @@ namespace
                                     }
                                   out += type == FileType::jsonl ? "}\n" : "\n";
                                   return out;
-                                });
+                                }});
   }
 
   // ---- page -----------------------------------------------------------------
@@ -579,7 +663,7 @@ namespace
               "    visibility; the annotations and timings tables\n";
     const auto r = c.parse(argc, argv);
     if(not r) { return 0; }
-    const Read read = get_read(*r);
+    const Read read = get_read(*r, true);
     std::vector<std::string> asked;
     if(r->count("kind")) { asked = comma_list("kind", (*r)["kind"].as<std::string>(), page_kinds()); }
     else
@@ -599,7 +683,7 @@ namespace
         if(std::find(asked.begin(), asked.end(), k) != asked.end()) { sections.emplace_back(k, table_kinds().find(k)->second); }
       }
     const char* boundary = read.decode.page_boundary == dp::PageBoundary::media ? "media" : "crop";
-    return read_pages_to_output(read, "", "", [&](const dp::Page& page, int page_number) {
+    return run_read(read, {"", "", ".jsonl", false, [&](const dp::Page& page, int page_number) {
       const dp::Geometry g = page.geometry();
       std::string out = "{\"page_number\":";
       put_integer(out, page_number);
@@ -629,7 +713,7 @@ namespace
         }
       out += "}\n";
       return out;
-    });
+    }});
   }
 
   // ---- render and images: files in -o DIR (§1.7) ------------------------------
@@ -779,6 +863,381 @@ namespace
     return encode_png(image.width(), image.height(), image.stride(), pixels.as_span());
   }
 
+  // ---- run_read: one input, or the batch (§2.6) -------------------------------
+
+  int run_batch(const Read& read, const ReadOutput& out);
+
+  int run_read(const Read& read, const ReadOutput& out)
+  {
+    if(read.batch) { return run_batch(read, out); }
+    if(not out.file_per_page) { return read_pages_to_output(read, out.header, out.separator, out.serialize); }
+    const fs::path dir = output_folder(read);
+    Failures failures;
+    return run_page_read(
+      read,
+      [&](int count, const std::vector<int>&) {
+        make_folder(dir);
+        return PagePut([&dir, &read, count](int page_number, std::optional<std::string> png) {
+          if(png) { write_file(dir / utf8_path(page_file_stem(read.input, count, page_number) + ".png"), *png); }
+        });
+      },
+      out.serialize, failures, writer_threads(read.parser));
+  }
+
+  // One input of a batch and the folder its outputs go to: -o DIR mirrors the input tree.
+  struct BatchInput
+  {
+    fs::path path, folder;
+    std::string shown; // in messages
+  };
+
+  // ASCII case folded, so two outputs that one case-insensitive file system would make one file are refused too.
+  std::string folded(const fs::path& p)
+  {
+    std::string s = path_utf8(p.lexically_normal());
+    for(char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    return s;
+  }
+
+  // `p` is `folder` or inside it, links followed.
+  bool inside(const fs::path& p, const fs::path& folder)
+  {
+    const auto real = [](const fs::path& x) {
+      std::error_code ec;
+      fs::path r = fs::weakly_canonical(x, ec);
+      if(ec) { r = fs::absolute(x).lexically_normal(); }
+      return r.has_filename() ? r : r.parent_path();
+    };
+    const fs::path rel = real(p).lexically_relative(real(folder));
+    return not rel.empty() and *rel.begin() != "..";
+  }
+
+  // The inputs by file size, so the same-file check (§1.7) compares only files of one size.
+  class InputIndex
+  {
+  public:
+    explicit InputIndex(const std::vector<BatchInput>& inputs): inputs_(inputs) {}
+
+    // The input that `p` is the same file as, or npos.
+    std::size_t find(const fs::path& p) const
+    {
+      std::error_code ec;
+      const std::uintmax_t size = fs::file_size(p, ec);
+      if(ec) { return npos; }
+      for(auto [it, end] = by_size_.equal_range(size); it != end; ++it)
+        {
+          if(same_file(p, inputs_[it->second].path)) { return it->second; }
+        }
+      return npos;
+    }
+
+    void add(std::size_t i)
+    {
+      std::error_code ec;
+      const std::uintmax_t size = fs::file_size(inputs_[i].path, ec);
+      if(not ec) { by_size_.emplace(size, i); }
+    }
+
+    static constexpr std::size_t npos = std::size_t(-1);
+
+  private:
+    const std::vector<BatchInput>& inputs_;
+    std::multimap<std::uintmax_t, std::size_t> by_size_;
+  };
+
+  // The complete input list (§2.6), checked before anything is written: files or folders, not both; a folder's .pdf
+  // files in path order (sub-folders with --recursive, folder links not followed); no file reached twice, no two
+  // inputs writing one output, no -o inside an input folder, no output that is an input.
+  std::vector<BatchInput> batch_inputs(const Read& read, const ReadOutput& out, const fs::path& dir)
+  {
+    std::size_t folders = 0;
+    for(const std::string& a : read.inputs) { folders += fs::is_directory(utf8_path(a)) ? 1 : 0; }
+    if(folders != 0 and folders != read.inputs.size()) { throw dp::InvalidArgumentError("give PDF files or folders, not both"); }
+    std::vector<BatchInput> inputs;
+    std::map<std::string, std::string> names; // folded folder name -> argument
+    for(const std::string& a : read.inputs)
+      {
+        const fs::path arg = utf8_path(a);
+        if(folders == 0)
+          {
+            inputs.push_back({arg, dir, a});
+            continue;
+          }
+        if(inside(dir, arg)) { throw dp::InvalidArgumentError("the output folder " + read.output + " is inside the input folder " + a); }
+        fs::path name = fs::absolute(arg).lexically_normal(); // its last name: docs for docs/, ./docs; the current one's for .
+        if(not name.has_filename()) { name = name.parent_path(); }
+        name = name.filename();
+        if(const auto [it, fresh] = names.emplace(folded(name), a); not fresh)
+          {
+            throw dp::InvalidArgumentError("the input folders " + it->second + " and " + a + " have one name: their outputs would mix");
+          }
+        const fs::path base = arg.has_filename() ? arg : arg.parent_path();
+        std::vector<fs::path> found;
+        const auto take = [&](const fs::directory_entry& e) {
+          std::error_code ec;
+          std::string ext = path_utf8(e.path().extension());
+          for(char& c : ext) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+          if(ext == ".pdf" and e.is_regular_file(ec)) { found.push_back(e.path()); } // a link to a file is a file
+        };
+        std::error_code ec;
+        if(read.recursive)
+          {
+            for(fs::recursive_directory_iterator it(base, ec), end; not ec and it != end; it.increment(ec)) { take(*it); }
+          }
+        else
+          {
+            for(fs::directory_iterator it(base, ec), end; not ec and it != end; it.increment(ec)) { take(*it); }
+          }
+        if(ec) { throw dp::IoError("cannot read the folder " + a + ": " + ec.message()); }
+        std::sort(found.begin(), found.end());
+        for(const fs::path& f : found) { inputs.push_back({f, dir / name / f.lexically_relative(base).parent_path(), path_utf8(f)}); }
+      }
+
+    InputIndex index(inputs);
+    std::map<std::string, std::size_t> stems; // folded output folder / stem -> input
+    for(std::size_t i = 0; i < inputs.size(); ++i)
+      {
+        if(const std::size_t j = index.find(inputs[i].path); j != InputIndex::npos)
+          {
+            throw dp::InvalidArgumentError("the inputs " + inputs[j].shown + " and " + inputs[i].shown + " are the same file");
+          }
+        index.add(i);
+        const fs::path stem = inputs[i].folder / inputs[i].path.stem();
+        if(const auto [it, fresh] = stems.emplace(folded(stem), i); not fresh)
+          {
+            throw dp::InvalidArgumentError("the inputs " + inputs[it->second].shown + " and " + inputs[i].shown +
+                                           " would write the same output " + path_utf8(stem) + (out.file_per_page ? "-N.png" : out.extension));
+          }
+      }
+    // §1.7: an existing file a batch output would replace must not be an input.
+    const auto refuse = [&](const fs::path& target) {
+      if(const std::size_t j = index.find(target); j != InputIndex::npos)
+        {
+          throw dp::InvalidArgumentError("the output " + path_utf8(target) + " is the input " + inputs[j].shown);
+        }
+    };
+    if(not out.file_per_page)
+      {
+        for(const BatchInput& in : inputs) { refuse(in.folder / utf8_path(path_utf8(in.path.stem()) + out.extension)); }
+        return inputs;
+      }
+    std::set<std::string> seen; // render: <stem>-<digit>... in each output folder, as output_folder() does for one file
+    for(const BatchInput& in : inputs)
+      {
+        if(not seen.insert(folded(in.folder)).second) { continue; }
+        std::error_code ec;
+        for(fs::directory_iterator it(in.folder, ec), end; not ec and it != end; it.increment(ec))
+          {
+            const std::string name = path_utf8(it->path().filename());
+            for(std::size_t k = 0; k + 1 < name.size(); ++k)
+              {
+                if(name[k] == '-' and std::isdigit(static_cast<unsigned char>(name[k + 1])) and
+                   stems.contains(folded(in.folder / utf8_path(name.substr(0, k)))))
+                  {
+                    refuse(it->path());
+                    break;
+                  }
+              }
+          }
+      }
+    return inputs;
+  }
+
+  // A group's file, loaded on its parser, with its selected pages.
+  struct Loaded
+  {
+    std::size_t input;
+    dp::DocumentId doc;
+    int count;
+    std::vector<int> pages;
+  };
+
+  // A group closes at 64 x threads selected pages or at this many bytes of files (shown in batch_notes).
+  constexpr std::uintmax_t group_bytes = std::uintmax_t(64) << 20;
+
+  // §2.6: groups of files loaded on two parsers in turn (the next group loads on the other parser while one runs),
+  // each group read in runs of at most 64 x threads pages, pages serialized and written on the writer pool, at most two
+  // runs outstanding. A file that fails is reported and skipped; a failure of the batch itself (a run, a write) stops
+  // it: no new run, the running one cancelled, the writers joined, unfinished files removed, finished files kept.
+  int run_batch(const Read& read, const ReadOutput& out)
+  {
+    if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required with several inputs or a folder"); }
+    const std::vector<BatchInput> inputs = batch_inputs(read, out, utf8_path(read.output));
+    const std::size_t bound = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
+
+    // By (input, page or 0 for the file, -1), reported in this order, never by arrival.
+    std::map<std::tuple<std::size_t, int, int>, dp::Error> failures;
+    std::mutex failures_m;
+    const auto fail = [&](std::size_t input, int page, const dp::Error& e) {
+      std::lock_guard<std::mutex> lock(failures_m);
+      failures.emplace(std::tuple(input, page, -1), e);
+    };
+    struct Stopped // the batch stops; its cause is in `failures` already
+    {
+    };
+
+    std::vector<std::unique_ptr<PageOrderWriter>> writers(inputs.size()); // a stopped batch discards the unfinished
+    std::vector<PagePut> puts(inputs.size());
+    const auto open = [&](const Loaded& f) {
+      const BatchInput& in = inputs[f.input];
+      make_folder(in.folder);
+      PagePut put;
+      if(out.file_per_page)
+        {
+          put = [&in, count = f.count](int page_number, std::optional<std::string> png) {
+            if(png) { write_file(in.folder / utf8_path(page_file_stem(path_utf8(in.path), count, page_number) + ".png"), *png); }
+          };
+        }
+      else
+        {
+          writers[f.input] = std::make_unique<PageOrderWriter>(
+            std::make_unique<FileSink>(in.folder / utf8_path(path_utf8(in.path.stem()) + out.extension)), f.pages, out.header, out.separator);
+          put = [w = writers[f.input].get()](int page_number, std::optional<std::string> bytes) { w->put(page_number, std::move(bytes)); };
+        }
+      puts[f.input] = [put = std::move(put), &fail, input = f.input](int page_number, std::optional<std::string> bytes) {
+        try
+          {
+            put(page_number, std::move(bytes));
+          }
+        catch(const dp::Error& e)
+          {
+            fail(input, 0, e); // a file that cannot be written stops the batch (§2.6)
+            throw Stopped{};
+          }
+      };
+    };
+
+    dp::Parser parsers[2] = {dp::Parser(read.parser), dp::Parser(read.parser)};
+    std::size_t cursor = 0; // the next input to load; one load_group at a time
+    std::atomic<bool> stopping{false};
+    const auto load_group = [&](dp::Parser* parser) {
+      std::vector<Loaded> group;
+      std::size_t pages = 0;
+      std::uintmax_t bytes = 0;
+      while(cursor < inputs.size() and not stopping)
+        {
+          std::error_code ec;
+          std::uintmax_t size = fs::file_size(inputs[cursor].path, ec);
+          if(ec) { size = 0; }
+          if(not group.empty() and bytes + size > group_bytes) { break; }
+          const std::size_t i = cursor++;
+          try
+            {
+              dp::DocumentId doc{};
+              {
+                const dp::Source source = dp::Source::from_file(path_utf8(inputs[i].path), read.password);
+                doc = parser->load(source);
+              }
+              const int count = parser->page_count(doc);
+              std::vector<int> selected = docling_pdf_cli::read_pages(read.pages, count);
+              // Resolved per file: one request naming a page beyond its document fails the whole run (spec §6.1).
+              if(selected.empty() or selected.back() > count)
+                {
+                  parser->unload(doc);
+                  throw dp::InvalidArgumentError(selected.empty() ? std::string("no page is selected")
+                                                                  : "page " + std::to_string(selected.back()) + " is beyond the document's " +
+                                                                      std::to_string(count) + " pages");
+                }
+              pages += selected.size();
+              bytes += size;
+              group.push_back({i, doc, count, std::move(selected)});
+            }
+          catch(const dp::Error& e)
+            {
+              fail(i, 0, e);
+              continue;
+            }
+          // The file that reaches a bound closes the group (its page count is known only once it is loaded); a group
+          // past the page bound runs in slices, so a file larger than the bound runs in slices on one parser.
+          if(pages >= bound or bytes >= group_bytes) { break; }
+        }
+      return group;
+    };
+
+    RunWindow window;
+    std::size_t stop_input = 0; // the input a failure of the reading thread is ranked with
+    {
+      WriterPool pool(writer_threads(read.parser));
+      std::future<std::vector<Loaded>> next;
+      try
+        {
+          next = std::async(std::launch::async, load_group, &parsers[0]);
+          for(std::size_t g = 0, run = 0;; ++g)
+            {
+              const std::vector<Loaded> group = next.get();
+              if(group.empty()) { break; }
+              dp::Parser& parser = parsers[g % 2];
+              next = std::async(std::launch::async, load_group, &parsers[(g + 1) % 2]);
+              std::map<dp::DocumentId, std::size_t> by_doc;
+              std::vector<std::pair<std::size_t, int>> flat; // (file in the group, page), in input then page order
+              for(std::size_t k = 0; k < group.size(); ++k)
+                {
+                  by_doc.emplace(group[k].doc, k);
+                  for(const int p : group[k].pages) { flat.emplace_back(k, p); }
+                }
+              for(std::size_t start = 0; start < flat.size(); start += bound, ++run)
+                {
+                  const std::size_t end = std::min(start + bound, flat.size());
+                  std::vector<dp::PageRequest> requests;
+                  for(std::size_t i = start; i < end;)
+                    {
+                      const std::size_t k = flat[i].first;
+                      std::vector<std::int32_t> part;
+                      for(; i < end and flat[i].first == k; ++i) { part.push_back(flat[i].second); }
+                      requests.push_back(dp::PageRequest::pages(group[k].doc, std::move(part), read.decode));
+                    }
+                  stop_input = group[flat[start].first].input;
+                  if(not window.admit(run, end - start)) { throw Stopped{}; }
+                  dp::Run r = parser.run(requests);
+                  for(const dp::PageRequest& q : requests)
+                    {
+                      const Loaded& f = group[by_doc.at(q.document())];
+                      stop_input = f.input;
+                      if(not puts[f.input]) { open(f); }
+                    }
+                  while(auto result = r.next())
+                    {
+                      const std::size_t input = group[by_doc.at(result->document())].input;
+                      post_page(pool, window, run, std::move(*result), out.serialize, puts[input],
+                                [&fail, input](int page_number, const dp::Error& e) { fail(input, page_number, e); });
+                      if(pool.failed())
+                        {
+                          r.cancel();
+                          throw Stopped{};
+                        }
+                    }
+                }
+              for(const Loaded& f : group) { parser.unload(f.doc); }
+            }
+          pool.finish();
+        }
+      catch(const Stopped&)
+        {
+        }
+      catch(const dp::Error& e)
+        {
+          fail(stop_input, 0, e);
+        }
+      catch(const std::bad_alloc&)
+        {
+          fail(stop_input, 0, dp::InternalError("out of memory"));
+        }
+      catch(const std::exception& e)
+        {
+          fail(stop_input, 0, dp::InternalError(e.what()));
+        }
+      stopping = true;
+      if(next.valid()) { next.wait(); } // then the pool drops what is queued and joins
+    }
+    writers.clear(); // a stopped batch's unfinished files: no temporary file is left
+    for(const auto& [at, e] : failures)
+      {
+        const auto& [input, page, image] = at;
+        report(e, page > 0 ? std::optional<int>(page) : std::nullopt, image, inputs[input].shown);
+      }
+    return failures.empty() ? 0 : status_of(failures.begin()->second);
+  }
+
   int command_render(int argc, char** argv)
   {
     CommandLine c = page_read_command_line("render", "Page::render(config) of each page as one PNG file, RGBA with straight alpha (spec §7).",
@@ -794,21 +1253,11 @@ namespace
     const auto r = c.parse(argc, argv);
     if(not r) { return 0; }
     refuse_file_type_but_png(*r);
-    Read read = get_read(*r);
+    Read read = get_read(*r, true);
     const dp::RenderConfig config = get_render(*r);
     read.decode.renderable = true;
     if(not config.crop) { read.decode.eager = config; } // an eager config cannot have a crop (spec §6.1)
-    const fs::path dir = output_folder(read);
-    Failures failures;
-    return run_page_read(
-      read,
-      [&](int count, const std::vector<int>&) {
-        make_folder(dir);
-        return PagePut([&, count](int page_number, std::optional<std::string> png) {
-          if(png) { write_file(dir / utf8_path(page_file_stem(read.input, count, page_number) + ".png"), *png); }
-        });
-      },
-      [&](const dp::Page& page, int) { return png_of(page.render(config)); }, failures);
+    return run_read(read, {"", "", ".png", true, [&](const dp::Page& page, int) { return png_of(page.render(config)); }});
   }
 
   std::string image_format_name(dp::ImageFormat f)
@@ -842,7 +1291,8 @@ namespace
     CommandLine c = page_read_command_line("images", "Each IMAGES row's image, visible or not: Page::decoded_image(i) as PNG, or with "
                                                      "--encoded Page::encoded_image(i).bytes() (spec §9).",
                                            "the output folder (required, made if missing): <stem>-<page>-<index>.<ext>; "
-                                           "with --list a file, - or none: stdout");
+                                           "with --list a file, - or none: stdout",
+                                           false);
     c.options.add_options("Selection and output")
       ("encoded", "the encoded bytes, with the extension of their ImageFormat (jpeg, jpx, jbig2, ccitt, raw)")
       ("list", "no files: a table of the EncodedImage members and size")
@@ -945,7 +1395,7 @@ namespace
           }
         return std::string();
       },
-      failures);
+      failures, 0); // the serializer writes and adds to `failures`: on this thread
   }
 
   // ---- info -----------------------------------------------------------------
