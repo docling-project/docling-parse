@@ -59,7 +59,8 @@ cmake --install build-native --config Release --prefix <prefix>
 ```
 
 `--config Release` matters with Visual Studio: the project builds only the Release configuration there, and
-without the option CMake asks Visual Studio for Debug. Other generators ignore it.
+without the option CMake asks Visual Studio for Debug. Single-configuration generators, such as Unix Makefiles and
+Ninja, ignore it.
 
 <!-- not-final: packaging | the install tree gets a per-minor library file name, a CMake package file and a pkg-config file with the packaging step (L285 (3), L290 (b), Q150); recheck this tree then -->
 

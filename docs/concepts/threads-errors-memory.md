@@ -44,8 +44,9 @@ text of a mode lays the text out; later reads are immediate. A render draws now,
 A few calls work on every call: the shape lines and the connected shape bounds walk the page's shapes (the
 connected bounds take time that grows with the square of the number of shapes), the encoded images build their
 bytes (some by a JPEG encode), and the document info reads the catalog, the outline, the destinations, the
-attachments and the structure tree. In the editor, opening, decoding a page and writing take time too. The
-other calls are quick ([spec §1.4](../api/spec.md#14-threads-blocking-and-memory)).
+attachments and the structure tree. A decoded image is decoded into a new pixel buffer on every call, and
+releasing a run that is still going cancels it and waits for its workers. In the editor, opening, decoding a page
+and writing take time too ([spec §1.4](../api/spec.md#14-threads-blocking-and-memory)).
 
 ## Errors
 
