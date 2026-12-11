@@ -288,6 +288,11 @@ that carries the privacy rule.
    **Then, before the packaging step and 5d: the last upstream port (L292).** It takes all three commits on upstream
    main since the last port's `a7fab1c`: #518, #521 and #519 (Q153). The previous port's rules carry over (L139, L143,
    Q130). Do not start packaging or 5d before it is done.
+   **The packaging step (or 5d, whichever builds the Windows artifacts first) runs the CLI's deferred Windows checks (L293):**
+   the CLI's Windows build; its tests on Windows; non-ASCII paths, passwords and `--outline-item` through `wmain`; binary stdout
+   keeping `\n` and the form feed; the edits' rename over an existing file and over the open input (`--in-place`,
+   `append a.pdf a.pdf --in-place`); the output-is-input check through hard and symbolic links; the delvewheel-repaired wheel's
+   entry point with the DLL finder; a machine without the Visual C++ runtime; a normal user account, not only the system account.
 4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
    pull request lock and the archive (L191); then the ABI 1 freeze; the README rewrite (L209). _(L285: the first
    release is 0.x, not 8.0.0, and the ABI is not final yet; open at 5d: Q150, distribution beyond PyPI with the CLI in
