@@ -116,7 +116,7 @@ namespace pdflib
       {
         // Interpreter failures are not source corruption and must never retry.
         if(consumer_failure) { std::rethrow_exception(consumer_failure); }
-        LOG_S(ERROR) << "QPDF encountered error (" << e.what() << ") during decoding";
+        LOG_S(WARNING) << "QPDF encountered error (" << e.what() << ") during decoding";
 
         // QPDF runs the whole stream through its filters before it hands
         // the first token to the callbacks, so a zlib error part-way
@@ -162,7 +162,7 @@ namespace pdflib
           {
             // Interpreter failures are not source corruption and must never retry.
             if(consumer_failure) { std::rethrow_exception(consumer_failure); }
-            LOG_S(ERROR) << "QPDF encountered error (" << e.what()
+            LOG_S(WARNING) << "QPDF encountered error (" << e.what()
                          << ") during decoding of content stream " << i;
 
             if(objects_delivered==delivered_before)
@@ -219,7 +219,7 @@ namespace pdflib
       {
         // Interpreter failures are not source corruption and must never retry.
         if(consumer_failure) { std::rethrow_exception(consumer_failure); }
-        LOG_S(ERROR) << "QPDF encountered error (" << e.what()
+        LOG_S(WARNING) << "QPDF encountered error (" << e.what()
                      << ") while decoding the recovered content";
       }
   }

@@ -152,7 +152,7 @@ namespace pdflib
 	return match.name;
       }
 
-    LOG_S(ERROR) << "unkown " << font_name << "[norm_name=" << normalise(font_name) << "]";
+    LOG_S(WARNING) << "unkown " << font_name << "[norm_name=" << normalise(font_name) << "]";
     
     return "Unknown";
   }

@@ -486,7 +486,7 @@ namespace pdflib
 
     // Too few operands: skip the operator rather than end the page; see
     // pdf_state<TEXT>::verify.
-    LOG_S(ERROR) << "#-instructions " << instructions.size()
+    LOG_S(WARNING) << "#-instructions " << instructions.size()
                  << " does not match expected value " << num_instr
                  << " for PDF operation: " << name
                  << " => skipping the operator";
@@ -658,7 +658,7 @@ namespace pdflib
       }
     else
       {
-	LOG_S(ERROR) << "instructions[0].obj is not an array nor null, defualting to an empty array";
+	LOG_S(WARNING) << "instructions[0].obj is not an array nor null, defualting to an empty array";
 	dash_array = {};
       }
     
@@ -673,7 +673,7 @@ namespace pdflib
     else
       {
 	dash_phase = 0;
-	LOG_S(ERROR) << "failed instructions[1] with is_integer() and is_number"
+	LOG_S(WARNING) << "failed instructions[1] with is_integer() and is_number"
 		       << instructions[1].unparse();
       }
   }
@@ -694,7 +694,7 @@ namespace pdflib
     else
       {
 	flatness = 0;
-	LOG_S(ERROR) << "failed instructions[0].is_number(): "
+	LOG_S(WARNING) << "failed instructions[0].is_number(): "
 		       << instructions[0].unparse();	
       }
   }

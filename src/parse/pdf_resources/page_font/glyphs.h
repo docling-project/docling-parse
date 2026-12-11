@@ -94,7 +94,7 @@ namespace pdflib
         return "";
       }
 
-    LOG_S(ERROR) << "could not find a glyph with name=" << key;
+    LOG_S(WARNING) << "could not find a glyph with name=" << key;
     unknown_glyphs.insert(key);
 
     return "glyph["+key+"]";
@@ -205,17 +205,17 @@ namespace pdflib
               }
             else if(name_to_utf8.count(key)==1) // already present
               {
-                LOG_S(ERROR) << "key [" << key << "] is defined twice";               
+                LOG_S(WARNING) << "key [" << key << "] is defined twice";               
               }
             else
               {
-                LOG_S(ERROR) << key << "  -->  " << val;               
+                LOG_S(WARNING) << key << "  -->  " << val;               
                 name_to_utf8[key] = "glyph["+val_+"]";
               }
           }
         else
           {
-            LOG_S(ERROR) << "ignoring " << line;
+            LOG_S(WARNING) << "ignoring " << line;
           }
       }
   }
@@ -282,7 +282,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(ERROR) << "key [" << key << "] is defined twice";               
+                LOG_S(WARNING) << "key [" << key << "] is defined twice";               
               }
           }
       }

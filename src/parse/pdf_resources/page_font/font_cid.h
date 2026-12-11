@@ -245,7 +245,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(ERROR) << "ignoring malformed codespace-range: "
+                LOG_S(WARNING) << "ignoring malformed codespace-range: "
                              << operands[0] << " " << operands[1];
               }
 
@@ -270,7 +270,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(ERROR) << "ignoring malformed cid-range: "
+                LOG_S(WARNING) << "ignoring malformed cid-range: "
                              << operands[0] << " " << operands[1] << " " << operands[2];
               }
 
@@ -290,7 +290,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(ERROR) << "ignoring malformed cid-char: "
+                LOG_S(WARNING) << "ignoring malformed cid-char: "
                              << operands[0] << " " << operands[1];
               }
 
@@ -468,12 +468,15 @@ namespace pdflib
 	std::stringstream ss;
 	ss << "filename does not exists: " << filename;
 
-	LOG_S(ERROR) << ss.str();
-
         // A missing `usecmap` parent costs us its inherited entries, but the
         // entries this file does define are still worth having.
-        if(not required) { return; }
+        if(not required)
+          {
+            LOG_S(WARNING) << ss.str();
+            return;
+          }
 
+	LOG_S(ERROR) << ss.str();
 	throw std::logic_error(ss.str());
       }
 
@@ -556,7 +559,7 @@ namespace pdflib
               {
                 if(col_ind>=parts.size())
                   {
-                    LOG_S(ERROR) << "parts.size() (=" << parts.size() << ") < "
+                    LOG_S(WARNING) << "parts.size() (=" << parts.size() << ") < "
                                  << "col-ind (=" << col_ind << ")";
                     continue;
                   }
@@ -607,7 +610,7 @@ namespace pdflib
                   }
                 else
                   {
-                    LOG_S(ERROR) << "ignoring cid: " << cid << "\tname: " << name;
+                    LOG_S(WARNING) << "ignoring cid: " << cid << "\tname: " << name;
                     cid2utf8[cid] = "GLYPH<cid:"+std::to_string(cid)+">";
                   }
               }

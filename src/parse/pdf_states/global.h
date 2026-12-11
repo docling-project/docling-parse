@@ -150,15 +150,15 @@ namespace pdflib
 
     if(instructions.size()>num_instr)
       {
-        LOG_S(ERROR) << "#-instructions " << instructions.size()
+        LOG_S(WARNING) << "#-instructions " << instructions.size()
                      << " exceeds expected value " << num_instr << " for "
                      << __FUNCTION__;
-        LOG_S(ERROR) << " => we can continue but might have incorrect results!";
+        LOG_S(WARNING) << " => we can continue but might have incorrect results!";
 
         return true;
       }
 
-    LOG_S(ERROR) << "#-instructions " << instructions.size()
+    LOG_S(WARNING) << "#-instructions " << instructions.size()
                  << " does not match expected value " << num_instr << " for "
                  << __FUNCTION__;
 

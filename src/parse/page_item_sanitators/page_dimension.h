@@ -117,7 +117,7 @@ namespace pdflib
 	  }
 	ss << "] => falling back to crop_box!";
 
-	LOG_S(ERROR) << ss.str();
+	LOG_S(WARNING) << ss.str();
       }
 
     return crop_bbox;

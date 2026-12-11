@@ -1140,7 +1140,7 @@ namespace pdflib
       }
     catch(std::exception const& e)
       {
-        LOG_S(ERROR) << "failed to get raw stream data: " << e.what();
+        LOG_S(WARNING) << "failed to get raw stream data: " << e.what();
         raw_stream_data = nullptr;
       }
 

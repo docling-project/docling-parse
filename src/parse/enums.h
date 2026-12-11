@@ -36,7 +36,7 @@ namespace pdflib
     else if (name=="CID_FONT_TYPE_2" or name=="/CIDFontType2") { return CID_FONT_TYPE_2; }
     else
       {
-        LOG_S(ERROR) << "unknown subtype " << name;
+        LOG_S(WARNING) << "unknown subtype " << name;
         return NULL_TYPE; 
       }
   }
@@ -59,7 +59,7 @@ namespace pdflib
 
       default:
         {
-          LOG_S(ERROR) << "encountered a NULL_ENCODING";
+          LOG_S(INFO) << "encountered a NULL_ENCODING";
           return "NULL_ENCODING";
         }
       }
@@ -95,7 +95,7 @@ namespace pdflib
     else if(name=="CMAP_STREAM"                             ) { return CMAP_STREAM; }
     else 
       {
-        LOG_S(ERROR) << __FILE__ << ":" << __LINE__ << " --> unknown encoding " << name;
+        LOG_S(WARNING) << __FILE__ << ":" << __LINE__ << " --> unknown encoding " << name;
         return NULL_ENCODING; 
       }
   }
@@ -115,7 +115,7 @@ namespace pdflib
 
       default:
         {
-          LOG_S(ERROR) << "encountered a NULL_ENCODING";
+          LOG_S(INFO) << "encountered a NULL_ENCODING";
           return "NULL_ENCODING";
         }
       }

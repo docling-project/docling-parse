@@ -2134,7 +2134,7 @@ namespace pdflib
 
     if ((normalised % 90) != 0)
       {
-        LOG_S(ERROR) << "the /Rotate angle should be a multiple of 90, got: "
+        LOG_S(WARNING) << "the /Rotate angle should be a multiple of 90, got: "
                      << angle << " -> rendering the page unrotated";
         return 0;
       }
