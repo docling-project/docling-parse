@@ -559,3 +559,153 @@ batches.
   `append` uses them for a source's `--pages`. `read_pages` (sorted, de-duplicated) is for the reads.
 - **Tests:** `tests/test_unit_cli.py`. The helpers `cli(...)`, `folder_of(...)` and `no_temporary_files(...)` are
   there to reuse. Edits compare by page count and the conformance rows' `digest` (§5).
+
+## B
+
+### What was built
+
+- **A selection of no page fails alike in both routes (L287).** The single-file page reads (`text`, `table`, `page`,
+  `geometry`, `render`, `images`) now fail a PDF without pages with `invalid_argument` (20), "no page is selected",
+  before any output is opened, as the batch does (§2.6). Before, they wrote the header only and exited 0. `info` is
+  not a page read and still prints `page_count` 0. Committed on its own.
+- **The edits (§2.2, Q137, Q144)** on the SDK's `PdfEditor`, each with the Editor group (`--strict`,
+  `--no-preserve-page-labels`), the Output group (`--no-compress-streams`, `--object-streams`, `--linearize`; the
+  editor's `set_output_options` is called only when one of them is given, so the API's defaults stay otherwise),
+  the Source and Global groups:
+  - `append IN SOURCE [source options] …`: opens `IN` as the editor (Q142, C9) and calls `append` once per source in
+    the given order. The source options (`--pages`, `--password`, `--password-file`, `--before-page-no`,
+    `--no-import-outline`, `--outline-item`) are split from the command line by hand (`split_append`) before cxxopts
+    reads each part: each belongs to the nearest source before it; before the first source only `--password` /
+    `--password-file` may appear (they open `IN`), any other is refused (20); one given twice for a source is
+    refused (20). The command-wide options may appear anywhere; which of them take a value is read from the cxxopts
+    option list, so a value such as `-o out.pdf` is never taken for a source. `--` ends the options. A source's
+    `--pages` is `page_nos` in the given order, repeats kept (`expand_selection` on the source's page count); a page
+    past a source is the API's `invalid_edit` (10). Every source option's syntax is checked before any file is
+    opened.
+  - `remove-page IN (--pages SEL | --keep SEL)`: exactly one of the two (20 otherwise), `--clean`,
+    `--no-detach-references`. The pages are sorted and de-duplicated and removed from the highest down; a selection
+    that removes every page is refused (20; the API itself allows it); with `--pages` a page past the document is the
+    API's refusal (20, before anything is removed, since the highest goes first); with `--keep` it is refused by the
+    CLI with the reads' message (20), since no API call names it.
+  - `remove-encryption IN`: `remove_encryption()`, the input opened by its `--password`.
+  - **Encrypted input (Q144, C11):** `append` and `remove-page` open the editor, then refuse an input whose
+    `info().encryption().encrypted` is set (20; the message names `remove-encryption`). This also catches a file
+    with an empty user password, which opens without `--password`. A wrong or missing password is the API's
+    `password` (1). An encrypted `append` *source* is accepted with its own `--password`, as §2.2 says.
+- **The output rules (§1.7, Q142).** An edit writes exactly one of `-o OUT` and `--in-place` (20 otherwise; `-o -`
+  is refused, an edit writes a file). `-o` is refused when it is the input or any `append` source, by real path and
+  by file identity, so also through a symbolic or hard link (A1's `refuse_output_over_inputs`), before any file is
+  opened. The file is written by `write_to_path` (a temporary file in the target's folder, then a rename), so a
+  failed edit leaves the target as it was and no input changes unless `--in-place` is given. `--in-place` through a
+  link replaces the file the link names; the link stays a link (`write_to_path` follows it).
+- `--help`: the top-level usage lists the three edits; every command's `--help` says "Experimental in v1" (A1's
+  text). `append --help` says where the source options go and that order matters.
+- **README:** a section "Command-line tool (experimental)" after "PDF reading and editing": no stability promise in
+  v1 (Q143), one example per command (each run once on the fixtures), the edits' output rule, the batch mode in two
+  lines, the `--log-level fatal` default (Q149), and the `SegmentedPdfPage` map of the page JSON (Q145/C12), with
+  the same rows as `page --help`, which already had the map (A2a). Nothing else in the README was changed (L209);
+  it says only that the binary is the CMake target `docling-pdf`, no packaging (part C).
+
+### Files
+
+- `app/docling_pdf_cli.cpp`: the no-page check in `run_page_read`; `edit_command_line`, `get_edit_output`,
+  `open_editor`, `write_edit`, `command_remove_encryption`, `command_remove_page`, `split_append`,
+  `parse_append_source`, `append_options`, `command_append`; three entries in `commands[]` (the usage column widened).
+- `tests/test_unit_cli.py`: `test_no_page_fails_alike` and the edit tests.
+- `README.md`: the CLI section.
+
+### Build and test
+
+- A1's build folder `/tmp/cli/a1/build` and package copy `/tmp/cli/a1/pkg` are reused (`make -j10`). Scratch files
+  are in `/tmp/cli/b`. The in-tree `docling_pdf/` was not touched.
+- pytest with `DOCLING_PDF_CLI=/tmp/cli/a1/build/docling-pdf`, `DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources`
+  and `PYTHONPATH=/tmp/cli/a1/pkg`, `--import-mode=append tests/test_unit_cli.py`; `ctest -j1`; pre-commit.
+
+### Counts
+
+- pytest `tests/test_unit_cli.py`: 174 passed (A2b's 159 plus 15). The new tests:
+  - `test_no_page_fails_alike`: a PDF without pages (written by the Python editor) is 20 for `text`, `geometry`,
+    `page` and `table`, alone (no output file) and in a batch beside `pages.pdf` (only `pages`' output written);
+    `render` and `images` alike, no output folder made.
+  - `test_edit` (8 cases): each edit's output by page count and the conformance rows' digest (FNV-1a 64 of the
+    bytes without the trailer's `/ID`, written with `--no-compress-streams --object-streams disable`, as
+    `tests/conformance/editor4f.tsv` and `test_unit_native_conformance.py` do) against the Python editor on the same
+    input with the same calls: `append` of one source; `append` of three sources with `--pages 2,1,1`,
+    `--outline-item` (non-ASCII), `--before-page-no`, `--pages 2-` and `--no-import-outline`; `append` of an
+    encrypted source with its `--password` and `--no-preserve-page-labels`; `remove-page --pages 4,2,4`,
+    `--keep 2-3 --clean`, `--pages 1 --no-detach-references` (a file with links); `remove-encryption` of an RC4
+    and of an AES-256 file with a non-ASCII password (the output is not encrypted). No temporary file is left.
+  - `test_edit_output_options`: without Output options the digest equals the Python editor's default output;
+    `--linearize` writes a linearized file.
+  - `test_edit_refusals`: 16 command lines that are 20 (no selection, both selections, every page in two spellings,
+    `--keep` past the document, page 0, the API's page past the document, no source, three misplaced source options,
+    a source option twice, a bad source selection, `--import-outline` with `--no-import-outline`, a bad
+    `--object-streams`, `--strict` with `--no-strict`); no output, `-o -`, and `-o` with `--in-place` (20); a page
+    past a source (10, the API's); a wrong or missing password for `IN` and a wrong one for a source (1). No output
+    file and no temporary file is left.
+  - `test_edit_encrypted_input_refused`: `append` and `remove-page` refuse `encrypted.pdf` opened by its password and
+    a file with an empty user password (20, the message names `remove-encryption` and echoes no password);
+    `remove-encryption` then opens the way, and `append --in-place` on its output works.
+  - `test_edit_output_is_input`: `-o` as the input, a symbolic link to it, a hard link to it and a `./` spelling, for
+    the three edits; `-o` as an `append` source and a link to one; an input given through a link with `-o` its target.
+    All 20, every file unchanged, no file added.
+  - `test_edit_in_place`: without `--in-place` neither the input nor a source changes; an existing output file is
+    replaced; `--in-place` replaces the input (equal to the `-o` output of the same edit) and not the source;
+    `--in-place` through a link replaces the file it names and keeps the link; a failed `--in-place` edit leaves the
+    input; `--` before a source named `-x.pdf`.
+  - `test_edit_help`: the usage and each edit's `--help` say experimental.
+- ctest: 17 of 17 passed, run serially (B124).
+- pre-commit: all hooks passed.
+- Strict warnings (`-Wall -Wextra -Wpedantic -Wconversion -Wshadow`): none on the CLI.
+- Not run: the full pytest suite (the step's gate, L40).
+
+### Deviations and choices, with reasons
+
+- **`-o -` is refused for an edit** (20). §1.7 makes `-` stdout for "commands that print", and the edits are not
+  among them; writing a PDF to stdout was not asked for. It is a small addition later (`to_bytes` into A1's
+  `StdoutSink`) if wanted.
+- **`--keep` past the document is the CLI's refusal** (20, the reads' message): no API call takes the kept pages, so
+  nothing else could refuse it; `--pages` past the document stays the API's.
+- **The encrypted-input check is made after the editor is opened** (with the input's password, if given): whether
+  a file is encrypted is known only then. So it is not "before any file is opened", unlike the syntax checks (§1.8);
+  it still comes before any edit or write.
+- **Sources are not refused when they equal `IN`**, also with `--in-place` (`append a.pdf a.pdf --in-place`): reading
+  a file twice is no harm, and `write_to_path` replaces the input only at the end. Whether the rename over a file the
+  library has opened works on Windows is a check for the VM (below).
+- **The Output options are set only when one is given** (the API's defaults otherwise, §1.2); then all three are
+  passed, the ones not given at the API's defaults.
+- **`remove-encryption` on an unencrypted input** writes a copy (the API accepts it); no CLI refusal was added,
+  §1.9's list has none.
+
+### Output differences for the owner
+
+None: every edit's digest equals the Python editor's on the same input and calls.
+
+### Backlog candidates
+
+- (pre-existing, minor) The `SegmentedPdfPage` map is held twice, in `page --help` and in the README; nothing tests
+  that they agree. A test could compare them if the map changes again.
+- (introduced, minor) `split_append` decides which command-wide options take a value from cxxopts' option list; an
+  abbreviated long option (cxxopts has none) or a future option with an optional value would need the same care.
+
+## Hand-over to C and the gate
+
+- **Build:** `/tmp/cli/a1/build` (A1's configure; `make -j10 docling-pdf cli_writer`), package copy
+  `/tmp/cli/a1/pkg` (`/tmp/cli/a1/pkg.sh <repo>`). Rebuild both if `/tmp` was wiped. The in-tree `docling_pdf/` is
+  unchanged.
+- **The CLI's full test set:**
+  - `tests/test_unit_cli.py` (174 tests): `DOCLING_PDF_CLI=<binary> DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources
+    PYTHONPATH=<package copy> pytest --import-mode=append tests/test_unit_cli.py`. Without `DOCLING_PDF_CLI` (or
+    `docling-pdf` on `PATH`) the module is skipped, so part C's packaged binary must be on `PATH` or named there in
+    the gate's run. Several tests make symbolic and hard links (on Windows symbolic links need the privilege or
+    developer mode); the batch tests use pypdf.
+  - ctest `cli_version`, `cli_text`, `cli_writer`, run serially (B124).
+- **What the Windows VM run must cover** (the Windows code is compiled only there):
+  - `wmain`: a non-ASCII input path and a non-ASCII password argument reach the library as UTF-8 (`text` on a copy
+    of a fixture under a non-ASCII name; `remove-encryption password_aes256.pdf --password ﬁx`); a non-ASCII
+    `--outline-item`.
+  - binary stdout: `text` and `table` on stdout keep `\n` (no `\r\n`) and the form feed; `page` JSON lines likewise.
+  - the edits' rename over an existing file: `-o` over an existing output, `--in-place` over the input the editor
+    opened (also `append a.pdf a.pdf --in-place`), and a refused edit leaving the target and no temporary file;
+    `render` and `images` replacing existing page files.
+  - the output-is-input check by file identity (volume and file index) through a hard link and a symbolic link.

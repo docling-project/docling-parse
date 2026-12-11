@@ -259,6 +259,60 @@ of pypdf workflows, including zero-based `pages` sequences. See the
 [editing guide](./docs/editing.md) and its
 [pypdf migration section](./docs/editing.md#migrate-from-pypdf).
 
+## Command-line tool (experimental)
+
+`docling-pdf` (the CMake target of that name) is a shell binding of the [API](./docs/api/spec.md): each command is
+an API call or object, each option a parameter's name and each value an enum member's name. **It is experimental:
+there is no stability promise in v1, and commands, options and output names may change.**
+`docling-pdf <command> --help` lists a command's options with the API name each sets.
+
+```sh
+docling-pdf info report.pdf                                # DocumentInfo as one JSON object
+docling-pdf page report.pdf --pages 1-3                    # geometry and every table, one JSON line per page
+docling-pdf geometry report.pdf --page-boundary media      # Page.geometry as a table
+docling-pdf text report.pdf --mode layout -o report.txt    # Page.text, pages separated by a form feed
+docling-pdf table report.pdf --kind word_cells --file-type jsonl   # one table by its field names (TSV by default)
+docling-pdf render report.pdf --scale 2 -o pages/          # one PNG per page
+docling-pdf images report.pdf --encoded -o images/         # each image's bytes (default: decoded, as PNG)
+docling-pdf append a.pdf b.pdf --pages 1-3 c.pdf -o abc.pdf                # a.pdf, then b.pdf's pages 1-3, then c.pdf
+docling-pdf remove-page in.pdf --keep 3-7 -o out.pdf                       # or --pages 2,5 for the pages to remove
+docling-pdf remove-encryption locked.pdf --password-file pw.txt -o open.pdf
+```
+
+Pages are 1-based (`--pages 1,3-5,9-`). The edits write `-o OUT` and never an input; only `--in-place` replaces the
+input. `append` and `remove-page` refuse an encrypted input: `remove-encryption` first. The exit status is the
+`dpdf_status` of the failure (0 OK, 1 password, 2 damaged, ..., 20 invalid_argument).
+
+`text`, `table`, `page`, `geometry` and `render` also take several files or folders (`--recursive`) and write one
+output per input under `-o DIR`, mirroring the input tree; each file's output is the single-file command's.
+
+By default `--log-level` is `fatal`, so a failure prints only the tool's one-line message on stderr;
+`--log-level error`, `warning` or `info` bring the library's own log lines back.
+
+`page` writes what docling-core's `SegmentedPdfPage` (7.28.0) held, under the API's names
+(`docling-pdf page --help` has the same map):
+
+| `SegmentedPdfPage` | Page JSON |
+|---|---|
+| `dimension` | `geometry`, plus `page_boundary` |
+| `dimension.angle` | `geometry.rotation` |
+| `dimension.boundary_type` | `page_boundary` (`crop_box` -> `crop`) |
+| `dimension.crop_bbox` `{l,t,r,b,coord_origin}` (media, bleed, trim, art) | `geometry.crop` `{x0,y0,x1,y1}` |
+| `dimension.rect` | none: `geometry.crop` |
+| `textline_cells` | `line_cells` (`char_cells`, `word_cells` keep their names) |
+| cell `rect.r_x0` ... `r_y3` | `r_x0` ... `r_y3` |
+| cell `text_direction` | `left_to_right` (`true`/`false`) |
+| cell `index`, `rgba`, `orig`, `confidence`, `from_ocr` | none (the row's position is its index) |
+| `has_chars`, `has_words`, `has_lines` | the section is there or not |
+| `bitmap_resources` | `images` (placements only; the pixels and bytes: `docling-pdf images`) |
+| `shapes` `points` `[[x, y], ...]` | `shapes` `x`, `y` (two arrays) |
+| shape `rgb_stroking` `{r,g,b}`, `rgb_filling` | `rgb_stroking_r`, `_g`, `_b`, `rgb_filling_r`, `_g`, `_b` |
+| shape `index`, `parent_id`, `coord_origin` | none |
+| `widgets` `rect`, `widget_text`, `widget_description`, `widget_field_name`, `widget_field_type`, `widget_field_flags`, `widget_appearance_state` | `widgets` `x0` ... `y1`, `text`, `description`, `field_name`, `field_type`, `field_flags`, `appearance_state` (plus `annotation`) |
+| `hyperlinks` `rect`, `uri` | `hyperlinks` `x0` ... `y1`, `uri` (plus `annotation`) |
+| `lines` | none |
+| new | the cells' `x0` ... `y1`, `space_width`, `has_clip_bbox`, `clip_*`, `mcid`, `artifact_type`, `artifact_subtype`, `visibility`; the `annotations` and `timings` tables |
+
 ## System fonts
 
 A PDF may name a font without embedding it. There is then nothing in the file
