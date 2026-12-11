@@ -644,6 +644,33 @@ def test_render_refusals(tmp_path: Path) -> None:
     # what render needs is the API's to refuse, for the whole command, before any folder is made
     cli("render", pdf, "-o", tmp_path / "r", "--no-keep-shapes", check=20)
     assert not (tmp_path / "r").exists()
+    # a link in another letter case or Unicode form is the file render writes where the file system folds them
+    # (review finding 1): never the input replaced
+    for stem, link in [("case", "CASE-2.png"), ("\u00e4", "\u00c4-2.png")]:
+        src = tmp_path / f"{stem}.pdf"
+        shutil.copy(HERE / "pages.pdf", src)
+        dest = tmp_path / f"o-{stem}"
+        dest.mkdir()
+        (dest / link).symlink_to(src)
+        folds = (dest / f"{stem}-2.png").exists()
+        cli("render", src, "--pages", "2", "-o", dest, check=20 if folds else 0)
+        assert src.read_bytes() == before
+        batch = tmp_path / f"b-{stem}"
+        batch.mkdir()
+        shutil.copy(src, batch / src.name)
+        shutil.copy(HERE / "pages.pdf", batch / "other.pdf")
+        (tmp_path / "bo" / batch.name).mkdir(parents=True)
+        (tmp_path / "bo" / batch.name / link).symlink_to(batch / src.name)
+        cli(
+            "render",
+            batch,
+            "--pages",
+            "2",
+            "-o",
+            tmp_path / "bo",
+            check=20 if folds else 0,
+        )
+        assert (batch / src.name).read_bytes() == before
     # an output folder that is a file
     (tmp_path / "file").write_text("x")
     run = cli("render", pdf, "-o", tmp_path / "file", check=12)
@@ -867,6 +894,42 @@ def test_batch_one_output_path_refused(tmp_path: Path) -> None:
     )
     cli("render", a / "pages.pdf", b / "pages.pdf", "-o", out, check=20)
     assert not out.exists()
+    # two outputs the file system makes one file (review finding 2): links planted in -o, and one name in two Unicode
+    # forms (NFC and NFD), which a normalization-insensitive file system stores as one
+    links = tmp_path / "links"
+    links.mkdir()
+    (tmp_path / "shared.txt").write_text("")
+    for n in ["pages", "b"]:
+        (links / f"{n}.txt").symlink_to(tmp_path / "shared.txt")
+    shutil.copyfile(HERE / "rotated.pdf", b / "b.pdf")
+    run = cli("text", a / "pages.pdf", b / "b.pdf", "-o", links, check=20)
+    assert b"are one file" in run.stderr
+    nfc, nfd = folder_of(tmp_path, "nfc", []), folder_of(tmp_path, "nfd", [])
+    shutil.copyfile(HERE / "pages.pdf", nfc / "\u00e4.pdf")
+    shutil.copyfile(HERE / "rotated.pdf", nfd / "a\u0308.pdf")
+    (tmp_path / "probe-\u00e4").touch()
+    one = (tmp_path / "probe-a\u0308").exists()
+    run = cli(
+        "text",
+        nfc / "\u00e4.pdf",
+        nfd / "a\u0308.pdf",
+        "-o",
+        tmp_path / "u",
+        check=20 if one else 0,
+    )
+    assert len(list((tmp_path / "u").iterdir())) == (1 if one else 2)
+
+
+def test_output_not_a_regular_file(tmp_path: Path) -> None:
+    # a FIFO or a device is refused, not replaced by the rename (review, README finding (a))
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no FIFOs here")
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    run = cli("text", HERE / "pages.pdf", "-o", fifo, check=20)
+    assert b"not a regular file (-o - writes to stdout)" in run.stderr
+    assert fifo.is_fifo()
+    cli("info", HERE / "pages.pdf", "-o", os.devnull, check=20)
 
 
 def test_batch_failed_files_skipped(tmp_path: Path) -> None:

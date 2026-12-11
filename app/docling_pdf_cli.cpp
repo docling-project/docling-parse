@@ -822,17 +822,26 @@ namespace
       }
   }
 
-  // -o DIR, required. A file there that this input's outputs could replace (<stem>-<digit>...) must not be the input
-  // (§1.7, a link or a hard link to it); checked before the load, so before anything is written.
+  // ASCII case folded, so two outputs that one case-insensitive file system would make one file are refused too.
+  std::string folded(const fs::path& p)
+  {
+    std::string s = path_utf8(p.lexically_normal());
+    for(char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    return s;
+  }
+
+  // -o DIR, required. A file there that this input's outputs could replace (<stem>-<digit>..., letter case folded) must
+  // not be the input (§1.7, a link or a hard link to it); checked before the load, so before anything is written.
+  // write_file() checks each output again by the file system's lookup (other Unicode case or normalization forms).
   fs::path output_folder(const Read& read)
   {
     if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required"); }
     const fs::path dir = utf8_path(read.output);
-    const std::string prefix = path_utf8(utf8_path(read.input).stem()) + "-";
+    const std::string prefix = folded(utf8_path(read.input).stem()) + "-";
     std::error_code ec;
     for(fs::directory_iterator it(dir, ec), end; not ec and it != end; it.increment(ec))
       {
-        const std::string name = path_utf8(it->path().filename());
+        const std::string name = folded(it->path().filename());
         if(name.size() > prefix.size() and name.starts_with(prefix) and std::isdigit(static_cast<unsigned char>(name[prefix.size()])))
           {
             refuse_output_over_inputs(path_utf8(it->path()), {read.input});
@@ -879,7 +888,7 @@ namespace
       [&](int count, const std::vector<int>&) {
         make_folder(dir);
         return PagePut([&dir, &read, count](int page_number, std::optional<std::string> png) {
-          if(png) { write_file(dir / utf8_path(page_file_stem(read.input, count, page_number) + ".png"), *png); }
+          if(png) { write_file(dir / utf8_path(page_file_stem(read.input, count, page_number) + ".png"), *png, utf8_path(read.input)); }
         });
       },
       out.serialize, failures, writer_threads(read.parser));
@@ -891,14 +900,6 @@ namespace
     fs::path path, folder;
     std::string shown; // in messages
   };
-
-  // ASCII case folded, so two outputs that one case-insensitive file system would make one file are refused too.
-  std::string folded(const fs::path& p)
-  {
-    std::string s = path_utf8(p.lexically_normal());
-    for(char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
-    return s;
-  }
 
   // `p` is `folder` or inside it, links followed.
   bool inside(const fs::path& p, const fs::path& folder)
@@ -1086,7 +1087,7 @@ namespace
       if(out.file_per_page)
         {
           put = [&in, count = f.count](int page_number, std::optional<std::string> png) {
-            if(png) { write_file(in.folder / utf8_path(page_file_stem(path_utf8(in.path), count, page_number) + ".png"), *png); }
+            if(png) { write_file(in.folder / utf8_path(page_file_stem(path_utf8(in.path), count, page_number) + ".png"), *png, in.path); }
           };
         }
       else
@@ -1392,7 +1393,7 @@ namespace
                 failures.emplace(std::pair(page_number, static_cast<int>(i)), e); // this image only (§1.8)
                 continue;
               }
-            write_file(dir / utf8_path(stem + "-" + std::to_string(i) + "." + extension), bytes);
+            write_file(dir / utf8_path(stem + "-" + std::to_string(i) + "." + extension), bytes, utf8_path(read.input));
           }
         return std::string();
       },

@@ -163,7 +163,7 @@ namespace
     std::ifstream f(done, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     check(text == "p1p2", "a finished file is renamed onto its target");
-    write_file(stopped, "old");
+    write_file(stopped, "old", dir / "input.pdf");
     {
       PageOrderWriter writer(std::make_unique<FileSink>(stopped), {1, 2});
       writer.put(1, chunk(1)); // the second never comes: the command stops
@@ -182,6 +182,34 @@ namespace
         threw = true;
       }
     check(threw, "a folder as the output is a write error");
+
+    // Two outputs of one command that are one file: the second is refused and the first stays (review finding 2).
+    const fs::path twice = dir / "twice.txt";
+    write_file(twice, "first", dir / "input.pdf");
+    threw = false;
+    try
+      {
+        write_file(twice, "second", dir / "input.pdf");
+      }
+    catch(const docling_pdf::InvalidArgumentError&)
+      {
+        threw = true;
+      }
+    std::ifstream t(twice, std::ios::binary);
+    const std::string first((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>());
+    check(threw and first == "first", "a second output onto one file is refused");
+    // An output that is the input is refused before its sink is made (review finding 1).
+    threw = false;
+    try
+      {
+        write_file(dir / "." / "done.txt", "x", done);
+      }
+    catch(const docling_pdf::InvalidArgumentError&)
+      {
+        threw = true;
+      }
+    check(threw, "an output that is the input is refused");
+    check(files_in(dir) == 3, "no temporary file is left after a refusal");
   }
 
   // A page's task as the CLI posts it (app/docling_pdf_cli.cpp, post_page): a random delay for the serializing, the

@@ -22,6 +22,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -104,13 +105,14 @@ namespace docling_pdf_cli
       target_ = fs::weakly_canonical(target, ec);
       if(ec) { target_ = fs::absolute(target); }
       if(fs::is_directory(target_, ec)) { throw dp::WriteError("cannot write " + path_utf8(target) + ": it is a folder"); }
-      static std::mutex m;
-      static std::mt19937_64 random{std::random_device{}()};
-      std::uint64_t tag;
-      {
-        std::lock_guard<std::mutex> lock(m);
-        tag = random();
-      }
+      // The rename would replace a FIFO or a device (/dev/null as root), not write to it.
+      if(fs::exists(target_, ec) and not fs::is_regular_file(target_, ec))
+        {
+          throw dp::InvalidArgumentError("the output " + path_utf8(target) + " is not a regular file (-o - writes to stdout)");
+        }
+      // An unguessable name, so no link can be planted at it in a shared folder (a seeded generator's names can be predicted).
+      std::random_device rd;
+      const std::uint64_t tag = (std::uint64_t(rd()) << 32) | rd();
       temp_ = target_.parent_path() / utf8_path("." + path_utf8(target_.filename()) + "." + std::to_string(tag) + ".tmp");
       file_.open(temp_, std::ios::binary | std::ios::trunc);
       if(not file_) { throw dp::WriteError("cannot create a file in " + path_utf8(target_.parent_path())); }
@@ -128,10 +130,22 @@ namespace docling_pdf_cli
     {
       file_.close();
       if(file_.fail()) { fail("cannot write"); }
+      // Two outputs of one command that the file system makes one file (links, Unicode case or normalization) are
+      // refused: an existing file's canonical path is its on-disk spelling. shortcut: process-wide, one command per process.
+      static std::mutex m;
+      static std::set<fs::path> committed;
+      std::lock_guard<std::mutex> lock(m);
       std::error_code ec;
+      const fs::path now = fs::weakly_canonical(target_, ec);
+      if(not ec and committed.contains(now))
+        {
+          discard();
+          throw dp::InvalidArgumentError("two outputs of this command are one file: " + path_utf8(target_));
+        }
       fs::rename(temp_, target_, ec);
       if(ec) { fail("cannot rename the temporary file onto"); }
       open_ = false;
+      committed.insert(fs::weakly_canonical(target_, ec));
     }
 
     void discard() noexcept override
@@ -164,9 +178,14 @@ namespace docling_pdf_cli
     return std::make_unique<FileSink>(utf8_path(output));
   }
 
-  // One whole file through a FileSink: render's PNG per page, info's object.
-  inline void write_file(const fs::path& target, std::string_view bytes)
+  // One whole file through a FileSink: render's and images' file per page. `input` is checked by the file system's own
+  // lookup, so a link the name-based preflight missed (another letter case or Unicode form) cannot replace it (§1.7).
+  inline void write_file(const fs::path& target, std::string_view bytes, const fs::path& input)
   {
+    if(same_file(target, input))
+      {
+        throw dp::InvalidArgumentError("the output " + path_utf8(target) + " is the input " + path_utf8(input));
+      }
     FileSink sink(target);
     sink.write(bytes);
     sink.commit();
