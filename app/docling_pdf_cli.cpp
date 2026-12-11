@@ -7,11 +7,14 @@
 #include <cxxopts.hpp>
 
 #include "cli/output.h"
+#include "cli/png.h"
 #include "cli/selection.h"
 #include "cli/tables.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <charconv>
 #include <exception>
 #include <fstream>
 #include <functional>
@@ -64,12 +67,12 @@ namespace
     return std::to_string(static_cast<int>(c));
   }
 
-  // One line on stderr: "docling-pdf: <category>: <message> (page N)".
-  void report(const dp::Error& e, std::optional<int> page = std::nullopt)
+  // One line on stderr: "docling-pdf: <category>: <message> (page N)", or "(page N, image I)" for an IMAGES row.
+  void report(const dp::Error& e, std::optional<int> page = std::nullopt, int image = -1)
   {
     std::string line = "docling-pdf: " + category_name(e.category()) + ": " + e.what();
     if(not page) { page = e.page_number(); }
-    if(page) { line += " (page " + std::to_string(*page) + ")"; }
+    if(page) { line += " (page " + std::to_string(*page) + (image >= 0 ? ", image " + std::to_string(image) : "") + ")"; }
     std::fprintf(stderr, "%s\n", line.c_str());
   }
 
@@ -111,7 +114,8 @@ namespace
   void add_global(cxxopts::Options& o)
   {
     o.add_options("Global (spec §2)")
-      ("log-level", "set_log_level(level): info|warning|error|fatal", cxxopts::value<std::string>(), "LEVEL")
+      ("log-level", "set_log_level(level): info|warning|error|fatal (default fatal: only the CLI's one-line message; error, "
+                    "warning or info bring the library's own log lines back)", cxxopts::value<std::string>(), "LEVEL")
       ("resources-dir", "set_resources_dir(utf8_path)", cxxopts::value<std::string>(), "PATH")
       ("version", "version() and abi_version()")
       ("h,help", "this help");
@@ -119,12 +123,10 @@ namespace
 
   void apply_global(const cxxopts::ParseResult& r)
   {
-    if(r.count("log-level"))
-      {
-        const std::map<std::string, dp::LogLevel> levels = {{"info", dp::LogLevel::info}, {"warning", dp::LogLevel::warning},
-                                                            {"error", dp::LogLevel::error}, {"fatal", dp::LogLevel::fatal}};
-        dp::set_log_level(get_enum(r, "log-level", levels, dp::LogLevel::warning));
-      }
+    // Q149 (L284): fatal by default, the one stated exception to "defaults are the API's" (§1.2).
+    const std::map<std::string, dp::LogLevel> levels = {{"info", dp::LogLevel::info}, {"warning", dp::LogLevel::warning},
+                                                        {"error", dp::LogLevel::error}, {"fatal", dp::LogLevel::fatal}};
+    dp::set_log_level(get_enum(r, "log-level", levels, dp::LogLevel::fatal));
     if(r.count("resources-dir")) { dp::set_resources_dir(r["resources-dir"].as<std::string>()); }
   }
 
@@ -317,9 +319,20 @@ namespace
   // A page's serialized output; a dp::Error fails that page only (§1.8).
   using PageSerializer = std::function<std::string(const dp::Page&, int page_number)>;
 
-  // Loads the input, reads its selected pages in runs of 64 x threads pages and writes them in page order. A page
-  // that fails is reported and left out; the status is the category of the lowest failed page's error.
-  int read_pages_to_output(const Read& read, const std::string& header, const std::string& separator, const PageSerializer& serialize)
+  // A read's failures by (page, IMAGES row index or -1 for the page), reported in this order (§1.8).
+  using Failures = std::map<std::pair<int, int>, dp::Error>;
+
+  // Where a page's serialized output goes, nullopt for a failed page: the page-order writer (text, table, page,
+  // geometry, images --list) or one file per page (render). A WriteError stops the command.
+  using PagePut = std::function<void(int page_number, std::optional<std::string> bytes)>;
+
+  // Opens the outputs once the document is loaded, from its page count and the sorted selected pages.
+  using OpenOutputs = std::function<PagePut(int count, const std::vector<int>& pages)>;
+
+  // Loads the input, reads its selected pages in runs of 64 x threads pages and puts each page's output. A page that
+  // fails is reported and left out; the status is the category of the first failure in (page, image) order.
+  // `failures` may already hold, or be given by `serialize`, failures of single images (images).
+  int run_page_read(const Read& read, const OpenOutputs& open, const PageSerializer& serialize, Failures& failures)
   {
     dp::Parser parser(read.parser);
     dp::DocumentId doc{};
@@ -335,9 +348,8 @@ namespace
         throw dp::InvalidArgumentError("page " + std::to_string(pages.back()) + " is beyond the document's " +
                                        std::to_string(count) + " pages");
       }
-    PageOrderWriter writer(open_output(read.output), pages, header, separator);
+    PagePut put; // opened once the first run is made, so a request the API refuses leaves no output behind
     RunWindow window;
-    std::map<int, dp::Error> failures;
     const std::size_t slice = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
     for(std::size_t start = 0, run = 0; start < pages.size(); start += slice, ++run)
       {
@@ -345,11 +357,12 @@ namespace
                                              pages.begin() + static_cast<std::ptrdiff_t>(std::min(start + slice, pages.size())));
         window.admit(run, part.size());
         dp::Run r = parser.run({dp::PageRequest::pages(doc, part, read.decode)});
+        if(not put) { put = open(count, pages); }
         while(auto result = r.next())
           {
             const int page_number = result->page_number();
             std::optional<std::string> chunk;
-            if(const auto e = result->error()) { failures.emplace(page_number, *e); }
+            if(const auto e = result->error()) { failures.emplace(std::pair(page_number, -1), *e); }
             else
               {
                 try
@@ -358,24 +371,43 @@ namespace
                   }
                 catch(const dp::Error& e)
                   {
-                    failures.emplace(page_number, e);
+                    // A file the CLI cannot write (images writes in `serialize`) stops the command; a read never
+                    // raises the write category.
+                    if(e.category() == dp::ErrorCategory::write) { throw; }
+                    failures.emplace(std::pair(page_number, -1), e);
                   }
               }
             result.reset(); // the page handle goes before the write
-            writer.put(page_number, std::move(chunk));
+            put(page_number, std::move(chunk));
             window.done(run);
           }
       }
-    for(const auto& [page, e] : failures) { report(e, page); }
+    if(not put) { put = open(count, pages); } // no page selected: the header only
+    for(const auto& [at, e] : failures) { report(e, at.first, at.second); }
     return failures.empty() ? 0 : status_of(failures.begin()->second);
   }
 
-  CommandLine page_read_command_line(const std::string& command, const std::string& summary)
+  // The reads with one output in page order: `header` first, `separator` between pages (§1.7).
+  int read_pages_to_output(const Read& read, const std::string& header, const std::string& separator, const PageSerializer& serialize)
+  {
+    std::unique_ptr<PageOrderWriter> writer;
+    Failures failures;
+    return run_page_read(
+      read,
+      [&](int, const std::vector<int>& pages) {
+        writer = std::make_unique<PageOrderWriter>(open_output(read.output), pages, header, separator);
+        return PagePut([&](int page_number, std::optional<std::string> bytes) { writer->put(page_number, std::move(bytes)); });
+      },
+      serialize, failures);
+  }
+
+  CommandLine page_read_command_line(const std::string& command, const std::string& summary,
+                                     const std::string& output_help = "the output file; - or none: stdout")
   {
     CommandLine c(command, summary, "IN");
     c.options.add_options("Selection and output")
       ("pages", "the pages: a comma list of N, A-B and A- (1-based; default every page)", cxxopts::value<std::string>(), "SEL")
-      ("o,output", "the output file; - or none: stdout", cxxopts::value<std::string>(), "OUT");
+      ("o,output", output_help, cxxopts::value<std::string>(), "OUT");
     add_source(c.options);
     add_parser(c.options);
     add_decode(c.options);
@@ -487,6 +519,433 @@ namespace
                                   out += type == FileType::jsonl ? "}\n" : "\n";
                                   return out;
                                 });
+  }
+
+  // ---- page -----------------------------------------------------------------
+
+  // The page JSON's sections in the spec's order (§8).
+  const std::vector<std::string>& page_kinds()
+  {
+    static const std::vector<std::string> k = {"char_cells", "word_cells", "line_cells", "shapes", "images",
+                                               "widgets", "hyperlinks", "annotations", "timings"};
+    return k;
+  }
+
+  void put_rect(std::string& out, const dp::Rect& r)
+  {
+    out += "{\"x0\":";
+    put_number(out, r.x0, FileType::jsonl);
+    out += ",\"y0\":";
+    put_number(out, r.y0, FileType::jsonl);
+    out += ",\"x1\":";
+    put_number(out, r.x1, FileType::jsonl);
+    out += ",\"y1\":";
+    put_number(out, r.y1, FileType::jsonl);
+    out += '}';
+  }
+
+  int command_page(int argc, char** argv)
+  {
+    CommandLine c = page_read_command_line("page", "The page JSON: one JSON line per page with its page_boundary, "
+                                                   "Page::geometry() and one list of row objects per table kind (spec §7, §8).");
+    c.options.add_options("Selection and output")
+      ("kind", "the sections, a comma list of table kinds, written in the spec's order (default every kind but timings, "
+               "less the kinds a Decode switch turns off)", cxxopts::value<std::string>(), "K,K");
+    c.notes = "\nA row object has every field of its table (spec §8) in the API's order; U8 flags are true/false, enum\n"
+              "columns their numbers, NaN is null. Positions are the page frame, origin bottom-left (spec §1.11), except\n"
+              "the annotations' rect_x0 ... rect_y1 (PDF user space as stored). A kind named in --kind whose Decode switch\n"
+              "is off is missing_content for every page.\n"
+              "\nFrom docling-core's SegmentedPdfPage (7.28.0) to the page JSON:\n"
+              "  dimension                  -> geometry, plus page_boundary\n"
+              "  dimension.angle            -> geometry.rotation\n"
+              "  dimension.boundary_type    -> page_boundary (crop_box -> crop)\n"
+              "  dimension.crop_bbox {l,t,r,b,coord_origin} (media, bleed, trim, art) -> geometry.crop {x0,y0,x1,y1}\n"
+              "  dimension.rect             -> none: geometry.crop\n"
+              "  textline_cells             -> line_cells (char_cells, word_cells keep their names)\n"
+              "  cell rect.r_x0 ... r_y3    -> r_x0 ... r_y3\n"
+              "  cell text_direction        -> left_to_right (true/false)\n"
+              "  cell index, rgba, orig, confidence, from_ocr -> none (the row's position is its index)\n"
+              "  has_chars, has_words, has_lines -> the section is there or not\n"
+              "  bitmap_resources           -> images (placements only; the pixels and bytes: docling-pdf images)\n"
+              "  shapes points [[x, y], ...] -> shapes x, y (two arrays)\n"
+              "  shape rgb_stroking {r,g,b}, rgb_filling -> rgb_stroking_r, _g, _b, rgb_filling_r, _g, _b\n"
+              "  shape index, parent_id, coord_origin -> none\n"
+              "  widgets rect, widget_text, widget_description, widget_field_name, widget_field_type,\n"
+              "    widget_field_flags, widget_appearance_state -> widgets x0 ... y1, text, description, field_name,\n"
+              "    field_type, field_flags, appearance_state (plus annotation)\n"
+              "  hyperlinks rect, uri        -> hyperlinks x0 ... y1, uri (plus annotation)\n"
+              "  lines                      -> none\n"
+              "  new: the cells' x0 ... y1, space_width, has_clip_bbox, clip_*, mcid, artifact_type, artifact_subtype,\n"
+              "    visibility; the annotations and timings tables\n";
+    const auto r = c.parse(argc, argv);
+    if(not r) { return 0; }
+    const Read read = get_read(*r);
+    std::vector<std::string> asked;
+    if(r->count("kind")) { asked = comma_list("kind", (*r)["kind"].as<std::string>(), page_kinds()); }
+    else
+      {
+        const dp::DecodeOptions& d = read.decode;
+        const std::map<std::string, bool> off = {{"char_cells", not d.keep_char_cells}, {"word_cells", not d.create_word_cells},
+                                                 {"line_cells", not d.create_line_cells}, {"shapes", not d.keep_shapes},
+                                                 {"images", not d.keep_bitmaps},          {"timings", true}};
+        for(const std::string& k : page_kinds())
+          {
+            if(not off.contains(k) or not off.at(k)) { asked.push_back(k); }
+          }
+      }
+    std::vector<std::pair<std::string, int>> sections;
+    for(const std::string& k : page_kinds())
+      {
+        if(std::find(asked.begin(), asked.end(), k) != asked.end()) { sections.emplace_back(k, table_kinds().find(k)->second); }
+      }
+    const char* boundary = read.decode.page_boundary == dp::PageBoundary::media ? "media" : "crop";
+    return read_pages_to_output(read, "", "", [&](const dp::Page& page, int page_number) {
+      const dp::Geometry g = page.geometry();
+      std::string out = "{\"page_number\":";
+      put_integer(out, page_number);
+      out += ",\"page_boundary\":";
+      put_text(out, boundary, FileType::jsonl);
+      out += ",\"geometry\":{\"width\":";
+      put_number(out, g.width, FileType::jsonl);
+      out += ",\"height\":";
+      put_number(out, g.height, FileType::jsonl);
+      out += ",\"rotation\":";
+      put_integer(out, g.rotation);
+      out += ",\"user_unit\":";
+      put_number(out, g.user_unit, FileType::jsonl);
+      for(const auto& [name, box] : {std::pair("media", &g.media), std::pair("crop", &g.crop), std::pair("bleed", &g.bleed),
+                                     std::pair("trim", &g.trim), std::pair("art", &g.art)})
+        {
+          out += ',';
+          put_key(out, name);
+          put_rect(out, *box);
+        }
+      out += '}';
+      for(const auto& [name, kind] : sections)
+        {
+          out += ',';
+          put_key(out, name);
+          put_json_rows(out, Columns(page_table(page, kind), table_fields(kind)));
+        }
+      out += "}\n";
+      return out;
+    });
+  }
+
+  // ---- render and images: files in -o DIR (§1.7) ------------------------------
+
+  // A comma list of exactly n numbers (a rect x0,y0,x1,y1, a colour r,g,b; §1.2); anything else is status 20.
+  std::vector<double> number_list(const std::string& option, const std::string& text, std::size_t n)
+  {
+    std::vector<double> out;
+    const char *p = text.data(), *const last = text.data() + text.size();
+    while(true)
+      {
+        double v = 0;
+        const auto [end, ec] = std::from_chars(p, last, v); // locale-free, no leading space or '+'
+        if(ec != std::errc() or end == p) { break; }
+        out.push_back(v);
+        if(end == last and out.size() == n) { return out; }
+        if(end == last or *end != ',') { break; }
+        p = end + 1;
+      }
+    throw dp::InvalidArgumentError("--" + option + " " + text + ": not " + std::to_string(n) + " numbers separated by commas");
+  }
+
+  struct RenderSwitch
+  {
+    const char* name;
+    bool dp::RenderConfig::*field;
+  };
+
+  const std::vector<RenderSwitch>& render_switches()
+  {
+    static const std::vector<RenderSwitch> s = {
+      {"render-text", &dp::RenderConfig::render_text},
+      {"render-shapes", &dp::RenderConfig::render_shapes},
+      {"render-shadings", &dp::RenderConfig::render_shadings},
+      {"render-non-rect-clip-masks", &dp::RenderConfig::render_non_rect_clip_masks},
+      {"render-soft-masks", &dp::RenderConfig::render_soft_masks},
+      {"resolve-fonts", &dp::RenderConfig::resolve_fonts},
+      {"use-embedded-fonts", &dp::RenderConfig::use_embedded_fonts},
+      {"fit-glyph-bbox-to-target", &dp::RenderConfig::fit_glyph_bbox_to_target},
+      {"draw-text-bbox", &dp::RenderConfig::draw_text_bbox},
+      {"draw-text-basepoint", &dp::RenderConfig::draw_text_basepoint},
+      {"display-widgets", &dp::RenderConfig::display_widgets},
+    };
+    return s;
+  }
+
+  const std::string render_group = "Render (RenderConfig, spec §7)";
+
+  void add_render(cxxopts::Options& o)
+  {
+    o.add_options(render_group)
+      ("scale", "scale: multiples of 72 ppi (default unset: scale 1, or the canvas's scale)", cxxopts::value<double>(), "X")
+      ("canvas-width", "canvas_width in pixels (default 0: from the other side)", cxxopts::value<int>(), "N")
+      ("canvas-height", "canvas_height in pixels (default 0: from the other side)", cxxopts::value<int>(), "N")
+      ("crop", "crop: x0,y0,x1,y1 in the page frame (rendered after the page arrives, not on the workers)", cxxopts::value<std::string>(), "R")
+      ("min-stroke-width", "min_stroke_width in device pixels (default 1)", cxxopts::value<double>(), "X")
+      ("font-similarity-cutoff", "font_similarity_cutoff in [0, 1] (default 0.75)", cxxopts::value<double>(), "X")
+      ("color-widgets", "color_widgets: r,g,b (default 0,153,255)", cxxopts::value<std::string>(), "C")
+      ("glyph-bbox-cache-capacity", "glyph_bbox_cache_capacity (default 65536; 0: no cache)", cxxopts::value<std::int64_t>(), "N");
+    const dp::RenderConfig defaults;
+    for(const RenderSwitch& s : render_switches())
+      {
+        const bool d = defaults.*s.field;
+        add_switch(o, render_group, s.name, d, snake(s.name) + " = " + (d ? "false" : "true"));
+      }
+  }
+
+  dp::RenderConfig get_render(const cxxopts::ParseResult& r)
+  {
+    dp::RenderConfig c;
+    if(r.count("scale")) { c.scale = r["scale"].as<double>(); }
+    if(r.count("canvas-width")) { c.canvas_width = r["canvas-width"].as<int>(); }
+    if(r.count("canvas-height")) { c.canvas_height = r["canvas-height"].as<int>(); }
+    if(r.count("crop"))
+      {
+        const auto v = number_list("crop", r["crop"].as<std::string>(), 4);
+        c.crop = dp::Rect{v[0], v[1], v[2], v[3]};
+      }
+    if(r.count("min-stroke-width")) { c.min_stroke_width = r["min-stroke-width"].as<double>(); }
+    if(r.count("font-similarity-cutoff")) { c.font_similarity_cutoff = r["font-similarity-cutoff"].as<double>(); }
+    if(r.count("color-widgets"))
+      {
+        const std::string text = r["color-widgets"].as<std::string>();
+        const auto v = number_list("color-widgets", text, 3);
+        for(std::size_t i = 0; i < 3; ++i)
+          {
+            if(not(v[i] >= -1e9 and v[i] <= 1e9) or v[i] != static_cast<double>(static_cast<int>(v[i])))
+              {
+                throw dp::InvalidArgumentError("--color-widgets " + text + ": not three integers");
+              }
+            c.color_widgets[i] = static_cast<int>(v[i]); // the range is the API's to check
+          }
+      }
+    if(r.count("glyph-bbox-cache-capacity")) { c.glyph_bbox_cache_capacity = r["glyph-bbox-cache-capacity"].as<std::int64_t>(); }
+    for(const RenderSwitch& s : render_switches()) { c.*s.field = get_switch(r, s.name, c.*s.field); }
+    return c;
+  }
+
+  // `--file-type` of render and images: png is the only one (Q139).
+  void refuse_file_type_but_png(const cxxopts::ParseResult& r)
+  {
+    if(r.count("file-type") and r["file-type"].as<std::string>() != "png")
+      {
+        throw dp::InvalidArgumentError("--file-type " + r["file-type"].as<std::string>() + ": not one of png");
+      }
+  }
+
+  // -o DIR, required. A file there that this input's outputs could replace (<stem>-<digit>...) must not be the input
+  // (§1.7, a link or a hard link to it); checked before the load, so before anything is written.
+  fs::path output_folder(const Read& read)
+  {
+    if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required"); }
+    const fs::path dir = utf8_path(read.output);
+    const std::string prefix = path_utf8(utf8_path(read.input).stem()) + "-";
+    std::error_code ec;
+    for(fs::directory_iterator it(dir, ec), end; not ec and it != end; it.increment(ec))
+      {
+        const std::string name = path_utf8(it->path().filename());
+        if(name.size() > prefix.size() and name.starts_with(prefix) and std::isdigit(static_cast<unsigned char>(name[prefix.size()])))
+          {
+            refuse_output_over_inputs(path_utf8(it->path()), {read.input});
+          }
+      }
+    return dir;
+  }
+
+  // Made if missing, once the input is loaded.
+  void make_folder(const fs::path& dir)
+  {
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if(not fs::is_directory(dir, ec)) { throw dp::WriteError("cannot make the folder " + path_utf8(dir)); }
+  }
+
+  // <stem>-<page number, zero-padded to the width of the page count> (§1.7).
+  std::string page_file_stem(const std::string& input, int count, int page_number)
+  {
+    std::string n = std::to_string(page_number);
+    const std::size_t width = std::to_string(count).size();
+    if(n.size() < width) { n.insert(0, width - n.size(), '0'); }
+    return path_utf8(utf8_path(input).stem()) + "-" + n;
+  }
+
+  std::string png_of(const dp::Image& image)
+  {
+    const auto pixels = image.pixels();
+    return encode_png(image.width(), image.height(), image.stride(), pixels.as_span());
+  }
+
+  int command_render(int argc, char** argv)
+  {
+    CommandLine c = page_read_command_line("render", "Page::render(config) of each page as one PNG file, RGBA with straight alpha (spec §7).",
+                                           "the output folder (required, made if missing): <stem>-<page>.png per page");
+    c.options.add_options("Selection and output")("file-type", "png (the only one)", cxxopts::value<std::string>(), "TYPE");
+    add_render(c.options);
+    c.groups.insert(c.groups.begin() + 3, render_group);
+    c.notes = "\nThe pages are requested renderable and rendered on the parser's threads with this config; with --crop\n"
+              "each page is rendered after it arrives. The pixels are the same on both routes (spec §7). render needs\n"
+              "shapes, bitmaps and one cell kind: --no-keep-shapes, --no-keep-bitmaps or all three cell switches off is\n"
+              "the API's invalid_argument. A file of the same name is replaced; each is written to a temporary name and\n"
+              "renamed on its own, so a failed page leaves no file and the others stay.\n";
+    const auto r = c.parse(argc, argv);
+    if(not r) { return 0; }
+    refuse_file_type_but_png(*r);
+    Read read = get_read(*r);
+    const dp::RenderConfig config = get_render(*r);
+    read.decode.renderable = true;
+    if(not config.crop) { read.decode.eager = config; } // an eager config cannot have a crop (spec §6.1)
+    const fs::path dir = output_folder(read);
+    Failures failures;
+    return run_page_read(
+      read,
+      [&](int count, const std::vector<int>&) {
+        make_folder(dir);
+        return PagePut([&, count](int page_number, std::optional<std::string> png) {
+          if(png) { write_file(dir / utf8_path(page_file_stem(read.input, count, page_number) + ".png"), *png); }
+        });
+      },
+      [&](const dp::Page& page, int) { return png_of(page.render(config)); }, failures);
+  }
+
+  std::string image_format_name(dp::ImageFormat f)
+  {
+    switch(f)
+      {
+      case dp::ImageFormat::jpeg: return "jpeg";
+      case dp::ImageFormat::jpx: return "jpx";
+      case dp::ImageFormat::jbig2: return "jbig2";
+      case dp::ImageFormat::ccitt: return "ccitt";
+      case dp::ImageFormat::raw: return "raw";
+      }
+    return std::to_string(static_cast<int>(f)); // a newer value keeps its number
+  }
+
+  std::string color_model_name(dp::ColorModel m)
+  {
+    switch(m)
+      {
+      case dp::ColorModel::gray: return "gray";
+      case dp::ColorModel::rgb: return "rgb";
+      case dp::ColorModel::cmyk: return "cmyk";
+      case dp::ColorModel::bilevel: return "bilevel";
+      case dp::ColorModel::other: return "other";
+      }
+    return std::to_string(static_cast<int>(m));
+  }
+
+  int command_images(int argc, char** argv)
+  {
+    CommandLine c = page_read_command_line("images", "Each IMAGES row's image, visible or not: Page::decoded_image(i) as PNG, or with "
+                                                     "--encoded Page::encoded_image(i).bytes() (spec §9).",
+                                           "the output folder (required, made if missing): <stem>-<page>-<index>.<ext>; "
+                                           "with --list a file, - or none: stdout");
+    c.options.add_options("Selection and output")
+      ("encoded", "the encoded bytes, with the extension of their ImageFormat (jpeg, jpx, jbig2, ccitt, raw)")
+      ("list", "no files: a table of the EncodedImage members and size")
+      ("file-type", "png (default; the only one for files), or with --list tsv|jsonl (default tsv)", cxxopts::value<std::string>(), "TYPE");
+    c.notes = "\nThe encoded bytes are not always the stored stream: a Flate-only image's bytes are a JPEG re-encode, and a\n"
+              "JPEG is re-encoded when its decode, depth, colour space or mask needs it; JBIG2 and CCITT bytes lack their\n"
+              "parameters (/JBIG2Globals, /DecodeParms); raw is defiltered samples (spec §9). An image without bytes writes\n"
+              "no file and is missing_content. A decoded image can fail on its own (unsupported: 16 bits per component,\n"
+              "/Lab; damaged; internal): it is reported and the other images are written. images needs keep_bitmaps.\n"
+              "The --list columns: page_number, index, name, format, color_model, width, height, bits_per_component,\n"
+              "box.x0 ... box.y1 (the page frame) and size (the byte count).\n";
+    const auto r = c.parse(argc, argv);
+    if(not r) { return 0; }
+    const bool list = r->count("list") > 0, encoded = r->count("encoded") > 0;
+    if(list and encoded) { throw dp::InvalidArgumentError("--list writes no image files; --encoded does not apply"); }
+    if(not list) { refuse_file_type_but_png(*r); }
+    const FileType type = list ? get_file_type(*r) : FileType::tsv;
+    Read read = get_read(*r);
+    read.decode.keep_image_bytes = true; // enough for both the encoded and the decoded images (§2.4)
+    if(list)
+      {
+        const std::vector<std::string> fields = {"index", "name", "format", "color_model", "width", "height",
+                                                 "bits_per_component", "box.x0", "box.y0", "box.x1", "box.y1", "size"};
+        return read_pages_to_output(read, type == FileType::tsv ? tsv_header(fields, true) : "", "",
+                                    [&](const dp::Page& page, int page_number) {
+                                      std::string out;
+                                      const auto images = page.encoded_images();
+                                      for(std::size_t i = 0; i < images.size(); ++i)
+                                        {
+                                          const dp::EncodedImage& im = images[i];
+                                          const dp::Rect box = im.box();
+                                          std::size_t f = 0;
+                                          const auto next = [&] {
+                                            out += type == FileType::tsv ? '\t' : ',';
+                                            if(type == FileType::jsonl) { put_key(out, fields[f]); }
+                                            ++f;
+                                          };
+                                          if(type == FileType::jsonl) { out += "{\"page_number\":"; }
+                                          put_integer(out, page_number);
+                                          next();
+                                          put_integer(out, static_cast<std::int64_t>(i));
+                                          next();
+                                          put_text(out, im.name(), type);
+                                          next();
+                                          put_text(out, image_format_name(im.format()), type);
+                                          next();
+                                          put_text(out, color_model_name(im.color_model()), type);
+                                          next();
+                                          put_integer(out, im.width());
+                                          next();
+                                          put_integer(out, im.height());
+                                          next();
+                                          put_integer(out, im.bits_per_component());
+                                          for(const double v : {box.x0, box.y0, box.x1, box.y1})
+                                            {
+                                              next();
+                                              put_number(out, v, type);
+                                            }
+                                          next();
+                                          put_integer(out, static_cast<std::int64_t>(im.bytes().size()));
+                                          out += type == FileType::jsonl ? "}\n" : "\n";
+                                        }
+                                      return out;
+                                    });
+      }
+    const fs::path dir = output_folder(read);
+    Failures failures;
+    int count = 0;
+    return run_page_read(
+      read,
+      [&](int page_count, const std::vector<int>&) {
+        make_folder(dir);
+        count = page_count;
+        return PagePut([](int, std::optional<std::string>) {}); // each image is written by the serializer
+      },
+      [&](const dp::Page& page, int page_number) {
+        const std::size_t rows = page.images().size();
+        const std::string stem = page_file_stem(read.input, count, page_number);
+        for(std::size_t i = 0; i < rows; ++i)
+          {
+            std::string bytes, extension = "png";
+            try
+              {
+                if(encoded)
+                  {
+                    const dp::EncodedImage im = page.encoded_image(i);
+                    const auto b = im.bytes();
+                    if(b.size() == 0) { throw dp::MissingContentError("the image has no bytes"); }
+                    bytes.assign(reinterpret_cast<const char*>(b.as_span().data()), b.size());
+                    extension = image_format_name(im.format());
+                  }
+                else { bytes = png_of(page.decoded_image(i)); }
+              }
+            catch(const dp::Error& e)
+              {
+                failures.emplace(std::pair(page_number, static_cast<int>(i)), e); // this image only (§1.8)
+                continue;
+              }
+            write_file(dir / utf8_path(stem + "-" + std::to_string(i) + "." + extension), bytes);
+          }
+        return std::string();
+      },
+      failures);
   }
 
   // ---- info -----------------------------------------------------------------
@@ -613,9 +1072,12 @@ namespace
 
   const Command commands[] = {
     {"info", "the document's info as one JSON object", &command_info},
+    {"page", "each page's geometry and tables as one JSON line", &command_page},
     {"geometry", "each page's geometry as a table", &command_geometry},
     {"text", "each page's text", &command_text},
     {"table", "one page table (cells, shapes, images, ...) by its field names", &command_table},
+    {"render", "each page as a PNG file", &command_render},
+    {"images", "each image as a PNG file, its encoded bytes, or a list", &command_images},
   };
 
   void print_usage(std::FILE* to)

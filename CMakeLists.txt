@@ -342,10 +342,11 @@ if(DOCLING_PDF_BUILD_C_API)
     set_target_properties(run_scaling.exe PROPERTIES INCLUDE_DIRECTORIES "")
     target_link_libraries(run_scaling.exe PRIVATE docling_pdf_sdk cxxopts json loguru)
 
-    # The command-line tool (docs/plans/review/cli-scoping.md), experimental in v1: the C++ SDK and cxxopts only.
+    # The command-line tool (docs/plans/review/cli-scoping.md), experimental in v1: the C++ SDK, cxxopts, and zlib for
+    # its PNG files (libdocling_pdf links zlib privately, so the tool links it itself).
     add_executable(docling-pdf app/docling_pdf_cli.cpp)
     set_target_properties(docling-pdf PROPERTIES INCLUDE_DIRECTORIES "")
-    target_link_libraries(docling-pdf PRIVATE docling_pdf_sdk cxxopts)
+    target_link_libraries(docling-pdf PRIVATE docling_pdf_sdk cxxopts ZLIB::ZLIB)
 endif()
 
 # The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).
