@@ -392,6 +392,31 @@ def test_bad_selection(selection: str) -> None:
     )
 
 
+def test_no_page_fails_alike(tmp_path: Path) -> None:
+    # a selection of no page (a PDF without pages) is invalid_argument in both routes (§2.6, L287)
+    empty = tmp_path / "empty.pdf"
+    dp.PdfEditor().write_to_path(empty)
+    for command in (["text"], ["geometry"], ["page"], ["table", "--kind", "shapes"]):
+        out = cli(command[0], empty, *command[1:], "-o", tmp_path / "one", check=20)
+        assert b"no page is selected" in out.stderr
+        assert not (tmp_path / "one").exists()
+        out = cli(
+            command[0],
+            empty,
+            HERE / "pages.pdf",
+            *command[1:],
+            "-o",
+            tmp_path / "batch",
+            check=20,
+        )
+        assert b"no page is selected" in out.stderr
+        assert [p.stem for p in (tmp_path / "batch").iterdir()] == ["pages"]
+        shutil.rmtree(tmp_path / "batch")
+    cli("render", empty, "-o", tmp_path / "png", check=20)
+    cli("images", empty, "-o", tmp_path / "png", check=20)
+    assert not (tmp_path / "png").exists()
+
+
 def test_output_is_input(tmp_path: Path) -> None:
     pdf = tmp_path / "in.pdf"
     shutil.copy(HERE / "pages.pdf", pdf)

@@ -410,10 +410,12 @@ namespace
     const int count = parser.page_count(doc);
     const std::vector<int> pages = docling_pdf_cli::read_pages(read.pages, count);
     // Checked here, not left to dpdf_run_create: a later slice's refusal would come after earlier pages are written.
-    if(not pages.empty() and pages.back() > count)
+    // No page (a PDF without pages) fails as in a batch (§2.6, L287).
+    if(pages.empty() or pages.back() > count)
       {
-        throw dp::InvalidArgumentError("page " + std::to_string(pages.back()) + " is beyond the document's " +
-                                       std::to_string(count) + " pages");
+        throw dp::InvalidArgumentError(pages.empty() ? std::string("no page is selected")
+                                                     : "page " + std::to_string(pages.back()) + " is beyond the document's " +
+                                                         std::to_string(count) + " pages");
       }
     PagePut put; // opened once the first run is made, so a request the API refuses leaves no output behind
     RunWindow window;
@@ -444,7 +446,6 @@ namespace
         }
       pool.finish();
     }
-    if(not put) { put = open(count, pages); } // no page selected: the header only
     for(const auto& [at, e] : failures) { report(e, at.first, at.second); }
     return failures.empty() ? 0 : status_of(failures.begin()->second);
   }
