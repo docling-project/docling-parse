@@ -298,7 +298,7 @@ typedef struct dpdf_span_t {
 typedef void (*dpdf_log_fn)(void* user_data, int32_t level, const char* message);
 
 DPDF_API uint32_t dpdf_abi_version(void);
-/* The library version ("8.0.0"): a static UTF-8 string, never NULL. */
+/* The library version ("0.1.0"): a static UTF-8 string, never NULL. */
 DPDF_API const char* dpdf_version(void);
 /* Process-global; set it before creating parsers. The default is DPDF_LOG_ERROR. */
 DPDF_API dpdf_status dpdf_set_log_level(int32_t level, dpdf_error_t** err);

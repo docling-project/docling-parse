@@ -980,7 +980,7 @@ NB_MODULE(_native, m)
   // ---- library ---------------------------------------------------------------
 
   m.def("abi_version", &dp::abi_version);
-  m.def("version", [] { return std::string(dp::version()); }, "The library version, e.g. \"8.0.0\".");
+  m.def("version", [] { return std::string(dp::version()); }, "The library version, e.g. \"0.1.0\".");
   m.def("set_log_level", &dp::set_log_level, nb::arg("level"), "Process-global, startup only (spec §1.7).");
   m.def("set_resources_dir", &dp::set_resources_dir, nb::arg("utf8_path"),
         "Process-global, before the first parser (spec §1.7).");

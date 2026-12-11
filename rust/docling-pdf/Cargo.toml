@@ -10,4 +10,4 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-docling-pdf-sys = { path = "../docling-pdf-sys", version = "8.0.0" }
+docling-pdf-sys = { path = "../docling-pdf-sys", version = "0.1.0" }

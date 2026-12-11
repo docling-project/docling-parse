@@ -389,7 +389,7 @@ $ docling-pdf remove-encryption locked.pdf --password-file pw.txt -o open.pdf
 ### Help, exit status and log lines
 
 `docling-pdf --help` lists the commands; `docling-pdf <command> --help` lists a command's options with the API
-name each sets; `docling-pdf --version` prints `docling-pdf 8.0.0 (ABI 0)`.
+name each sets; `docling-pdf --version` prints `docling-pdf 0.1.0 (ABI 0)`.
 
 The exit status is the `dpdf_status` of the failure: 0 OK, 1 password, 2 damaged, 3 unsupported, 4 io, 5 unknown,
 6 over_limit, 10 invalid_edit, 11 stale_handle, 12 write, 20 invalid_argument (also a wrong option), 21
