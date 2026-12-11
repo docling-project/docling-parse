@@ -1512,6 +1512,274 @@ namespace
     return 0;
   }
 
+  // ---- the edits (§2.2) ---------------------------------------------------------
+
+  // The command line of an edit: its own options, then the Editor, Output, Source and Global groups.
+  CommandLine edit_command_line(const std::string& command, const std::string& summary, const std::string& positional)
+  {
+    CommandLine c(command, summary, positional);
+    c.options.add_options("Output file")
+      ("o,output", "the output file (never an input, also not through a link)", cxxopts::value<std::string>(), "OUT")
+      ("in-place", "replace the input instead (atomically, as write_to_path)");
+    add_switch(c.options, "Editor (EditorOptions, spec §11)", "strict", false, "strict = true");
+    add_switch(c.options, "Editor (EditorOptions, spec §11)", "preserve-page-labels", true, "preserve_page_labels = false");
+    const std::string g = "Output (set_output_options, spec §11)";
+    add_switch(c.options, g, "compress-streams", true, "compress_streams = false");
+    c.options.add_options(g)("object-streams", "object_streams: preserve|generate|disable (default preserve)",
+                             cxxopts::value<std::string>(), "MODE");
+    add_switch(c.options, g, "linearize", false, "linearize = true");
+    add_source(c.options);
+    add_global(c.options);
+    c.groups = {"Output file", "Editor (EditorOptions, spec §11)", g, "Source (Source::from_file, spec §4)", "Global (spec §2)"};
+    return c;
+  }
+
+  // An edit's output (§1.7): -o OUT or --in-place, exactly one; -o is never an input or an append source. Checked
+  // before any file is opened.
+  std::string get_edit_output(const cxxopts::ParseResult& r, const std::string& input, const std::vector<std::string>& sources)
+  {
+    const bool in_place = r.count("in-place") > 0;
+    if(in_place == (r.count("output") > 0)) { throw dp::InvalidArgumentError("give exactly one of -o OUT and --in-place"); }
+    if(in_place) { return input; }
+    const std::string output = r["output"].as<std::string>();
+    if(output == "-") { throw dp::InvalidArgumentError("an edit writes a file: -o - (stdout) is not one"); }
+    std::vector<std::string> inputs = {input};
+    inputs.insert(inputs.end(), sources.begin(), sources.end());
+    refuse_output_over_inputs(output, inputs);
+    return output;
+  }
+
+  // Opens the input as the editor (C9). `plain`: refuse an encrypted input, which the edit would write unencrypted
+  // (C11, Q144).
+  dp::PdfEditor open_editor(const cxxopts::ParseResult& r, const std::string& input, const std::string& command, bool plain)
+  {
+    dp::EditorOptions options;
+    options.strict = get_switch(r, "strict", false);
+    options.preserve_page_labels = get_switch(r, "preserve-page-labels", true);
+    dp::PdfEditor editor(dp::Source::from_file(input, get_password(r, "password")), options);
+    if(plain and editor.info().encryption().encrypted)
+      {
+        throw dp::InvalidArgumentError(command + " would write the encrypted " + input +
+                                       " unencrypted; remove its encryption first (docling-pdf remove-encryption)");
+      }
+    return editor;
+  }
+
+  // Sets the output options given (none given: the API's defaults stay) and writes atomically (write_to_path).
+  int write_edit(dp::PdfEditor& editor, const cxxopts::ParseResult& r, const std::string& output)
+  {
+    const std::map<std::string, dp::ObjectStreams> streams = {{"preserve", dp::ObjectStreams::preserve},
+                                                              {"generate", dp::ObjectStreams::generate},
+                                                              {"disable", dp::ObjectStreams::disable}};
+    const bool compress = get_switch(r, "compress-streams", true), linearize = get_switch(r, "linearize", false);
+    const dp::ObjectStreams object_streams = get_enum(r, "object-streams", streams, dp::ObjectStreams::preserve);
+    if(r.count("compress-streams") or r.count("no-compress-streams") or r.count("object-streams") or r.count("linearize") or
+       r.count("no-linearize"))
+      {
+        editor.set_output_options(compress, object_streams, linearize);
+      }
+    editor.write_to_path(output);
+    return 0;
+  }
+
+  int command_remove_encryption(int argc, char** argv)
+  {
+    CommandLine c = edit_command_line("remove-encryption", "PdfEditor::remove_encryption() (spec §11): the input written unencrypted.", "IN");
+    c.notes = "\nThe input's --password opens it. The one edit that takes an encrypted input (append and remove-page refuse one).\n";
+    const auto r = c.parse(argc, argv);
+    if(not r) { return 0; }
+    const std::string input = single_input(*r), output = get_edit_output(*r, input, {});
+    dp::PdfEditor editor = open_editor(*r, input, "remove-encryption", false);
+    editor.remove_encryption();
+    return write_edit(editor, *r, output);
+  }
+
+  int command_remove_page(int argc, char** argv)
+  {
+    CommandLine c = edit_command_line("remove-page", "PdfEditor::remove_page(page_no, clean, detach_references) per page, highest first (spec §11).", "IN");
+    c.options.add_options("Selection")
+      ("pages", "the pages to remove: a comma list of N, A-B and A- (1-based)", cxxopts::value<std::string>(), "SEL")
+      ("keep", "the pages to keep; every other page is removed", cxxopts::value<std::string>(), "SEL");
+    add_switch(c.options, "Selection", "clean", false, "clean = true");
+    add_switch(c.options, "Selection", "detach-references", true, "detach_references = false");
+    c.groups.insert(c.groups.begin(), "Selection");
+    c.notes = "\nExactly one of --pages and --keep (never every page by omission); a selection that removes every page is\n"
+              "refused. An encrypted input is refused: remove-encryption first.\n";
+    const auto r = c.parse(argc, argv);
+    if(not r) { return 0; }
+    if((r->count("pages") > 0) == (r->count("keep") > 0)) { throw dp::InvalidArgumentError("give exactly one of --pages and --keep"); }
+    const bool keep = r->count("keep") > 0;
+    const Selection selection = parse_selection((*r)[keep ? "keep" : "pages"].as<std::string>());
+    const bool clean = get_switch(*r, "clean", false), detach = get_switch(*r, "detach-references", true);
+    const std::string input = single_input(*r), output = get_edit_output(*r, input, {});
+    dp::PdfEditor editor = open_editor(*r, input, "remove-page", true);
+    const int count = editor.page_count();
+    const std::vector<int> chosen = read_pages(selection, count); // sorted, de-duplicated
+    std::vector<int> remove = chosen;
+    if(keep)
+      {
+        if(chosen.back() > count)
+          {
+            throw dp::InvalidArgumentError("page " + std::to_string(chosen.back()) + " is beyond the document's " +
+                                           std::to_string(count) + " pages");
+          }
+        remove.clear();
+        for(int p = 1; p <= count; ++p)
+          {
+            if(not std::binary_search(chosen.begin(), chosen.end(), p)) { remove.push_back(p); }
+          }
+      }
+    else if(static_cast<int>(remove.size()) >= count and remove.back() <= count)
+      {
+        throw dp::InvalidArgumentError("the selection removes every page");
+      }
+    // From the highest down: the API resolves each number against the current page list (§1.4), and a page past
+    // the document is the API's to refuse before anything is removed.
+    for(auto p = remove.rbegin(); p != remove.rend(); ++p) { editor.remove_page(*p, clean, detach); }
+    return write_edit(editor, *r, output);
+  }
+
+  // append's source options (§2.2), each for the nearest source before it; true: the option takes a value.
+  const std::map<std::string, bool> append_source_options = {{"pages", true},          {"password", true},
+                                                             {"password-file", true},  {"before-page-no", true},
+                                                             {"outline-item", true},   {"import-outline", false},
+                                                             {"no-import-outline", false}};
+
+  struct AppendSource
+  {
+    std::string path;
+    std::vector<std::string> args; // its source options
+  };
+
+  // Splits append's arguments by hand, before cxxopts reads each part (§5): the command-wide arguments (IN last, after
+  // "--"; IN's --password before the first source) and each source with its options. A source option before the first
+  // source, other than --password or --password-file, is refused.
+  std::vector<std::string> split_append(const cxxopts::Options& options, int argc, char** argv, std::vector<AppendSource>& sources)
+  {
+    std::set<std::string> takes_value; // the command-wide options' names that take a value
+    for(const std::string& g : options.groups())
+      {
+        for(const auto& o : options.group_help(g).options)
+          {
+            if(o.is_boolean) { continue; }
+            takes_value.insert(o.l.begin(), o.l.end());
+            if(not o.s.empty()) { takes_value.insert(o.s); }
+          }
+      }
+    std::vector<std::string> wide, in;
+    bool positional_only = false;
+    for(int i = 2; i < argc; ++i)
+      {
+        const std::string a = argv[i];
+        if(not positional_only and a == "--")
+          {
+            positional_only = true;
+            continue;
+          }
+        if(positional_only or a.size() < 2 or a[0] != '-')
+          {
+            if(in.empty()) { in.push_back(a); }
+            else { sources.push_back({a, {}}); }
+            continue;
+          }
+        const bool long_form = a[1] == '-';
+        const std::size_t eq = a.find('=');
+        const std::string name = long_form ? a.substr(2, eq == std::string::npos ? std::string::npos : eq - 2) : a.substr(1, 1);
+        const bool attached = long_form ? eq != std::string::npos : a.size() > 2;
+        const auto source_option = long_form ? append_source_options.find(name) : append_source_options.end();
+        std::vector<std::string>* to = &wide;
+        bool value = takes_value.count(name) > 0;
+        if(source_option != append_source_options.end())
+          {
+            value = source_option->second;
+            if(not sources.empty()) { to = &sources.back().args; }
+            else if(name != "password" and name != "password-file")
+              {
+                throw dp::InvalidArgumentError("--" + name + " is a source option: give it after the source it is for");
+              }
+          }
+        to->push_back(a);
+        if(value and not attached and i + 1 < argc) { to->push_back(argv[++i]); }
+      }
+    wide.push_back("--");
+    wide.insert(wide.end(), in.begin(), in.end());
+    return wide;
+  }
+
+  // One source's options, each at most once; their syntax is checked here, before any file is opened.
+  cxxopts::ParseResult parse_append_source(const AppendSource& s)
+  {
+    cxxopts::Options o("append source");
+    o.add_options()("pages", "", cxxopts::value<std::string>())("before-page-no", "", cxxopts::value<int>())(
+      "outline-item", "", cxxopts::value<std::string>())("import-outline", "")("no-import-outline", "");
+    add_source(o);
+    std::vector<const char*> args = {"append"};
+    for(const std::string& a : s.args) { args.push_back(a.c_str()); }
+    auto r = o.parse(static_cast<int>(args.size()), args.data());
+    for(const auto& [name, value] : append_source_options)
+      {
+        if(r.count(name) > 1) { throw dp::InvalidArgumentError("--" + name + " is given twice for the source " + s.path); }
+      }
+    get_switch(r, "import-outline", true);
+    if(r.count("pages")) { parse_selection(r["pages"].as<std::string>()); }
+    if(r.count("password") and r.count("password-file")) { get_password(r, "password"); }
+    return r;
+  }
+
+  dp::AppendOptions append_options(const cxxopts::ParseResult& r, const dp::Source& source)
+  {
+    dp::AppendOptions a;
+    a.import_outline = get_switch(r, "import-outline", true);
+    if(r.count("before-page-no")) { a.before_page_no = r["before-page-no"].as<int>(); }
+    if(r.count("outline-item")) { a.outline_item = r["outline-item"].as<std::string>(); }
+    // the given order, repeats kept (§1.4); a page past the source is the API's to refuse
+    if(r.count("pages")) { a.page_nos = expand_selection(parse_selection(r["pages"].as<std::string>()), dp::page_count(source)); }
+    return a;
+  }
+
+  int command_append(int argc, char** argv)
+  {
+    CommandLine c = edit_command_line("append", "PdfEditor::append(source, AppendOptions) once per source, in order, on IN opened as the editor (spec §11).",
+                                      "IN SOURCE [source options] [SOURCE [source options] ...]");
+    const std::string g = "Each source (AppendOptions, spec §11)";
+    c.options.add_options(g)
+      ("pages", "page_nos: a comma list of N, A-B and A- (1-based, the given order, repeats kept; default every page)",
+       cxxopts::value<std::string>(), "SEL")
+      ("before-page-no", "before_page_no (default: after the last page)", cxxopts::value<int>(), "N")
+      ("outline-item", "outline_item: a new top-level bookmark above the copied pages", cxxopts::value<std::string>(), "TITLE");
+    add_switch(c.options, g, "import-outline", true, "import_outline = false");
+    c.groups.insert(c.groups.begin() + 1, g);
+    c.notes = "\nThe source options are --pages, --password, --password-file, --before-page-no, --no-import-outline and\n"
+              "--outline-item. Each belongs to the nearest source before it, at most once per source; before the first\n"
+              "source only --password and --password-file may appear, and they open IN. Every other option may appear\n"
+              "anywhere; -- ends the options. Sources are appended in the order given, and --before-page-no is resolved\n"
+              "against the document as the previous sources left it. IN keeps its own document data (its /Info, XMP,\n"
+              "form, page labels). An encrypted IN is refused: remove-encryption first.\n";
+    std::vector<AppendSource> sources;
+    const std::vector<std::string> wide = split_append(c.options, argc, argv, sources);
+    std::vector<char*> args = {argv[0], argv[1]};
+    for(const std::string& a : wide) { args.push_back(const_cast<char*>(a.c_str())); }
+    const auto r = c.parse(static_cast<int>(args.size()), args.data());
+    if(not r) { return 0; }
+    const std::string input = single_input(*r);
+    if(sources.empty()) { throw dp::InvalidArgumentError("give at least one source after IN"); }
+    std::vector<std::string> paths;
+    std::vector<cxxopts::ParseResult> options;
+    for(const AppendSource& s : sources)
+      {
+        paths.push_back(s.path);
+        options.push_back(parse_append_source(s));
+      }
+    const std::string output = get_edit_output(*r, input, paths);
+    dp::PdfEditor editor = open_editor(*r, input, "append", true);
+    for(std::size_t i = 0; i < sources.size(); ++i)
+      {
+        const dp::Source source = dp::Source::from_file(sources[i].path, get_password(options[i], "password"));
+        editor.append(source, append_options(options[i], source));
+      }
+    return write_edit(editor, *r, output);
+  }
+
   // ---- dispatch ---------------------------------------------------------------
 
   struct Command
@@ -1529,12 +1797,15 @@ namespace
     {"table", "one page table (cells, shapes, images, ...) by its field names", &command_table},
     {"render", "each page as a PNG file", &command_render},
     {"images", "each image as a PNG file, its encoded bytes, or a list", &command_images},
+    {"append", "an edit: the pages of other PDF files appended", &command_append},
+    {"remove-page", "an edit: pages removed", &command_remove_page},
+    {"remove-encryption", "an edit: the input written unencrypted", &command_remove_encryption},
   };
 
   void print_usage(std::FILE* to)
   {
     std::fprintf(to, "Usage: docling-pdf <command> [options] IN\n\n%s\n\nCommands:\n", experimental);
-    for(const Command& c : commands) { std::fprintf(to, "  %-10s %s\n", c.name, c.summary); }
+    for(const Command& c : commands) { std::fprintf(to, "  %-18s %s\n", c.name, c.summary); }
     std::fprintf(to, "\n'docling-pdf <command> --help' lists a command's options; --version prints the library's version.\n"
                      "The exit status is the dpdf_status of the failure (0 OK, 1 password, 2 damaged, ..., 20 invalid_argument).\n");
   }

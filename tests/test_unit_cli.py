@@ -1032,3 +1032,316 @@ def test_batch_timings_rows(tmp_path: Path) -> None:
                 r["step"] for r in w.pop("timings")
             ]
             assert g == w
+
+
+# ---- edits (§2.2) ------------------------------------------------------------------
+
+UNCOMPRESSED = ["--no-compress-streams", "--object-streams", "disable"]
+
+
+def digest(data: bytes) -> str:
+    """The page count and FNV-1a 64 of the bytes without the trailer's /ID, as the conformance digest rows."""
+    at = data.rfind(b"/ID [")
+    if at >= 0:
+        data = data[:at] + data[data.index(b"]", at) + 1 :]
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{dp.page_count(dp.Source.from_bytes(data))} {h:016x}"
+
+
+def python_edit(name: str, edit, password: str | None = None, **options) -> str:
+    editor = dp.PdfEditor(dp.Source.from_file(HERE / name, password), **options)
+    edit(editor)
+    editor.set_output_options(
+        compress_streams=False, object_streams=dp.ObjectStreams.disable
+    )
+    return digest(editor.to_bytes().tobytes())
+
+
+def source(name: str, password: str | None = None):
+    return dp.Source.from_file(HERE / name, password)
+
+
+EDITS: dict[str, tuple[list, str, Any, dict[str, Any]]] = {
+    "append": (
+        ["append", HERE / "pages.pdf", HERE / "rotated.pdf"],
+        "pages.pdf",
+        lambda e: e.append(source("rotated.pdf")),
+        {},
+    ),
+    "append_sources": (
+        [
+            "append",
+            HERE / "pages.pdf",
+            HERE / "rotated.pdf",
+            "--pages",
+            "2,1,1",
+            "--outline-item",
+            "Rotated €",
+            HERE / "destinations.pdf",
+            "--before-page-no",
+            "2",
+            "--pages",
+            "2-",
+            HERE / "destinations.pdf",
+            "--no-import-outline",
+        ],
+        "pages.pdf",
+        lambda e: (
+            e.append(source("rotated.pdf"), [2, 1, 1], outline_item="Rotated €"),
+            e.append(source("destinations.pdf"), [2, 3], before_page_no=2),
+            e.append(source("destinations.pdf"), import_outline=False),
+        ),
+        {},
+    ),
+    "append_encrypted_source": (
+        [
+            "append",
+            HERE / "docinfo.pdf",
+            HERE / "encrypted.pdf",
+            "--password",
+            "secret",
+            "--no-preserve-page-labels",
+        ],
+        "docinfo.pdf",
+        lambda e: e.append(source("encrypted.pdf", "secret")),
+        {"preserve_page_labels": False},
+    ),
+    "remove_pages": (
+        ["remove-page", HERE / "pages.pdf", "--pages", "4,2,4"],
+        "pages.pdf",
+        lambda e: (e.remove_page(4), e.remove_page(2)),
+        {},
+    ),
+    "remove_keep": (
+        ["remove-page", HERE / "pages.pdf", "--keep", "2-3", "--clean"],
+        "pages.pdf",
+        lambda e: [e.remove_page(p, clean=True) for p in (5, 4, 1)],
+        {},
+    ),
+    "remove_attached": (
+        [
+            "remove-page",
+            HERE / "destinations.pdf",
+            "--pages",
+            "1",
+            "--no-detach-references",
+        ],
+        "destinations.pdf",
+        lambda e: e.remove_page(1, detach_references=False),
+        {},
+    ),
+    "remove_encryption": (
+        ["remove-encryption", HERE / "encrypted.pdf", "--password", "secret"],
+        "encrypted.pdf",
+        lambda e: e.remove_encryption(),
+        {"password": "secret"},
+    ),
+    "remove_encryption_aes256": (
+        ["remove-encryption", HERE / "password_aes256.pdf", "--password", "ﬁx"],
+        "password_aes256.pdf",
+        lambda e: e.remove_encryption(),
+        {"password": "ﬁx"},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(EDITS))
+def test_edit(tmp_path: Path, case: str) -> None:
+    # each edit by page count and digest against the Python editor on the same input (§5)
+    args, name, edit, options = EDITS[case]
+    options = dict(options)
+    out = tmp_path / "out.pdf"
+    cli(*args, *UNCOMPRESSED, "-o", out)
+    password = options.pop("password", None)
+    assert digest(out.read_bytes()) == python_edit(name, edit, password, **options)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out.pdf"]
+    if case.startswith("remove_encryption"):
+        assert not dp.PdfEditor(dp.Source.from_file(out)).info().encryption.encrypted
+
+
+def test_edit_output_options(tmp_path: Path) -> None:
+    # without the Output options the API's defaults stay; given, they are the API's
+    out = tmp_path / "out.pdf"
+    cli("remove-page", HERE / "pages.pdf", "--pages", "1", "-o", out)
+    editor = dp.PdfEditor(source("pages.pdf"))
+    editor.remove_page(1)
+    assert digest(out.read_bytes()) == digest(editor.to_bytes().tobytes())
+    cli("remove-page", HERE / "pages.pdf", "--pages", "1", "--linearize", "-o", out)
+    assert b"/Linearized" in out.read_bytes()[:1024]
+
+
+def test_edit_refusals(tmp_path: Path) -> None:
+    pages, out = HERE / "pages.pdf", tmp_path / "out.pdf"
+    for args in (
+        ["remove-page", pages],  # no selection
+        ["remove-page", pages, "--pages", "1", "--keep", "2"],
+        ["remove-page", pages, "--pages", "1-"],  # every page
+        ["remove-page", pages, "--pages", "5,1-4"],
+        ["remove-page", pages, "--keep", "6"],
+        ["remove-page", pages, "--pages", "0"],
+        ["remove-page", pages, "--pages", "9"],  # the API's refusal
+        ["append", pages],  # no source
+        ["append", pages, "--pages", "1", HERE / "rotated.pdf"],  # misplaced
+        ["append", pages, "--before-page-no", "1", HERE / "rotated.pdf"],
+        ["append", pages, "--no-import-outline", HERE / "rotated.pdf"],
+        ["append", pages, HERE / "rotated.pdf", "--pages", "1", "--pages", "2"],
+        ["append", pages, HERE / "rotated.pdf", "--pages", "1-x"],
+        [
+            "append",
+            pages,
+            HERE / "rotated.pdf",
+            "--import-outline",
+            "--no-import-outline",
+        ],
+        ["append", pages, HERE / "rotated.pdf", "--object-streams", "some"],
+        [
+            "remove-encryption",
+            HERE / "encrypted.pdf",
+            "--password",
+            "secret",
+            "--strict",
+            "--no-strict",
+        ],
+    ):
+        run = cli(*args, "-o", out, check=None)
+        assert run.returncode == 20 and run.stderr.startswith(
+            b"docling-pdf: invalid_argument: "
+        ), args
+    # an output is needed: -o OUT or --in-place, exactly one; an edit writes no stdout
+    cli("remove-encryption", pages, check=20)
+    cli("remove-encryption", pages, "-o", "-", check=20)
+    cli("remove-encryption", pages, "-o", out, "--in-place", check=20)
+    # a page past a source is the API's refusal, in its category (§1.8)
+    cli("append", pages, HERE / "rotated.pdf", "--pages", "9", "-o", out, check=10)
+    # a wrong password, for IN or a source
+    cli(
+        "remove-encryption",
+        HERE / "encrypted.pdf",
+        "--password",
+        "wrong",
+        "-o",
+        out,
+        check=1,
+    )
+    cli("remove-encryption", HERE / "encrypted.pdf", "-o", out, check=1)
+    cli(
+        "append",
+        pages,
+        HERE / "encrypted.pdf",
+        "--password",
+        "wrong",
+        "-o",
+        out,
+        check=1,
+    )
+    assert not out.exists() and no_temporary_files(tmp_path)
+
+
+def test_edit_encrypted_input_refused(tmp_path: Path) -> None:
+    # Q144: append and remove-page refuse an encrypted IN, also opened by its password or with an empty user
+    # password; remove-encryption is the way through
+    owner_only = tmp_path / "owner.pdf"
+    editor = dp.PdfEditor(source("pages.pdf"))
+    editor.encrypt("", "owner")
+    editor.write_to_path(owner_only)
+    out = tmp_path / "out.pdf"
+    for pdf, password in (
+        (HERE / "encrypted.pdf", ["--password", "secret"]),
+        (owner_only, []),
+    ):
+        for args in (
+            ["append", pdf, *password, HERE / "pages.pdf"],
+            ["remove-page", pdf, *password, "--pages", "1"],
+        ):
+            err = cli(*args, "-o", out, check=20).stderr
+            assert b"remove-encryption" in err and b"secret" not in err
+        cli("remove-encryption", pdf, *password, "-o", out)
+        cli("append", out, HERE / "pages.pdf", "--in-place")
+        assert dp.page_count(dp.Source.from_file(out)) == dp.page_count(
+            source("pages.pdf")
+        ) + dp.page_count(dp.Source.from_file(pdf, *password[1:]))
+
+
+def test_edit_output_is_input(tmp_path: Path) -> None:
+    pdf, other = tmp_path / "in.pdf", tmp_path / "other.pdf"
+    shutil.copy(HERE / "pages.pdf", pdf)
+    shutil.copy(HERE / "rotated.pdf", other)
+    (tmp_path / "link.pdf").symlink_to(pdf)
+    (tmp_path / "other-link.pdf").symlink_to(other)
+    os.link(pdf, tmp_path / "hard.pdf")
+    files = {p.name: p.read_bytes() for p in (pdf, other)}
+    for out in (
+        pdf,
+        tmp_path / "link.pdf",
+        tmp_path / "hard.pdf",
+        tmp_path / "." / "in.pdf",
+    ):
+        cli("remove-page", pdf, "--pages", "1", "-o", out, check=20)
+        cli("remove-encryption", pdf, "-o", out, check=20)
+        cli("append", pdf, other, "-o", out, check=20)
+    for out in (
+        other,
+        tmp_path / "other-link.pdf",
+    ):  # an append source, also through a link
+        cli("append", pdf, other, "-o", out, check=20)
+    cli("remove-page", tmp_path / "link.pdf", "--pages", "1", "-o", pdf, check=20)
+    assert {p.name: p.read_bytes() for p in (pdf, other)} == files
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "hard.pdf",
+        "in.pdf",
+        "link.pdf",
+        "other-link.pdf",
+        "other.pdf",
+    ]
+
+
+def test_edit_in_place(tmp_path: Path) -> None:
+    # Q142: no input is modified unless --in-place; --in-place replaces it (through a link: the file it names)
+    pdf, other = tmp_path / "in.pdf", tmp_path / "other.pdf"
+    shutil.copy(HERE / "pages.pdf", pdf)
+    shutil.copy(HERE / "rotated.pdf", other)
+    (tmp_path / "link.pdf").symlink_to(pdf)
+    files = {p.name: p.read_bytes() for p in (pdf, other)}
+    cli("append", pdf, other, "-o", tmp_path / "out.pdf")
+    cli("remove-page", pdf, "--pages", "1", "-o", tmp_path / "out.pdf")
+    assert {p.name: p.read_bytes() for p in (pdf, other)} == files
+    out = tmp_path / "out.pdf"
+    out.write_bytes(b"old")  # an existing output is replaced
+    cli("append", pdf, other, "-o", out)
+    count = dp.page_count(dp.Source.from_file(out))
+    cli("append", pdf, other, "--in-place")
+    assert (
+        pdf.read_bytes() == out.read_bytes()
+        and other.read_bytes() == files["other.pdf"]
+    )
+    cli("remove-page", tmp_path / "link.pdf", "--pages", "1", "--in-place")
+    assert (tmp_path / "link.pdf").is_symlink() and dp.page_count(
+        dp.Source.from_file(pdf)
+    ) == count - 1
+    cli(
+        "remove-page", pdf, "--pages", "9", "--in-place", check=20
+    )  # a failed edit leaves the input
+    # -- ends the options, for a source named like one
+    shutil.copy(HERE / "rotated.pdf", tmp_path / "-x.pdf")
+    run = subprocess.run(
+        [str(CLI), "append", "in.pdf", "-o", "dash.pdf", "--", "-x.pdf"],
+        cwd=tmp_path,
+        timeout=120,
+    )
+    assert (
+        run.returncode == 0
+        and dp.page_count(dp.Source.from_file(tmp_path / "dash.pdf")) == count + 2
+    )
+    assert dp.page_count(dp.Source.from_file(pdf)) == count - 1 and no_temporary_files(
+        tmp_path
+    )
+
+
+def test_edit_help() -> None:
+    usage = cli("--help").stdout.decode()
+    assert "Experimental" in usage
+    for command in ("append", "remove-page", "remove-encryption"):
+        assert command in usage
+        assert "Experimental in v1" in cli(command, "--help").stdout.decode()
