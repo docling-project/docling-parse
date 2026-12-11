@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L311**, next question **Q154**, next backlog **B130**.
+   its date, reasoning, and source. Continue the numbering: next decision **L312**, next question **Q154**, next backlog **B130**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -220,8 +220,8 @@ You start cold. Read the ledger and the plan amendment first (above), then do th
 
 - **Approved:** steps 0–5b (5a except the dataset publication, L156), the post-5b audit (L184–L202), **5c** (all three
   parts, L216, L229, L260), the delta report (L261–L267), the **upstream port** (L280), the **CLI** (L300) and the **last upstream port** (L309; upstream main recorded as
-  merged in `e308a78`, L310; not pushed yet).
-- **Pushed:** `origin/docling-pdf` is at `e9e24dd` (L300, 2026-12-11, on the owner's word, after the privacy scan). Before
+  merged in `e308a78`, L310; pushed, L311).
+- **Pushed:** `origin/docling-pdf` is at `d481f31` (L311, 2026-12-11; PR #513 has no conflicts since; earlier `e9e24dd`, L300, on the owner's word, after the privacy scan). Before
   any later push: `git log -p origin/docling-pdf..HEAD` scanned, the owner's word, fast-forward only.
 - **Decided for the release (not yet carried out):** the first release is `0.1.0`, ABI `0`, the full freeze at `1.0.0`, no
   `v7.x` tags (L285, L290, Q15 closed); distribution priorities (L288): an offline source release without Python first, then
@@ -411,4 +411,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L311**, question **Q154**, backlog **B130**.
+Decision **L312**, question **Q154**, backlog **B130**.
