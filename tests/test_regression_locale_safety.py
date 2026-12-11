@@ -591,7 +591,7 @@ class TestEditorUnderCommaLocale:
 
 
 class TestImportKeepsLocale:
-    """Importing docling_pdf leaves the process locale alone (v8)."""
+    """Importing docling_pdf leaves the process locale alone."""
 
     @requires_comma_locale
     def test_import_keeps_numeric_locale(self):
