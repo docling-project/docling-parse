@@ -63,7 +63,7 @@ git ignores; never commit it.
    before). Do not touch `main` (the fork's `main` stays as it is) and never push to `upstream`. Push only when
    the user asks, only `git push origin docling-pdf`, fast-forward only, never force, and only after the commits
    not yet on `origin/docling-pdf` pass the scan for local paths and personal data (L186, L200). The upstream
-   draft PR docling-project/docling-parse#513 shows the diff; it is for inspection, not for merge.
+   draft PR docling-project/docling-parse#513 shows the diff; it will be merged into upstream `main` (L305), and upstream takes no new PRs until then.
 3. **Commit identity.** Always commit as the user's own git identity (Christoph Auer, as configured in git),
    with Signed-off-by for the user only: `git commit -s`. **No Claude attribution** (L249, superseding L15's trailer):
    no `Co-Authored-By` trailer on commits, no "Generated with Claude Code" in PR texts; briefs say so. Never use
@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L305**, next question **Q154**, next backlog **B129**.
+   its date, reasoning, and source. Continue the numbering: next decision **L306**, next question **Q154**, next backlog **B129**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -228,7 +228,7 @@ You start cold. Read the ledger and the plan amendment first (above), then do th
   package (L285 (2)); 5d also checks the CLI (L291).
 - **Open owner questions:** Q150 (distribution beyond PyPI, in part answered by L288), Q152 (how many wheels per release),
   Q54 (the rest of D10: CI on the fork, x86-64), Q44 and Q45 (at the dataset's publication), Q16 (CI part, in D10).
-- The upstream draft PR docling-project/docling-parse#513 shows the diff, for inspection only. The fork's `main` stays.
+- The upstream draft PR docling-project/docling-parse#513 will be merged into upstream `main` (L305); upstream takes no new PRs until then. After the last port's approval, a `-s ours` merge commit records `upstream/main` as merged (L304). The fork's `main` stays.
 - **Build and test set-up:** the latest is in `review/cli-implementation-report.md` (the hand-overs and the Gate section;
   folders under `/tmp/cli/`, gone after a reboot: rebuild as described). Python runs need
   `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`; the CLI tests need the binary (`DOCLING_PDF_CLI` or on `PATH`).
@@ -410,4 +410,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L305**, question **Q154**, backlog **B129**.
+Decision **L306**, question **Q154**, backlog **B129**.
