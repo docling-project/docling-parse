@@ -1,3 +1,12 @@
+## [v7.29.1](https://github.com/docling-project/docling-parse/releases/tag/v7.29.1) - 2026-12-11
+
+### Fix
+
+* Drop shapes entirely outside page bounds ([#519](https://github.com/docling-project/docling-parse/issues/519)) ([`60a43e4`](https://github.com/docling-project/docling-parse/commit/60a43e41570d60278d0e4c673c9d282cc2195c18))
+* Open RC4 and AES-128 PDFs with a non-ASCII password ([#521](https://github.com/docling-project/docling-parse/issues/521)) ([`03e97a3`](https://github.com/docling-project/docling-parse/commit/03e97a34ef988f8e23e686f5c97ccdc4f6bcb3ee))
+* **text:** Join right-to-left runs of mixed Persian and Latin digits ([#518](https://github.com/docling-project/docling-parse/issues/518)) ([`06c9034`](https://github.com/docling-project/docling-parse/commit/06c9034d15bb62c649bd4880fa5cdb0369d7a2e2))
+* **text:** Keep the zero-width non-joiner in Persian words ([#516](https://github.com/docling-project/docling-parse/issues/516)) ([`a7fab1c`](https://github.com/docling-project/docling-parse/commit/a7fab1cef68748daa402d973f9c56ade44a68a9e))
+
 ## [v7.29.0](https://github.com/docling-project/docling-parse/releases/tag/v7.29.0) - 2026-12-08
 
 ### Feature
