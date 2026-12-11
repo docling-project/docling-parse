@@ -3,14 +3,11 @@ message(STATUS "entering in extlib_qpdf.cmake")
 
 set(ext_name "qpdf")
 
-if(USE_SYSTEM_DEPS)
-    find_package(PkgConfig)
-    pkg_check_modules(libqpdf REQUIRED IMPORTED_TARGET libqpdf)
+if(DOCLING_PDF_SYSTEM_QPDF)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(libqpdf REQUIRED IMPORTED_TARGET libqpdf>=11.8.0)
 
-    add_library(${ext_name} ALIAS PkgConfig::libqpdf) 
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_LIBRARIES "${libqpdf_LIBRARIES}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_DIRECTORIES "${libqpdf_LIBRARY_DIRS}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${libqpdf_INCLUDEDIR}")
+    add_library(${ext_name} ALIAS PkgConfig::libqpdf)
 
 else()
 
@@ -30,13 +27,25 @@ else()
       set(QPDF_LIB ${EXTERNALS_PREFIX_PATH}/lib/libqpdf.a)
       set(JPEG_LIB ${EXTERNALS_PREFIX_PATH}/lib/libjpeg.a)
   endif()
+  set(JPEG_LIBDIR ${EXTERNALS_PREFIX_PATH}/lib)
+  set(JPEG_INCLUDEDIR ${EXTERNALS_PREFIX_PATH}/include)
+  set(QPDF_DEPENDS DEPENDS extlib_jpeg)
+  if(DOCLING_PDF_SYSTEM_JPEG)
+      # Bundled qpdf, system libjpeg: build qpdf against the one extlib_jpeg.cmake found.
+      set(JPEG_LIB ${libjpeg_LINK_LIBRARIES})
+      set(JPEG_LIBDIR ${libjpeg_LIBDIR})
+      set(JPEG_INCLUDEDIR ${libjpeg_INCLUDEDIR})
+      set(QPDF_DEPENDS)
+  endif()
 
   if(UNIX)
       set(QPDF_EXTRA_CXX_FLAGS "-fPIC ")
       set(QPDF_EXTRA_C_FLAGS "-fPIC ")
       set(BUILD_SHARED_LIBS ON)
   elseif(WIN32)
-      set(QPDF_EXTRA_CXX_FLAGS "")
+      # Passing CMAKE_CXX_FLAGS replaces MSVC's default /EHsc: without it qpdf's
+      # exceptions skip destructors (C4530).
+      set(QPDF_EXTRA_CXX_FLAGS "/EHsc")
       set(QPDF_EXTRA_C_FLAGS "")
       set(BUILD_SHARED_LIBS OFF)
   else()
@@ -49,7 +58,7 @@ else()
 
       PREFIX extlib_qpdf-${QPDF_TAG}
 
-      DEPENDS extlib_jpeg
+      ${QPDF_DEPENDS}
 
       UPDATE_COMMAND ""
 
@@ -71,15 +80,15 @@ else()
       -DLIBJPEG_LIBRARY=${JPEG_LIB} \\ 
       -DLIBJPEG_LIBRARIES=${JPEG_LIB} \\ 
       -DLIBJPEG_LIB_PATH=${JPEG_LIB} \\ 
-      -DLIBJPEG_LIBDIR=${EXTERNALS_PREFIX_PATH}/lib \\ 
-      -DLIBJPEG_H_PATH=${EXTERNALS_PREFIX_PATH}/include \\ 
-      -DLIBJPEG_INCLUDEDIR=${EXTERNALS_PREFIX_PATH}/include \\ 
+      -DLIBJPEG_LIBDIR=${JPEG_LIBDIR} \\ 
+      -DLIBJPEG_H_PATH=${JPEG_INCLUDEDIR} \\ 
+      -DLIBJPEG_INCLUDEDIR=${JPEG_INCLUDEDIR} \\ 
       -Dpc_libjpeg_LIBRARY=${JPEG_LIB} \\ 
       -Dpc_libjpeg_LIBRARIES=${JPEG_LIB} \\ 
       -Dpc_libjpeg_LIB_PATH=${JPEG_LIB} \\ 
-      -Dpc_libjpeg_LIBDIR=${EXTERNALS_PREFIX_PATH}/lib \\ 
-      -Dpc_libjpeg_H_PATH=${EXTERNALS_PREFIX_PATH}/include \\ 
-      -Dpc_libjpeg_INCLUDEDIR=${EXTERNALS_PREFIX_PATH}/include \\ 
+      -Dpc_libjpeg_LIBDIR=${JPEG_LIBDIR} \\ 
+      -Dpc_libjpeg_H_PATH=${JPEG_INCLUDEDIR} \\ 
+      -Dpc_libjpeg_INCLUDEDIR=${JPEG_INCLUDEDIR} \\ 
       -DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES} \\ 
       -DINSTALL_EXAMPLES=OFF \\ 
       -DBUILD_DOC_DIST=OFF \\ 

@@ -6,6 +6,36 @@
 namespace pdflib
 {
 
+  // The forms being drawn on this thread (L188 (1)), shared by every entry that draws one: `Do`,
+  // an annotation appearance and a soft-mask group. A chain deeper than the cap fails the page
+  // instead of the stack. The scope pushes the form for its lifetime and pops it after. 8 levels fit a 1 MB
+  // Windows thread with Type 3 glyphs and tiling cells inside them (Q104, L255).
+  struct form_level
+  {
+    static constexpr std::size_t max_depth = 8;
+
+    static std::vector<QPDFObjGen>& drawn()
+    {
+      static thread_local std::vector<QPDFObjGen> forms;
+      return forms;
+    }
+
+    explicit form_level(const QPDFObjGen& id)
+    {
+      if(drawn().size() >= max_depth)
+        {
+          throw page_error(load_error::OVER_LIMIT, "form XObjects nest deeper than "
+                           + std::to_string(max_depth) + " levels");
+        }
+      drawn().push_back(id);
+    }
+
+    ~form_level() { drawn().pop_back(); }
+
+    form_level(const form_level&) = delete;
+    form_level& operator=(const form_level&) = delete;
+  };
+
   template<>
   class pdf_decoder<STREAM>
   {
@@ -97,7 +127,7 @@ namespace pdflib
       bool original_decoding;
     };
 
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     friend struct stream_state_lifetime_test_access;
     // Only the dedicated native regression target has this fault checkpoint.
     inline static thread_local void (*interpretation_test_hook)(pdf_decoder<STREAM>&) = nullptr;
@@ -540,13 +570,13 @@ namespace pdflib
     finish_interpretation();
     if(not parameters.empty())
       {
-        LOG_S(ERROR) << "Finishing a pattern replay with nonzero number of parameters!";
+        LOG_S(WARNING) << "Finishing a pattern replay with nonzero number of parameters!";
       }
   }
 
   void pdf_decoder<STREAM>::begin_interpretation()
   {
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     if(interpretation_test_hook) { interpretation_test_hook(*this); }
 #endif
     // Pattern space is anchored to the space in effect at the START of this
@@ -572,7 +602,7 @@ namespace pdflib
           {
             if(itr->key=="null" and itr->val=="null") // this can happen if you have an empty array/dict
               {
-                LOG_S(ERROR) << "\t" << std::setw(12) << itr->key << " | " << itr->val << " => erasing ...";
+                LOG_S(WARNING) << "\t" << std::setw(12) << itr->key << " | " << itr->val << " => erasing ...";
                 itr = parameters.erase(itr);
               }
             else
@@ -627,7 +657,7 @@ namespace pdflib
   {
     if(stack.size()==0)
       {
-        LOG_S(ERROR) << "graphics state stack is empty: starting from a fresh state";
+        LOG_S(WARNING) << "graphics state stack is empty: starting from a fresh state";
         ensure_stack();
       }
 
@@ -713,7 +743,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(ERROR) << "invoking 'Q' without a matching 'q': keeping the base state";
+        LOG_S(WARNING) << "invoking 'Q' without a matching 'q': keeping the base state";
       }
   }
 
@@ -1287,13 +1317,13 @@ namespace pdflib
     std::vector<double> decode;
     for(int i = 0; i < decode_obj.getArrayNItems(); i++)
       {
-        decode.push_back(decode_obj.getArrayItem(i).getNumericValue());
+        decode.push_back(utils::numeric::locale_safe_numeric_value(decode_obj.getArrayItem(i)));
       }
 
     std::shared_ptr<Buffer> buffer;
     try
       {
-        buffer = to_shared_ptr(shading.getStreamData(qpdf_dl_all));
+        buffer = shading.getStreamData(qpdf_dl_all);
       }
     catch(const std::exception& e)
       {
@@ -1951,6 +1981,10 @@ namespace pdflib
             {
               throw;
             }
+          catch(const page_error&)
+            {
+              throw;
+            }
           catch(const std::exception& e)
             {
               LOG_S(WARNING) << "pattern " << pattern_name << ": cell decode failed: " << e.what();
@@ -2054,6 +2088,15 @@ namespace pdflib
     double interprete_seconds   = 0.0;
 
     const pdf_resource<PAGE_XOBJECT_FORM>& xobj = page_xobjects->get_form(xobj_name);
+
+    // A form that draws itself, directly or through others, fails the page (L188 (1)).
+    const QPDFObjGen form_id = xobj.get_stream().getObjGen();
+    const auto& forms_drawn = form_level::drawn();
+    if(std::find(forms_drawn.begin(), forms_drawn.end(), form_id) != forms_drawn.end())
+      {
+        throw page_error(load_error::DAMAGED, "form XObject `" + xobj_name + "` draws itself");
+      }
+    form_level drawing(form_id);
 
     std::array<double, 4> bbox = xobj.get_bbox();
     LOG_S(INFO) << "form bbox: ["
@@ -2178,7 +2221,7 @@ namespace pdflib
 
           if(not parameters.empty())
             {
-              LOG_S(ERROR) << "Finishing a `Do` with nonzero number of parameters!";
+              LOG_S(WARNING) << "Finishing a `Do` with nonzero number of parameters!";
             }
         }
 
@@ -2494,6 +2537,8 @@ namespace pdflib
         mask_decoder.set_base_matrix(matrix);
 
         std::vector<qpdf_stream_instruction> parameters;
+        // Depth only, no cycle check: a form used as its own mask terminates (no mask in a mask).
+        form_level drawing(group.getObjGen());
         mask_decoder.decode_and_interprete(group, parameters);
 
         for(const auto& item : mask_decoder.get_unknown_operators())
@@ -2506,6 +2551,10 @@ namespace pdflib
     catch(const std::bad_alloc&)
       {
         // Exhaustion is a consumer failure, not an unreadable mask source.
+        throw;
+      }
+    catch(const page_error&)
+      {
         throw;
       }
     catch(const std::exception& exc)
@@ -3114,7 +3163,7 @@ namespace pdflib
 
           if(not page_xobjects->has(xobj_name))
             {
-              LOG_S(ERROR) << "unknown xobject with name `" << xobj_name << "`";
+              LOG_S(WARNING) << "unknown xobject with name `" << xobj_name << "`";
               return;
             }
 

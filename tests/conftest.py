@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.data_utils import ensure_test_data_downloaded
+from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded
 
 
 def pytest_addoption(parser) -> None:
@@ -67,9 +67,10 @@ def pytest_sessionstart(session) -> None:
     if not _selection_needs_corpus(session.config):
         return
 
-    force = os.getenv("DOCLING_PARSE_TEST_DATA_FORCE_DOWNLOAD", "").lower() in {
+    force = os.getenv("DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD", "").lower() in {
         "1",
         "true",
         "yes",
     }
     ensure_test_data_downloaded(force=force)
+    ensure_docling_pdf_dataset()

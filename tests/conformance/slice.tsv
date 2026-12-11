@@ -1,0 +1,617 @@
+# Conformance rows of the 3b, 4a and 4b slices (docs/api/spec.md §10). Tab-separated:
+# file	verb	args	expected	tolerance
+# Expected values were taken from the C ABI and cross-checked once against the
+# Python path (review/step3b1-implementation-report.md §5).
+-	abi_version	-	0	-
+-	version	-	0.1.0	-
+-	log_level	9	invalid_argument	-
+-	resources_dir	no_such_dir	io	-
+-	resources_dir	late	invalid_argument	-
+# parser_create: threads, max_pending_results, release_native_memory_every_n_pages
+-	parser_create	0 1 0	invalid_argument	-
+-	parser_create	1 0 0	invalid_argument	-
+-	parser_create	1 1 0	ok	-
+-	parser_create	1 1 -1	invalid_argument	-
+-	parser_create	1 1 2	ok	-
+not_a_pdf.bin	load_error	-	damaged	-
+slice.pdf	page_count	-	2	-
+slice.pdf	source_bytes	-	2	-
+slice.pdf	run_total	-	2	-
+slice.pdf	run_order	1	1,2	-
+# page 1: "Hello world" in Helvetica 12 at (72, 700)
+slice.pdf	rows	1 char	11	-
+slice.pdf	rows	1 word	2	-
+slice.pdf	rows	1 line	1	-
+slice.pdf	text	1 word 0	Hello	-
+slice.pdf	text	1 word 1	world	-
+slice.pdf	text	1 line 0	Hello world	-
+slice.pdf	f64	1 word 0 r_x0	72.0	0.01
+slice.pdf	f64	1 word 0 r_y0	697.516	0.01
+slice.pdf	f64	1 word 0 r_x2	99.336	0.01
+slice.pdf	f64	1 word 0 r_y2	708.616	0.01
+slice.pdf	f64	1 word 1 r_x0	102.672	0.01
+slice.pdf	f64	1 line 0 r_x1	131.34	0.01
+slice.pdf	i32	1 char 0 rendering_mode	0	-
+slice.pdf	u8	1 char 0 left_to_right	1	-
+slice.pdf	column	1 char r_x0	72.0,80.664,87.336,90.0,92.664,99.336,102.672,111.336,118.008,122.004,124.668	0.01
+slice.pdf	bad_field	1 word no_such_field	invalid_argument	-
+# page 1 shapes: the filled rectangle, then the stroked line
+slice.pdf	rows	1 shapes	2	-
+slice.pdf	points	1 shapes 0 x	100,300,300,100,100	0.01
+slice.pdf	points	1 shapes 0 y	500,500,600,600,500	0.01
+slice.pdf	points	1 shapes 1 x	100,400	0.01
+slice.pdf	points	1 shapes 1 y	400,400	0.01
+slice.pdf	bad_field	1 shapes text	invalid_argument	-
+slice.pdf	intersects	1 chars 70 695 135 712	1	-
+slice.pdf	intersects	1 chars 400 100 500 200	0	-
+slice.pdf	intersects	1 shapes 150 395 160 405	1	-
+slice.pdf	intersects	1 shapes 70 695 135 712	0	-
+slice.pdf	render	1 1.0	612 792 2448	-
+slice.pdf	pixel	1 1.0 200 242	0 0 0 255	0
+slice.pdf	pixel	1 1.0 500 50	255 255 255 255	0
+slice.pdf	render_unrenderable	1 1.0	missing_content	-
+# page 2: /Rotate 90, one word
+slice.pdf	rows	2 word	1	-
+slice.pdf	text	2 word 0	Rotated	-
+slice.pdf	f64	2 word 0 r_x0	697.516	0.01
+slice.pdf	f64	2 word 0 r_y0	540.0	0.01
+slice.pdf	rows	2 shapes	0	-
+slice.pdf	render	2 1.0	792 612 3168	-
+slice.pdf	view_after_release	1 word r_x0	72.0 Hello	0.01
+# 4a.2: requests, runs, cancel and unload. pages.pdf has five pages, one word each.
+# Pages arrive in completion order for any thread count; rows compare them sorted (L62).
+pages.pdf	select	all	1,2,3,4,5	-
+# 5c part 1 (L205 (5)): the parser option release_native_memory_every_n_pages (a name=value arg of a run row,
+# for the parser, not the request) gives the same pages as 0; c_consumer counts the releases
+pages.pdf	run_order	release_native_memory_every_n_pages=2 1	1,2,3,4,5	-
+pages.pdf	text	release_native_memory_every_n_pages=1 5 word 0	P5	-
+pages.pdf	text	5 word 0	P5	-
+pages.pdf	select	range 2 4	2,3,4	-
+pages.pdf	select	range 4 9	4,5	-
+pages.pdf	select	pages 5,1,3,3	1,3,5	-
+pages.pdf	select_error	pages 0	invalid_argument	-
+pages.pdf	select_error	pages 6	invalid_argument	-
+pages.pdf	select_error	range 0 2	invalid_argument	-
+pages.pdf	select_error	range 3 2	invalid_argument	-
+# requests of one run must not select the same (document, page) (L62)
+pages.pdf	overlap	range 1 3 / pages 3	invalid_argument	-
+pages.pdf	overlap	all / pages 5	invalid_argument	-
+# two requests on one document: renderable is the request's (page 1 renderable, page 2 not)
+slice.pdf	request_renderable	1 2	ok missing_content	-
+pages.pdf	second_run	running	invalid_argument	-
+pages.pdf	second_run	done	1,1,2,2,3,3,4,4,5,5	-
+pages.pdf	load_during_run	-	invalid_argument	-
+# a new run detaches the finished one: its next keeps its state, its cancel and release do nothing (L62)
+pages.pdf	detached	next	cancelled 1,2,3,4,5	-
+pages.pdf	detached	cancel	1,2,3,4,5	-
+pages.pdf	detached	release	1,2,3,4,5	-
+pages.pdf	cancel_document	-	1,2,3,4,5	-
+# a cancelled run ends quietly (A4)
+pages.pdf	cancel_run	-	cancelled	-
+pages.pdf	unload	done	ok	-
+pages.pdf	unload	running	invalid_argument	-
+slice.pdf	view_after_unload	1 word r_x0	72.0 Hello	0.01
+damaged_page.pdf	page_error	2	damaged	-
+# 5c part 1, the form guard (L188 (1)): page 2 draws form 0 (make_fixtures.py form_pdf); form_deep.pdf page 1
+# draws 8 nested forms (the cap, 32 until Q104, L255), page 2 draws 9
+form_self.pdf	page_error	2	damaged	-
+form_cycle.pdf	page_error	2	damaged	-
+form_deep.pdf	page_error	2	over_limit	-
+# 5c part 1 fix-up (L214 (1)): the same cap from an annotation appearance and from a soft-mask group
+# (make_fixtures.py form_entry_pdf): page 1 draws 8 nested forms, page 2 9
+form_appearance_deep.pdf	page_error	2	over_limit	-
+form_smask_deep.pdf	page_error	2	over_limit	-
+slice.pdf	page_count_source	-	2	-
+not_a_pdf.bin	page_count_source	-	damaged	-
+encrypted.pdf	page_count_source	-	password	-
+encrypted.pdf	page_count_source	wrong	password	-
+encrypted.pdf	page_count_source	secret	1	-
+encrypted.pdf	load_error	-	password	-
+encrypted.pdf	load_error	wrong	password	-
+# one password preparation (5c part 1): files pypdf wrote (make_fixtures.py); a text password is tried as SASLprep,
+# then Latin-1, then raw UTF-8 (U+FB01 x: SASLprep "fix"; U+00E9: Latin-1 E9), bytes as given; text that is not
+# UTF-8 is refused when the source is made
+password_aes256.pdf	page_count_source	t+efac8178	1	-
+password_aes256.pdf	page_count_source	x+666978	1	-
+password_aes256.pdf	page_count_source	x+efac8178	password	-
+password_aes256.pdf	load_error	t+efac8178	ok	-
+password_aes256.pdf	load_error	x+666978	ok	-
+password_aes256.pdf	load_error	x+efac8178	password	-
+password_rc4.pdf	page_count_source	t+c3a9	1	-
+password_rc4.pdf	load_error	t+c3a9	ok	-
+password_raw.pdf	page_count_source	t+efac8178	1	-
+password_raw.pdf	load_error	t+efac8178	ok	-
+encrypted.pdf	page_count_source	t+73656372c3	invalid_argument	-
+not_a_pdf.bin	log_callback	-	error	-
+# 4b.1: page content tables and geometry. content.pdf page 1 (make_fixtures.py CONTENT_1):
+# words Range, 1-2 (the en dash, normalized), Clipped (under a clip), Tagged (/MCID 0),
+# Footer (an /Artifact), Value (the widget's appearance); one shape; two image placements;
+# one widget; one link. Page 2: five distinct page boxes and /UserUnit 2.
+content.pdf	rows	1 word	6	-
+content.pdf	text	1 word 1	1-2	-
+content.pdf	text	1 line 0	Range 1-2	-
+content.pdf	f64	1 word 0 x0	72.0	0.01
+content.pdf	f64	1 word 0 y0	717.516	0.01
+content.pdf	f64	1 word 0 x1	107.352	0.01
+content.pdf	f64	1 word 0 y1	728.616	0.01
+content.pdf	column	1 word x0	72,110.688,72,72,72,74	0.01
+content.pdf	f64	1 word 0 space_width	3.336	0.001
+content.pdf	text	1 word 0 font_name	/Helvetica	-
+content.pdf	text	1 word 0 font_key	/F1	-
+content.pdf	u8	1 word 5 widget	1	-
+content.pdf	u8	1 word 0 widget	0	-
+content.pdf	u8	1 word 2 has_clip_bbox	1	-
+content.pdf	u8	1 word 0 has_clip_bbox	0	-
+content.pdf	f64	1 word 2 clip_x0	72	0.01
+content.pdf	f64	1 word 2 clip_y0	680	0.01
+content.pdf	f64	1 word 2 clip_x1	102	0.01
+content.pdf	f64	1 word 2 clip_y1	700	0.01
+content.pdf	i32	1 char 16 mcid	0	-
+content.pdf	i32	1 word 3 mcid	0	-
+content.pdf	i32	1 word 0 mcid	-1	-
+content.pdf	text	1 word 4 artifact_type	/Pagination	-
+content.pdf	text	1 word 4 artifact_subtype	/Footer	-
+content.pdf	text	1 word 0 artifact_type	-	-
+# the shape: 1 0.2 0 RG 0 0.6 1 rg 3 w 1 J 2 j 5 M [4 2] 1 d 2 i 300 100 100 50 re B
+content.pdf	rows	1 shapes	1	-
+content.pdf	f64	1 shapes 0 x0	300	0.01
+content.pdf	f64	1 shapes 0 y0	100	0.01
+content.pdf	f64	1 shapes 0 x1	400	0.01
+content.pdf	f64	1 shapes 0 y1	150	0.01
+content.pdf	u8	1 shapes 0 has_graphics_state	1	-
+content.pdf	f64	1 shapes 0 line_width	3	0
+content.pdf	f64	1 shapes 0 miter_limit	5	0
+content.pdf	i32	1 shapes 0 line_cap	1	-
+content.pdf	i32	1 shapes 0 line_join	2	-
+content.pdf	f64	1 shapes 0 dash_phase	1	0
+content.pdf	points	1 shapes 0 dash_array	4,2	0
+content.pdf	f64	1 shapes 0 flatness	2	0
+content.pdf	i32	1 shapes 0 rgb_stroking_r	255	-
+content.pdf	i32	1 shapes 0 rgb_stroking_g	51	-
+content.pdf	i32	1 shapes 0 rgb_stroking_b	0	-
+content.pdf	i32	1 shapes 0 rgb_filling_r	0	-
+content.pdf	i32	1 shapes 0 rgb_filling_g	153	-
+content.pdf	i32	1 shapes 0 rgb_filling_b	255	-
+content.pdf	bad_field	1 shapes text	invalid_argument	-
+# a 3x2 image drawn at 320 620 (40x40) under a 300 600 50 50 clip, and again clipped away
+content.pdf	rows	1 images	2	-
+content.pdf	f64	1 images 0 x0	320	0.01
+content.pdf	f64	1 images 0 y0	620	0.01
+content.pdf	f64	1 images 0 x1	360	0.01
+content.pdf	f64	1 images 0 y1	660	0.01
+content.pdf	u8	1 images 0 is_visible	1	-
+content.pdf	u8	1 images 0 has_visible_bbox	1	-
+content.pdf	f64	1 images 0 visible_x0	320	0.01
+content.pdf	f64	1 images 0 visible_y0	620	0.01
+content.pdf	f64	1 images 0 visible_x1	350	0.01
+content.pdf	f64	1 images 0 visible_y1	650	0.01
+content.pdf	i32	1 images 0 image_width	3	-
+content.pdf	i32	1 images 0 image_height	2	-
+content.pdf	u8	1 images 1 is_visible	0	-
+content.pdf	bad_field	1 images text	invalid_argument	-
+content.pdf	rows	1 widgets	1	-
+content.pdf	f64	1 widgets 0 x0	72	0.01
+content.pdf	f64	1 widgets 0 y1	420	0.01
+content.pdf	text	1 widgets 0 text	Value	-
+content.pdf	text	1 widgets 0 description	Your name	-
+content.pdf	text	1 widgets 0 field_name	name	-
+content.pdf	text	1 widgets 0 field_type	/Tx	-
+content.pdf	i32	1 widgets 0 field_flags	4096	-
+content.pdf	text	1 widgets 0 appearance_state	-	-
+content.pdf	rows	1 hyperlinks	1	-
+content.pdf	f64	1 hyperlinks 0 x0	72	0.01
+content.pdf	f64	1 hyperlinks 0 y1	520	0.01
+content.pdf	text	1 hyperlinks 0 uri	https://example.com/a	-
+content.pdf	rows	2 hyperlinks	0	-
+# timings: steps sorted, values not compared (machine-dependent)
+content.pdf	text	1 timings * step	decode_page	-
+# 5c part 3 (L231): a parser page also has page_total and make_page_decoder. timing_sum page scale|-: the page of a
+# run with an eager render at scale (- none) has both, every value >= 0, and page_total >= the sum of
+# make_page_decoder, decode_page, create_word_cells, create_line_cells and render_page
+content.pdf	text	1 timings * step	page_total	-
+content.pdf	text	1 timings * step	make_page_decoder	-
+content.pdf	timing_sum	1 -	ok	-
+content.pdf	timing_sum	1 1.0	ok	-
+# geometry: boxes in the page frame (5c part 2, L197: after /Rotate, less the page_boundary box's origin), the
+# page frame's size, the applied /Rotate, /UserUnit. content.pdf page 2 stores crop 10 20 600 780, media
+# 0 0 612 792, bleed 5 10 605 785, trim 15 25 595 775, art 20 30 590 770
+content.pdf	geometry	1 media	0 0 612 792	0
+content.pdf	geometry	1 user_unit	1	0
+content.pdf	geometry	2 media	-10 -20 602 772	0
+content.pdf	geometry	2 crop	0 0 590 760	0
+content.pdf	geometry	2 bleed	-5 -10 595 765	0
+content.pdf	geometry	2 trim	5 5 585 755	0
+content.pdf	geometry	2 art	10 10 580 750	0
+content.pdf	geometry	2 size	590 760	0
+content.pdf	geometry	2 rotation	0	-
+content.pdf	geometry	2 user_unit	2	0
+content.pdf	f64	2 word 0 x0	62	0.01
+slice.pdf	geometry	2 rotation	90	-
+slice.pdf	geometry	2 size	792 612	0
+slice.pdf	geometry	2 crop	0 0 792 612	0
+slice.pdf	geometry	1 rotation	0	-
+# 4b.2: page text, shape queries, decode options. A name=value arg is a decode option of the
+# row's request (any verb); an expected status name on rows or intersects is the status of
+# opening the table or of the query. Rows with keep_shapes=0, keep_bitmaps=0 or all three cell switches off set renderable=0
+# (the runners' documents are renderable otherwise). content.pdf page 3 (CONTENT_3): Twice drawn
+# twice over itself, Actual under /ActualText (Replaced), A in a font mapping it to /g123.
+content.pdf	page_text	1 plain	Range 1-2\nClipped\nTagged\nFooter\nValue	-
+content.pdf	page_text	1 layout	Range 1-2\n\n\nClipped\n\n\nTagged\n\n\n\nValue\n\n\n\nFooter	-
+content.pdf	page_text	1 bad	invalid_argument	-
+content.pdf	shape_lines	1 1 1 0.001	300 100 400 100, 400 100 400 150, 300 150 400 150, 300 100 300 150	0.01
+content.pdf	shape_lines	1 1 0 0.001	300 100 400 100, 300 150 400 150	0.01
+content.pdf	shape_lines	2 1 1 0.001	-	-
+content.pdf	shape_lines	1 0 0 0.001	invalid_argument	-
+content.pdf	shape_lines	1 1 1 -1	invalid_argument	-
+content.pdf	shape_lines	1 1 1 nan	invalid_argument	-
+content.pdf	connected_bounds	1 0	298.5 98.5 401.5 151.5	0.01
+content.pdf	connected_bounds	2 0	-	-
+content.pdf	connected_bounds	1 -1	invalid_argument	-
+# 5c part 3 (audit-2 §3.2 (1)): shape_lines.pdf (make_fixtures.py shape_lines_pdf, 7.28.0's shape geometry page):
+# the lines 10 10 110 10 and 20 20 20 120; a curve from (30, 30) to (70, 30) (no row); the line at y = 60 under a
+# 0 0 50 50 clip (no row); the line at y = 70 under a 0 0 80 80 clip (cut at x = 80); three filled rects (no row)
+shape_lines.pdf	shape_lines	1 1 1 0.001	10 10 110 10, 20 20 20 120, 10 70 80 70	0.001
+shape_lines.pdf	shape_lines	1 1 0 0.001	10 10 110 10, 10 70 80 70	0.001
+shape_lines.pdf	shape_lines	1 0 1 0.001	20 20 20 120	0.001
+# keep_shapes: every shape read is missing_content; the cells stay; refused with renderable
+content.pdf	rows	keep_shapes=0 renderable=0 1 shapes	missing_content	-
+content.pdf	intersects	keep_shapes=0 renderable=0 1 shapes 0 0 612 792	missing_content	-
+content.pdf	shape_lines	keep_shapes=0 renderable=0 1 1 1 0.001	missing_content	-
+content.pdf	connected_bounds	keep_shapes=0 renderable=0 1 0	missing_content	-
+content.pdf	rows	keep_shapes=0 renderable=0 1 word	6	-
+content.pdf	select_error	keep_shapes=0 renderable=1 all	invalid_argument	-
+# keep_bitmaps
+content.pdf	rows	keep_bitmaps=0 renderable=0 1 images	missing_content	-
+content.pdf	intersects	keep_bitmaps=0 renderable=0 1 bitmaps 0 0 612 792	missing_content	-
+content.pdf	select_error	keep_bitmaps=0 renderable=1 all	invalid_argument	-
+# 5c part 1, the caps (L188 (3), L205 (3)): content.pdf page 1 has 1 shape row and 2 image rows; at a cap the
+# page passes, over it the page fails as over_limit; without its content a cap never trips
+content.pdf	rows	max_num_lines=1 1 shapes	1	-
+content.pdf	page_error	max_num_lines=0 1	over_limit	-
+content.pdf	rows	max_num_bitmaps=2 1 images	2	-
+content.pdf	page_error	max_num_bitmaps=1 1	over_limit	-
+content.pdf	rows	keep_shapes=0 keep_bitmaps=0 renderable=0 max_num_lines=0 max_num_bitmaps=0 1 word	6	-
+content.pdf	select_error	max_num_lines=-2 all	invalid_argument	-
+content.pdf	select_error	max_num_bitmaps=-2 all	invalid_argument	-
+# 5c part 1, the axis box (L195 (6), L205 (4), B74): every row's x0 <= x1 and y0 <= y1, and a cell's box is the
+# bounds of its four corners; expected: the row count. slice.pdf page 2 is /Rotate 90; rotated.pdf is content.pdf
+# page 1 at /Rotate 90, 180 and 270 (make_fixtures.py rotated_pdf)
+slice.pdf	axis_box	2 char	7	-
+slice.pdf	axis_box	2 word	1	-
+slice.pdf	axis_box	2 line	1	-
+rotated.pdf	axis_box	1 char	33	-
+rotated.pdf	axis_box	1 word	6	-
+rotated.pdf	axis_box	1 line	5	-
+rotated.pdf	axis_box	1 images	2	-
+rotated.pdf	axis_box	1 widgets	1	-
+rotated.pdf	axis_box	1 hyperlinks	1	-
+# 5c part 1 fix-up (L211, L212): a widget and a link whose /Rect store the corners reversed, on an unrotated
+# page (make_fixtures.py inverted_rect_pdf): the reported boxes are ordered
+inverted_rect.pdf	axis_box	1 widgets	1	-
+inverted_rect.pdf	axis_box	1 hyperlinks	1	-
+inverted_rect.pdf	f64	1 widgets 0 x0	72	0.01
+inverted_rect.pdf	f64	1 widgets 0 y0	400	0.01
+inverted_rect.pdf	f64	1 widgets 0 x1	272	0.01
+inverted_rect.pdf	f64	1 widgets 0 y1	420	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 x0	72	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 y0	500	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 x1	200	0.01
+inverted_rect.pdf	f64	1 hyperlinks 0 y1	520	0.01
+rotated.pdf	axis_box	2 char	33	-
+rotated.pdf	axis_box	2 word	6	-
+rotated.pdf	axis_box	2 line	5	-
+rotated.pdf	axis_box	2 images	2	-
+rotated.pdf	axis_box	2 widgets	1	-
+rotated.pdf	axis_box	2 hyperlinks	1	-
+rotated.pdf	axis_box	3 char	33	-
+rotated.pdf	axis_box	3 word	6	-
+rotated.pdf	axis_box	3 line	5	-
+rotated.pdf	axis_box	3 images	2	-
+rotated.pdf	axis_box	3 widgets	1	-
+rotated.pdf	axis_box	3 hyperlinks	1	-
+rotated.pdf	geometry	3 rotation	270	-
+# a parse-only page decodes no image XObject samples (b8; inline images still do, B34) but keeps the placements and their metadata
+content.pdf	i32	renderable=0 1 images 0 image_width	3	-
+content.pdf	u8	renderable=0 1 images 1 is_visible	0	-
+# keep_clips: the clip box of a cell is kept without shapes, unless clips are off too
+content.pdf	u8	keep_shapes=0 renderable=0 1 word 2 has_clip_bbox	1	-
+content.pdf	u8	keep_shapes=0 keep_clips=0 renderable=0 1 word 2 has_clip_bbox	0	-
+# the cell switches: chars are still built for words and lines when not kept
+content.pdf	rows	keep_char_cells=0 1 char	missing_content	-
+content.pdf	rows	keep_char_cells=0 1 word	6	-
+content.pdf	rows	create_word_cells=0 1 word	missing_content	-
+content.pdf	page_text	create_word_cells=0 1 layout	missing_content	-
+content.pdf	rows	create_line_cells=0 1 line	missing_content	-
+content.pdf	page_text	create_line_cells=0 1 plain	missing_content	-
+content.pdf	intersects	keep_char_cells=0 create_word_cells=0 create_line_cells=0 renderable=0 1 chars 0 0 612 792	missing_content	-
+content.pdf	select_error	keep_char_cells=0 create_word_cells=0 create_line_cells=0 renderable=1 all	invalid_argument	-
+# content options
+content.pdf	text	char_normalization=0 1 word 1	1–2	-
+content.pdf	rows	3 word	3	-
+content.pdf	rows	remove_duplicate_cells=0 3 word	4	-
+content.pdf	text	3 word 1	Replaced	-
+content.pdf	text	apply_actual_text=0 3 word 1	Actual	-
+content.pdf	text	3 word 2	�	-
+content.pdf	text	keep_glyphs=1 3 word 2	GLYPH<name:g123>	-
+content.pdf	f64	page_boundary=media 2 word 0 x0	72	0.01
+content.pdf	geometry	page_boundary=media 2 size	612 792	0
+content.pdf	geometry	page_boundary=media 2 crop	10 20 600 780	0
+content.pdf	select_error	page_boundary=trim all	invalid_argument	-
+# min_visible_clip_extent: a clip path at most this wide does not clip an image
+content.pdf	u8	min_visible_clip_extent=20 1 images 1 is_visible	1	-
+content.pdf	select_error	min_visible_clip_extent=-1 all	invalid_argument	-
+# 4c.1: the render config (spec §7). A render option is a name=value arg (crop and color_widgets take
+# a:b:c:d); scale stays positional ("-": unset). With a render option, render and pixel go through
+# dpdf_page_render_with_config, else through dpdf_page_render(scale).
+slice.pdf	render	1 2.0 render_text=1	1224 1584 4896	-
+slice.pdf	render	1 - canvas_width=306	306 396 1224	-
+slice.pdf	render	1 - canvas_height=396	306 396 1224	-
+slice.pdf	render	1 - canvas_width=100 canvas_height=50	100 50 400	-
+slice.pdf	render	2 - canvas_width=396	396 306 1584	-
+slice.pdf	render	1 - format=1	612 792 2448	-
+slice.pdf	render	1 2.0 canvas_width=100	invalid_argument	-
+slice.pdf	render	1 0 render_text=1	invalid_argument	-
+slice.pdf	render	1 - canvas_width=-1	invalid_argument	-
+slice.pdf	render	1 - format=2	invalid_argument	-
+slice.pdf	render	1 - min_stroke_width=-1	invalid_argument	-
+slice.pdf	render	1 - min_stroke_width=1e300	invalid_argument	-
+slice.pdf	render	1 - font_similarity_cutoff=1.5	invalid_argument	-
+slice.pdf	render	1 - color_widgets=0:0:256	invalid_argument	-
+# 5c part 3 (L231): glyph_bbox_cache_capacity (>= 0; 0: no cache) changes no pixel; a capacity the cache cannot
+# reserve room for (2^61 entries) fails the render, so the value reaches the renderer
+slice.pdf	render	1 - glyph_bbox_cache_capacity=-1	invalid_argument	-
+slice.pdf	render	1 - glyph_bbox_cache_capacity=0	612 792 2448	-
+slice.pdf	pixel	1 1.0 glyph_bbox_cache_capacity=0 73 87	0 0 0 255	0
+slice.pdf	render	1 - glyph_bbox_cache_capacity=2305843009213693952	internal	-
+# the options without a visible effect on the fixtures are taken
+slice.pdf	render	1 - render_shadings=0 render_non_rect_clip_masks=0 render_soft_masks=0 resolve_fonts=0 use_embedded_fonts=0 font_similarity_cutoff=0.5 fit_glyph_bbox_to_target=1	612 792 2448	-
+# the others take effect: page 1 at scale 1 has the H of Hello at (73, 87), the rectangle at (200, 242), the line's rows 391-392
+slice.pdf	pixel	1 1.0 render_text=1 73 87	0 0 0 255	0
+slice.pdf	pixel	1 1.0 render_text=0 73 87	255 255 255 255	0
+slice.pdf	pixel	1 1.0 render_shapes=0 200 242	255 255 255 255	0
+slice.pdf	pixel	1 1.0 render_shapes=1 150 389	255 255 255 255	0
+slice.pdf	pixel	1 1.0 min_stroke_width=6 150 389	0 0 0 255	0
+slice.pdf	pixel	1 1.0 draw_text_basepoint=1 72 92	255 0 0 255	0
+slice.pdf	pixel	1 1.0 draw_text_bbox=1 71 88	196 220 239 255	2
+content.pdf	pixel	1 1.0 display_widgets=0 100 382	255 255 255 255	0
+content.pdf	pixel	1 1.0 display_widgets=1 100 382	153 214 255 255	2
+content.pdf	pixel	1 1.0 display_widgets=1 color_widgets=255:0:0 100 382	255 153 153 255	2
+# crop (b8): a box in the cell frame, cut from the whole page; edges round half to even and are clamped to the page
+slice.pdf	render	1 - crop=100:500:300:600	200 100 800	-
+slice.pdf	render	1 2.0 crop=100:500:300:600	400 200 1600	-
+slice.pdf	render	1 - crop=100.5:500:300:600	200 100 800	-
+slice.pdf	render	1 - crop=101.5:500:300:600	198 100 792	-
+slice.pdf	render	1 - crop=-50:-50:50:50	50 50 200	-
+slice.pdf	render	1 - crop=0:0:612:792	612 792 2448	-
+slice.pdf	pixel	1 - crop=90:490:310:610 5 5	255 255 255 255	0
+slice.pdf	pixel	1 - crop=90:490:310:610 15 15	0 0 0 255	0
+slice.pdf	render	1 - crop=700:0:800:10	invalid_argument	-
+slice.pdf	render	1 - crop=100:500:100:600	invalid_argument	-
+slice.pdf	render	1 - crop=300:500:100:600	invalid_argument	-
+slice.pdf	render	1 - crop=100.2:500:100.4:600	invalid_argument	-
+# the rotated page (/Rotate 90): the cell frame after /Rotate, the word at x 697.5
+slice.pdf	render	2 - crop=690:530:760:560	70 30 280	-
+slice.pdf	pixel	2 - crop=690:530:760:560 12 21	14 14 14 255	2
+# content.pdf page 2: the canvas is the crop box [10 20 600 780]; the cell frame is the crop box, or the media box
+content.pdf	pixel	2 - crop=50:670:130:700 13 12	0 0 0 255	0
+content.pdf	pixel	page_boundary=media 2 - crop=60:690:140:720 13 12	0 0 0 255	0
+content.pdf	render	page_boundary=media 2 - crop=0:0:612:792	590 760 2360	-
+# 5c part 2 (L194): page.crop(rect, scale). crop page eager|- scale x0 y0 x1 y1 -> width height stride: two crops,
+# each byte-equal to render(scale, crop=rect); with an eager render (its scale; - none) at that scale, cut from it
+slice.pdf	crop	1 - 1.0 100 500 300 600	200 100 800	-
+slice.pdf	crop	1 - 2.0 100 500 300 600	400 200 1600	-
+slice.pdf	crop	1 1.0 1.0 100 500 300 600	200 100 800	-
+slice.pdf	crop	1 1.0 3.0 100 500 300 600	600 300 2400	-
+slice.pdf	crop	2 - 2.0 690 530 760 560	140 60 560	-
+content.pdf	crop	page_boundary=media 2 - 1.0 60 690 140 720	80 30 320	-
+slice.pdf	crop	renderable=0 1 - 1.0 100 500 300 600	missing_content	-
+slice.pdf	crop	1 - 0 100 500 300 600	invalid_argument	-
+slice.pdf	crop	1 - 1.0 300 500 100 600	invalid_argument	-
+slice.pdf	crop	1 - 1.0 700 0 800 10	invalid_argument	-
+# eager render (b2-b6): the request renders its pages in the worker (the row's scale and options);
+# render(same config) returns that image, equal to a render without eager render; TIMINGS has render_page
+slice.pdf	eager	1 1.0	612 792 2448	-
+slice.pdf	eager	2 2.0	1584 1224 6336	-
+slice.pdf	eager	1 - canvas_width=306	306 396 1224	-
+content.pdf	eager	1 1.0 display_widgets=1	612 792 2448	-
+slice.pdf	eager	1 1.0 renderable=0	invalid_argument	-
+slice.pdf	eager	1 1.0 crop=0:0:10:10	invalid_argument	-
+slice.pdf	eager	1 2.0 canvas_width=10	invalid_argument	-
+# lazy equals eager (L236): images.pdf page 1 holds 256 x 256 noise as /DCTDecode in 32 x 32 pt, jpx.pdf the same as
+# /JPXDecode; both decode reduced for a render at a scale, so the eager image equals a render without eager render
+images.pdf	eager	1 1.0	200 200 800	-
+images.pdf	eager	1 2.0	400 400 1600	-
+jpx.pdf	eager	1 1.0	200 200 800	-
+jpx.pdf	eager	1 2.0	400 400 1600	-
+# render_after_eager page first then: eager at `first`, then a render at `then`, equals an eager render at `then`,
+# and so does a render at `then` without eager render (L236), finer (1 then 2, 3) or coarser (3 then 1); WxH is the
+# canvas form of that size, which decodes for the scale it draws at, so it equals the scale form of that size where the
+# two draw at the same scale (L242)
+images.pdf	render_after_eager	1 1 2	equal equal	-
+images.pdf	render_after_eager	1 1 3	equal equal	-
+images.pdf	render_after_eager	1 3 1	equal equal	-
+jpx.pdf	render_after_eager	1 3 1	equal equal	-
+images.pdf	render_after_eager	1 1 200x200	equal equal	-
+images.pdf	render_after_eager	1 200x200 1	equal equal	-
+images.pdf	render_after_eager	1 2 400x400	equal equal	-
+images.pdf	render_after_eager	1 400x400 2	equal equal	-
+jpx.pdf	render_after_eager	1 1 200x200	equal equal	-
+jpx.pdf	render_after_eager	1 200x200 1	equal equal	-
+# 5c part 3 fix-up (F1, L255): fractional.pdf (make_fixtures.py fractional_pdf) gives a 401 x 401 canvas at 2.0001,
+# 2.001 and 401x401 (2.005), but 2.0001 decodes its image at 1/4 and the others at 1/2: the eager image is reused only
+# for the same size, the same scale drawn at and the same options
+fractional.pdf	render_after_eager	1 2.001 2.0001	equal equal	-
+fractional.pdf	render_after_eager	1 401x401 2.0001	equal equal	-
+fractional.pdf	render_after_eager	1 2.0001 401x401	equal equal	-
+# 5c part 3 fix-up (F2, L255): pattern_image.pdf (make_fixtures.py pattern_image_pdf) draws the noise in a tiling cell
+# at half the page's scale; the image decodes for the page's scale on every route (7.28.0 at the eager scale:
+# tests/test_unit_pattern_image_render.py)
+pattern_image.pdf	eager	1 1.0	200 200 800	-
+pattern_image.pdf	eager	1 2.0	400 400 1600	-
+pattern_image.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_image.pdf	render_after_eager	1 2 1	equal equal	-
+# 5c part 3 second fix-up (P1, L257): pattern_nested.pdf (make_fixtures.py pattern_nested_pdf) draws that pattern in
+# an outer one at twice the page's scale; every tile at any depth decodes for the page's scale
+pattern_nested.pdf	eager	1 1.0	200 200 800	-
+pattern_nested.pdf	eager	1 2.0	400 400 1600	-
+pattern_nested.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_nested.pdf	render_after_eager	1 2 1	equal equal	-
+# 5c part 3 third fix-up (Q106, L258): pattern_overlap.pdf and pattern_overlap_magnified.pdf (make_fixtures.py)
+# have a cell wider than its step; the copies shifted by a step decode as the cell itself on every route
+pattern_overlap.pdf	eager	1 1.0	200 200 800	-
+pattern_overlap.pdf	eager	1 2.0	400 400 1600	-
+pattern_overlap.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_overlap.pdf	render_after_eager	1 2 1	equal equal	-
+pattern_overlap_magnified.pdf	eager	1 1.0	200 200 800	-
+pattern_overlap_magnified.pdf	eager	1 2.0	400 400 1600	-
+pattern_overlap_magnified.pdf	render_after_eager	1 1 2	equal equal	-
+pattern_overlap_magnified.pdf	render_after_eager	1 2 1	equal equal	-
+# the owner's render rule (b) (L258): a canvas of the page size times the scale equals that scale, in a pattern too
+pattern_image.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_image.pdf	render_after_eager	1 400x400 2	equal equal	-
+pattern_nested.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_nested.pdf	render_after_eager	1 400x400 2	equal equal	-
+pattern_overlap.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_overlap.pdf	render_after_eager	1 400x400 2	equal equal	-
+pattern_overlap_magnified.pdf	render_after_eager	1 1 200x200	equal equal	-
+pattern_overlap_magnified.pdf	render_after_eager	1 400x400 2	equal equal	-
+# 4c.2: encoded images (spec §9). encoded page row -> format, colour model, width, height, bits per
+# component, byte count (within the tolerance), the first bytes in hex. They need keep_image_bytes,
+# also on a renderable page; one per IMAGES row, invisible placements included.
+images.pdf	encoded	1 0	missing_content	-
+images.pdf	encoded	keep_image_bytes=0 1 0	missing_content	-
+# the /DCTDecode image is passed through as stored, also on a parse-only page
+images.pdf	encoded	keep_image_bytes=1 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
+images.pdf	encoded	keep_image_bytes=1 renderable=0 1 0	jpeg gray 256 256 8 36744 ffd8ffe0	-
+# page 2: Flate RGB re-encoded as JPEG (its size depends on the JPEG library), RunLength CMYK defiltered,
+# CCITT codec bytes of an image mask, an /Indexed colour space
+images.pdf	encoded	keep_image_bytes=1 2 0	jpeg rgb 4 2 8 657 ffd8ffe0	64
+images.pdf	encoded	keep_image_bytes=1 2 1	raw cmyk 2 2 8 16 00102030	-
+images.pdf	encoded	keep_image_bytes=1 2 2	ccitt bilevel 8 8 1 4 ff001001	-
+images.pdf	encoded	keep_image_bytes=1 2 3	raw other 2 2 8 4 00010100	-
+images.pdf	encoded	keep_image_bytes=1 renderable=0 2 2	ccitt bilevel 8 8 1 4 ff001001	-
+images.pdf	encoded	keep_image_bytes=1 2 4	invalid_argument	-
+content.pdf	encoded	keep_image_bytes=1 1 0	raw gray 3 2 8 6 00ff00ff	-
+content.pdf	encoded	keep_image_bytes=1 1 1	raw gray 3 2 8 6 00ff00ff	-
+content.pdf	encoded	keep_image_bytes=1 keep_bitmaps=0 renderable=0 1 0	missing_content	-
+slice.pdf	encoded	keep_image_bytes=1 1 0	invalid_argument	-
+# 5c part 2 (L195 (5), D20, B35): decoded_image page index -> width height and the FNV-1a 64 of the RGBA pixels
+# ("-": not compared; a DCT decode may differ between libjpeg builds) | status. Decoded at the stored resolution, also
+# on a parse-only page with keep_image_bytes; images.pdf page 2: Flate RGB, RunLength CMYK, the CCITT stencil (black,
+# alpha from the mask), /Indexed; decoded.pdf: RGB with an /SMask (red opaque, green transparent), 16 bits and /Lab
+images.pdf	decoded_image	1 0	256 256 -	-
+images.pdf	decoded_image	keep_image_bytes=1 renderable=0 1 0	256 256 -	-
+images.pdf	decoded_image	2 0	4 2 4238856e59df0635	-
+images.pdf	decoded_image	2 1	2 2 de73553b9a765969	-
+images.pdf	decoded_image	2 2	8 8 d80ac658736bb725	-
+images.pdf	decoded_image	2 3	2 2 73d047a3a2effb31	-
+images.pdf	decoded_image	keep_image_bytes=1 renderable=0 2 3	2 2 73d047a3a2effb31	-
+images.pdf	decoded_image	2 4	invalid_argument	-
+images.pdf	decoded_image	renderable=0 2 0	missing_content	-
+images.pdf	decoded_image	keep_image_bytes=1 keep_bitmaps=0 renderable=0 2 0	missing_content	-
+decoded.pdf	decoded_image	1 0	2 1 e5d66f76aa2562d2	-
+decoded.pdf	decoded_image	1 1	unsupported	-
+decoded.pdf	decoded_image	1 2	unsupported	-
+# the encoded bytes, the eager image and a crop of it outlive the page, run, parser and source
+content.pdf	view_after_release	keep_image_bytes=1 1 word r_x0	72.0 Range	0.01
+# 5c part 2 (L197, L202, B97): the page frame and its converters. offset_crop.pdf (make_fixtures.py
+# offset_crop_pdf): four pages, crop box 50 60 550 700 in media 0 0 612 792, /Rotate 0, 90, 180, 270; on page 2
+# a link at user 100 300 200 320. geometry: the crop box reads 0 0 w h, the media box moves by the same origin
+offset_crop.pdf	geometry	1 crop	0 0 500 640	1e-9
+offset_crop.pdf	geometry	1 media	-50 -60 562 732	1e-9
+offset_crop.pdf	geometry	2 crop	0 0 640 500	1e-9
+offset_crop.pdf	geometry	2 media	-60 -62 732 550	1e-9
+offset_crop.pdf	geometry	2 size	640 500	1e-9
+offset_crop.pdf	geometry	3 crop	0 0 500 640	1e-9
+offset_crop.pdf	geometry	3 media	-62 -92 550 700	1e-9
+offset_crop.pdf	geometry	4 crop	0 0 640 500	1e-9
+offset_crop.pdf	geometry	4 media	-92 -50 700 562	1e-9
+# decoded with the media box, the page values move: the page frame starts at the turned media box
+offset_crop.pdf	geometry	page_boundary=media 2 media	0 0 792 612	1e-9
+offset_crop.pdf	geometry	page_boundary=media 2 crop	60 62 700 562	1e-9
+# user_space page rect|point from|to|round values -> the mapped values, ordered; round: from(to(v)).
+# The link's raw /Rect mapped by from equals the parser's link box (master §4 row 5)
+offset_crop.pdf	user_space	2 rect from 100 300 200 320	240 350 260 450	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 x0	240	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 y0	350	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 x1	260	1e-9
+offset_crop.pdf	f64	2 hyperlinks 0 y1	450	1e-9
+offset_crop.pdf	user_space	2 rect from 200 320 100 300	240 350 260 450	1e-9
+offset_crop.pdf	user_space	2 rect to 240 350 260 450	100 300 200 320	1e-9
+offset_crop.pdf	user_space	2 point from 100 500	440 450	1e-9
+offset_crop.pdf	user_space	2 point to 440 450	100 500	1e-9
+offset_crop.pdf	user_space	1 point from 100 500	50 440	1e-9
+offset_crop.pdf	user_space	3 point from 100 500	450 200	1e-9
+offset_crop.pdf	user_space	4 point from 100 500	200 50	1e-9
+offset_crop.pdf	user_space	1 rect round 10 20 30 40	10 20 30 40	1e-9
+offset_crop.pdf	user_space	2 rect round 10 20 30 40	10 20 30 40	1e-9
+offset_crop.pdf	user_space	3 point round 10 20	10 20	1e-9
+offset_crop.pdf	user_space	4 point round 10 20	10 20	1e-9
+# with the media box the destination's raw arguments (100, 500) map into that page's frame (L202 (2));
+# the destination point itself stays on the crop box (docinfo.tsv)
+offset_crop.pdf	user_space	page_boundary=media 2 point from 100 500	500 512	1e-9
+offset_crop.pdf	user_space	page_boundary=media 2 rect from 100 300 200 320	300 412 320 512	1e-9
+# 5c part 2 (L195 (4), L199): the annotation table, one row per dictionary of the page's /Annots, keyed by its
+# position. annotations page -> index:subtype of each row; the runner also checks that the editor view's table has
+# the same rows (index, subtype, raw rect), that the page-frame rect is from_user_space() of the raw /Rect (NaN
+# when it has a NaN), and that each widget and link row's `annotation` names a row of that subtype with its box
+content.pdf	annotations	1	0:/Link 1:/Widget	-
+content.pdf	annotations	2	-	-
+content.pdf	i32	1 hyperlinks 0 annotation	0	-
+content.pdf	i32	1 widgets 0 annotation	1	-
+content.pdf	text	1 annotations 1 subtype	/Widget	-
+content.pdf	f64	1 annotations 1 rect_y1	420	0
+# the raw /Rect stays as stored (L211, L212), the page-frame rect is ordered
+inverted_rect.pdf	annotations	1	0:/Link 1:/Widget	-
+inverted_rect.pdf	f64	1 annotations 0 rect_x0	200	0
+inverted_rect.pdf	f64	1 annotations 0 rect_y0	520	0
+inverted_rect.pdf	f64	1 annotations 0 x0	72	0
+inverted_rect.pdf	f64	1 annotations 0 y0	500	0
+rotated.pdf	annotations	1	0:/Link 1:/Widget	-
+rotated.pdf	annotations	2	0:/Link 1:/Widget	-
+rotated.pdf	annotations	3	0:/Link 1:/Widget	-
+# the /Rotate 90 page: the raw /Rect in user space, the page-frame rect its from_user_space() (master §4 row 5)
+offset_crop.pdf	annotations	2	0:/Link	-
+offset_crop.pdf	annotations	page_boundary=media 2	0:/Link	-
+offset_crop.pdf	annotations	1	-	-
+offset_crop.pdf	f64	2 annotations 0 rect_x0	100	0
+offset_crop.pdf	f64	2 annotations 0 rect_y1	320	0
+offset_crop.pdf	f64	2 annotations 0 x0	240	1e-9
+offset_crop.pdf	f64	2 annotations 0 y0	350	1e-9
+offset_crop.pdf	f64	2 annotations 0 x1	260	1e-9
+offset_crop.pdf	f64	2 annotations 0 y1	450	1e-9
+# annotations.pdf (make_fixtures.py annotations_pdf) page 1: a /Dest link (no /A: not in hyperlinks), an integer entry
+# (no row), a /Rect with a string, no /Subtype or /Rect, a URI link without /Type (its /Rect reversed), a /Widget with
+# /Type /Foo. The document has two pages, so the parser decodes a copy of page 1, whose /Annots qpdf rewrites
+# (dictionaries only, each /Rect ordered): the rows, their raw /Rect and the link's `annotation` are still the file's
+annotations.pdf	annotations	1	0:/Link 2:/Square 3: 4:/Link 5:/Widget	-
+annotations.pdf	annotations	2	-	-
+annotations.pdf	rows	1 annotations	5	-
+annotations.pdf	rows	1 hyperlinks	1	-
+annotations.pdf	rows	1 widgets	0	-
+annotations.pdf	i32	1 hyperlinks 0 annotation	4	-
+annotations.pdf	i32	1 annotations 1 index	2	-
+annotations.pdf	f64	1 annotations 1 rect_x0	60	0
+annotations.pdf	f64	1 annotations 1 rect_y0	nan	0
+annotations.pdf	f64	1 annotations 1 x0	nan	0
+annotations.pdf	text	1 annotations 2 subtype	-	-
+annotations.pdf	f64	1 annotations 2 rect_x0	nan	0
+annotations.pdf	f64	1 annotations 3 rect_x0	300	0
+annotations.pdf	f64	1 annotations 3 x0	100	0
+annotations.pdf	f64	1 annotations 3 y1	700	0
+offset_crop.pdf	f64	page_boundary=media 2 hyperlinks 0 x0	300	1e-9
+# upstream #501 (Q120, Q121): visibility.pdf's words Shown (painted), Hidden (Tr 3), Covered (under a later white fill)
+visibility.pdf	text	1 word 0	Shown	-
+visibility.pdf	i32	1 word 0 visibility	0	-
+visibility.pdf	i32	1 word 1 visibility	1	-
+visibility.pdf	i32	1 word 2 visibility	5	-
+visibility.pdf	i32	1 char 0 visibility	0	-
+visibility.pdf	i32	1 line 2 visibility	5	-
+visibility.pdf	i32	detect_occluded_text=0 1 word 2 visibility	0	-
+visibility.pdf	i32	keep_shapes=0 keep_clips=0 renderable=0 1 word 2 visibility	0	-
+visibility.pdf	i32	1 word 1 rendering_mode	3	-
+# intersects with chars skips every cell that is not painted
+visibility.pdf	intersects	1 chars 70 695 120 712	1	-
+visibility.pdf	intersects	1 chars 70 595 120 612	0	-
+visibility.pdf	intersects	1 chars 70 495 120 512	0	-
+visibility.pdf	intersects	detect_occluded_text=0 1 chars 70 495 120 512	1	-

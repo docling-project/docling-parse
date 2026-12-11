@@ -2,70 +2,59 @@
 
 [Editing overview](../editing.md) · [Page geometry](pages.md)
 
-`PdfEditor` renders a selected page using the native Blend2D rendering path.
-It decodes the page's text, shapes, images and available widget appearances,
-then returns a Pillow image.
+`PdfEditor` renders a page through the parser's renderer: `editor.page(n, True)`
+decodes the page with what rendering needs, and `page.render(scale)` returns its
+pixels as a `docling_pdf.Image` (RGBA, 8 bits per channel).
 
 ```python
-from docling_parse import PdfEditor
+from PIL import Image
 
-with PdfEditor(source="document.pdf") as editor:
-    page_image = editor.render_page(page_no=1, scale=2.0)
-    page_image.save("page-1.png")
+from docling_pdf import PdfEditor
+
+with PdfEditor("document.pdf") as editor:
+    with editor.page(1, True) as page, page.render(2.0) as image:
+        picture = Image.frombytes(
+            "RGBA", (image.width, image.height), image.pixels.tobytes()
+        )
+picture.save("page-1.png")
 ```
 
-Both arguments are named. `page_no` starts at **1**. `scale` defaults to 1.0:
-one pixel per PDF point, or 72 dpi at the usual `UserUnit=1`.
-`scale=2.0` gives 144 dpi at that user unit. Scale must be finite and positive.
+`page_no` starts at **1**. `scale` is pixels per PDF point: 1.0 is 72 dpi at
+the usual `UserUnit=1`, 2.0 gives 144 dpi. `render(config)` takes a
+`docling_pdf.RenderConfig` instead (canvas size, crop, what to draw).
 
 ## Preview unsaved edits
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
-with PdfEditor(source="document.pdf") as editor:
-    editor.rotate_page(page_no=1, angle=90)
-    editor.draw_text(
-        page_no=1, text="DRAFT", x=72, y=120, size=32, color="#c00000"
-    )
+with PdfEditor("document.pdf") as editor:
+    editor.rotate_page(1, angle=90)
+    editor.draw_text(1, text="DRAFT", x=72, y=120, size=32, color="#c00000")
     modified = editor.is_modified
-    preview = editor.render_page(page_no=1, scale=2.0)
+    with editor.page(1, True) as page, page.render(2.0) as image:
+        preview = bytes(image.pixels.tobytes())
     assert editor.is_modified == modified
-    editor.write(target="previewed.pdf")
-
-preview.save("edited-page.png")
+    editor.write("previewed.pdf")
 ```
 
-Rendering uses the current document snapshot, including edits not yet written
-to a path. It leaves the document's modification state unchanged.
-The returned image owns its pixels and remains usable after the editor closes.
-Rendering accounts for the page crop box and display rotation.
+Rendering uses the current document, including edits not yet written to a
+path. It leaves the document's modification state unchanged. Rendering
+accounts for the page crop box and display rotation. `image.pixels` is a
+read-only view of the image's own pixels; copy it before the image is closed.
 
-## Image format and resource use
+## Resource use
 
-Images are in `RGBA` mode. Save PNG directly; convert for formats that do
-not accept alpha:
-
-```python
-from docling_parse import PdfEditor
-
-with PdfEditor(source="document.pdf") as editor:
-    editor.render_page(page_no=1).convert("RGB").save("page-1.jpg")
-```
-
-Pillow is imported on demand. Larger scales increase pixel count in both
-dimensions, so doubling the scale uses roughly four times the pixel memory.
-Font programs and image samples are requested when rendering; simply opening
-an editor does not rasterize its pages.
+Larger scales increase pixel count in both dimensions, so doubling the scale
+uses roughly four times the pixel memory. Font programs and image samples are
+requested when rendering; opening an editor does not rasterize its pages.
 
 Missing embedded fonts can require system font substitution. Results then
-depend on the available fonts; see [system-font setup](../../README.md#system-fonts).
+depend on the available fonts; see [system-font setup](../getting_started/installation.md#system-fonts).
 Rendering remains subject to the renderer's supported PDF features.
 
-This API currently exposes `page_no` and `scale`. It has no region, canvas-size,
-or `RenderConfig` argument. `PdfReader` and `PdfWriter` do not expose
-`render_page`; use an Editor when a preview is needed.
+`PdfReader` and `PdfWriter` do not render; use an Editor when a preview is
+needed (`PdfEditor(reader_or_writer_bytes)`).
 
-A zero or negative page number raises `ValueError`; an out-of-range positive
-number raises `PdfEditError`. Non-integer page numbers raise `TypeError`, and
-non-finite or non-positive scales raise `ValueError`.
+A page number out of range and a scale that is not finite and positive raise
+`InvalidArgumentError`.

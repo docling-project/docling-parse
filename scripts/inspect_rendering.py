@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Side-by-side rendering inspector for docling-parse.
+"""Side-by-side rendering inspector for docling-pdf.
 
 Builds a two-panel image for a single PDF page:
 
   * Left panel  : the page rasterized by **pdfium** (the reference renderer),
-                  with the per-character bounding boxes from docling-parse's
+                  with the per-character bounding boxes from docling-pdf's
                   ``text_instruction``s overlaid on top.
-  * Right panel : the page rasterized by **docling-parse** (Blend2D renderer),
+  * Right panel : the page rasterized by **docling-pdf** (Blend2D renderer),
                   with the *same* per-character bounding boxes overlaid.
 
 Both panels share the same character boxes (the ones emitted by the parser),
@@ -21,21 +21,19 @@ The page number (``-p/--page``) is 1-indexed; it defaults to the first page.
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw, ImageFont
 
-from docling_parse.pdf_parser import (
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
+import docling_pdf as dp
+from docling_pdf import _native
 
 # Box / label styling.
 PDFIUM_BOX_COLOR = (220, 30, 30)  # red boxes on the pdfium panel
-DOCLING_BOX_COLOR = (220, 30, 30)  # red boxes on the docling-parse panel
+DOCLING_BOX_COLOR = (220, 30, 30)  # red boxes on the docling-pdf panel
 HEADER_HEIGHT = 34
 GAP = 16  # gap between the two panels
 MARGIN = 12
@@ -72,39 +70,31 @@ def parse_args(argv=None):
 
 
 def render_with_docling(input_path: Path, page: int, scale: float):
-    """Render the page with docling-parse and return (PIL image, text_instructions, crop_bbox).
+    """Render the page with docling-pdf and return (PIL image, text_instructions, crop_bbox).
 
     ``text_instructions`` is the list of per-character text render instructions;
     ``crop_bbox`` is the page coordinate window [x0, y0, x1, y1] those boxes live in.
     """
-    render_config = RenderConfig()
-    render_config.render_text = True
-    render_config.scale = scale
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            threads=1,
-            render_config=render_config,
-        ),
-    )
+    # an eager render at the inspected scale, which also sets the image decode
+    # resolution the instructions were exported at
+    config = dp.RenderConfig(scale=scale, render_text=True)
+    parser = dp.Parser(threads=1)
     try:
-        parser.load(str(input_path), page_numbers=[page])
-        result = None
-        for res in parser.iterate_results():
-            if res.page_number == page:
-                result = res
-                break
+        doc = parser.load(dp.Source.from_file(str(input_path)))
+        request = dp.PageRequest.pages(doc, [page], True, eager=config)
+        result = next((r for r in parser.run([request]) if r.page_number == page), None)
         if result is None:
             raise RuntimeError(f"page {page} was not emitted by the parser")
-        if not result.success:
-            raise RuntimeError(
-                f"docling-parse failed on page {page}: {result.error_message}"
-            )
+        if not result:
+            raise RuntimeError(f"docling-pdf failed on page {page}: {result.error}")
 
-        image = result.get_image(scale=scale).convert("RGB")
-        render_info = result._export_render_instructions_json()
+        with result.page.render(config) as rendered:
+            size, pixels = (rendered.width, rendered.height), rendered.pixels.tobytes()
+        image = Image.frombytes("RGBA", size, pixels).convert("RGB")
+        # the private render export (L158): instructions as JSON text
+        render_info = json.loads(_native._page_render_export(result.page)[0])  # type: ignore[attr-defined]
     finally:
-        parser.unload_all()
+        parser.close()
 
     text_instructions = [
         instr for instr in render_info["instructions"] if instr.get("type") == "text"
@@ -206,7 +196,7 @@ def main(argv=None):
 
     print(f"  text instructions (character boxes): {len(text_instructions)}")
     print(f"  pdfium panel:        {pdfium_img.size}")
-    print(f"  docling-parse panel: {docling_img.size}")
+    print(f"  docling-pdf panel: {docling_img.size}")
 
     left = overlay_boxes(pdfium_img, text_instructions, crop_bbox, PDFIUM_BOX_COLOR)
     right = overlay_boxes(docling_img, text_instructions, crop_bbox, DOCLING_BOX_COLOR)
@@ -215,7 +205,7 @@ def main(argv=None):
         left,
         "pdfium + text_instruction boxes",
         right,
-        "docling-parse + text_instruction boxes",
+        "docling-pdf + text_instruction boxes",
     )
 
     output = args.output or args.input.with_suffix(f".render-inspect.p{args.page}.png")

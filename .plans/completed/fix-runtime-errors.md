@@ -16,7 +16,7 @@ Date: 2026-11-03
 2. Native C++ benchmark:
 
    ```sh
-   ./run_scaling.exe /Users/taa/Documents/projects/_data/bo767/pdf --mode render
+   ./run_scaling.exe <dev>/_data/bo767/pdf --mode render
    ```
 
    The first configuration, with one render worker, terminated with
@@ -158,7 +158,7 @@ separate work, but fixing them will not repair this overwrite.
 ### Crash reports establish native heap corruption
 
 Read these existing macOS reports under
-`/Users/taa/Library/Logs/DiagnosticReports/`:
+`~/Library/Logs/DiagnosticReports/`:
 
 - `run_scaling.exe-2026-11-03-184635.ips`: SIGTRAP / EXC_BREAKPOINT;
   `BUG IN CLIENT OF LIBMALLOC: memory corruption of free block`.
@@ -184,9 +184,9 @@ unordered, buffered, and the output file itself may have buffered writes.
 From `build/`:
 
 ```sh
-./run_scaling.exe /Users/taa/Documents/projects/_data/bo767/pdf/1110594.pdf \
+./run_scaling.exe <dev>/_data/bo767/pdf/1110594.pdf \
   --mode render --threads 1,4 --max-concurrent-results 32 --scale 1 \
-  --enable-timing --timing-csv /private/tmp/docling-runtime-1110594.csv
+  --enable-timing --timing-csv /tmp/docling-runtime-1110594.csv
 ```
 
 Observed: the one-worker pass completed all 307 pages in about four seconds;
@@ -208,8 +208,8 @@ code called by `fill_clipped_edges` / `fill_unclipped_geometry`, while
 In one capture, the faulting instruction was `ldr s2, [x4]` (four-byte load),
 with `x4 = 0x1430ad73ffd` and the guard page starting at `0x1430ad74000`.
 The registers and short stack were captured in the tool output; benchmark logs
-are `/private/tmp/docling-runtime-guard.stdout` and
-`/private/tmp/docling-runtime-guard.stderr`.
+are `/tmp/docling-runtime-guard.stdout` and
+`/tmp/docling-runtime-guard.stderr`.
 
 This localizes an invalid access to mask rasterization. It does not yet
 establish whether the generated code, input geometry, or another lifetime error
@@ -217,22 +217,22 @@ is the first cause of the original overwrite.
 
 ### Diagnostic builds and limits
 
-- `/private/tmp/docling-runtime-scaling-asan`: unchanged application source,
+- `/tmp/docling-runtime-scaling-asan`: unchanged application source,
   Apple compiler sanitizers, existing uninstrumented dependencies. Its sanitizer
   runtime deadlocks before main on this host; sampled and stopped that process.
-  The sample is `/private/tmp/docling-runtime-asan-startup.sample`.
-- `/private/tmp/docling-runtime-scaling-asan-llvm`: unchanged application source
+  The sample is `/tmp/docling-runtime-asan-startup.sample`.
+- `/tmp/docling-runtime-scaling-asan-llvm`: unchanged application source
   built with local Homebrew LLVM 23.1.1 and ASan/UBSan, still using the existing
   uninstrumented dependencies. It completed the isolated four-worker run. This
   does not clear the native dependency: generated JIT memory accesses are not
   instrumented, and sanitizer allocation changes can hide ordinary heap damage.
-- `/private/tmp/docling-runtime-blend2d-asan/`: a separate ASan/UBSan build of the
+- `/tmp/docling-runtime-blend2d-asan/`: a separate ASan/UBSan build of the
   pinned Blend2D and AsmJit sources, using LLVM 23.1.1 and the installed macOS
   15.5 SDK. No existing build outputs or dependency sources were changed.
-- `/private/tmp/docling-runtime-a8-probe.cpp`: an independent canary-buffer
+- `/tmp/docling-runtime-a8-probe.cpp`: an independent canary-buffer
   probe for A8 fill-path, stroke-path and fill-all, widths 1..512 and heights
   1..5. Both the JIT and reference pipeline passed these simple geometries.
-- `/private/tmp/docling-runtime-page-probe.cpp`: temporary sequential page/shape
+- `/tmp/docling-runtime-page-probe.cpp`: temporary sequential page/shape
   tracing harness used to isolate the failing page and operation.
 
 ### Page and operation isolated
@@ -253,23 +253,23 @@ Temporary single-page harness commands:
 
 ```sh
 DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib \
-  /private/tmp/docling-runtime-page-probe \
-  /Users/taa/Documents/projects/_data/bo767/pdf/1110594.pdf 183 183
+  /tmp/docling-runtime-page-probe \
+  <dev>/_data/bo767/pdf/1110594.pdf 183 183
 
 # Diagnostic control: adds an argument that disables non-rectangular masks.
 DYLD_INSERT_LIBRARIES=/usr/lib/libgmalloc.dylib \
-  /private/tmp/docling-runtime-page-probe \
-  /Users/taa/Documents/projects/_data/bo767/pdf/1110594.pdf 183 183 disable-mask
+  /tmp/docling-runtime-page-probe \
+  <dev>/_data/bo767/pdf/1110594.pdf 183 183 disable-mask
 ```
 
 Observed exit codes from Python subprocess: original `-10` (SIGBUS under Guard
 Malloc), mask-disabled `0`. Logs:
-`/private/tmp/docling-runtime-page183-masked.log` and
-`/private/tmp/docling-runtime-page183-mask-disabled.log`.
+`/tmp/docling-runtime-page183-masked.log` and
+`/tmp/docling-runtime-page183-mask-disabled.log`.
 
 ### Standalone Blend2D-only heap-overwrite reproducer
 
-Source: `/private/tmp/docling-runtime-a8-repro.cpp` (no docling headers).
+Source: `/tmp/docling-runtime-a8-repro.cpp` (no docling headers).
 It wraps a zero-initialized 21 x 63 A8 buffer with stride 21 and trailing
 canaries, translates by `(-133, -682)`, and fills the rectangle above in
 canvas coordinates. A 4096-byte trailing canary region contains the overwrite
@@ -281,14 +281,14 @@ Build from the repository root with the same pinned dependency archive:
 /opt/homebrew/opt/llvm/bin/clang++ \
   -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk \
   -std=c++20 -O1 -g -DBL_STATIC -I build/_deps/blend2d-src \
-  /private/tmp/docling-runtime-a8-repro.cpp \
+  /tmp/docling-runtime-a8-repro.cpp \
   build/_deps/blend2d-build/libblend2d.a \
-  -o /private/tmp/docling-runtime-a8-repro
+  -o /tmp/docling-runtime-a8-repro
 
-/private/tmp/docling-runtime-a8-repro
+/tmp/docling-runtime-a8-repro
 # pipeline=JIT damaged_bytes=183; exit 1
 
-/private/tmp/docling-runtime-a8-repro reference
+/tmp/docling-runtime-a8-repro reference
 # pipeline=reference damaged_bytes=0; exit 0
 ```
 
@@ -320,9 +320,9 @@ fill_clipped_edges
 The faulting generated instruction in this capture is `ldr d0, [x4]`, an
 eight-byte load crossing into a guard page. This is the same operation family
 isolated with the other PDF. Logs:
-`/private/tmp/docling-runtime-1662984-original.log`,
-`/private/tmp/docling-runtime-1662984-guard.stdout`, and
-`/private/tmp/docling-runtime-1662984-guard.stderr`.
+`/tmp/docling-runtime-1662984-original.log`,
+`/tmp/docling-runtime-1662984-guard.stdout`, and
+`/tmp/docling-runtime-1662984-guard.stderr`.
 
 ### Controls and candidate validation
 
@@ -366,8 +366,8 @@ drawing context in `src/render/blend2d_renderer.h`, inside `paint_masked`:
 ```
 
 The candidate was tested using only a temporary header copy at
-`/private/tmp/docling-runtime-reference/include/render/blend2d_renderer.h` and
-`/private/tmp/docling-runtime-page-probe-reference`. Repository implementation
+`/tmp/docling-runtime-reference/include/render/blend2d_renderer.h` and
+`/tmp/docling-runtime-page-probe-reference`. Repository implementation
 files and existing build outputs are unchanged.
 
 This is a targeted mitigation for the dependency defect. It may affect the

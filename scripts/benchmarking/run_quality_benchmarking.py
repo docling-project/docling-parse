@@ -14,7 +14,7 @@ Examples:
   python scripts/benchmarking/run_quality_benchmarking.py ./pdfs
   python scripts/benchmarking/run_quality_benchmarking.py ./pdfs --compare parse
   python scripts/benchmarking/run_quality_benchmarking.py ./pdfs \
-      --reference-renderer pypdfium2 --renderers docling-parse,pymupdf
+      --reference-renderer pypdfium2 --renderers docling-pdf,pymupdf
   python scripts/benchmarking/run_quality_benchmarking.py \
       docling-project/performance-dataset-bo767 --max-pages 100
 """
@@ -153,15 +153,14 @@ def scheduled_pages(
         if page_numbers is None and known_page_counts is not None:
             page_numbers = list(range(1, known_page_counts[pdf_path] + 1))
         if page_numbers is None:
-            from docling_parse.pdf_parser import DoclingPdfParser
+            import docling_pdf as dp
 
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(str(pdf_path), lazy=True)
+            dp.set_log_level(dp.LogLevel.fatal)
             try:
-                page_numbers = list(range(1, doc.number_of_pages() + 1))
-            finally:
-                with contextlib.suppress(Exception):
-                    doc.unload()
+                count = dp.page_count(dp.Source.from_file(str(pdf_path)))
+            except dp.Error as exc:
+                raise RuntimeError(f"cannot read the page count of {pdf_path}") from exc
+            page_numbers = list(range(1, count + 1))
         pages.extend(
             ScheduledPage(pdf_path, page_number) for page_number in page_numbers
         )
@@ -207,7 +206,7 @@ def resolve_quality_pdf_inputs(
 
 @dataclass(frozen=True)
 class DoclingRenderOptions:
-    """The docling-parse render switches, as one picklable bundle."""
+    """The docling-pdf render switches, as one picklable bundle."""
 
     scale: float = DEFAULT_SCALE
     threads: int = 1
@@ -252,95 +251,64 @@ class DoclingPageDecode:
         self.expect(image=True)
         self._decode()
         if self._image is None:
-            raise RuntimeError("docling-parse produced no render result")
+            raise RuntimeError("docling-pdf produced no render result")
         return self._image
 
     def text(self) -> str:
         self.expect(text=True)
         self._decode()
         if self._text is None:
-            raise RuntimeError("docling-parse produced no page content")
+            raise RuntimeError("docling-pdf produced no page content")
         return self._text
 
     def _decode(self) -> None:
         if self._decoded:
             return
 
-        from docling_parse.pdf_parser import (
-            ContentConfig,
-            ContentLevel,
-            DoclingThreadedPdfParser,
-            ThreadedPdfParserConfig,
+        import docling_pdf as dp
+
+        dp.set_log_level(dp.LogLevel.fatal)
+        render_config = (
+            build_docling_render_config(self._options) if self._want_image else None
         )
-
-        render_config = None
-        if self._want_image:
-            render_config = build_docling_render_config(self._options)
-
-        content_config = None
-        if self._want_text:
-            content_config = ContentConfig(
-                char_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE
-            )
-
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(
-                loglevel="fatal",
-                threads=self._options.threads,
-                max_concurrent_results=1,
-                render_config=render_config,
-                page_content_config=content_config,
-            )
-        )
-        parser.load(str(self._pdf_path), page_numbers=[self._page_number])
+        parser = dp.Parser(threads=self._options.threads, max_pending_results=1)
         try:
-            for result in parser.iterate_results():
-                if not result.success:
-                    raise RuntimeError(result.error_message)
-                if self._want_image:
-                    self._image = result.get_image().convert("RGBA")
-                if self._want_text and content_config is not None:
-                    page = result.get_page(content_config=content_config)
-                    self._text = "".join(cell.text for cell in page.char_cells)
+            doc = parser.load(dp.Source.from_file(str(self._pdf_path)))
+            request = dp.PageRequest.pages(
+                doc,
+                [self._page_number],
+                renderable=self._want_image,
+                eager=render_config,
+            )
+            for result in parser.run([request]):
+                page = result.page  # raises the page's error
+                if render_config is not None:
+                    with page.render(render_config) as rendered:
+                        size = (rendered.width, rendered.height)
+                        self._image = Image.frombytes(
+                            "RGBA", size, rendered.pixels.tobytes()
+                        )
+                if self._want_text:
+                    cells = page.cells(dp.CellKind.char_cells)
+                    self._text = "".join(cell.text for cell in cells)
                 break
         finally:
             self._decoded = True
-            with contextlib.suppress(Exception):
-                parser.unload_all()
 
 
 def build_docling_render_config(options: DoclingRenderOptions):
-    from docling_parse.pdf_parser import RenderConfig
+    import docling_pdf as dp
 
-    render_config = RenderConfig()
-    render_config.scale = options.scale
-    render_config.render_text = options.render_text
-    if hasattr(render_config, "render_shapes"):
-        render_config.render_shapes = options.render_shapes
-    elif not options.render_shapes:
-        raise RuntimeError(
-            "This docling_parse build does not expose RenderConfig.render_shapes; "
-            "rebuild the extension before using --no-docling-render-shapes."
-        )
-    if hasattr(render_config, "render_shadings"):
-        render_config.render_shadings = options.render_shadings
-    elif not options.render_shadings:
-        raise RuntimeError(
-            "This docling_parse build does not expose RenderConfig.render_shadings; "
-            "rebuild the extension before using --no-docling-render-shadings."
-        )
-    if hasattr(render_config, "render_non_rect_clip_masks"):
-        render_config.render_non_rect_clip_masks = options.render_non_rect_clip_masks
-    elif not options.render_non_rect_clip_masks:
-        raise RuntimeError(
-            "This docling_parse build does not expose "
-            "RenderConfig.render_non_rect_clip_masks; rebuild the extension before "
-            "using --no-docling-render-non-rect-clip-masks."
-        )
-    return render_config
+    return dp.RenderConfig(
+        scale=options.scale,
+        render_text=options.render_text,
+        render_shapes=options.render_shapes,
+        render_shadings=options.render_shadings,
+        render_non_rect_clip_masks=options.render_non_rect_clip_masks,
+    )
 
 
-def render_docling_parse(
+def render_docling_pdf(
     pdf_path: Path,
     page_number: int,
     scale: float,
@@ -382,7 +350,7 @@ def render_pdfium(pdf_path: Path, page_number: int, scale: float) -> Image.Image
     return render_pypdfium_page(pdf_path, page_number, scale=scale).convert("RGBA")
 
 
-def text_docling_parse(pdf_path: Path, page_number: int) -> str:
+def text_docling_pdf(pdf_path: Path, page_number: int) -> str:
     return DoclingPageDecode(pdf_path, page_number, DoclingRenderOptions()).text()
 
 
@@ -455,13 +423,13 @@ def text_pypdf(pdf_path: Path, page_number: int) -> str:
 
 
 RENDERERS: dict[str, RenderFn] = {
-    "docling-parse": render_docling_parse,
+    "docling-pdf": render_docling_pdf,
     "pypdfium2": render_pdfium,
     "pymupdf": render_pymupdf,
 }
 
 TEXT_PARSERS: dict[str, TextFn] = {
-    "docling-parse": text_docling_parse,
+    "docling-pdf": text_docling_pdf,
     "pypdfium2": text_pypdfium2,
     "pymupdf": text_pymupdf,
     "pdfplumber": text_pdfplumber,
@@ -485,7 +453,7 @@ def compare_text(
     docling_decode: DoclingPageDecode | None = None,
 ) -> TextQualityRow:
     def text_with(name: str) -> str:
-        if name == "docling-parse" and docling_decode is not None:
+        if name == "docling-pdf" and docling_decode is not None:
             return docling_decode.text()
         return TEXT_PARSERS[name](page.pdf_path, page.page_number)
 
@@ -545,10 +513,10 @@ def compare_render(
     RenderQualityRow, ImageComparison | None, Image.Image | None, Image.Image | None
 ]:
     def render_with(name: str) -> Image.Image:
-        if name == "docling-parse":
+        if name == "docling-pdf":
             if docling_decode is not None:
                 return docling_decode.image()
-            return render_docling_parse(
+            return render_docling_pdf(
                 page.pdf_path,
                 page.page_number,
                 scale,
@@ -622,7 +590,7 @@ class PageJob:
     """Every comparison one page needs, in a form that survives pickling.
 
     Render and text comparisons for a page travel together so that the
-    docling-parse decode behind them happens once instead of once per pass.
+    docling-pdf decode behind them happens once instead of once per pass.
     """
 
     pdf_path: Path
@@ -661,9 +629,9 @@ def run_page_job(job: PageJob) -> PageResult:
     page = ScheduledPage(job.pdf_path, job.page_number)
     options = job.docling_options
 
-    # One decode serves whichever of the two comparisons name docling-parse.
-    wants_render = "docling-parse" in (*job.renderers, job.reference_renderer)
-    wants_text = "docling-parse" in (*job.parsers, job.reference_parser)
+    # One decode serves whichever of the two comparisons name docling-pdf.
+    wants_render = "docling-pdf" in (*job.renderers, job.reference_renderer)
+    wants_text = "docling-pdf" in (*job.parsers, job.reference_parser)
 
     decode: DoclingPageDecode | None = None
     if wants_render or wants_text:
@@ -876,7 +844,7 @@ def main(argv: List[str]) -> int:
     )
     parser.add_argument(
         "--renderers",
-        default="docling-parse",
+        default="docling-pdf",
         help="Comma/semicolon-separated renderers to compare against the reference",
     )
     parser.add_argument(
@@ -886,7 +854,7 @@ def main(argv: List[str]) -> int:
     )
     parser.add_argument(
         "--parsers",
-        default="docling-parse",
+        default="docling-pdf",
         help="Comma/semicolon-separated parsers to compare against the reference",
     )
     parser.add_argument(
@@ -922,27 +890,27 @@ def main(argv: List[str]) -> int:
         "--docling-render-threads",
         type=int,
         default=1,
-        help="Worker threads for docling-parse rendering (default: 1)",
+        help="Worker threads for docling-pdf rendering (default: 1)",
     )
     parser.add_argument(
         "--no-docling-render-text",
         action="store_true",
-        help="Disable text painting in docling-parse render comparisons",
+        help="Disable text painting in docling-pdf render comparisons",
     )
     parser.add_argument(
         "--no-docling-render-shapes",
         action="store_true",
-        help="Disable vector shape painting in docling-parse render comparisons",
+        help="Disable vector shape painting in docling-pdf render comparisons",
     )
     parser.add_argument(
         "--no-docling-render-shadings",
         action="store_true",
-        help="Disable shading painting in docling-parse render comparisons",
+        help="Disable shading painting in docling-pdf render comparisons",
     )
     parser.add_argument(
         "--no-docling-render-non-rect-clip-masks",
         action="store_true",
-        help=("Disable non-rectangular clip masks in docling-parse render comparisons"),
+        help=("Disable non-rectangular clip masks in docling-pdf render comparisons"),
     )
     parser.add_argument(
         "--output-dir",

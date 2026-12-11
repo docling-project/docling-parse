@@ -278,11 +278,11 @@ uv run python scripts/benchmarking/run_performance_benchmarking.py \
 ## Evidence locations
 
 - Full-corpus input: `scratch-performance-benchmarks-2026-11-01-13-21/apple_m3_max_performance-dataset-bo767_render.csv`.
-- Temporary native driver: `/private/tmp/pr337_render_probe.py`.
-- Temporary PDFium driver: `/private/tmp/pr337_pdfium_probe.py`.
-- Exact selections: `/private/tmp/pr337-probe-selection.json` and `/private/tmp/pr337-text-selection.json`.
-- Native sample: `/private/tmp/pr337-render8.sample.txt`.
-- Probe result JSON files: `/private/tmp/pr337-probe-*.json`, `/private/tmp/pr337-text-*.json`, and `/private/tmp/pr337-pdfium-*.json`.
+- Temporary native driver: `/tmp/pr337_render_probe.py`.
+- Temporary PDFium driver: `/tmp/pr337_pdfium_probe.py`.
+- Exact selections: `/tmp/pr337-probe-selection.json` and `/tmp/pr337-text-selection.json`.
+- Native sample: `/tmp/pr337-render8.sample.txt`.
+- Probe result JSON files: `/tmp/pr337-probe-*.json`, `/tmp/pr337-text-*.json`, and `/tmp/pr337-pdfium-*.json`.
 - Related implementation context: [PR #337 improvement results](pr-337-improvement-results.md).
 
 Temporary evidence can be deleted by the OS. Before implementation, archive the drivers, exact selections, result JSON, and sampled-stack interpretation under `.plans/render-performance-evidence/`; normalize machine-specific dataset paths when making a portable replay driver.

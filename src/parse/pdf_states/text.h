@@ -349,7 +349,7 @@ namespace pdflib
 
     if(not instructions[0].is_string() or not instructions[1].is_number())
       {
-        LOG_S(ERROR) << "Tf operands are not a name and a number: "
+        LOG_S(WARNING) << "Tf operands are not a name and a number: "
                      << instructions[0].val << " " << instructions[1].val
                      << " => keeping the current font";
         return;
@@ -362,7 +362,7 @@ namespace pdflib
 
     if(page_fonts->count(font_name) == 0)
       {
-        LOG_S(ERROR) << "unknown page-font: '" << font_name << "'";
+        LOG_S(WARNING) << "unknown page-font: '" << font_name << "'";
 
         auto font_keys = page_fonts->keys();
         LOG_S(WARNING) << "known fonts: " << font_keys.size();
@@ -406,7 +406,7 @@ namespace pdflib
     // (`3.34 Tj`): skip it, as TJ does for its array items.
     if(not instructions[0].obj.isString())
       {
-        LOG_S(ERROR) << "Tj operand is not a string: " << instructions[0].val
+        LOG_S(WARNING) << "Tj operand is not a string: " << instructions[0].val
                      << " [" << instructions[0].key << "] => skipping the operator";
         return;
       }
@@ -457,7 +457,7 @@ namespace pdflib
           }
         else
           {
-            LOG_S(ERROR) << "item is not a string nor a value: "
+            LOG_S(WARNING) << "item is not a string nor a value: "
                          << item.unparse() << " [" << item.getTypeName() << "]"
                          << " -> skipping for now ...";
           }
@@ -1231,7 +1231,7 @@ namespace pdflib
           {
             if(l+1>=values.size())
               {
-                LOG_S(ERROR) <<  "skipping last part of the path";
+                LOG_S(WARNING) <<  "skipping last part of the path";
                 continue;
               }
 

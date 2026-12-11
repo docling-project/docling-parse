@@ -1,0 +1,13 @@
+[package]
+name = "docling-pdf"
+description = "Safe Rust API of docling-pdf over its C ABI (docs/api/spec.md)"
+build = "build.rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+docling-pdf-sys = { path = "../docling-pdf-sys", version = "0.1.0" }

@@ -33,7 +33,7 @@ namespace pdflib
     // One JSON object per annotation: its dictionary, without the entries
     // that lead back into the document (/P, /Parent, /Popup) or hold drawing
     // code (/AP). A link's target page is added as "page" when the link
-    // points into the document.
+    // points into the document; "index" is its position in /Annots.
     static nlohmann::json read(QPDF& qpdf, QPDFPageObjectHelper page);
 
     // Add the annotation written as a dictionary in PDF syntax. /Subtype and
@@ -68,11 +68,12 @@ namespace pdflib
       }
 
     std::map<QPDFObjGen, int> indices = pdf_object_json::page_indices(qpdf);
-    QPDFOutlineDocumentHelper resolver(qpdf);
+    QPDFOutlineDocumentHelper resolver = make_outline_helper(qpdf);
     const std::set<std::string> skipped = {"/P", "/Parent", "/Popup", "/AP", "/IRT"};
 
-    for(QPDFObjectHandle& annotation : annotations.getArrayAsVector())
+    for(int index=0; index<annotations.getArrayNItems(); index++)
       {
+        QPDFObjectHandle annotation = annotations.getArrayItem(index);
         if(not annotation.isDictionary())
           {
             continue;
@@ -98,6 +99,7 @@ namespace pdflib
           {
             entry["page"] = target;
           }
+        entry["index"] = index; // its position in /Annots: the annotation table's `index`
 
         result.push_back(entry);
       }

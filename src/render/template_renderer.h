@@ -16,7 +16,6 @@ namespace pdflib
 {
 
   enum RENDERER_NAME {
-    NAIVE,
     BLEND2D,
     // SKIA,	
     // OPENCV

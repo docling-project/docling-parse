@@ -7,19 +7,17 @@ into the whole document, and from the structure tree back into every page
 once per element that named it, so loading a 90-page signed file took minutes
 and gigabytes (docling-parse#399). The fixture is the smallest document with
 that shape: one signature field, one structure element per page, pages with a
-font.
+font. The form export itself is gone (L161); the tests check what the page
+widgets, the editor's fields and the document information still show (L165).
 """
 
 import json
 import threading
-from io import BytesIO
 
-from docling_parse.pdf_parser import (
-    DoclingPdfParser,
-    DoclingThreadedPdfParser,
-    ThreadedPdfParserConfig,
-)
-from tests.pdf_builder import build_pdf, content_stream
+import docling_pdf as dp
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
+from tests.pdf_builder import build_pdf, content_stream, parse_results
 
 
 def _signed_tagged_pdf(number_of_pages: int = 1) -> bytes:
@@ -85,87 +83,66 @@ def _signed_tagged_pdf(number_of_pages: int = 1) -> bytes:
     return build_pdf(objects)
 
 
-def _assert_form_stays_inside_the_form(form: dict) -> None:
-    (field,) = form["/Fields"]
-    assert field["/FT"] == "/Sig"
-    assert field["/T"] == "Signature1"
-    assert field["/P"] == "[skipping /P]"
-
-    signature = field["/V"]
-    assert signature["/Filter"] == "/Adobe.PPKLite"
-    assert signature["/ByteRange"] == [0, 0, 0, 0]
-
-    (reference,) = signature["/Reference"]
-    assert reference["/TransformMethod"] == "/DocMDP"
-    # /P is skipped wherever it occurs, so the permission level is not exported
-    assert reference["/TransformParams"]["/V"] == "/1.2"
-    assert reference["/Data"] == "[skipping /Catalog object '1 0 R']"
-
-    # nothing from behind the catalog: no page tree, no page resources, no
-    # structure tree
-    dumped = json.dumps(form)
-    for key in ("/Pages", "/Kids", "/Resources", "/BaseFont", "/StructTreeRoot", "/Pg"):
-        assert key not in dumped, key
-
-
-def _form(parser: DoclingThreadedPdfParser, doc_key: str) -> dict:
-    annotations = parser.get_annotations(doc_key)
-    assert annotations is not None
-    assert annotations.form is not None
-    return annotations.form
+def _assert_signature_field(page, fields: dict) -> None:
+    # the form is no longer dumped (L161): the page widgets and the editor's
+    # fields still show the signature field, and nothing else (L165)
+    assert [(w.field_name, w.field_type) for w in page.widgets()] == [
+        ("Signature1", "/Sig")
+    ]
+    assert {name: f["type"] for name, f in fields.items()} == {"Signature1": "/Sig"}
 
 
 def test_signature_reference_does_not_expand_the_document():
-    pdf_doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_signed_tagged_pdf()), lazy=True
-    )
-    annotations = pdf_doc.get_annotations()
-    assert annotations is not None
-
-    _assert_form_stays_inside_the_form(annotations.form)
+    pdf = _signed_tagged_pdf()
+    with PdfEditor(source=pdf) as editor:
+        fields = er.fields(editor)
+    page = parse_results(pdf)[1].page
+    _assert_signature_field(page, fields)
 
     # the page behind the signature still decodes as before
-    page = pdf_doc.get_page(1)
-    assert [cell.text for cell in page.textline_cells] == ["signed"]
-    pdf_doc.unload()
+    assert [cell.text for cell in page.cells(dp.CellKind.line_cells)] == ["signed"]
 
 
 def test_annotations_are_served_while_the_workers_copy_pages():
-    """The form is requested while several workers copy pages out of the document.
+    """The document information is requested while several workers copy pages out
+    of the document.
 
     Once from the main thread for every result, and continuously from a second
-    thread: the first request contends with a page write, the cached ones must
+    thread: the first request contends with a page write, the later ones must
     not queue behind one, and none of them may disturb the pages.
     """
     number_of_pages = 12
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal", threads=4, max_concurrent_results=2
-        )
-    )
-    doc_key = parser.load(BytesIO(_signed_tagged_pdf(number_of_pages)))
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=4, max_pending_results=2)
+    doc = parser.load(dp.Source.from_bytes(_signed_tagged_pdf(number_of_pages)))
 
-    results = parser.iterate_results()
+    def _assert_info() -> None:
+        # the structure tree is what the dropped form dump was dragging in
+        tree = parser.document_info(doc).structure_tree
+        assert tree is not None
+        assert len(json.loads(tree)["elements"]) == number_of_pages
+
+    results = parser.run([dp.PageRequest.all(doc)])
     # the first result starts the workers: from here on, pages are being
-    # copied out of the document while the annotations are requested
+    # copied out of the document while the information is requested
     pages = [next(results)]
 
     done = threading.Event()
     failures: list[Exception] = []
 
-    def request_annotations_continuously() -> None:
+    def request_info_continuously() -> None:
         try:
             while not done.is_set():
-                _assert_form_stays_inside_the_form(_form(parser, doc_key))
+                _assert_info()
         except Exception as exc:  # reported on the main thread below
             failures.append(exc)
 
-    requester = threading.Thread(target=request_annotations_continuously)
+    requester = threading.Thread(target=request_info_continuously)
     requester.start()
     try:
         for result in results:
             pages.append(result)
-            _assert_form_stays_inside_the_form(_form(parser, doc_key))
+            _assert_info()
     finally:
         done.set()
         requester.join()
@@ -175,6 +152,6 @@ def test_annotations_are_served_while_the_workers_copy_pages():
         range(1, number_of_pages + 1)
     )
     for page in pages:
-        assert page.success, page.error_message
-        assert [cell.text for cell in page.get_page().textline_cells] == ["signed"]
-    parser.unload_all()
+        assert page, page.error
+        assert [c.text for c in page.page.cells(dp.CellKind.line_cells)] == ["signed"]
+    parser.close()

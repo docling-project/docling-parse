@@ -12,7 +12,7 @@ goes through the ANSI codepage instead, so any path with characters outside it
 fails to load (docling-parse#324).
 
 The renderer's font resolver takes its scan directories from the environment
-(LOCALAPPDATA, DOCLING_PARSE_*_FALLBACK_FONT); a narrow getenv() there broke
+(LOCALAPPDATA, DOCLING_PDF_*_FALLBACK_FONT); a narrow getenv() there broke
 every threaded render under a non-ASCII user profile (docling-parse#354).
 
 The installed package can also live under a non-ASCII directory. Its glyph,
@@ -29,9 +29,8 @@ from pathlib import Path
 
 import pytest
 
-import docling_parse
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf
+import docling_pdf
+from tests.pdf_builder import build_pdf, loaded_page_count
 
 CONTENT = "BT /F1 12 Tf 72 720 Td (Title Case Workers) Tj ET"
 
@@ -43,69 +42,44 @@ NON_ASCII_DIR_NAME = "docling_é_한글_Привет"
 _PARSE_WITH_RELOCATED_PACKAGE = textwrap.dedent(
     """
     import sys
-    from io import BytesIO
     from pathlib import Path
 
-    import docling_parse
-    from docling_parse.pdf_parser import (
-        DoclingPdfParser,
-        DoclingThreadedPdfParser,
-        RenderConfig,
-        ThreadedPdfParserConfig,
-    )
+    import docling_pdf
+    import docling_pdf as dp
 
-    assert Path(docling_parse.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
-    source = BytesIO(sys.stdin.buffer.read())
-    if sys.argv[2] == "serial":
-        parser = DoclingPdfParser(loglevel="fatal")
-        doc = parser.load(source)
-        assert doc.number_of_pages() == 1
-        page = doc.get_page(1)
-    else:
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(
-                loglevel="fatal", threads=1,
-                render_config=RenderConfig() if sys.argv[2] == "rendered" else None,
-            )
-        )
-        parser.load(source)
-        results = list(parser.iterate_results())
-        assert len(results) == 1
-        assert results[0].success, results[0].error_message
-        page = results[0].get_page()
-        if sys.argv[2] == "rendered":
-            assert results[0].get_image().width > 0
-    text = "".join(cell.text for cell in page.textline_cells)
+    assert Path(docling_pdf.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
+    rendered = sys.argv[2] == "rendered"
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=1)
+    doc = parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
+    eager = dp.RenderConfig() if rendered else None
+    results = list(parser.run([dp.PageRequest.all(doc, rendered, eager=eager)]))
+    assert len(results) == 1
+    assert results[0], results[0].error
+    page = results[0].page
+    if rendered:
+        assert page.render(dp.RenderConfig()).width > 0
+    text = "".join(cell.text for cell in page.cells(dp.CellKind.line_cells))
     assert "Title Case Workers" in text, repr(text)
     assert "\\u4e2d\\u6587" in text, repr(text)
-    if sys.argv[2] == "serial":
-        doc.unload()
-    else:
-        parser.unload_all()
+    parser.close()
     """
 )
 
 _RENDER_ONE_PAGE = textwrap.dedent(
     """
     import sys
-    from io import BytesIO
 
-    from docling_parse.pdf_parser import (
-        DoclingThreadedPdfParser,
-        RenderConfig,
-        ThreadedPdfParserConfig,
-    )
+    import docling_pdf as dp
 
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal", threads=1, render_config=RenderConfig()
-        )
-    )
-    parser.load(BytesIO(sys.stdin.buffer.read()))
-    for result in parser.iterate_results():
-        assert result.success, result.error_message
-        assert result.get_image().width > 0
-    parser.unload_all()
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=1)
+    doc = parser.load(dp.Source.from_bytes(sys.stdin.buffer.read()))
+    request = dp.PageRequest.all(doc, True, eager=dp.RenderConfig())
+    for result in parser.run([request]):
+        assert result, result.error
+        assert result.page.render(dp.RenderConfig()).width > 0
+    parser.close()
     """
 )
 
@@ -130,18 +104,12 @@ def test_load_from_non_ascii_path(tmp_path):
     pdf_path = cjk_dir / "2005 - Chiou 等 - test.pdf"
     pdf_path.write_bytes(_tiny_pdf())
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=str(pdf_path))
-
-    assert doc.number_of_pages() == 1
+    assert loaded_page_count(str(pdf_path)) == 1
 
 
 def test_load_from_bytesio_is_path_independent():
     """The BytesIO route never touches the filesystem and must always work."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(_tiny_pdf()))
-
-    assert doc.number_of_pages() == 1
+    assert loaded_page_count(BytesIO(_tiny_pdf())) == 1
 
 
 def _package_resource_pdf() -> bytes:
@@ -167,19 +135,22 @@ def _package_resource_pdf() -> bytes:
     )
 
 
-@pytest.mark.parametrize("parser_kind", ["serial", "threaded", "rendered"])
+@pytest.mark.parametrize("parser_kind", ["threaded", "rendered"])
 @pytest.mark.parametrize("dir_name", ["ascii_install", "安装目录", NON_ASCII_DIR_NAME])
 def test_parse_from_non_ascii_package_directory(
     tmp_path: Path, dir_name: str, parser_kind: str
 ) -> None:
     """An ordinary installation path must not prevent reading bundled resources."""
     package_root = tmp_path / dir_name
-    package_dir = Path(docling_parse.__file__).resolve().parent
+    package_dir = Path(docling_pdf.__file__).resolve().parent
     shutil.copytree(
         package_dir,
-        package_root / "docling_parse",
+        package_root / "docling_pdf",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
+    libs = package_dir.parent / "docling_pdf.libs"
+    if libs.is_dir():  # delvewheel's bundled MSVC runtime, beside the package
+        shutil.copytree(libs, package_root / "docling_pdf.libs")
     # A fresh process avoids reusing the original extension's global resources.
     # Its cwd and first import directory both select the relocated installation.
     env = {**os.environ, "PYTHONPATH": str(package_root)}
@@ -205,7 +176,7 @@ def test_parse_from_non_ascii_package_directory(
 def _render_in_fresh_process(
     cwd: Path, **env_overrides: str
 ) -> subprocess.CompletedProcess:
-    package_root = Path(docling_parse.__file__).resolve().parent.parent
+    package_root = Path(docling_pdf.__file__).resolve().parent.parent
     env = {**os.environ, **env_overrides}
     env["PYTHONPATH"] = os.pathsep.join(
         filter(None, [str(package_root), env.get("PYTHONPATH")])
@@ -241,7 +212,7 @@ def test_renderer_starts_with_non_ascii_fallback_font_override(tmp_path):
     font_dir.mkdir()
 
     proc = _render_in_fresh_process(
-        tmp_path, DOCLING_PARSE_FALLBACK_FONT=str(font_dir / "missing.ttf")
+        tmp_path, DOCLING_PDF_FALLBACK_FONT=str(font_dir / "missing.ttf")
     )
 
     assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")

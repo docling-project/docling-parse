@@ -6,23 +6,10 @@ import sys
 
 import subprocess
 from typing import List
-import pybind11
+import nanobind
 
 ROOT_DIR = os.path.abspath("./")
 BUILD_DIR = os.path.join(ROOT_DIR, "build")
-
-def get_pybind11_cmake_args():
-        pybind11_sys_path = os.getenv("PYBIND11_SYSPATH")
-        if pybind11_sys_path:
-            # pybind11_include_dir = os.path.join(pybind11_sys_path, "include")
-            pybind11_cmake_dir = os.path.join(pybind11_sys_path, "share", "cmake", "pybind11")
-        else:
-            # pybind11_include_dir = pybind11.get_include()
-            pybind11_cmake_dir = pybind11.get_cmake_dir()
-        # print(f"{pybind11_include_dir=}")
-        print(f"{pybind11_cmake_dir=}")
-        return [f"-Dpybind11_DIR={pybind11_cmake_dir}"]
-
 
 def get_cross_python_cmake_args():
     """Forward the target-Python headers/libs to CMake when cibuildwheel
@@ -32,7 +19,7 @@ def get_cross_python_cmake_args():
     In that mode cibuildwheel runs a host (amd64) interpreter and passes the
     arm64 target's include/library dirs to distutils build_ext through the file
     named by DIST_EXTRA_CONFIG. This build drives CMake directly and never runs
-    distutils build_ext, so pybind11 would otherwise resolve the host amd64
+    distutils build_ext, so FindPython would otherwise resolve the host amd64
     pythonXY.lib and the arm64 extension fails to link (unresolved __imp_Py*
     symbols). Re-export those dirs to CMake's modern FindPython instead.
     """
@@ -54,11 +41,8 @@ def get_cross_python_cmake_args():
     library_dir = cfg.get("build_ext", "library_dirs", fallback="").strip().splitlines()
 
     args = []
-    # Switch pybind11 to CMake's modern FindPython, which honors the explicit
-    # Python_INCLUDE_DIR / Python_LIBRARY hints below (the legacy
-    # FindPythonLibsNew derives them from the host interpreter's arch).
-    args.append("-DPYBIND11_FINDPYTHON=ON")
-    # FindPython uses the mixed-case name; pin it to the build interpreter so it
+    # FindPython honors the explicit Python_INCLUDE_DIR / Python_LIBRARY hints
+    # below. It uses the mixed-case name; pin it to the build interpreter so it
     # does not pick a different Python off PATH.
     args.append(f"-DPython_EXECUTABLE={sys.executable}")
     if include_dir:
@@ -101,25 +85,31 @@ def build_local(num_threads: int):
         "-B", f"{BUILD_DIR}",
         f"-DCMAKE_BUILD_TYPE={CMAKE_BUILD_TYPE}",
         f"-DUSE_SYSTEM_DEPS={USE_SYSTEM_DEPS}",
-        f"-DPYTHON_EXECUTABLE={sys.executable}",
+        # FindPython uses the mixed-case name.
+        f"-DPython_EXECUTABLE={sys.executable}",
+        f"-Dnanobind_DIR={nanobind.cmake_dir()}",
         "-DCMAKE_BUILD_TYPE=Release",
     ]
+    # Per-library system switches (DOCLING_PDF_SYSTEM_QPDF=ON, ...), see CMakeLists.txt.
+    config_cmd.extend(
+        f"-D{name}={value}"
+        for name, value in sorted(os.environ.items())
+        if name.startswith("DOCLING_PDF_SYSTEM_")
+    )
 
-    # Forward CMAKE_GENERATOR so callers (e.g. the CI workflow) can switch the
-    # generator without patching this script (e.g. "Visual Studio 17 2022" for
-    # MSVC on Windows ARM64 vs "MSYS Makefiles" for MinGW on Windows AMD64).
+    # Forward CMAKE_GENERATOR so callers (e.g. the CI workflow) can pick the
+    # generator without patching this script (e.g. "Visual Studio 18 2026").
     cmake_generator = os.getenv("CMAKE_GENERATOR")
     if cmake_generator:
         config_cmd.extend(["-G", cmake_generator])
 
-    # Forward extra cmake flags supplied via CMAKE_ARGS (e.g. "-A ARM64
-    # -DZLIB_ROOT=...").  Split on whitespace but respect quoted strings.
+    # Forward extra cmake flags supplied via CMAKE_ARGS (e.g. "-A ARM64" or
+    # "-A x64", "-DZLIB_ROOT=...").  Split on whitespace but respect quoted strings.
     cmake_args_env = os.getenv("CMAKE_ARGS", "").strip()
     if cmake_args_env:
         import shlex
         config_cmd.extend(shlex.split(cmake_args_env))
 
-    config_cmd.extend(get_pybind11_cmake_args())
     config_cmd.extend(get_cross_python_cmake_args())
     success = run(config_cmd, cwd=ROOT_DIR)
     if not success:
@@ -129,10 +119,10 @@ def build_local(num_threads: int):
         "cmake",
         "--build", f"{BUILD_DIR}",
         "--target=install",
-        # Authoritative for multi-config generators (e.g. Visual Studio on Windows
-        # ARM64): builds Release so MSVC uses /O2 and the redistributable release
-        # CRT. Ignored by single-config generators (Makefiles/Ninja on Linux,
-        # macOS and MinGW), where the optimization level comes from CMAKE_CXX_FLAGS.
+        # Authoritative for multi-config generators (Visual Studio on Windows):
+        # builds Release so MSVC uses /O2 and the redistributable release CRT
+        # (/MD). Ignored by single-config generators (Makefiles/Ninja on Linux
+        # and macOS), where the optimization level comes from CMAKE_CXX_FLAGS.
         "--config", "Release",
     ]
     if num_threads > 1:

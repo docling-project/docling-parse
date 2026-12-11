@@ -19,13 +19,18 @@ namespace pdflib
     nlohmann::json get();
     bool init_from(nlohmann::json& data);
 
-    int get_angle() { return angle; }
+    int get_angle() const { return angle; }
 
-    std::array<double, 4> get_crop_bbox() { return crop_bbox; }
-    std::array<double, 4> get_media_bbox() { return media_bbox; }
-    std::array<double, 4> get_bleed_bbox() { return bleed_bbox; }
-    std::array<double, 4> get_trim_bbox() { return trim_bbox; }
-    std::array<double, 4> get_art_bbox() { return art_bbox; }
+    std::array<double, 4> get_crop_bbox() const { return crop_bbox; }
+    std::array<double, 4> get_media_bbox() const { return media_bbox; }
+    std::array<double, 4> get_bleed_bbox() const { return bleed_bbox; }
+    std::array<double, 4> get_trim_bbox() const { return trim_bbox; }
+    std::array<double, 4> get_art_bbox() const { return art_bbox; }
+
+    // the page boundary the cells are relative to, in their frame
+    std::array<double, 4> get_bbox() const { return bbox; }
+    // /UserUnit (ISO 32000-1, Table 30); not part of the JSON record
+    double get_user_unit() const { return user_unit; }
 
     void execute(QPDFObjectHandle qpdf_page);
 
@@ -50,6 +55,8 @@ namespace pdflib
     std::array<double, 4> bleed_bbox;
     std::array<double, 4> trim_bbox;
     std::array<double, 4> art_bbox;
+
+    double user_unit;
   };
 
   page_item<PAGE_DIMENSION>::page_item():
@@ -63,7 +70,9 @@ namespace pdflib
     crop_bbox({0,0,0,0}),
     bleed_bbox({0,0,0,0}),
     trim_bbox({0,0,0,0}),
-    art_bbox({0,0,0,0})
+    art_bbox({0,0,0,0}),
+
+    user_unit(1.0)
   {}
 
   page_item<PAGE_DIMENSION>::~page_item()
@@ -83,7 +92,7 @@ namespace pdflib
       }
     else
       {
-	LOG_S(ERROR) << "unsupported page-boundary: " << page_boundary;
+	LOG_S(WARNING) << "unsupported page-boundary: " << page_boundary;
 
 	page_boundary = "crop_box";	
 	bbox = {0.0, 0.0, crop_bbox[2]-crop_bbox[0], crop_bbox[3]-crop_bbox[1]};
@@ -208,12 +217,12 @@ namespace pdflib
 
     if(urx<llx)
       {
-	LOG_S(ERROR) << "we have a malformed page-boundary for " << name << "-> llx: "<< llx << ", urx: "<< urx;
+	LOG_S(INFO) << "we have a malformed page-boundary for " << name << "-> llx: "<< llx << ", urx: "<< urx;
       }
 
     if(ury<lly)
       {
-	LOG_S(ERROR) << "we have a malformed page-boundary for " << name << "-> lly: "<< lly << ", ury: "<< ury;
+	LOG_S(INFO) << "we have a malformed page-boundary for " << name << "-> lly: "<< lly << ", ury: "<< ury;
       }    
     
     bbox[0] = llx;
@@ -339,6 +348,16 @@ namespace pdflib
         angle = 0;
       }
 
+    user_unit = 1.0;
+    if(qpdf_page.hasKey("/UserUnit"))
+      {
+        QPDFObjectHandle user_unit_obj = qpdf_page.getKey("/UserUnit");
+        if(user_unit_obj.isNumber())
+          {
+            user_unit = utils::numeric::locale_safe_numeric_value(user_unit_obj);
+          }
+      }
+
     if(qpdf_page.hasKey("/MediaBox"))
       {
         media_bbox = qpdf_bbox_to_array(qpdf_page.getKey("/MediaBox"), "/MediaBox");
@@ -397,7 +416,7 @@ namespace pdflib
        crop_bbox[1]<media_bbox[1] or
        crop_bbox[3]>media_bbox[3])
       {
-        LOG_S(ERROR) << "The crop-box is larger than the media-box, \n"
+        LOG_S(INFO) << "The crop-box is larger than the media-box, \n"
 		     << "crop-box: {"
 		     << crop_bbox[0] << ", "
 		     << crop_bbox[1] << ", "

@@ -72,20 +72,8 @@ namespace pdflib
     // Helper to populate the map for a range of source codepoints.
     // Detects identity mapping when tgts.size()==1 && tgts[0]==begin (maps i -> i).
     // For non-identity, uses tgts and increments tgts.back() for each iteration.
-    //static void populate_range_mapping(uint32_t begin, uint32_t end,
-    //                                   std::vector<uint32_t>& tgts,
-    //                                   const std::pair<uint32_t, uint32_t>& csr_range,
-    //                                   std::unordered_map<uint32_t, std::string>& map,
-    //				         bool cache=true);
     void populate_range_mapping(uint32_t begin, uint32_t end,
                                 std::vector<uint32_t>& tgts);
-    
-    // Legacy implementation - kept for comparison, uses mapping=="" check instead of identity detection
-    static void populate_range_mapping_legacy(uint32_t begin, uint32_t end,
-                                              const std::string& mapping,
-                                              std::vector<uint32_t>& tgts,
-                                              const std::pair<uint32_t, uint32_t>& csr_range,
-                                              std::unordered_map<uint32_t, std::string>& map);
 
   private:
 
@@ -488,120 +476,6 @@ namespace pdflib
       }
   }
 
-  // FIXME: not used code, just reference still ...
-  /*
-  void cmap_parser::populate_range_mapping_legacy(uint32_t begin, uint32_t end,
-                                                  const std::string& mapping,
-                                                  std::vector<uint32_t>& tgts,
-                                                  const std::pair<uint32_t, uint32_t>& csr_range,
-                                                  std::unordered_map<uint32_t, std::string>& map)
-  {
-    // Legacy implementation using mapping=="" check (likely dead code path)
-    // Kept for comparison with populate_range_mapping which uses identity detection
-
-    if(mapping == "")
-      {
-        for(uint32_t i = 0; i < end - begin + 1; i++)
-          {
-            if(csr_range.first <= begin + i and begin + i <= csr_range.second)
-              {
-                try
-                  {
-                    std::string tmp;
-                    utf8::append(begin + i, std::back_inserter(tmp));
-
-                    if(map.count(begin + i) == 1)
-                      {
-                        LOG_S(WARNING) << "overwriting number c=" << begin + i;
-                      }
-
-                    if(utf8::is_valid(tmp.begin(), tmp.end()))
-                      {
-                        //LOG_S(INFO) << "cmap-ind:" << (begin+i) << " -> target: " << tmp;
-                        map[begin + i] = tmp;
-                      }
-                    else
-                      {
-                        LOG_S(WARNING) << "invalid utf8 string -> iteration: " << (begin + i);
-                        map[begin + i] = "UNICODE<" + std::to_string(begin + i) + ">";
-                      }
-                  }
-                catch(const std::exception& exc)
-                  {
-                    LOG_S(WARNING) << "invalid utf8 string: " << exc.what() << " -> iteration: " << (begin + i);
-
-                    map[begin + i] = "UNICODE<" + std::to_string(begin + i) + ">";
-                  }
-              }
-            else
-              {
-                LOG_S(WARNING) << "index " << begin + i << " is out of bounds ["
-                               << csr_range.first << ", " << csr_range.second << "]";
-              }
-          }
-      }
-    else
-      {
-        LOG_S(ERROR) << begin << ", "
-                     << end << ", "
-                     << csr_range.first << ", "
-                     << csr_range.second << ", "
-                     << tgts.at(0) << ", " << tgts.size();
-
-        for(uint32_t i = 0; i < end - begin + 1; i++)
-          {
-            if(csr_range.first <= begin + i and begin + i <= csr_range.second)
-              {
-                try
-                  {
-                    std::string tmp;
-                    for(auto tgt_uint : tgts)
-                      {
-                        utf8::append(tgt_uint, std::back_inserter(tmp));
-                      }
-
-                    if(map.count(begin + i) == 1)
-                      {
-                        LOG_S(WARNING) << "overwriting number c=" << begin + i;
-                      }
-
-                    //map[begin + i] = tmp;
-                    if(utf8::is_valid(tmp.begin(), tmp.end()))
-                      {
-                        // LOG_S(INFO) << "cmap-ind:" << (begin+i) << " -> target: " << tmp;
-                        map[begin + i] = tmp;
-                      }
-                    else
-                      {
-                        LOG_S(WARNING) << "invalid utf8 string -> iteration: " << (begin + i);
-                        map[begin + i] = "UNICODE<" + std::to_string(begin + i) + ">";
-                      }
-                  }
-                catch(const std::exception& exc)
-                  {
-                    LOG_S(WARNING) << "invalid utf8 string: " << exc.what();
-
-                    map[begin + i] = "UNICODE<" + std::to_string(begin + i) + ">";
-                  }
-              }
-            else
-              {
-                LOG_S(ERROR) << "index " << begin + i << " is out of bounds ["
-                             << csr_range.first << ", " << csr_range.second << "]";
-              }
-
-            tgts.back() += 1;
-          }
-
-        LOG_S(ERROR) << begin << ", "
-                     << end << ", "
-                     << csr_range.first << ", "
-                     << csr_range.second << ", "
-                     << tgts.at(0) << ", " << tgts.size() << "\t => Done!";
-      }
-  }
-  */
-  
   void cmap_parser::parse_cmap_name(std::vector<qpdf_stream_instruction>& parameters)
   {
     LOG_S(WARNING) << __FUNCTION__ << ": skipping ...";
@@ -720,7 +594,7 @@ namespace pdflib
     const int num_params = 3*bf_cnt;
     if(parameters.size()==0)
       {
-	LOG_S(ERROR) << "skipping " << __FUNCTION__;
+	LOG_S(WARNING) << "skipping " << __FUNCTION__;
 	return;
       }
     else if(parameters.size()<num_params)
@@ -809,12 +683,12 @@ namespace pdflib
 
     if(not in_codespace(c))
       {
-        LOG_S(ERROR) << c << " is outside the codespace ranges";
+        LOG_S(WARNING) << c << " is outside the codespace ranges";
       }
 
     if(_map.count(c)==1)
       {
-        LOG_S(ERROR) << "overwriting number cmap[" << c << "]: " << _map.at(c) << " with " << tgt;
+        LOG_S(WARNING) << "overwriting number cmap[" << c << "]: " << _map.at(c) << " with " << tgt;
       }
 
     LOG_S(INFO) << "cmap-ind:" << c << " -> target: " << tgt;
@@ -895,10 +769,6 @@ namespace pdflib
 
     // New implementation with cmap_value identity detection
     populate_range_mapping(begin, end, tgts);
-
-    // Legacy implementations:
-    //populate_range_mapping(begin, end, tgts, csr_range, _map);
-    //populate_range_mapping_legacy(begin, end, mapping, tgts, csr_range, _map);
   }
 
   void cmap_parser::set_range(uint32_t begin,
@@ -977,7 +847,7 @@ namespace pdflib
       {
         if(2*i>=parameters.size())
           {
-            LOG_S(ERROR) << "going out of bounds: skipping parse_endbfchar";
+            LOG_S(WARNING) << "going out of bounds: skipping parse_endbfchar";
             continue;
           }
 

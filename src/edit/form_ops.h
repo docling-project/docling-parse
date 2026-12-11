@@ -27,6 +27,7 @@
 
 #include <edit/edit_error.h>
 #include <edit/page_ops.h>
+#include <parse/utils/numeric.h>
 
 namespace pdflib
 {
@@ -407,7 +408,7 @@ namespace pdflib
         std::set<int> field_pages;
         for(QPDFAnnotationObjectHelper& widget : widgets_of(acroform, field))
           {
-            QPDFObjectHandle::Rectangle rect = widget.getRect();
+            QPDFObjectHandle::Rectangle rect = utils::numeric::locale_safe_rectangle(widget.getObjectHandle().getKey("/Rect"));
             entry["rects"].push_back({rect.llx, rect.lly, rect.urx, rect.ury});
             auto itr = pages_of.find(widget.getObjectHandle().getObjGen());
             if(itr != pages_of.end())
@@ -623,7 +624,7 @@ namespace pdflib
                       return false;
                     }
                   auto width = widths.getArrayItem(static_cast<int>(index));
-                  if(not width.isNumber() or width.getNumericValue() <= 0)
+                  if(not width.isNumber() or utils::numeric::locale_safe_numeric_value(width) <= 0)
                     {
                       return false;
                     }
@@ -665,7 +666,7 @@ namespace pdflib
       }
     else
       {
-        auto rect = widget.getRect();
+        auto rect = utils::numeric::locale_safe_rectangle(widget.getObjectHandle().getKey("/Rect"));
         double width = rect.urx - rect.llx;
         double height = rect.ury - rect.lly;
         if(not (width > 0.0 and height > 0.0 and std::isfinite(width) and std::isfinite(height)))
@@ -689,6 +690,17 @@ namespace pdflib
     proxy.replaceKey("/V", QPDFObjectHandle::newUnicodeString(text));
     QPDFAnnotationObjectHelper annotation(proxy);
     QPDFFormFieldObjectHelper(proxy).generateAppearance(annotation);
+#if QPDF_MAJOR_VERSION < 12
+    // qpdf 11 writes the value through a token filter, which copyStream drops: bake it in.
+    auto generated = proxy.getKey("/AP").getKey("/N");
+    if(generated.isStream())
+      {
+        auto baked = generated.copyStream();
+        baked.replaceStreamData(generated.getStreamData(qpdf_dl_generalized),
+                                QPDFObjectHandle::newNull(), QPDFObjectHandle::newNull());
+        proxy.getKey("/AP").replaceKey("/N", baked);
+      }
+#endif
     return proxy.getKey("/AP");
   }
 
@@ -932,7 +944,7 @@ namespace pdflib
             ap.replaceKey("/N", appearance);
             proxy.replaceKey("/AP", ap);
 
-            auto rect = annotation.getRect();
+            auto rect = utils::numeric::locale_safe_rectangle(proxy.getKey("/Rect"));
             double width = rect.urx - rect.llx;
             double height = rect.ury - rect.lly;
             if(not (width > 0 and height > 0 and std::isfinite(width) and std::isfinite(height)))

@@ -9,8 +9,8 @@
 
 namespace pdflib
 {
-  // Why a document could not be loaded. The strings cross into Python as
-  // docling_parse.pdf_parser.PdfLoadErrorCategory, so they change together.
+  // Why a document could not be loaded. src/capi/docling_pdf.cpp maps the
+  // strings to DPDF_ERR_*, so they change together.
   namespace load_error
   {
     constexpr const char* PASSWORD    = "password";    // encrypted; password missing or wrong
@@ -18,6 +18,8 @@ namespace pdflib
     constexpr const char* UNSUPPORTED = "unsupported"; // a feature qpdf does not implement
     constexpr const char* IO          = "io";          // file missing or unreadable
     constexpr const char* UNKNOWN     = "unknown";
+    constexpr const char* INTERNAL    = "internal";    // a page error: out of memory
+    constexpr const char* OVER_LIMIT  = "over_limit";  // a page error: over a cap (form nesting, max_num_*)
 
     inline std::string category_of(qpdf_error_code_e code)
     {

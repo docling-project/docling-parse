@@ -14,7 +14,6 @@ namespace pdflib
   public:
 
     page_item();
-    ~page_item();
 
     nlohmann::json get();
     bool init_from(nlohmann::json& data);
@@ -42,9 +41,6 @@ namespace pdflib
   };
 
   page_item<PAGE_SHAPES>::page_item()
-  {}
-
-  page_item<PAGE_SHAPES>::~page_item()
   {}
 
   nlohmann::json page_item<PAGE_SHAPES>::get()

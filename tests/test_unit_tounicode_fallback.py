@@ -13,11 +13,10 @@ These tests build the PDFs in memory: a simple TrueType font, text bytes
 on the variant — omits the ligature entry for 0x23.
 """
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
+import docling_pdf as dp
+from tests.pdf_builder import parse_results
 
 
 def _build_pdf(
@@ -97,24 +96,20 @@ def _extract_text(
     tounicode_object: str | None = None,
     cid_system_info: str = "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
 ) -> str:
-    parser = DoclingPdfParser(loglevel="fatal")
-    config = DecodeConfig(keep_glyphs=keep_glyphs)
-    doc = parser.load(
-        path_or_stream=BytesIO(
-            _build_pdf(
-                include_ligature,
-                symbolic,
-                with_tounicode,
-                with_encoding,
-                basefont,
-                tounicode_object,
-                cid_system_info,
-            )
+    page = parse_results(
+        _build_pdf(
+            include_ligature,
+            symbolic,
+            with_tounicode,
+            with_encoding,
+            basefont,
+            tounicode_object,
+            cid_system_info,
         ),
-        decode_config=config,
-    )
-    _, page = next(doc.iterate_pages())
-    return "".join(cell.text for cell in page.textline_cells)
+        keep_glyphs=keep_glyphs,
+        page_numbers=[1],
+    )[1].page
+    return "".join(page.cells(dp.CellKind.line_cells).text())
 
 
 def test_symbolic_font_tounicode_miss_yields_glyph_marker():

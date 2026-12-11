@@ -16,8 +16,8 @@ The textline exports (`NEVER_COMPRESS_SUFFIXES`) are the deliberate exception:
 they stay uncompressed so a refresh is reviewable as a text diff in the dataset
 repo instead of an opaque LFS pointer swap.
 
-Everything here is stdlib-only, so the tooling under `tests/tools/` can use it
-without pulling in docling_core.
+Everything here is stdlib-only, so it can be used without pulling in
+docling_core.
 """
 
 from __future__ import annotations
@@ -34,13 +34,13 @@ StrPath = Union[str, "os.PathLike[str]"]
 # indent=2, uncompressed form byte for byte. Reads auto-detect either way, so
 # this only steers writes -- which is what lets a content-only groundtruth
 # refresh stay byte-comparable with the published revision (run it under
-# DOCLING_PARSE_GT_FORMAT=plain) and the re-encoding land as a separate,
+# DOCLING_PDF_GT_FORMAT=plain) and the re-encoding land as a separate,
 # reviewable revision.
-GROUNDTRUTH_FORMAT = os.environ.get("DOCLING_PARSE_GT_FORMAT", "gz").strip().lower()
+GROUNDTRUTH_FORMAT = os.environ.get("DOCLING_PDF_GT_FORMAT", "gz").strip().lower()
 
 if GROUNDTRUTH_FORMAT not in ("gz", "plain"):
     raise ValueError(
-        f"DOCLING_PARSE_GT_FORMAT must be 'gz' or 'plain', got {GROUNDTRUTH_FORMAT!r}"
+        f"DOCLING_PDF_GT_FORMAT must be 'gz' or 'plain', got {GROUNDTRUTH_FORMAT!r}"
     )
 
 COMPRESS_ON_WRITE = GROUNDTRUTH_FORMAT == "gz"
@@ -62,7 +62,7 @@ NEVER_COMPRESS_SUFFIXES = (".char.txt", ".word.txt", ".line.txt", ".delta.txt")
 def compresses(path: StrPath) -> bool:
     """Whether a write to `path` is gzipped.
 
-    False under DOCLING_PARSE_GT_FORMAT=plain, and false for the families in
+    False under DOCLING_PDF_GT_FORMAT=plain, and false for the families in
     NEVER_COMPRESS_SUFFIXES regardless of format.
     """
     if not COMPRESS_ON_WRITE:
@@ -117,6 +117,21 @@ def groundtruth_write_path(path: StrPath) -> Path:
 def groundtruth_exists(path: StrPath) -> bool:
     """True when the artifact exists in either encoding."""
     return any(candidate.exists() for candidate in _pair(path))
+
+
+def must_write_reference(exists: bool, update_groundtruth: bool, what: object) -> bool:
+    """True when a writer test is to write the reference, False when it is to compare.
+
+    A missing reference fails unless `--update-groundtruth` is given (L62 (f)): written
+    silently, the page would pass against its own output.
+    """
+    if update_groundtruth:
+        return True
+    if not exists:
+        raise AssertionError(
+            f"missing reference {what}; write it with --update-groundtruth"
+        )
+    return False
 
 
 def remove_groundtruth(path: StrPath) -> None:
@@ -193,15 +208,12 @@ def dump_groundtruth_json(
     return write_groundtruth_bytes(path, text.encode("utf-8"))
 
 
-def load_segmented_page(path: StrPath):
-    """Load a `SegmentedPdfPage` from either encoding.
-
-    `SegmentedPdfPage.load_from_json()` only takes a filename and opens it
-    itself, so it cannot see a gzipped artifact; it is a thin wrapper over
-    `model_validate_json()`, which is what this calls instead.
-
-    Imported lazily to keep this module stdlib-only at import time.
-    """
-    from docling_core.types.doc.page import SegmentedPdfPage
-
-    return SegmentedPdfPage.model_validate_json(read_groundtruth_text(path))
+def _round_floats(obj, ndigits=3):
+    """Recursively round all floats in a JSON-serializable structure."""
+    if isinstance(obj, float):
+        return round(obj, ndigits)
+    if isinstance(obj, dict):
+        return {k: _round_floats(v, ndigits) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_round_floats(v, ndigits) for v in obj]
+    return obj

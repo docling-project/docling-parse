@@ -3,12 +3,11 @@ message(STATUS "entering in extlib_freetype.cmake")
 
 set(ext_name "freetype")
 
-if(USE_SYSTEM_DEPS)
-    # Standard CMake module; provides Freetype::Freetype.
-    find_package(Freetype REQUIRED)
-    if(NOT TARGET freetype)
-        add_library(${ext_name} ALIAS Freetype::Freetype)
-    endif()
+if(DOCLING_PDF_SYSTEM_FREETYPE)
+    # Standard CMake module; provides Freetype::Freetype. The version is the
+    # release from freetype.h (pkg-config reports the libtool version).
+    find_package(Freetype 2.13.2 REQUIRED)
+    add_library(${ext_name} ALIAS Freetype::Freetype)
 
 else()
     include(ExternalProject)

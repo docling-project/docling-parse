@@ -12,19 +12,11 @@ font programs:
   the embedded face is used for drawing directly.
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parsers import (  # type: ignore[import]
-    DecodePageConfig as _DecodePageConfig,
-)
 from PIL import Image as PILImage
 
-from docling_parse.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
+import docling_pdf as dp
+from tests.pdf_builder import RenderedPage, parse_results, render_results
+from tests.rendering_regression import render_export
 
 ARXIV_PDF = "tests/data/regression/2508.13113v2.pdf"
 
@@ -32,54 +24,21 @@ TYPE1_ONLY_PAGE = 1  # only /FontFile (Type 1) fonts
 TRUETYPE_PAGE = 21  # /FontFile2 DejaVu subsets inside figure XObjects
 
 
-def _make_parser(render_config: RenderConfig) -> DoclingThreadedPdfParser:
-    return DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=32,
-            render_config=render_config,
-        ),
-        decode_config=DecodeConfig(),
-    )
+def _render(page_numbers: list[int], **render_options) -> dict[int, PILImage.Image]:
+    """The pages rendered on the native parser, the decode defaults kept."""
+    results = render_results(ARXIV_PDF, page_numbers=page_numbers, **render_options)
+    return {n: result.get_image() for n, result in results.items()}
 
 
-def _render_page(page_number: int, render_config: RenderConfig) -> PILImage.Image:
-    parser = _make_parser(render_config)
-    parser.load(ARXIV_PDF, page_numbers=[page_number])
-
-    result = next(parser.iterate_results())
-    assert result.success, result.error_message
-    assert result.page_number == page_number
-
-    return result.get_image()
+def _render_page(page_number: int, **render_options) -> PILImage.Image:
+    rendered = _render([page_number], **render_options)
+    assert list(rendered) == [page_number]
+    return rendered[page_number]
 
 
 def _is_blank(image: PILImage.Image) -> bool:
     lo, hi = image.convert("L").getextrema()
     return lo == hi
-
-
-def test_render_config_exposes_use_embedded_fonts():
-    """RenderConfig exposes the embedded-font opt-out, defaulting to on."""
-    render_config = RenderConfig()
-    assert render_config.use_embedded_fonts is True
-
-    render_config.use_embedded_fonts = False
-    assert render_config.use_embedded_fonts is False
-
-
-def test_decode_page_config_exposes_extract_font_programs():
-    """The C++ decode config exposes extraction, defaulting to off.
-
-    Parse-only pipelines must not pay for font stream decoding; the threaded
-    render pipeline switches it on internally.
-    """
-    cpp_config = _DecodePageConfig()
-    assert cpp_config.extract_font_programs is False
-
-    cpp_config.extract_font_programs = True
-    assert cpp_config.extract_font_programs is True
 
 
 def test_embedded_truetype_changes_rendering():
@@ -91,16 +50,11 @@ def test_embedded_truetype_changes_rendering():
     resolve_fonts=True the system resolver may find the same DejaVu family
     and produce near-identical pixels, which would make this test flaky.)
     """
-    embedded_on = RenderConfig()
-    embedded_on.resolve_fonts = False
-    embedded_on.use_embedded_fonts = True
+    embedded_on = {"resolve_fonts": False, "use_embedded_fonts": True}
+    embedded_off = {"resolve_fonts": False, "use_embedded_fonts": False}
 
-    embedded_off = RenderConfig()
-    embedded_off.resolve_fonts = False
-    embedded_off.use_embedded_fonts = False
-
-    image_on = _render_page(TRUETYPE_PAGE, embedded_on)
-    image_off = _render_page(TRUETYPE_PAGE, embedded_off)
+    image_on = _render_page(TRUETYPE_PAGE, **embedded_on)
+    image_off = _render_page(TRUETYPE_PAGE, **embedded_off)
 
     assert not _is_blank(image_on)
     assert not _is_blank(image_off)
@@ -117,16 +71,11 @@ def test_embedded_type1_changes_rendering():
     using the embedded CM/Nimbus outlines must change the output on every
     platform — and must not crash on the TeX subset fonts.
     """
-    embedded_on = RenderConfig()
-    embedded_on.resolve_fonts = False
-    embedded_on.use_embedded_fonts = True
+    embedded_on = {"resolve_fonts": False, "use_embedded_fonts": True}
+    embedded_off = {"resolve_fonts": False, "use_embedded_fonts": False}
 
-    embedded_off = RenderConfig()
-    embedded_off.resolve_fonts = False
-    embedded_off.use_embedded_fonts = False
-
-    image_on = _render_page(TYPE1_ONLY_PAGE, embedded_on)
-    image_off = _render_page(TYPE1_ONLY_PAGE, embedded_off)
+    image_on = _render_page(TYPE1_ONLY_PAGE, **embedded_on)
+    image_off = _render_page(TYPE1_ONLY_PAGE, **embedded_off)
 
     assert not _is_blank(image_on)
     assert not _is_blank(image_off)
@@ -140,18 +89,8 @@ def test_embedded_fonts_render_all_font_pages():
     Covers the .notdef fallback (subset fonts missing glyphs must not produce
     blank cells or crashes) across Type 1, TrueType and mixed pages.
     """
-    render_config = RenderConfig()
-
-    parser = _make_parser(render_config)
     pages = [1, 2, 8, 9, 17, 21]
-    parser.load(ARXIV_PDF, page_numbers=pages)
-
-    rendered: dict[int, PILImage.Image] = {}
-    for result in parser.iterate_results():
-        assert result.success, (
-            f"Render failed page {result.page_number}: {result.error_message}"
-        )
-        rendered[result.page_number] = result.get_image()
+    rendered = _render(pages)  # a failed page raises its error
 
     assert sorted(rendered) == pages
     for page_number, image in rendered.items():
@@ -159,13 +98,11 @@ def test_embedded_fonts_render_all_font_pages():
 
 
 def _export_text_instructions(page_number: int) -> list:
-    parser = _make_parser(RenderConfig())
-    parser.load(ARXIV_PDF, page_numbers=[page_number])
+    page = parse_results(
+        ARXIV_PDF, page_numbers=[page_number], renderable=True, eager=dp.RenderConfig()
+    )[page_number].page
 
-    result = next(parser.iterate_results())
-    assert result.success, result.error_message
-
-    exported = result._export_render_instructions_json()
+    exported = render_export(page)[0]
     return [row for row in exported["instructions"] if row["type"] == "text"]
 
 
@@ -252,17 +189,18 @@ def test_embedded_face_cache_is_shared_across_documents():
     makes the second document hit cached faces (and cached Type 1 failures)
     instead of re-loading — and both must render identically.
     """
-    render_config = RenderConfig()
-
-    parser = _make_parser(render_config)
-    path_key = parser.load(ARXIV_PDF, page_numbers=[TRUETYPE_PAGE])
+    parser = dp.Parser(threads=1, max_pending_results=32)
+    path_key = parser.load(dp.Source.from_file(ARXIV_PDF))
     with open(ARXIV_PDF, "rb") as f:
-        bytes_key = parser.load(BytesIO(f.read()), page_numbers=[TRUETYPE_PAGE])
+        bytes_key = parser.load(dp.Source.from_bytes(f.read()))
+    requests = [
+        dp.PageRequest.pages(key, [TRUETYPE_PAGE], True, eager=dp.RenderConfig())
+        for key in (path_key, bytes_key)
+    ]
 
-    images: dict[str, PILImage.Image] = {}
-    for result in parser.iterate_results():
-        assert result.success, result.error_message
-        images[result.doc_key] = result.get_image()
+    images: dict[int, PILImage.Image] = {}
+    for result in parser.run(requests):  # a failed page raises its error
+        images[result.document] = RenderedPage(result.page).get_image()
 
     assert set(images) == {path_key, bytes_key}
     assert images[path_key].tobytes() == images[bytes_key].tobytes()

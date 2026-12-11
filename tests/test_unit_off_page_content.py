@@ -15,7 +15,14 @@ question: lines inside a 612 x 792 page, and lines above it at y >= 1000.
 
 import time
 
-from tests.pdf_builder import parse_page, simple_page_pdf, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import (
+    cell_box,
+    parse_page,
+    simple_page_pdf,
+    stream_object,
+    visible_image_boxes,
+)
 
 HELVETICA = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 LINE = "the quick brown fox jumps over the lazy dog and runs away"
@@ -37,18 +44,21 @@ def _page(visible: int, hidden: int, *, images: str = "", extra=None) -> bytes:
     )
 
 
-def _cells(cells) -> list:
-    return [(cell.text, cell.rect.to_bounding_box().as_tuple()) for cell in cells]
+def _cells(page, kind) -> list:
+    return [(cell.text, cell_box(cell)) for cell in page.cells(kind)]
 
 
 def test_cells_outside_the_page_are_dropped_and_the_rest_are_unchanged():
     clean = parse_page(_page(40, 0))
     noisy = parse_page(_page(40, 300))
 
-    assert len(clean.textline_cells) == 40
-    assert _cells(noisy.char_cells) == _cells(clean.char_cells)
-    assert _cells(noisy.word_cells) == _cells(clean.word_cells)
-    assert _cells(noisy.textline_cells) == _cells(clean.textline_cells)
+    assert len(clean.cells(dp.CellKind.line_cells)) == 40
+    for kind in (
+        dp.CellKind.char_cells,
+        dp.CellKind.word_cells,
+        dp.CellKind.line_cells,
+    ):
+        assert _cells(noisy, kind) == _cells(clean, kind)
 
 
 def test_many_cells_outside_the_page_parse_in_linear_time():
@@ -61,7 +71,7 @@ def test_many_cells_outside_the_page_parse_in_linear_time():
     page = parse_page(pdf)
     elapsed = time.monotonic() - started
 
-    assert len(page.textline_cells) == 40
+    assert len(page.cells(dp.CellKind.line_cells)) == 40
     assert elapsed < 10.0, f"parsing took {elapsed:.1f} s"
 
 
@@ -79,7 +89,5 @@ def test_images_outside_the_page_are_dropped_and_the_rest_are_unchanged():
         _page(0, 0, images=f"{outside}\n{inside}\n{outside}", extra=image)
     )
 
-    assert len(clean.bitmap_resources) == 1
-    assert [r.rect.to_bounding_box().as_tuple() for r in noisy.bitmap_resources] == [
-        r.rect.to_bounding_box().as_tuple() for r in clean.bitmap_resources
-    ]
+    assert len(visible_image_boxes(clean)) == 1
+    assert visible_image_boxes(noisy) == visible_image_boxes(clean)

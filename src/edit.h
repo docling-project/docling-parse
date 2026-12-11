@@ -6,8 +6,6 @@
 #include <edit/document_info.h>
 #include <edit/page_ops.h>
 #include <edit/import_document.h>
-#include <edit/exported_image.h>
-#include <edit/exported_text_cell.h>
 #include <edit/object_json.h>
 #include <edit/catalog_ops.h>
 #include <edit/navigation_ops.h>

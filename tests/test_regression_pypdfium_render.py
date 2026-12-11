@@ -7,7 +7,7 @@ two renderers are independent implementations, so the per-page numbers are a
 report and not a contract: this test never fails on pixel differences. It only
 fails when there is nothing to compare at all.
 
-Three-panel visualizations (pypdfium2 | docling-parse | amplified difference)
+Three-panel visualizations (pypdfium2 | docling-pdf | amplified difference)
 are written to `tests/data/visualizations`; `--render-visualizations` selects
 whether that happens for every page, only for pages above tolerance, or never.
 The same folder gets `histogram_delta.png` and `histogram_mean_abs_error.png`,
@@ -18,11 +18,13 @@ the corpus-wide distribution of both headline metrics, unless the mode is
 import glob
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from docling_parse.pdf_parser import RenderConfig
+import docling_pdf as dp
 from tests.constants import PARSER_PAGE_RESTRICTIONS
+from tests.pdf_builder import RenderedPage
 from tests.rendering_regression import (
     RENDER_VISUALIZATION_FOLDER,
     ImageComparison,
@@ -36,7 +38,6 @@ from tests.rendering_regression import (
     write_metric_histogram,
 )
 from tests.test_regression_parse import REGRESSION_FOLDER
-from tests.test_regression_threaded_render import _make_parser
 
 PYPDFIUM_RENDER_SCALE = 2.0
 
@@ -47,12 +48,6 @@ PYPDFIUM_IMAGE_TOLERANCE = ImageTolerance(
     mean_abs_error=9.0,
     changed_pixels_ratio=0.09,
 )
-
-
-def _make_pypdfium_render_config() -> RenderConfig:
-    render_config = RenderConfig()
-    render_config.scale = PYPDFIUM_RENDER_SCALE
-    return render_config
 
 
 def _format_visualization_summary(paths: list[Path]) -> str:
@@ -96,81 +91,40 @@ def test_rendered_pages_match_pypdfium(render_visualizations: str) -> None:
     pdf_docs = sorted(glob.glob(REGRESSION_FOLDER))
     assert len(pdf_docs) > 0, "len(pdf_docs)==0 -> nothing to test"
 
-    parser = _make_parser(
-        threads=4,
-        max_concurrent=32,
-        render_config=_make_pypdfium_render_config(),
-    )
-
-    key_to_path: dict[str, str] = {}
-    for pdf_doc_path in pdf_docs:
-        rname = os.path.basename(pdf_doc_path)
-        key = parser.load(
-            pdf_doc_path,
-            page_numbers=PARSER_PAGE_RESTRICTIONS.get(rname),
-        )
-        key_to_path[key] = pdf_doc_path
+    dp.set_log_level(dp.LogLevel.fatal)
+    parser = dp.Parser(threads=4, max_pending_results=32)
+    options: dict[str, Any] = {
+        "keep_glyphs": True,
+        "eager": dp.RenderConfig(scale=PYPDFIUM_RENDER_SCALE),
+    }
 
     comparisons: list[ImageComparison] = []
     visualizations: list[Path] = []
     above_tolerance: list[str] = []
     skipped: list[str] = []
 
-    for result in parser.iterate_results():
-        pdf_doc_path = key_to_path[result.doc_key]
+    for pdf_doc_path in pdf_docs:
         rname = os.path.basename(pdf_doc_path)
-
-        if not result.success:
-            skipped.append(
-                f"{rname}@{result.page_number}[render: {result.error_message}]"
-            )
-            continue
-
-        try:
-            reference = render_pypdfium_page(
+        doc = parser.load(dp.Source.from_file(pdf_doc_path))
+        selection = PARSER_PAGE_RESTRICTIONS.get(rname)
+        request = (
+            dp.PageRequest.all(doc, True, **options)
+            if selection is None
+            else dp.PageRequest.pages(doc, selection, True, **options)
+        )
+        for page_result in parser.run([request]):
+            _compare_page(
+                page_result,
                 pdf_doc_path,
-                result.page_number,
-                scale=PYPDFIUM_RENDER_SCALE,
+                render_visualizations,
+                comparisons,
+                visualizations,
+                above_tolerance,
+                skipped,
             )
-        except Exception as exc:
-            skipped.append(f"{rname}@{result.page_number}[pypdfium2: {exc}]")
-            continue
+        parser.unload(doc)
 
-        # both renderers must sit on the same page background before the pixels
-        # are comparable at all
-        actual = flatten_on_white(result.get_image())
-        expected = flatten_on_white(reference)
-
-        comparison = measure_image_pair(
-            rname,
-            result.page_number,
-            actual,
-            expected,
-            tolerance=PYPDFIUM_IMAGE_TOLERANCE,
-        )
-        comparisons.append(comparison)
-
-        failed = image_comparison_failed(
-            comparison,
-            tolerance=PYPDFIUM_IMAGE_TOLERANCE,
-        )
-        if failed:
-            above_tolerance.append(f"{rname}@{result.page_number}")
-
-        if render_visualizations == "all" or (
-            render_visualizations == "above-tolerance" and failed
-        ):
-            visualizations.append(
-                write_comparison_visualization(
-                    rname,
-                    result.page_number,
-                    expected,
-                    actual,
-                    comparison.normalized_delta,
-                )
-            )
-
-    parser.unload_all()
+    parser.close()
 
     # The histograms summarise the whole run rather than a single page, so they
     # are written for every mode except "none" -- including the default, where
@@ -195,3 +149,65 @@ def test_rendered_pages_match_pypdfium(render_visualizations: str) -> None:
         print(f"{len(skipped)} page(s) could not be compared: " + ", ".join(skipped))
 
     assert len(comparisons) > 0, "no page could be compared against pypdfium2"
+
+
+def _compare_page(
+    page_result: dp.PageResult,
+    pdf_doc_path: str,
+    render_visualizations: str,
+    comparisons: list[ImageComparison],
+    visualizations: list[Path],
+    above_tolerance: list[str],
+    skipped: list[str],
+) -> None:
+    """One rendered page against pypdfium2 (the test's loop body)."""
+    rname = os.path.basename(pdf_doc_path)
+    page_no = page_result.page_number
+    if not page_result:
+        skipped.append(f"{rname}@{page_no}[render: {page_result.error}]")
+        return
+
+    try:
+        reference = render_pypdfium_page(
+            pdf_doc_path,
+            page_no,
+            scale=PYPDFIUM_RENDER_SCALE,
+        )
+    except Exception as exc:
+        skipped.append(f"{rname}@{page_no}[pypdfium2: {exc}]")
+        return
+
+    # both renderers must sit on the same page background before the pixels
+    # are comparable at all
+    rendered = RenderedPage(page_result.page, scale=PYPDFIUM_RENDER_SCALE)
+    actual = flatten_on_white(rendered.get_image())
+    expected = flatten_on_white(reference)
+
+    comparison = measure_image_pair(
+        rname,
+        page_no,
+        actual,
+        expected,
+        tolerance=PYPDFIUM_IMAGE_TOLERANCE,
+    )
+    comparisons.append(comparison)
+
+    failed = image_comparison_failed(
+        comparison,
+        tolerance=PYPDFIUM_IMAGE_TOLERANCE,
+    )
+    if failed:
+        above_tolerance.append(f"{rname}@{page_no}")
+
+    if render_visualizations == "all" or (
+        render_visualizations == "above-tolerance" and failed
+    ):
+        visualizations.append(
+            write_comparison_visualization(
+                rname,
+                page_no,
+                expected,
+                actual,
+                comparison.normalized_delta,
+            )
+        )

@@ -110,6 +110,14 @@ namespace pdflib
     // axis-aligned fast path or a full affine transform for rotated/skewed quads.
     void render_bitmap(bitmap_instruction& instr);
 
+    // The scale this render decodes images for: the scale, or for the canvas
+    // form the canvas size over the page size; in a tile no coarser than the
+    // page's (L242, L255).
+    double decode_scale() const
+    {
+      return std::max(decode_floor_, config_.scale > 0.0f ? double(config_.scale) : std::max(scale_x_, scale_y_));
+    }
+
     // Paints one parsed vector path (all subpaths of one PDF painting
     // operator) in canvas coordinates: fills with the instruction's fill
     // color and fill rule, strokes with its stroking color, width, cap and
@@ -257,6 +265,7 @@ namespace pdflib
     int canvas_height_ = 0;    // internal canvas height (unrotated page space)
     double scale_x_ = 1.0;     // pdf-to-canvas scale along x
     double scale_y_ = 1.0;     // pdf-to-canvas scale along y
+    double decode_floor_ = 0.0; // a tile's page scale: a cell image decodes no coarser (7.28.0, L255)
     double origin_x_ = 0.0;    // crop_bbox x origin (pdf units)
     double origin_y_ = 0.0;    // crop_bbox y origin (pdf units, y-up)
 
@@ -1890,6 +1899,51 @@ namespace pdflib
         }
     }
 
+  public:
+    // One straight (not premultiplied) RGBA sample of a bitmap's samples: the
+    // colour step a render and dpdf_page_decoded_image share (5c part 2). A
+    // stencil (image_mask) is the fill colour with 255 - sample as alpha;
+    // CMYK goes through cmyk_bytes_to_rgb; alpha (a soft mask) is optional.
+    static std::array<uint8_t, 4> bitmap_sample_rgba(const std::vector<uint8_t>& src, std::size_t idx, int sc,
+                                                     pixel_format fmt, cmyk_convention conv, bool image_mask,
+                                                     const std::array<int, 3>& fill_rgb,
+                                                     const std::vector<uint8_t>* alpha, std::size_t alpha_idx)
+    {
+      uint8_t r = src.at(idx);
+      uint8_t g = (sc >= 2) ? src.at(idx + 1) : r;
+      uint8_t b = (sc >= 3) ? src.at(idx + 2) : r;
+      uint8_t a = 0xFFu;
+      if (image_mask)
+        {
+          a = static_cast<uint8_t>(0xFFu - src.at(idx));
+          r = static_cast<uint8_t>(fill_rgb[0]);
+          g = static_cast<uint8_t>(fill_rgb[1]);
+          b = static_cast<uint8_t>(fill_rgb[2]);
+        }
+      else if (fmt == PIXEL_FORMAT_CMYK and sc >= 4)
+        {
+          // The Adobe convention stores the ink amounts inverted, so both
+          // conventions reach the same conversion; only the byte reading
+          // differs.
+          const std::array<int, 3> rgb =
+            cmyk_bytes_to_rgb(src.at(idx + 0), src.at(idx + 1), src.at(idx + 2), src.at(idx + 3), conv);
+          r = static_cast<uint8_t>(rgb[0]);
+          g = static_cast<uint8_t>(rgb[1]);
+          b = static_cast<uint8_t>(rgb[2]);
+        }
+      else if (fmt == PIXEL_FORMAT_GRAY)
+        {
+          g = r;
+          b = r;
+        }
+      if (alpha != nullptr and not image_mask)
+        {
+          a = alpha->at(alpha_idx);
+        }
+      return {r, g, b, a};
+    }
+
+  private:
     // Converts the bitmap instruction's source channels and optional soft mask
     // into the premultiplied PRGB32 Blend2D image format expected by blit_image().
     BLImage build_bitmap_image(bitmap_instruction& instr,
@@ -2080,7 +2134,7 @@ namespace pdflib
 
     if ((normalised % 90) != 0)
       {
-        LOG_S(ERROR) << "the /Rotate angle should be a multiple of 90, got: "
+        LOG_S(WARNING) << "the /Rotate angle should be a multiple of 90, got: "
                      << angle << " -> rendering the page unrotated";
         return 0;
       }
@@ -2684,40 +2738,9 @@ namespace pdflib
     const auto source_to_prgb32 = [&](int row, int col) -> uint32_t
       {
         const int idx = (row * sw + col) * sc;
-        uint8_t r = src_data->at(idx);
-        uint8_t g = (sc >= 2) ? src_data->at(idx + 1) : r;
-        uint8_t b = (sc >= 3) ? src_data->at(idx + 2) : r;
-        uint8_t a = 0xFFu;
-
-        if (image_mask)
-          {
-            a = static_cast<uint8_t>(0xFFu - src_data->at(idx));
-            r = static_cast<uint8_t>(fill_rgb[0]);
-            g = static_cast<uint8_t>(fill_rgb[1]);
-            b = static_cast<uint8_t>(fill_rgb[2]);
-          }
-        else if (fmt == PIXEL_FORMAT_CMYK and sc >= 4)
-          {
-            // The Adobe convention stores the ink amounts inverted, so both
-            // conventions reach the same conversion; only the byte reading
-            // differs.
-            const std::array<int, 3> rgb =
-              cmyk_bytes_to_rgb(src_data->at(idx + 0), src_data->at(idx + 1),
-                                src_data->at(idx + 2), src_data->at(idx + 3),
-                                instr.get_cmyk_convention());
-            r = static_cast<uint8_t>(rgb[0]);
-            g = static_cast<uint8_t>(rgb[1]);
-            b = static_cast<uint8_t>(rgb[2]);
-          }
-        else if (fmt == PIXEL_FORMAT_GRAY)
-          {
-            g = r;
-            b = r;
-          }
-        if (use_soft_mask_alpha and not image_mask)
-          {
-            a = alpha_data->at(static_cast<size_t>(row) * sw + col);
-          }
+        const auto [r, g, b, a] = bitmap_sample_rgba(
+          *src_data, static_cast<std::size_t>(idx), sc, fmt, instr.get_cmyk_convention(), image_mask, fill_rgb,
+          use_soft_mask_alpha ? alpha_data.get() : nullptr, static_cast<size_t>(row) * sw + col);
 
         uint32_t pm_r, pm_g, pm_b;
         if(preblended)
@@ -3817,13 +3840,12 @@ namespace pdflib
         return;
       }
 
-    // Samples decoded down for a coarser render are decoded again when this
-    // render is finer, so a re-render at a larger scale is not upscaled.
-    const double pixels_per_unit =
-      config_.scale > 0.0f ? config_.scale : std::max(scale_x_, scale_y_);
-    if (auto sharper = instr.redecoded_for(pixels_per_unit))
+    // Samples decoded for another scale are decoded again for the scale this
+    // render draws at, so one output size draws the same samples on every
+    // route and in either form (L236, L242).
+    if (auto redecoded = instr.redecoded_for(decode_scale()))
       {
-        render_bitmap(*sharper);
+        render_bitmap(*redecoded);
         return;
       }
 
@@ -4242,6 +4264,9 @@ namespace pdflib
                            embedded_font_cache_,
                            freetype_font_cache_,
                            glyph_bbox_cache_);
+
+    // the page's scale, not this tile's: 7.28.0 compares every cell with the page's decode
+    tile.decode_floor_ = decode_floor_ > 0.0 ? decode_floor_ : decode_scale();
 
     size_instruction size;
     size.media_bbox = {bbox[0], bbox[1], bbox[0] + step_x, bbox[1] + step_y};

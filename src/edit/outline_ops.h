@@ -135,11 +135,16 @@ namespace pdflib
                                 QPDFOutlineDocumentHelper& resolver,
                                 const std::map<QPDFObjGen, int>& page_map,
                                 int depth);
+
+    // Where the page `target` points at in the source ended up (page_map: the copied pages only), or -1.
+    static int copied_page(QPDFObjectHandle target,
+                           QPDFOutlineDocumentHelper& resolver,
+                           const std::map<QPDFObjGen, int>& page_map);
   };
 
   inline nlohmann::json pdf_outline_ops::read(QPDF& qpdf)
   {
-    QPDFOutlineDocumentHelper helper(qpdf);
+    QPDFOutlineDocumentHelper helper = make_outline_helper(qpdf);
     if(not helper.hasOutlines())
       {
         return nlohmann::json::array();
@@ -223,7 +228,7 @@ namespace pdflib
   {
     if(id > 0)
       {
-        QPDFOutlineDocumentHelper outlines(qpdf);
+        QPDFOutlineDocumentHelper outlines = make_outline_helper(qpdf);
         auto item = find_item(outlines.getTopLevelOutlines(), id, 0);
         if(item.isDictionary())
           {
@@ -729,7 +734,7 @@ namespace pdflib
                                                int depth)
   {
     auto target = pdf_object_json::item_destination(item.getObjectHandle(), resolver);
-    if(pdf_object_json::destination_page(target, page_map) >= 0)
+    if(copied_page(target, resolver, page_map) >= 0)
       {
         return true;
       }
@@ -748,6 +753,25 @@ namespace pdflib
       }
 
     return false;
+  }
+
+  inline int pdf_outline_ops::copied_page(QPDFObjectHandle target,
+                                          QPDFOutlineDocumentHelper& resolver,
+                                          const std::map<QPDFObjGen, int>& page_map)
+  {
+    if(target.isArray() and target.getArrayNItems() > 0 and target.getArrayItem(0).isInteger())
+      {
+        // L114 here too: a bare integer is a 0-based index into the source's pages
+        const auto& pages = resolver.getQPDF().getAllPages();
+        const long long index = target.getArrayItem(0).getIntValue();
+        if(index < 0 or index >= static_cast<long long>(pages.size()))
+          {
+            return -1;
+          }
+        auto itr = page_map.find(pages[static_cast<std::size_t>(index)].getObjGen());
+        return itr == page_map.end() ? -1 : itr->second;
+      }
+    return pdf_object_json::destination_page(target, page_map);
   }
 
   inline int pdf_outline_ops::import_items(QPDF& destination,
@@ -771,7 +795,7 @@ namespace pdflib
         copy.replaceKey("/Title", QPDFObjectHandle::newUnicodeString(item.getTitle()));
 
         auto target = pdf_object_json::item_destination(original, resolver);
-        int page = pdf_object_json::destination_page(target, page_map);
+        int page = copied_page(target, resolver, page_map);
         if(page >= 0)
           {
             auto remapped = QPDFObjectHandle::newArray();
@@ -827,7 +851,7 @@ namespace pdflib
                                      const std::map<QPDFObjGen, int>& page_map,
                                      int parent)
   {
-    QPDFOutlineDocumentHelper helper(source);
+    QPDFOutlineDocumentHelper helper = make_outline_helper(source);
     if(not helper.hasOutlines())
       {
         return 0;

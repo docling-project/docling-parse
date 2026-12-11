@@ -5,10 +5,8 @@ The space glyphs mark the words; the threshold for the unmarked gaps between
 them is 0.35 neighbouring advances, and rises on a letter-spaced line.
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import parse_results, simple_page_pdf
 
 _HELVETICA = "/Font << /F1 5 0 R >>"
 _HELVETICA_OBJECT = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Name /F1 >>"
@@ -21,12 +19,7 @@ def _parse(content: str):
         media_box="[0 0 300 100]",
         extra_objects=[_HELVETICA_OBJECT],
     )
-    document = DoclingPdfParser(loglevel="fatal").load(path_or_stream=BytesIO(pdf))
-    try:
-        _, page = next(document.iterate_pages())
-    finally:
-        document.unload()
-    return page
+    return parse_results(pdf, page_numbers=[1])[1].page
 
 
 def test_letter_spaced_words_with_a_space_glyph_stay_whole():
@@ -35,8 +28,8 @@ def test_letter_spaced_words_with_a_space_glyph_stay_whole():
     # authoritative; the opened glyph gaps must not add words.
     page = _parse("BT /F1 12 Tf 2.5 Tc 20 50 Td (article info) Tj ET")
 
-    assert [cell.text for cell in page.word_cells] == ["article", "info"]
-    assert [cell.text for cell in page.textline_cells] == ["article info"]
+    assert page.cells(dp.CellKind.word_cells).text() == ["article", "info"]
+    assert page.cells(dp.CellKind.line_cells).text() == ["article info"]
 
 
 def test_leader_dots_do_not_pass_for_letter_spacing():
@@ -50,6 +43,6 @@ def test_leader_dots_do_not_pass_for_letter_spacing():
         "(.) -250 (.) -250 (.) -250 (.)] TJ ( 12) Tj ET"
     )
 
-    assert [cell.text for cell in page.textline_cells] == [
+    assert page.cells(dp.CellKind.line_cells).text() == [
         "maximum mass of vehicle: . . . . 12"
     ]

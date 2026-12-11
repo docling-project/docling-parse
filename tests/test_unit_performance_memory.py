@@ -264,9 +264,9 @@ def test_timeline_rejects_inconsistent_samples(tmp_path: Path, damage):
 def test_missing_memory_is_unavailable_and_mixed_modes_are_rejected(tmp_path: Path):
     def measurement(repetition, memory):
         return SimpleNamespace(
-            group=("native", "docling-parse", "render", 1),
+            group=("native", "docling-pdf", "render", 1),
             workload="native",
-            backend="docling-parse",
+            backend="docling-pdf",
             task="render",
             threads=1,
             repetition=repetition,
@@ -341,6 +341,7 @@ def test_profile_report_exports_observed_peaks_and_timelines(
     assert row["source"] == "profile.json"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="The Bash launcher targets macOS and Linux")
 @pytest.mark.parametrize("comparison", [False, True])
 def test_launcher_observes_actual_process_or_delegates_series(
     tmp_path: Path, comparison

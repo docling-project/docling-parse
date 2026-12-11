@@ -29,8 +29,6 @@ namespace pdflib
 
     bool decode_cmap_resource(std::string font_name);
 
-    void decode_all();
-
   private:
 
     bool initialized;
@@ -179,27 +177,6 @@ namespace pdflib
       {
 	LOG_S(INFO) << "unknown cmap-name: " << cmap_name;    	
 	return false;
-      }
-  }
-
-  void font_cids::decode_all()
-  {
-    LOG_S(INFO) << __FUNCTION__;
-
-    for(auto itr=cmap_2_filename.begin(); itr!=cmap_2_filename.end(); itr++)
-      {
-	std::string cmap_name = itr->first; 
-
-	if(cmap_name.front()=='/')
-	  {
-	    font_cid cid;
-	    
-	    std::vector<std::string> columns = cmap_2_columns[cmap_name];
-	    std::string cid2code = cmap_2_cid2code[cmap_name];
-	    std::string filename = cmap_2_filename[cmap_name];
-	    
-	    cid.decode_cmap_resource(filename, cid2code, columns);
-	  }
       }
   }
 

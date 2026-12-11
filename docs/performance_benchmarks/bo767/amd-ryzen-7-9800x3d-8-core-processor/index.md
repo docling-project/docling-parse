@@ -4,6 +4,12 @@
 
 [Methodology and all setups](../../../performance_benchmarks.md).
 
+> **Historical replay rows.** The replay rows on this page were measured before
+> step 5b, when the replay built docling-core page models and released native
+> memory every 128 pages. The ported replay builds no docling-core models and
+> uses the engine-default memory release, so new replay runs are not comparable
+> with these rows.
+
 <!-- performance:setup:start -->
 ## Setup
 
@@ -55,7 +61,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/home/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 for ((r=1; r<=1; r++)); do
   for t in 1 4 8 12; do
@@ -89,7 +95,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/home/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 for ((r=1; r<=1; r++)); do
   for t in 1 4 8 12; do
@@ -135,7 +141,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/home/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 for ((r=1; r<=1; r++)); do
   uv run --no-sync python scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py "$PDF_ROOT" \

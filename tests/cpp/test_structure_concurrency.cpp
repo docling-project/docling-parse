@@ -30,19 +30,17 @@ int main(int argc, char** argv)
         for(int repetition=0; repetition<10; ++repetition)
           {
             if(document.get_structure().is_null()) { failed = true; }
-            (void)document.get_annotations();
             (void)document.get_document_timings();
           }
       });
     }
   start = true;
   pdflib::decode_config config;
-  config.do_thread_safe = false;
   for(int page=0; page<document.get_number_of_pages(); ++page)
     {
-      // Decode directly from the shared QPDF, concurrently with first readers.
-      auto decoded = document.decode_page(page, config);
-      if(not decoded) { failed = true; continue; }
+      // Copy each page out of the shared QPDF, concurrently with first readers.
+      auto decoded = document.make_thread_safe_page_decoder(page, config.keep_qpdf_warnings);
+      decoded->decode_page(config);
       for(auto& cell : decoded->get_char_cells())
         {
           auto json = cell.get();

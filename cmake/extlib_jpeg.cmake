@@ -3,14 +3,11 @@ message(STATUS "entering in extlib_jpeg.cmake")
 
 set(ext_name "jpeg")
 
-if(USE_SYSTEM_DEPS)
-    find_package(PkgConfig)
-    pkg_check_modules(libjpeg REQUIRED IMPORTED_TARGET libjpeg)
+if(DOCLING_PDF_SYSTEM_JPEG)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(libjpeg REQUIRED IMPORTED_TARGET libjpeg>=3.0.2)
 
     add_library(${ext_name} ALIAS PkgConfig::libjpeg)
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_LIBRARIES "${libjpeg_LIBRARIES}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_DIRECTORIES "${libjpeg_LIBRARY_DIRS}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${libjpeg_INCLUDEDIR}")
 
 else()
     include(ExternalProject)
@@ -29,6 +26,10 @@ else()
     set(JPEG_EXTRA_CMAKE_ARGS "")
     if(WIN32 AND CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
         set(JPEG_EXTRA_CMAKE_ARGS -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=ARM64)
+    endif()
+    if(MSVC)
+        # The static libraries default to the static CRT (/MT, LIBCMT); the module links /MD.
+        list(APPEND JPEG_EXTRA_CMAKE_ARGS -DWITH_CRT_DLL=ON)
     endif()
 
     ExternalProject_Add(extlib_jpeg

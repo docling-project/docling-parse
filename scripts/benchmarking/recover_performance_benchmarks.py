@@ -68,7 +68,7 @@ def validate_environment(metadata: dict[str, Any], provenance: dict[str, Any]) -
     version = re.search(r'^#\s*define QPDF_VERSION "([^"+]+)"', header, re.M)
     if version is None or version[1] != metadata["qpdf"]:
         raise ValueError("Bundled QPDF version differs from the original run")
-    for package in ("docling-parse", "docling-core", "pypdfium2", "pillow", "rtree"):
+    for package in ("docling-pdf", "pypdfium2", "pillow", "rtree"):
         if metadata["packages"][package] != provenance["packages"][package]:
             raise ValueError(
                 f"Core package {package} changed; collect a fresh full bundle"
@@ -86,7 +86,7 @@ class CoreJob:
     @property
     def key(self) -> tuple:
         backend = (
-            "docling-parse"
+            "docling-pdf"
             if self.workload == "native"
             else ("pdfium" if self.profile == "pdfium" else "threaded")
         )
@@ -402,6 +402,10 @@ def main() -> None:
         memory_interval_ms=os.environ.get("MEMORY_INTERVAL_MS"),
     )
     args = parser.parse_args()
+    # The native executables find the assets only through this variable.
+    os.environ.setdefault(
+        "DOCLING_PDF_RESOURCES", str(ROOT / "docling_pdf/pdf_resources")
+    )
     source = args.source.resolve()
     output_mode = os.environ.get("BENCHMARK_OUTPUT", "compact")
     if output_mode not in ("compact", "full"):

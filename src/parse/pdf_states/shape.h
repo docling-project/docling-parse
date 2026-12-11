@@ -936,6 +936,8 @@ namespace pdflib
               grph_state.get_rgb_filling_ops());
 
             page_shapes.push_back(curr_shapes[i]);
+            // the segments' only reader is the instruction built below
+            page_shapes.back().clear_segments();
 
             auto& shape = curr_shapes[i];
             subpaths.emplace_back(shape.get_x().front(),

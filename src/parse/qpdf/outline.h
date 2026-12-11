@@ -4,7 +4,9 @@
 #define QPDF_OUTLINE_H
 
 #include <array>
+#include <cmath>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -15,19 +17,49 @@
 #include <qpdf/QPDFOutlineDocumentHelper.hh>
 #include <qpdf/QPDFOutlineObjectHelper.hh>
 
+#include <parse/qpdf/outline_helper.h>
+
 namespace pdflib
 {
   // The document outline (12.3.3), also known as the bookmarks or the
   // table-of-contents, with the destination (12.3.2) of every item resolved to a
   // page and, where the destination specifies one, to a position on that page.
   //
-  // A destination's coordinates are reported in the frame that page's cells are
-  // reported in: the page normalised by its /Rotate angle, bottom-left origin.
-  // The transform is the one pdf_decoder<PAGE>::rotate_contents() applies, run
-  // through the very same page_item<PAGE_DIMENSION>, so the two cannot drift.
+  // A destination's coordinates are reported in the page frame on the crop box
+  // (L197, L202): the page normalised by its /Rotate angle, origin at the
+  // bottom-left corner of the turned crop box -- the frame of a crop-box decode's
+  // cells. The transform is the one pdf_decoder<PAGE>::rotate_contents() and the
+  // dimension sanitator apply, run through the very same
+  // page_item<PAGE_DIMENSION>, so the two cannot drift.
   //
   // Only dictionary keys are read here. No content stream is decoded and no font
   // is loaded, which keeps the outline as cheap as the rest of the annotations.
+  // One outline item of the typed walk (4d.1): what get() formats and DocumentInfo copies.
+  struct pdf_outline_item
+  {
+    std::string title;
+    int level = 0;
+
+    // The destination array, when the item has one: its kind and the arguments after it.
+    bool has_destination = false;
+    pdf_destination_kind kind = DESTINATION_UNKNOWN;
+    std::vector<double> arguments;    // as stored; NaN for a non-number
+
+    // When it resolves to a page of this document (get()'s "destination", only then).
+    bool has_page = false;
+    int page_number = 0;              // 1-based
+    double page_width = 0.0;          // the target page's crop box, after /Rotate
+    double page_height = 0.0;
+    bool has_point = false;           // the destination gives a vertical position
+    double x = 0.0;                   // in the page frame on the crop box
+    double y = 0.0;
+
+    // Read from the item dictionary as the editor reads them (outline_ops.h), not in get().
+    std::string url;                  // the /URI of a URI action, empty when none
+    bool open = true;
+    int object = 0;                   // the item's object number
+  };
+
   class pdf_outline
   {
   public:
@@ -37,6 +69,13 @@ namespace pdflib
     ~pdf_outline();
 
     nlohmann::json get();
+
+    // Every item, depth-first; nullopt when the document has no /Outlines (get(): null).
+    std::optional<std::vector<pdf_outline_item>> get_items();
+
+    // The destination fields of `result` (has_destination ... y) for a destination array, by the
+    // walk's rules; nothing when `dest` is not a non-empty array (4d.2: named and open destinations).
+    void read_destination(QPDFObjectHandle dest, pdf_outline_item& result);
 
   private:
 
@@ -51,9 +90,14 @@ namespace pdflib
       double default_y;                 // top edge of the page, before the transform
     };
 
-    nlohmann::json to_json(QPDFOutlineObjectHelper& item, int level);
+    void collect(QPDFOutlineObjectHelper& item, int level, std::vector<pdf_outline_item>& items);
 
-    nlohmann::json get_destination(QPDFOutlineObjectHelper& item);
+    static std::size_t format(const std::vector<pdf_outline_item>& items, std::size_t index,
+                              int level, nlohmann::json& into);
+
+    static nlohmann::json to_json(const pdf_outline_item& item);
+
+    void get_destination(QPDFOutlineObjectHelper& item, pdf_outline_item& result);
 
     int get_destination_page(QPDFObjectHandle page);
     bool get_destination_arg(QPDFObjectHandle& dest, int arg_index, double& value);
@@ -94,12 +138,26 @@ namespace pdflib
 
     nlohmann::json outline = nlohmann::json::value_t::null;
 
-    QPDFOutlineDocumentHelper helper(qpdf_document);
+    std::optional<std::vector<pdf_outline_item>> items = get_items();
+    if(not items)
+      {
+        return outline;
+      }
+
+    outline = nlohmann::json::array({});
+    format(*items, 0, 0, outline);
+
+    return outline;
+  }
+
+  std::optional<std::vector<pdf_outline_item>> pdf_outline::get_items()
+  {
+    QPDFOutlineDocumentHelper helper = make_outline_helper(qpdf_document);
 
     if(not helper.hasOutlines())
       {
         LOG_S(INFO) << "no /Outlines (=table-of-contents) detected ...";
-        return outline;
+        return std::nullopt;
       }
 
     LOG_S(INFO) << "/Outlines (=table-of-contents) detected!";
@@ -107,39 +165,103 @@ namespace pdflib
     // The helper has already walked the tree, breaking /First and /Next cycles by
     // object identity and capping the nesting depth, so the recursion below is
     // bounded and cycle-free by construction.
-    std::vector<QPDFOutlineObjectHelper> items = helper.getTopLevelOutlines();
+    std::vector<QPDFOutlineObjectHelper> top = helper.getTopLevelOutlines();
 
-    outline = nlohmann::json::array({});
-    for(auto& item : items)
+    std::vector<pdf_outline_item> items;
+    for(auto& item : top)
       {
-        outline.push_back(to_json(item, 0));
+        collect(item, 0, items);
       }
 
-    return outline;
+    return items;
   }
 
-  nlohmann::json pdf_outline::to_json(QPDFOutlineObjectHelper& item, int level)
+  void pdf_outline::collect(QPDFOutlineObjectHelper& item, int level, std::vector<pdf_outline_item>& items)
+  {
+    pdf_outline_item entry;
+
+    entry.title = get_title(item);
+    entry.level = level;
+
+    get_destination(item, entry);
+
+    QPDFObjectHandle dictionary = item.getObjectHandle();
+    entry.object = dictionary.getObjectID();
+
+    QPDFObjectHandle action = dictionary.getKey("/A");
+    if(action.isDictionary() and
+       action.getKey("/S").isNameAndEquals("/URI") and
+       action.getKey("/URI").isString())
+      {
+        entry.url = utils::string::fix_into_valid_utf8(action.getKey("/URI").getUTF8Value());
+      }
+
+    // as pdf_outline_ops::is_open: /Count's sign, else pypdf's open-state entry of a leaf
+    QPDFObjectHandle count = dictionary.getKey("/Count");
+    if(count.isInteger() and count.getIntValue()!=0)
+      {
+        entry.open = count.getIntValue()>0;
+      }
+    else
+      {
+        QPDFObjectHandle state = dictionary.getKey("/%is_open%");
+        entry.open = not state.isBool() or state.getBoolValue();
+      }
+
+    items.push_back(std::move(entry));
+
+    std::vector<QPDFOutlineObjectHelper> kids = item.getKids();
+    for(auto& kid : kids)
+      {
+        collect(kid, level+1, items);
+      }
+  }
+
+  // Formats the run of items of `level` from `index` on, with their descendants, into the
+  // array `into`; returns the index after them. Depth-first order makes the nesting.
+  std::size_t pdf_outline::format(const std::vector<pdf_outline_item>& items, std::size_t index,
+                                  int level, nlohmann::json& into)
+  {
+    while(index<items.size() and items.at(index).level==level)
+      {
+        nlohmann::json entry = to_json(items.at(index++));
+
+        if(index<items.size() and items.at(index).level>level)
+          {
+            entry["children"] = nlohmann::json::array({});
+            index = format(items, index, level+1, entry["children"]);
+          }
+
+        into.push_back(std::move(entry));
+      }
+
+    return index;
+  }
+
+  nlohmann::json pdf_outline::to_json(const pdf_outline_item& item)
   {
     nlohmann::json entry = nlohmann::json::object({});
 
-    entry["title"] = get_title(item);
-    entry["level"] = level;
+    entry["title"] = item.title;
+    entry["level"] = item.level;
 
-    nlohmann::json destination = get_destination(item);
-    if(not destination.is_null())
+    if(item.has_page)
       {
-        entry["destination"] = destination;
-      }
+        nlohmann::json destination = nlohmann::json::object({});
 
-    std::vector<QPDFOutlineObjectHelper> kids = item.getKids();
+        destination["page_no"] = item.page_number;
+        destination["kind"] = to_string(item.kind);
+        destination["coord_origin"] = "BOTTOMLEFT";
 
-    if(not kids.empty())
-      {
-        entry["children"] = nlohmann::json::array({});
-        for(auto& kid : kids)
+        destination["page_size"]["width"] = item.page_width;
+        destination["page_size"]["height"] = item.page_height;
+
+        if(item.has_point)
           {
-            entry["children"].push_back(to_json(kid, level+1));
+            destination["point"] = {item.x, item.y};
           }
+
+        entry["destination"] = destination;
       }
 
     return entry;
@@ -150,27 +272,28 @@ namespace pdflib
     return utils::string::fix_into_valid_utf8(item.getTitle());
   }
 
-  nlohmann::json pdf_outline::get_destination(QPDFOutlineObjectHelper& item)
+  void pdf_outline::get_destination(QPDFOutlineObjectHelper& item, pdf_outline_item& result)
   {
-    nlohmann::json result = nlohmann::json::value_t::null;
-
     // Resolves /Dest as well as an /A << /S /GoTo /D >> action, and explicit as
     // well as named destinations (12.3.2.3). A /GoToR or /GoToE action targets
     // another document and yields nothing here, which is correct: it has no page
     // in this one.
     QPDFObjectHandle dest = item.getDest();
+    if(dest.isDictionary()) // qpdf < 12 does not unwrap a << /D [...] >> named destination
+      {
+        dest = dest.getKey("/D");
+      }
 
+    read_destination(dest, result);
+  }
+
+  void pdf_outline::read_destination(QPDFObjectHandle dest, pdf_outline_item& result)
+  {
     if(not dest.isInitialized() or
        not dest.isArray() or
        dest.getArrayNItems()==0)
       {
-        return result;
-      }
-
-    int page_number = get_destination_page(dest.getArrayItem(0));
-    if(page_number<1)
-      {
-        return result;
+        return;
       }
 
     pdf_destination_kind kind = DESTINATION_UNKNOWN;
@@ -184,16 +307,29 @@ namespace pdflib
           }
       }
 
+    result.has_destination = true;
+    result.kind = kind;
+
+    for(int index=2; index<dest.getArrayNItems(); index++)
+      {
+        QPDFObjectHandle arg = dest.getArrayItem(index);
+        result.arguments.push_back(arg.isNumber() ? utils::numeric::locale_safe_numeric_value(arg)
+                                                  : std::nan(""));
+      }
+
+    int page_number = get_destination_page(dest.getArrayItem(0));
+    if(page_number<1)
+      {
+        return;
+      }
+
     const page_frame& frame = get_page_frame(page_number);
 
-    result = nlohmann::json::object({});
+    result.has_page = true;
+    result.page_number = page_number;
 
-    result["page_no"] = page_number;
-    result["kind"] = to_string(kind);
-    result["coord_origin"] = "BOTTOMLEFT";
-
-    result["page_size"]["width"] = frame.crop_bbox[2]-frame.crop_bbox[0];
-    result["page_size"]["height"] = frame.crop_bbox[3]-frame.crop_bbox[1];
+    result.page_width = frame.crop_bbox[2]-frame.crop_bbox[0];
+    result.page_height = frame.crop_bbox[3]-frame.crop_bbox[1];
 
     double x = frame.default_x;
     double y = frame.default_y;
@@ -212,10 +348,10 @@ namespace pdflib
         utils::values::rotate_inplace(frame.angle, x, y);
         utils::values::translate_inplace(frame.delta, x, y);
 
-        result["point"] = {x, y};
+        result.has_point = true;
+        result.x = x - frame.crop_bbox[0];
+        result.y = y - frame.crop_bbox[1];
       }
-
-    return result;
   }
 
   int pdf_outline::get_destination_page(QPDFObjectHandle page)

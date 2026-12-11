@@ -16,6 +16,9 @@
 #include <qpdf/QPDFObjectHandle.hh>
 #include <qpdf/QPDFOutlineDocumentHelper.hh>
 
+#include <parse/qpdf/outline_helper.h>
+#include <parse/utils/numeric.h>
+
 namespace pdflib
 {
   // A detached, bounded JSON view of a PDF object, for inspection results
@@ -43,7 +46,10 @@ namespace pdflib
     static QPDFObjectHandle item_destination(QPDFObjectHandle item,
                                              QPDFOutlineDocumentHelper& resolver);
 
-    // The page a destination array [page /Kind ...] points at, or -1.
+    // The page a destination array [page /Kind ...] points at, or -1. `indices` maps every page of the
+    // document (page_indices), so a bare integer there is a 0-based index into it (L114: one rule with the
+    // parser's DocumentInfo; ISO 32000 defines the integer form for remote destinations, viewers read it so
+    // locally too).
     static int destination_page(QPDFObjectHandle destination,
                                 const std::map<QPDFObjGen, int>& indices);
 
@@ -82,7 +88,7 @@ namespace pdflib
     if(object.isNull())    { return nullptr; }
     if(object.isBool())    { return object.getBoolValue(); }
     if(object.isInteger()) { return object.getIntValue(); }
-    if(object.isReal())    { return object.getNumericValue(); }
+    if(object.isReal())    { return utils::numeric::locale_safe_numeric_value(object); }
     if(object.isName())    { return object.getName(); }
     if(object.isString())  { return object.getUTF8Value(); }
 
@@ -160,6 +166,12 @@ namespace pdflib
       }
 
     QPDFObjectHandle page = destination.getArrayItem(0);
+    if(page.isInteger())
+      {
+        const long long index = page.getIntValue();
+        return index >= 0 and index < static_cast<long long>(indices.size())
+               ? static_cast<int>(index) : -1;
+      }
     if(not page.isIndirect())
       {
         return -1;
@@ -184,6 +196,10 @@ namespace pdflib
     if(destination.isName() or destination.isString())
       {
         destination = resolver.resolveNamedDest(destination);
+      }
+    if(destination.isDictionary()) // qpdf < 12 does not unwrap a << /D [...] >> named destination
+      {
+        destination = destination.getKey("/D");
       }
     return destination.isArray() ? destination : QPDFObjectHandle::newNull();
   }

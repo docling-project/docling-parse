@@ -2,6 +2,7 @@
 
 import ast
 import csv
+import enum
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -231,8 +232,8 @@ def test_docling_only_bundle_reports_and_recovers_without_pdfium(tmp_path: Path)
 
     measurements = inputs.load()
     assert [(m.workload, m.backend) for m in measurements] == [
-        ("native", "docling-parse"),
-        ("native", "docling-parse"),
+        ("native", "docling-pdf"),
+        ("native", "docling-pdf"),
         ("replay", "threaded"),
     ]
     report = "\n".join(_REPORT.figure_sections(inputs.metadata, measurements, []))
@@ -267,7 +268,7 @@ def test_native_profile_speedups_use_their_own_baselines(
 ):
     measurements = [
         _REPORT.Measurement(
-            "native", "docling-parse", profile, threads, 1, wall, 2, 1, "log", "wall"
+            "native", "docling-pdf", profile, threads, 1, wall, 2, 1, "log", "wall"
         )
         for profile, threads, wall in [
             ("render-only", thread_count, 5),
@@ -465,7 +466,7 @@ def test_profiled_report_figures_captions_and_phase_exports(
     timing_rows = [
         line
         for line in tables.splitlines()
-        if line.startswith(("| docling-parse |", "| pypdfium2 |"))
+        if line.startswith(("| docling-pdf |", "| pypdfium2 |"))
     ]
     assert [line.split("|")[3].strip() for line in timing_rows] == [
         "Render",
@@ -548,13 +549,13 @@ def test_ideal_throughput_uses_lowest_thread_baseline_and_zero_origin(
     assert throughput_ax.get_ylim()[0] == 0
     assert 0 in throughput_ax.get_xticks()
     curves = {line.get_label(): line for line in throughput_ax.lines}
-    assert list(curves["docling-parse"].get_ydata()) == (
+    assert list(curves["docling-pdf"].get_ydata()) == (
         [10, 33, 50] if has_one_thread else [33, 50]
     )
     assert list(curves["pypdfium2"].get_ydata()) == [8]
     assert "pypdfium2 ideal" not in curves
     assert not any("linear fit" in label for label in curves)
-    ideal = curves["docling-parse ideal"]
+    ideal = curves["docling-pdf ideal"]
     assert ideal.get_linestyle() == "--"
     assert list(ideal.get_xdata()) == [0, 8]
     assert list(ideal.get_ydata()) == pytest.approx([0, 80 if has_one_thread else 66])
@@ -628,7 +629,7 @@ def _checkpointed_comparison(
         stream.writelines(lines if stream.tell() == 0 else lines[1:])
         temporary.unlink()
     log = directory / "run.log"
-    label = "docling threaded 1" if backend == "docling-parse" else f"{backend} (1t) -"
+    label = "docling threaded 1" if backend == "docling-pdf" else f"{backend} (1t) -"
     with log.open("a") as stream:
         if stream.tell() == 0:
             stream.write("=== COMPARISON ===\n")
@@ -642,7 +643,7 @@ def _checkpointed_comparison(
 )
 def test_reference_failure_is_reported_without_relaxing_integrity(tmp_path: Path, case):
     inputs = _inputs(tmp_path)
-    backend = "docling-parse" if case == "native-failure" else "pypdf"
+    backend = "docling-pdf" if case == "native-failure" else "pypdf"
     path, store = _checkpointed_comparison(inputs, backend, failed=True)
     csv_path, state_path = store.paths(backend, "parse", 1)
     state = json.loads(state_path.read_text())
@@ -709,7 +710,7 @@ def test_report_preserves_failed_reference_audit_without_performance_metrics(
             shutil.copytree(parent / "r1", parent / "r2")
     for repetition in range(1, repeats + 1):
         for backend in (
-            "docling-parse",
+            "docling-pdf",
             "pymupdf",
             "pypdfium2",
             "pdfplumber",
@@ -864,7 +865,7 @@ def test_native_scaling_uses_corpus_wall_not_summed_worker_time(tmp_path: Path):
     assert sum(measurement.durations) == 6
     parallel = _REPORT.Measurement(
         "native",
-        "docling-parse",
+        "docling-pdf",
         "render",
         4,
         1,
@@ -885,7 +886,7 @@ def test_native_scaling_uses_corpus_wall_not_summed_worker_time(tmp_path: Path):
 def test_replay_speedup_baselines_are_separate_from_native():
     measurements = [
         _REPORT.Measurement(
-            "native", "docling-parse", "render", 1, 1, 100, 2, 1, "log", "wall"
+            "native", "docling-pdf", "render", 1, 1, 100, 2, 1, "log", "wall"
         ),
         _REPORT.Measurement(
             "replay", "pdfium", "render", 1, 1, 40, 2, 1, "json", "wall"
@@ -909,7 +910,7 @@ def test_replay_speedup_baselines_are_separate_from_native():
     assert reference["speedup_vs_docling_1t"] == 0.5
     assert reference["speedup_vs_pypdfium2"] == 1
     assert reference["efficiency_pct"] is None
-    assert rows["native", "docling-parse", 1]["speedup_vs_pypdfium2"] is None
+    assert rows["native", "docling-pdf", 1]["speedup_vs_pypdfium2"] is None
 
 
 def test_native_rejects_appended_duplicate_pages(tmp_path: Path):
@@ -1028,6 +1029,7 @@ def test_mid_run_commit_requires_exact_source_equivalence(tmp_path: Path, change
         ).strip()
 
     git("init", "-q")
+    git("config", "core.autocrlf", "false")  # the recorded diff must not depend on it
     script = (
         repository
         / "scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py"
@@ -1232,6 +1234,7 @@ def test_launcher_downloads_selected_repository_and_checks_snapshot_counts(
     header = repo / "externals/include/qpdf/DLL.h"
     header.parent.mkdir(parents=True)
     header.write_text('#define QPDF_VERSION "12.4.2"\n')
+    (repo / "uv.lock").write_text("fixture lock\n")  # the launcher hashes it
     downloads = []
 
     def download(**kwargs):
@@ -1314,6 +1317,9 @@ def test_launcher_downloads_selected_repository_and_checks_snapshot_counts(
             == hashlib.sha256(b"2").hexdigest()
         )
         assert (out / "dataset-revision.txt").read_text().strip() == revision
+        assert (
+            metadata["uv_lock_sha256"] == hashlib.sha256(b"fixture lock\n").hexdigest()
+        )
     assert downloads == [
         {
             "repo_id": repository,
@@ -1330,58 +1336,42 @@ def test_replay_config_suppression_preserves_parser_initialization(suppress, cap
         Path(__file__).parents[1]
         / "scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py"
     )
-    function = next(
+    functions = [
         node
         for node in ast.parse(path.read_text()).body
-        if isinstance(node, ast.FunctionDef) and node.name == "print_settings"
-    )
-    level = SimpleNamespace(name="COMPUTE")
-    content = SimpleNamespace(
-        **dict.fromkeys(
-            (
-                "char_cells_content_level",
-                "word_cells_content_level",
-                "line_cells_content_level",
-                "shapes_content_level",
-                "bitmaps_content_level",
-            ),
-            level,
-        ),
-        include_bitmap_bytes=False,
-    )
-    config = SimpleNamespace(
-        page_content_config=content,
-        max_concurrent_results=32,
-        boundary_type=SimpleNamespace(value="crop_box"),
-        render_config=SimpleNamespace(to_string=lambda: "render settings"),
-    )
+        if isinstance(node, ast.FunctionDef)
+        and node.name in ("print_settings", "serialize")
+    ]
+    parser_options = {"threads": 1, "max_pending_results": 32}
+    request = {
+        "page_boundary": SimpleNamespace(name="crop"),
+        "keep_char_cells": "request settings",
+    }
+    render = SimpleNamespace(scale="render settings")
     initialized = []
 
     def parser(**kwargs):
         initialized.append(kwargs)
-        return SimpleNamespace(
-            _parser=SimpleNamespace(
-                decode_config=SimpleNamespace(to_string=lambda: "decode settings")
-            )
-        )
+        return SimpleNamespace(close=lambda: None)
 
     namespace = {
-        "configurations": lambda _count: (config, "decode"),
-        "DoclingThreadedPdfParser": parser,
+        "configurations": lambda _count: (parser_options, request, render),
+        "dp": SimpleNamespace(Parser=parser),
+        "enum": enum,
         "sys": sys,
     }
     exec(
-        compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"),
+        compile(ast.Module(body=functions, type_ignores=[]), str(path), "exec"),
         namespace,
     )
     namespace["print_settings"]("threaded", [1], "1", suppress=suppress)
-    assert initialized == [{"parser_config": config, "decode_config": "decode"}]
+    assert initialized == [parser_options]
     output = capsys.readouterr().out
     if suppress:
         assert output == ""
     else:
         assert "Benchmark config:" in output
-        assert "decode settings" in output and "render settings" in output
+        assert "request settings" in output and "render settings" in output
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The Bash launcher targets macOS and Linux")
@@ -1531,7 +1521,7 @@ esac
     [
         ("compatible", "CMake cache paths are compatible"),
         ("source", "cached source directory"),
-        ("python", "PYTHON_EXECUTABLE"),
+        ("python", "Python_EXECUTABLE"),
         ("version", "cached Python version"),
         ("sdk", "cached SDK"),
         ("compiler", "CMAKE_CXX_COMPILER executable is missing"),
@@ -1568,7 +1558,7 @@ def test_incremental_launcher_checks_cache_before_building(
     other_compiler.chmod(0o755)
     cache = {
         "CMAKE_HOME_DIRECTORY": str(repo),
-        "PYTHON_EXECUTABLE": str(python),
+        "Python_EXECUTABLE": str(python),
         "PYTHON_VERSION": sys.version.split()[0],
         "CMAKE_OSX_SYSROOT": str(sdk),
         "CMAKE_C_COMPILER": str(compiler),
@@ -1578,7 +1568,7 @@ def test_incremental_launcher_checks_cache_before_building(
     if condition == "source":
         cache["CMAKE_HOME_DIRECTORY"] = str(tmp_path / "old-checkout")
     elif condition == "python":
-        cache["PYTHON_EXECUTABLE"] = str(tmp_path / "old-python")
+        cache["Python_EXECUTABLE"] = str(tmp_path / "old-python")
     elif condition == "version":
         cache["PYTHON_VERSION"] = "0.0.0"
     elif condition == "sdk":
@@ -1841,8 +1831,8 @@ def test_incomplete_recovery_rejects_incompatible_resume_settings(
     elif change == "memory":
         override = {"mode": "profile", "interval_ms": 50}
     else:
-        meta["environment"] = {"DOCLING_PARSE_FALLBACK_FONT": "original-font.ttf"}
-        monkeypatch.delenv("DOCLING_PARSE_FALLBACK_FONT", raising=False)
+        meta["environment"] = {"DOCLING_PDF_FALLBACK_FONT": "original-font.ttf"}
+        monkeypatch.delenv("DOCLING_PDF_FALLBACK_FONT", raising=False)
     (source / "metadata.json").write_text(json.dumps(meta))
     output = tmp_path / "out"
     output.mkdir()

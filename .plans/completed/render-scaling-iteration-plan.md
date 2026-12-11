@@ -98,7 +98,7 @@ From the repository root, use the existing configured build:
 ```sh
 cmake --build build --target run_scaling.exe --parallel 8
 
-PDF_ROOT=/Users/taa/Documents/projects/_data/bo767/pdf
+PDF_ROOT=<dev>/_data/bo767/pdf
 
 ./build/run_scaling.exe "$PDF_ROOT/1593260.pdf" \
   --mode render --threads 4,8 --max-pages 512 \
@@ -119,7 +119,7 @@ count, pages, and errors. If a result is close to the run-to-run variation, repe
 only enough to resolve that uncertainty.
 
 Optional existing coarse timing export:
-`--enable-timing --timing-csv /private/tmp/render-scaling-baseline-text-r1.csv`.
+`--enable-timing --timing-csv /tmp/render-scaling-baseline-text-r1.csv`.
 Use a different filename for each selection, build, and repetition: the current
 writer appends. Keep timing enabled identically for baseline/candidate comparisons.
 PNG output is for correctness checks and stays outside throughput measurements.
@@ -550,7 +550,7 @@ Validation completed by Codex:
   candidate integration pass. Candidate native render checks remain pending.
 
 Before rebuilding, captured baseline evidence under
-`/private/tmp/docling-decode-step3-xhp3zca6/`:
+`/tmp/docling-decode-step3-xhp3zca6/`:
 
 - `baseline.json`, `baseline.log`, `baseline.csv`: first 64 pages of 1149133.pdf,
   threads 4,8, scale 1, queue 32, words/lines on, diagnostics on.
@@ -847,7 +847,7 @@ Focused candidate validation passed:
   and uv-lock. Patch whitespace checks also passed.
 
 Native comparison artifacts and `validation.json` are saved in
-`/private/tmp/docling-gray-step3b2-ddyqx068/`. Before rebuilding, the v5 executable
+`/tmp/docling-gray-step3b2-ddyqx068/`. Before rebuilding, the v5 executable
 rendered 60 new PDF fixtures into that directory's `baseline-png/`; all 30 paired
 opaque/soft-mask reference images match exactly. `baseline-pixels.json` records
 the command, binary identity, dimensions, modes, and decoded-pixel hashes.
@@ -960,7 +960,7 @@ Validation passed:
 - Configured Release-target C++ syntax and full pre-commit checks passed
   (Ruff formatter/linter, MyPy, uv-lock); patch whitespace check passed.
 
-Evidence: `/private/tmp/docling-ccitt-step3c-8x_s0_zv/`, including original/candidate
+Evidence: `/tmp/docling-ccitt-step3c-8x_s0_zv/`, including original/candidate
 header copies, native harness/source, compressed fixtures, and `validation.json`.
 Before rebuilding, the unchanged v6 executable rendered 124 new CCITT PDF
 references (62 streams, both polarities). `baseline-pixels.json` records binary
@@ -1069,7 +1069,7 @@ Validation passed:
 - Configured Release-target C++ syntax and full pre-commit checks passed
   (Ruff format/lint, MyPy, uv-lock); patch whitespace passed.
 
-Evidence: `/private/tmp/docling-local-face-step3d-nk0k_lha/`, including the native
+Evidence: `/tmp/docling-local-face-step3d-nk0k_lha/`, including the native
 harness/source, temporary instrumented cache, and `validation.json`. The unchanged
 v7 executable rendered 22 additional embedded-font regression pages from
 `tests/data/regression/2508.13113v2.pdf`, covering native TrueType and Type1
@@ -1084,7 +1084,7 @@ do not repeat a prefix, because the writer appends to compatible files:
 
 ```sh
 font_probe() {
-  ./build/run_scaling.exe /Users/taa/Documents/projects/_data/bo767/pdf/2354163.pdf \
+  ./build/run_scaling.exe <dev>/_data/bo767/pdf/2354163.pdf \
     --mode render --threads 1,4,8 --max-concurrent-results 32 --scale 1 \
     --create-word-cells=true --create-line-cells=true \
     --enable-timing --timing-csv "timing-$1.font.csv" \
@@ -1202,7 +1202,7 @@ Focused validation passed:
 - Configured Release-target C++ syntax and full pre-commit checks passed
   (Ruff format/lint, MyPy, uv-lock), plus patch whitespace.
 
-Evidence: `/private/tmp/docling-font-size-step3e-7ad19cov/`, including native
+Evidence: `/tmp/docling-font-size-step3e-7ad19cov/`, including native
 harness/source and `validation.json`. Full candidate renderer integration remains
 pending the user's build. Codex has not rebuilt the executable or extension;
 the executable still has the pixel-validated v8 SHA-256 above. Reuse all 256 saved
@@ -1220,7 +1220,7 @@ standalone probes do not reproduce inherited worker-cache state. After focused
 checks, use a fresh CSV filename and compare against v8's 160.438139 s:
 
 ```sh
-./build/run_scaling.exe /Users/taa/Documents/projects/_data/bo767/pdf \
+./build/run_scaling.exe <dev>/_data/bo767/pdf \
   --mode render --threads 8 --max-concurrent-results 32 --scale 1 \
   --create-word-cells=true --create-line-cells=true \
   --enable-timing --timing-csv timing-corpus-8-v9-r1.csv \
@@ -1340,8 +1340,8 @@ Validation passed:
 - Configured Release-target C++ syntax and full pre-commit checks pass
   (Ruff format/lint, MyPy, uv-lock), plus patch whitespace.
 
-Evidence: `/private/tmp/docling-glyph-diagnostics-jsx6qujd/validation.json` and
-`/private/tmp/docling-font-size-step3e-0hqtk1jd/validation.json`, with harnesses,
+Evidence: `/tmp/docling-glyph-diagnostics-jsx6qujd/validation.json` and
+`/tmp/docling-font-size-step3e-0hqtk1jd/validation.json`, with harnesses,
 test-copy headers, and binaries alongside. Full JSONL worker/consumer integration
 and rendered pixels remain pending the user build. No full executable/extension
 was rebuilt by Codex; the executable is still the pixel-validated v9 SHA above.
@@ -1360,8 +1360,8 @@ glyph_probe() {
 }
 
 TIMING_PREFIX=timing-v10 bash build.sh > build.log.v10 2>&1 &&
-glyph_probe /Users/taa/Documents/projects/_data/bo767/pdf/2410699.pdf standalone &&
-glyph_probe /Users/taa/Documents/projects/_data/bo767/pdf corpus
+glyph_probe <dev>/_data/bo767/pdf/2410699.pdf standalone &&
+glyph_probe <dev>/_data/bo767/pdf corpus
 ```
 
 The ordinary script is the diagnostics-off control (2,432 timing rows), compared
@@ -1438,7 +1438,7 @@ working set rather than allowing old high-frequency glyphs to dominate forever.
 
 The uncommitted v10 instrumentation remains in the working tree; source HEAD is
 69aa16b. The exact v10 cache header was saved before this policy change in
-`/private/tmp/docling-glyph-lru-0nppmufi/v10-cache.h` (SHA-256
+`/tmp/docling-glyph-lru-0nppmufi/v10-cache.h` (SHA-256
 `29c899e7f42db7e1af520aa14cdf5e4871abf3ae0c3c485818d080a0f1641df4`).
 
 Validation passed:
@@ -1457,8 +1457,8 @@ Validation passed:
 - Configured Release-target C++ syntax and full pre-commit checks passed
   (Ruff formatter/linter, MyPy, uv-lock), plus patch whitespace checks.
 
-Evidence: `/private/tmp/docling-glyph-lru-0nppmufi/validation.json` plus its
-harness/source, and `/private/tmp/docling-font-size-step3e-d40qia1i/validation.json`
+Evidence: `/tmp/docling-glyph-lru-0nppmufi/validation.json` plus its
+harness/source, and `/tmp/docling-font-size-step3e-d40qia1i/validation.json`
 for renderer checks. Candidate header SHA-256:
 `743a4dc658476a986bf0ae4e62dcfa647741c58c07d4c66ecd4acb7accfda655`.
 At implementation handoff, no full executable/extension rebuild was performed
@@ -1479,8 +1479,8 @@ glyph_probe() {
 }
 
 TIMING_PREFIX=timing-v11 bash build.sh > build.log.v11 2>&1 &&
-glyph_probe /Users/taa/Documents/projects/_data/bo767/pdf/2410699.pdf standalone &&
-glyph_probe /Users/taa/Documents/projects/_data/bo767/pdf corpus
+glyph_probe <dev>/_data/bo767/pdf/2410699.pdf standalone &&
+glyph_probe <dev>/_data/bo767/pdf corpus
 ```
 
 Expect 2,432 ordinary control CSV rows, 508 standalone diagnostic/timing rows,
@@ -1555,7 +1555,7 @@ then compare quick-control timing, success and native reference pixels. If those
 checks pass, repeat the matched corpus run with fresh output filenames:
 
 ```sh
-./build/run_scaling.exe /Users/taa/Documents/projects/_data/bo767/pdf \
+./build/run_scaling.exe <dev>/_data/bo767/pdf \
   --mode render --threads 1,4,8,12 \
   --max-concurrent-results 32 --scale 1 \
   --create-word-cells=true --create-line-cells=true \

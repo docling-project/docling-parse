@@ -7,17 +7,16 @@ layout attribute, a link annotation referenced through /OBJR, and a pagination
 artifact. Every construct the reader has to resolve appears once.
 """
 
-from io import BytesIO
-
-from docling_parse.pdf_parser import (
-    DoclingPdfParser,
-    DoclingThreadedPdfParser,
-    PdfMarkedContentRef,
-    PdfObjectRef,
-    PdfStructureElement,
-    ThreadedPdfParserConfig,
+from tests.pdf_builder import (
+    Object,
+    build_pdf,
+    content_stream,
+    marked_content,
+    parse_results,
+    structure_bbox,
+    structure_elements,
+    structure_tree,
 )
-from tests.pdf_builder import Object, build_pdf, content_stream
 
 CONTENT = (
     "/Heading <</MCID 0>> BDC BT /F1 14 Tf 20 170 Td (Title) Tj ET EMC\n"
@@ -68,74 +67,76 @@ def _tagged_pdf() -> bytes:
     return build_pdf(objects)
 
 
-def _load():
-    parser = DoclingPdfParser(loglevel="fatal")
-    return parser.load(path_or_stream=BytesIO(_tagged_pdf()))
+def _mcid(mcid: int) -> dict:
+    return {"kind": "mcid", "mcid": mcid, "page_no": 1}
+
+
+def _element_kids(element: dict) -> list[dict]:
+    return [kid for kid in element["kids"] if kid["kind"] == "element"]
 
 
 def test_structure_tree_is_read_with_attributes_and_kids():
-    doc = _load()
-    structure = doc.get_structure()
+    structure = structure_tree(_tagged_pdf())
     assert structure is not None
-    assert structure.marked is True
-    assert structure.role_map == {"/Heading": "/H1"}
+    assert structure["marked"] is True
+    assert structure["role_map"] == {"/Heading": "/H1"}
 
-    assert len(structure.elements) == 1
-    document = structure.elements[0]
-    assert document.type == "/Document"
-    children = [kid for kid in document.kids if isinstance(kid, PdfStructureElement)]
-    assert [kid.type for kid in children] == ["/Heading", "/P", "/Figure", "/Link"]
+    assert len(structure["elements"]) == 1
+    document = structure["elements"][0]
+    assert document["type"] == "/Document"
+    children = _element_kids(document)
+    assert [kid["type"] for kid in children] == ["/Heading", "/P", "/Figure", "/Link"]
     heading, paragraph, figure, link = children
 
-    # role map resolves the custom heading type; the raw type is preserved
-    assert heading.resolved_type(structure.role_map) == "/H1"
-    assert heading.lang == "en"
-    assert heading.page_no == 1
-    assert heading.kids == [PdfMarkedContentRef(page_no=1, mcid=0)]
+    # the raw type is preserved; the role map carries the custom heading type
+    assert structure["role_map"][heading["type"]] == "/H1"
+    assert heading["lang"] == "en"
+    assert heading["page_no"] == 1
+    assert heading["kids"] == [_mcid(0)]
 
     # nested elements keep their order and their own marked content
-    assert paragraph.kids[0] == PdfMarkedContentRef(page_no=1, mcid=1)
-    span = paragraph.kids[1]
-    assert isinstance(span, PdfStructureElement)
-    assert span.type == "/Span"
-    assert span.actual_text == "fi"
-    assert span.kids == [PdfMarkedContentRef(page_no=1, mcid=2)]
+    assert paragraph["kids"][0] == _mcid(1)
+    span = paragraph["kids"][1]
+    assert span["kind"] == "element"
+    assert span["type"] == "/Span"
+    assert span["actual_text"] == "fi"
+    assert span["kids"] == [_mcid(2)]
 
-    assert figure.alt == "A grey square"
-    assert figure.attributes == {"/Layout": {"/Placement": "/Block"}}
+    assert figure["alt"] == "A grey square"
+    assert figure["attributes"] == {"/Layout": {"/Placement": "/Block"}}
 
     # object references resolve to the annotation, /Ref to element ids
-    assert link.kids == [PdfObjectRef(page_no=1, obj="6 0", subtype="/Link")]
-    assert link.ref == [paragraph.id]
+    assert link["kids"] == [
+        {"kind": "objref", "obj": "6 0", "page_no": 1, "subtype": "/Link"}
+    ]
+    assert link["ref"] == [paragraph["id"]]
 
     # depth-first order is the logical content order
-    orders = [element.order for element in structure.iter_elements()]
+    orders = [element["order"] for element in structure_elements(structure)]
     assert orders == sorted(orders) == list(range(len(orders)))
 
 
 def test_cells_carry_innermost_mcid_and_artifact_type():
-    doc = _load()
-    page = doc.get_page(1)
-    tags = {tag.index: tag for tag in doc.get_page_marked_content(1)}
+    # the tags in char cell order, as the legacy loop over the char cells met them
+    tags = {
+        tag.index: tag for tag in marked_content(parse_results(_tagged_pdf())[1].page)
+    }
 
     by_mcid: dict[int, str] = {}
     artifacts: dict[str, str] = {}
-    for cell in page.char_cells:
-        tag = tags.get(cell.index)
-        if tag is None:
-            continue
+    for tag in tags.values():
         if tag.mcid >= 0:
-            by_mcid[tag.mcid] = by_mcid.get(tag.mcid, "") + cell.text
+            by_mcid[tag.mcid] = by_mcid.get(tag.mcid, "") + tag.text
         if tag.artifact_type:
             artifacts[tag.artifact_type] = (
-                artifacts.get(tag.artifact_type, "") + cell.text
+                artifacts.get(tag.artifact_type, "") + tag.text
             )
 
     assert by_mcid[0] == "Title"
     # tags carry their own text and geometry for consumers without char cells
     first = tags[min(tags)]
-    assert first.text == first.text.strip() != "" and first.rect is not None
-    assert first.rect.to_bounding_box().width > 0
+    assert first.text == first.text.strip() != "" and first.box is not None
+    assert first.box.width > 0
     # the span's glyph was substituted by /ActualText and keeps the inner MCID
     assert by_mcid[2] == "fi"
     assert by_mcid[1] == "Bodytext"
@@ -149,7 +150,6 @@ def test_cells_carry_innermost_mcid_and_artifact_type():
 
 
 def test_untagged_document_has_no_structure():
-    parser = DoclingPdfParser(loglevel="fatal")
     objects: list[Object] = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -158,9 +158,8 @@ def test_untagged_document_has_no_structure():
         content_stream("BT /F1 10 Tf 20 150 Td (Plain) Tj ET"),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    doc = parser.load(path_or_stream=BytesIO(build_pdf(objects)))
-    assert doc.get_structure() is None
-    assert doc.get_page_marked_content(1) == []
+    assert structure_tree(build_pdf(objects)) is None
+    assert marked_content(parse_results(build_pdf(objects))[1].page) == []
 
 
 ROTATIONS = [0, 90, 180, 270]
@@ -206,19 +205,17 @@ def _rotated_pdf() -> bytes:
 
 
 def test_layout_bbox_lands_on_its_cells_in_the_cell_frame():
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_rotated_pdf())
-    )
-    structure = doc.get_structure()
+    structure = structure_tree(_rotated_pdf())
+    results = parse_results(_rotated_pdf())
     assert structure is not None
-    paragraphs = [e for e in structure.iter_elements() if e.type == "/P"]
-    assert [p.page_no for p in paragraphs] == [1, 2, 3, 4]
+    paragraphs = [e for e in structure_elements(structure) if e["type"] == "/P"]
+    assert [p["page_no"] for p in paragraphs] == [1, 2, 3, 4]
 
     for rotate, paragraph in zip(ROTATIONS, paragraphs):
-        bbox = paragraph.bbox
+        bbox = structure_bbox(paragraph)
         assert bbox is not None, rotate
         # the authored attribute is kept as written, in default user space
-        assert paragraph.attributes["/Layout"]["/BBox"] == [95, 95, 135, 115]
+        assert paragraph["attributes"]["/Layout"]["/BBox"] == [95, 95, 135, 115]
 
         # a quarter turn swaps the box's extent
         width, height = (40, 20) if rotate in (0, 180) else (20, 40)
@@ -226,36 +223,19 @@ def test_layout_bbox_lands_on_its_cells_in_the_cell_frame():
         assert abs(bbox.height - height) < 1e-3, rotate
 
         # and the box surrounds the text it tags, as the page reports that text
-        page_no = paragraph.page_no
+        page_no = paragraph["page_no"]
         assert page_no is not None
-        tags = [t for t in doc.get_page_marked_content(page_no) if t.mcid == 0]
+        tags = [t for t in marked_content(results[page_no].page) if t.mcid == 0]
         assert "".join(t.text for t in tags) == "Box", rotate
         for tag in tags:
-            assert tag.rect is not None
-            cell = tag.rect.to_bounding_box()
+            cell = tag.box
             cx, cy = (cell.l + cell.r) / 2, (cell.b + cell.t) / 2
             assert bbox.l < cx < bbox.r and bbox.b < cy < bbox.t, (rotate, cell, bbox)
 
     # unrotated, the crop-box origin is all that moves the box
-    first = paragraphs[0].bbox
+    first = structure_bbox(paragraphs[0])
     assert first is not None
     assert (first.l, first.b, first.r, first.t) == (85, 75, 125, 95)
-
-
-def test_threaded_parser_serves_the_same_structure():
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
-    )
-    key = parser.load(BytesIO(_rotated_pdf()))
-    annotations = parser.get_annotations(key)
-    parser.unload(key)
-
-    single = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_rotated_pdf())
-    )
-    assert annotations is not None
-    assert annotations.structure is not None
-    assert annotations.structure == single.get_structure()
 
 
 def _pdfdoc_named_pdf() -> bytes:
@@ -290,29 +270,23 @@ def test_names_in_pdfdoc_encoding_are_transcoded():
     # Names are raw bytes (ISO 32000-1, 7.3.5). The ones that are not UTF-8
     # are transcoded from PDFDocEncoding, as the form export already does,
     # instead of failing the whole annotations call at the Python boundary.
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_pdfdoc_named_pdf())
-    )
-    structure = doc.get_structure()
+    structure = structure_tree(_pdfdoc_named_pdf())
     assert structure is not None
-    assert structure.role_map == {"/Absatzü": "/P"}
+    assert structure["role_map"] == {"/Absatzü": "/P"}
 
-    (element,) = structure.elements
-    assert element.type == "/Absatzü"
-    assert element.resolved_type(structure.role_map) == "/P"
-    assert element.attributes == {"/Layouté": {"/Platzierungé": "/Block"}}
+    (element,) = structure["elements"]
+    assert element["type"] == "/Absatzü"
+    assert element["attributes"] == {"/Layouté": {"/Platzierungé": "/Block"}}
 
     artifacts = {
         (tag.artifact_type, tag.artifact_subtype)
-        for tag in doc.get_page_marked_content(1)
+        for tag in marked_content(parse_results(_pdfdoc_named_pdf())[1].page)
         if tag.artifact_type
     }
     assert artifacts == {("/Paginationé", "/Fußzeile")}
-    doc.unload()
 
 
 def test_pdf2_structure_resolves_roles_with_their_namespaces():
-    pdf17 = "http://iso.org/pdf/ssn"
     pdf20 = "http://iso.org/pdf2/ssn"
     report = "https://example.org/report"
     shared = "https://example.org/shared"
@@ -343,29 +317,23 @@ def test_pdf2_structure_resolves_roles_with_their_namespaces():
         "<< /Type /StructElem /S /Cycle /NS 7 0 R /P 6 0 R >>",
         "<< /Type /StructElem /S /Broken /NS 7 0 R /P 6 0 R >>",
     ]
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(build_pdf(objects)))
-    structure = doc.get_structure()
+    structure = structure_tree(build_pdf(objects))
     assert structure is not None
-    assert structure.namespaces == [report, shared, pdf20]
-    assert structure.role_map_ns[report] == {
+    assert structure["namespaces"] == [report, shared, pdf20]
+    assert {k: tuple(v) for k, v in structure["role_map_ns"][report].items()} == {
         "/Tag": ("/Alias", shared),
         "/CaptionText": ("/Caption", None),
         "/Cycle": ("/Cycle", shared),
     }
-    children = [
-        kid
-        for kid in structure.elements[0].kids
-        if isinstance(kid, PdfStructureElement)
-    ]
-    assert (children[0].type, children[0].namespace) == ("/Tag", report)
-    assert children[0].resolved_type(structure.role_map) == "/Note"
-    assert [structure.resolve_role(kid) for kid in children] == [
-        ("/FENote", pdf20),
-        ("/Aside", pdf20),
-        ("/Caption", pdf17),
+    children = _element_kids(structure["elements"][0])
+    assert (children[0]["type"], children[0]["namespace"]) == ("/Tag", report)
+    assert structure["role_map"]["/Tag"] == "/Note"
+    assert [(kid["type"], kid.get("namespace")) for kid in children] == [
+        ("/Tag", report),
+        ("/Tag", shared),
+        ("/CaptionText", report),
         ("/Em", pdf20),
-        ("/H1", pdf17),
+        ("/LegacyHeading", None),
         ("/Cycle", report),
         ("/Broken", report),
     ]
-    doc.unload()

@@ -6,6 +6,7 @@ import zlib
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
@@ -92,7 +93,7 @@ def test_shared_selected_widget_appearance_uses_the_font_fallback_chain(
         ]
     )
 
-    assert [cell.text for cell in parse_page(pdf).textline_cells] == [
+    assert [cell.text for cell in parse_page(pdf).cells(dp.CellKind.line_cells)] == [
         "inside",
         "inside",
     ]
@@ -123,7 +124,7 @@ def test_signature_widget_local_form_keeps_page_text_unchanged():
     )
 
     page = parse_page(pdf)
-    assert [cell.text for cell in page.textline_cells] == ["Page text"]
+    assert [cell.text for cell in page.cells(dp.CellKind.line_cells)] == ["Page text"]
 
 
 def test_damaged_appearance_prefix_does_not_capture_the_next_annotation():
@@ -156,4 +157,7 @@ def test_damaged_appearance_prefix_does_not_capture_the_next_annotation():
         ]
     )
 
-    assert [cell.text for cell in parse_page(pdf).textline_cells] == ["before", "after"]
+    assert [cell.text for cell in parse_page(pdf).cells(dp.CellKind.line_cells)] == [
+        "before",
+        "after",
+    ]

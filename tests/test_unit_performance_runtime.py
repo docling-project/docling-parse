@@ -94,7 +94,18 @@ os._exit(134)
     assert saved["wall_s"] == 2.5
 
 
-@pytest.mark.parametrize("returncode", [0, -6])
+@pytest.mark.parametrize(
+    "returncode",
+    [
+        0,
+        pytest.param(
+            -6,
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="A negative return code is a POSIX signal"
+            ),
+        ),
+    ],
+)
 def test_reference_preflight_handles_native_abort(
     tmp_path: Path, monkeypatch, returncode
 ):
@@ -139,9 +150,7 @@ def test_recovery_forks_core_without_relabeling_versions(tmp_path: Path, monkeyp
         (source / name / "raw").write_text("unchanged measurements")
     pdf = tmp_path / "doc.pdf"
     pdf.write_bytes(b"PDF")
-    packages = dict.fromkeys(
-        ("docling-parse", "docling-core", "pypdfium2", "pillow", "rtree"), "fixture"
-    )
+    packages = dict.fromkeys(("docling-pdf", "pypdfium2", "pillow", "rtree"), "fixture")
     metadata: dict[str, Any] = {
         "extension_sha256": "extension",
         "native_sha256": "native",
@@ -275,9 +284,7 @@ def test_recovery_rejects_changed_core_environment(
     header.parent.mkdir(parents=True)
     header.write_text('#define QPDF_VERSION "12.4.2"\n')
     monkeypatch.setattr(_RECOVERY, "ROOT", tmp_path)
-    packages = dict.fromkeys(
-        ("docling-parse", "docling-core", "pypdfium2", "pillow", "rtree"), "same"
-    )
+    packages = dict.fromkeys(("docling-pdf", "pypdfium2", "pillow", "rtree"), "same")
     metadata = {
         "extension_sha256": "same",
         "python": "same",
@@ -297,3 +304,33 @@ def test_recovery_rejects_changed_core_environment(
         provenance[changed] = "changed"
     with pytest.raises(ValueError):
         _RECOVERY.validate_environment(metadata, provenance)
+
+
+def test_analysis_replay_raises_refused_options_and_keeps_load_failures(
+    tmp_path: Path,
+):
+    import docling_pdf as dp
+
+    sys.path.insert(0, str(_SCRIPTS))
+    try:
+        analysis = importlib.import_module("run_performance_analysis")
+    finally:
+        sys.path.pop(0)
+    pdf = str(Path(__file__).parent / "data/regression/font_01.pdf")
+    missing = str(tmp_path / "missing.pdf")
+
+    def rows(doc, page):
+        return {
+            doc: [_COMMON.PageRow("docling-pdf", "render", 1, doc, page, True, 0.5)]
+        }
+
+    no_cells = dict(
+        keep_char_cells=False, create_word_cells=False, create_line_cells=False
+    )
+    with pytest.raises(dp.InvalidArgumentError):
+        analysis.analyze_pages_threaded(rows(pdf, 1), no_cells, 1.0, "fatal")
+    (rendered,) = analysis.analyze_pages_threaded(rows(pdf, 1), {}, 1.0, "fatal")
+    assert rendered.timings.data
+    for doc, page in ((missing, 1), (pdf, 99)):
+        (result,) = analysis.analyze_pages_threaded(rows(doc, page), {}, None, "fatal")
+        assert result.timings.data == {}

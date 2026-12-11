@@ -12,12 +12,17 @@ pixels.
 from __future__ import annotations
 
 import zlib
-from io import BytesIO
 from pathlib import Path
 
 import pytest
 
-from tests.pdf_builder import build_pdf, content_stream, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import (
+    build_pdf,
+    content_stream,
+    stream_object,
+    visible_image_boxes,
+)
 
 STATUS = Path("/proc/self/status")
 
@@ -68,38 +73,22 @@ def _shared_resources_pdf() -> bytes:
 
 @pytest.mark.skipif(not STATUS.exists(), reason="reads VmRSS from /proc")
 def test_pages_that_do_not_draw_a_shared_image_do_not_hold_its_pixels():
-    from docling_parse.pdf_parser import (
-        DecodeConfig,
-        DoclingThreadedPdfParser,
-        ThreadedPdfParserConfig,
-    )
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=N_PAGES,
-            render_config=None,
-        ),
-        decode_config=DecodeConfig(keep_qpdf_warnings=False),
-    )
-    parser.load(BytesIO(_shared_resources_pdf()))
+    parser = dp.Parser(threads=1, max_pending_results=N_PAGES)
+    doc = parser.load(dp.Source.from_bytes(_shared_resources_pdf()))
 
     before = _rss_mb()
-    try:
-        kept = list(parser.iterate_results())
-        grown = _rss_mb() - before
+    # the image bytes kept, as the legacy parse kept the decoded samples
+    kept = list(parser.run([dp.PageRequest.all(doc, keep_image_bytes=True)]))
+    grown = _rss_mb() - before
 
-        assert [r.success for r in kept] == [True] * N_PAGES
-        drawn = {r.page_number: len(r.get_page().bitmap_resources) for r in kept}
-        assert drawn == {1: 1, **dict.fromkeys(range(2, N_PAGES + 1), 0)}
+    assert [bool(r) for r in kept] == [True] * N_PAGES
+    drawn = {r.page_number: len(visible_image_boxes(r.page)) for r in kept}
+    assert drawn == {1: 1, **dict.fromkeys(range(2, N_PAGES + 1), 0)}
 
-        # Page 1 holds the image once (as decoded samples); the other pages
-        # hold nothing of it. Decoding it on every page grows by N_PAGES times
-        # that.
-        assert grown < 3 * DECODED_MB, (
-            f"keeping {N_PAGES} page results grew RSS by {grown:.0f} MB; "
-            f"one decoded copy of the shared image is {DECODED_MB:.0f} MB"
-        )
-    finally:
-        parser.unload_all()
+    # Page 1 holds the image once (as decoded samples); the other pages
+    # hold nothing of it. Decoding it on every page grows by N_PAGES times
+    # that.
+    assert grown < 3 * DECODED_MB, (
+        f"keeping {N_PAGES} page results grew RSS by {grown:.0f} MB; "
+        f"one decoded copy of the shared image is {DECODED_MB:.0f} MB"
+    )

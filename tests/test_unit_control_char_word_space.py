@@ -1,7 +1,5 @@
-from io import BytesIO
-
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 
 def _extract_words_and_lines(encoding: str) -> tuple[list[str], list[str]]:
@@ -23,11 +21,10 @@ def _extract_words_and_lines(encoding: str) -> tuple[list[str], list[str]]:
             content_stream(cmap),
         ],
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf))
-    page = doc.get_page(1)
+    page = parse_results(pdf)[1].page
     return (
-        [cell.text for cell in page.word_cells],
-        [cell.text for cell in page.textline_cells],
+        page.cells(dp.CellKind.word_cells).text(),
+        page.cells(dp.CellKind.line_cells).text(),
     )
 
 

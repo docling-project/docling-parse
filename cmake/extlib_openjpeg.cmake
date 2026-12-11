@@ -3,9 +3,9 @@ message(STATUS "entering in extlib_openjpeg.cmake")
 
 set(ext_name "openjpeg")
 
-if(USE_SYSTEM_DEPS)
-    find_package(PkgConfig)
-    pkg_check_modules(libopenjp2 REQUIRED IMPORTED_TARGET libopenjp2)
+if(DOCLING_PDF_SYSTEM_OPENJPEG)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(libopenjp2 REQUIRED IMPORTED_TARGET libopenjp2>=2.5.2)
 
     add_library(${ext_name} ALIAS PkgConfig::libopenjp2)
 

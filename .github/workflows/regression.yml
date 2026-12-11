@@ -39,7 +39,7 @@ jobs:
           fc-cache -f
           fc-list :lang=ko file
           if [ ! -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc ]; then
-            echo "NotoSansCJK-Regular.ttc is not where DOCLING_PARSE_CJK_FALLBACK_FONT expects it:"
+            echo "NotoSansCJK-Regular.ttc is not where DOCLING_PDF_CJK_FALLBACK_FONT expects it:"
             dpkg -L fonts-noto-cjk | grep -E '\.(ttc|otf|ttf)$' || true
             exit 1
           fi
@@ -60,7 +60,7 @@ jobs:
       - name: Sync and install with uv
         run: |
           uv sync --frozen --all-extras
-          ls docling_parse/pdf_parsers*.so
+          ls docling_pdf/_native*.so docling_pdf/libdocling_pdf.so
       - name: Ensure HF regression corpus is downloaded
         run: uv run python -c "from tests.data_utils import ensure_test_data_downloaded; ensure_test_data_downloaded()"
       - name: Save HF regression corpus
@@ -72,15 +72,6 @@ jobs:
           key: ${{ steps.hf-regression-cache.outputs.cache-primary-key }}
       - name: Regression tests
         env:
-          DOCLING_PARSE_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
-        # One worker per physical core (the 4 CPUs are 2 cores with 2 hyperthreads
-        # each), each taking whole files. time -v reports the largest single
-        # process, so the sampler records the runner's total use.
+          DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
         run: |
-          (while sleep 5; do free -m | awk '/^Mem:/ {print $3}'; done) > "$RUNNER_TEMP/mem_used_mb.txt" &
-          sampler=$!
-          status=0
-          /usr/bin/time -v uv run pytest -vvv -n 2 --dist loadfile tests/test_regression_*.py || status=$?
-          kill "$sampler"
-          echo "Peak memory used on the runner: $(sort -n "$RUNNER_TEMP/mem_used_mb.txt" | tail -1) MiB"
-          exit "$status"
+          /usr/bin/time -v uv run pytest -v -n 2 --dist loadfile tests/test_regression_*.py

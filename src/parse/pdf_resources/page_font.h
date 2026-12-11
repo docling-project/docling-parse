@@ -7,7 +7,6 @@
 #include <parse/utils/ccitt/ccitt_utils.h>
 #include <parse/pdf_resources/page_font/symbol_glyph_indices.h>
 
-#include <parse/qpdf/qpdf_compat.h>
 
 namespace pdflib
 {
@@ -75,8 +74,13 @@ namespace pdflib
     pdf_resource(pdf_timings& timings);
     ~pdf_resource();
 
+    // Loads the process-wide font tables once; serialised, so engines may be
+    // constructed on several threads (L29).
     static void initialise(nlohmann::json                            data,
 			   std::unordered_map<std::string, double>& timings);
+
+    // Whether the font tables are loaded (the asset folder can no longer change).
+    static bool is_initialised();
 
     nlohmann::json get();
 
@@ -237,6 +241,9 @@ namespace pdflib
 
   private:
 
+    static std::mutex& initialise_mutex();
+    static bool tables_initialised;
+
     static font_glyphs    glyphs;
     static font_cids      cids;
     static font_encodings encodings;
@@ -344,6 +351,19 @@ namespace pdflib
   font_cids      pdf_resource<PAGE_FONT>::cids = font_cids();
   font_encodings pdf_resource<PAGE_FONT>::encodings = font_encodings();
   base_fonts     pdf_resource<PAGE_FONT>::bfonts = base_fonts();
+  bool           pdf_resource<PAGE_FONT>::tables_initialised = false;
+
+  std::mutex& pdf_resource<PAGE_FONT>::initialise_mutex()
+  {
+    static std::mutex mutex;
+    return mutex;
+  }
+
+  bool pdf_resource<PAGE_FONT>::is_initialised()
+  {
+    std::lock_guard<std::mutex> lock(initialise_mutex());
+    return tables_initialised;
+  }
 
   pdf_resource<PAGE_FONT>::pdf_resource(pdf_timings& timings):
     timings(timings)
@@ -364,9 +384,11 @@ namespace pdflib
   void pdf_resource<PAGE_FONT>::initialise(nlohmann::json                            data,
 					   std::unordered_map<std::string, double>& timings)
   {
+    std::lock_guard<std::mutex> lock(initialise_mutex());
+
     LOG_S(INFO) << __FUNCTION__ << ": " << data.dump(2);
     
-    std::string PDFS_RESOURCES_DIR = "../docling_parse/pdf_resources/";
+    std::string PDFS_RESOURCES_DIR = "../docling_pdf/pdf_resources/";
     LOG_S(INFO) << "default pdf-resource-dir: " << PDFS_RESOURCES_DIR;
     
     //std::string pdf_resources_dir = data.value("pdf-resource-directory", PDFS_RESOURCES_DIR);
@@ -424,6 +446,8 @@ namespace pdflib
 
       timings["init-bfonts"] = timer.get_time();
     }
+
+    tables_initialised = true;
   }
 
   nlohmann::json pdf_resource<PAGE_FONT>::get()
@@ -1448,7 +1472,7 @@ namespace pdflib
     else
       {
         subtype=NULL_TYPE;
-        LOG_S(ERROR) << "could not find subtype in font: " << qpdf_object::debug(qpdf_font);
+        LOG_S(WARNING) << "could not find subtype in font: " << qpdf_object::debug(qpdf_font);
       }
   }
 
@@ -1467,7 +1491,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(ERROR) << "could not find base-name";
+        LOG_S(WARNING) << "could not find base-name";
       }
   }
 
@@ -1495,7 +1519,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(ERROR) << "could not find font-name";
+        LOG_S(WARNING) << "could not find font-name";
       }
   }
 
@@ -1541,7 +1565,7 @@ namespace pdflib
         if(bbox.isNull()) { bbox = qpdf_object::get_path(qpdf_desc_font, {"/FontBBox"}); }
         if(not bbox.isNull())
           {
-            LOG_S(ERROR) << "expected 4 numeric elements in font-bbox, got: "
+            LOG_S(WARNING) << "expected 4 numeric elements in font-bbox, got: "
                          << qpdf_object::debug(bbox);
           }
       }
@@ -1826,7 +1850,7 @@ namespace pdflib
     // doubles the memory per font; the renderer only needs decoded bytes.
     // try
     //   {
-    //     font_program.raw_data = to_shared_ptr(stream_obj.getRawStreamData());
+    //     font_program.raw_data = stream_obj.getRawStreamData();
     //     if(font_program.raw_data)
     //       {
     //         font_program.raw_size = font_program.raw_data->getSize();
@@ -1840,7 +1864,7 @@ namespace pdflib
 
     try
       {
-        font_program.decoded_data = to_shared_ptr(stream_obj.getStreamData(qpdf_dl_all));
+        font_program.decoded_data = stream_obj.getStreamData(qpdf_dl_all);
         if(font_program.decoded_data)
           {
             font_program.decoded_size = font_program.decoded_data->getSize();
@@ -2241,8 +2265,19 @@ namespace pdflib
     if(std::abs( ascent)<1.e-3 and 
        std::abs(descent)<1.e-3   )
       {
-        LOG_S(ERROR) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
-                     << "equal to zero. This might lead to weird representation!";
+        // an error only when the fallback below still leaves a zero height
+        const double fallback_height =
+          (font_bbox_top_usable ? font_bbox[3] : ascent) - (font_bbox_bottom_usable ? font_bbox[1] : descent);
+        if(std::abs(fallback_height)>1.e-3)
+          {
+            LOG_S(WARNING) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
+                           << "equal to zero. This might lead to weird representation!";
+          }
+        else
+          {
+            LOG_S(ERROR) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
+                         << "equal to zero. This might lead to weird representation!";
+          }
 
 	if(font_bbox_bottom_usable)
 	  {
@@ -2575,7 +2610,7 @@ namespace pdflib
 
     if(values.size()!=(lchar-fchar+1))
       {
-        LOG_S(ERROR) << "values.size()!=(lchar-fchar+1) -> "
+        LOG_S(WARNING) << "values.size()!=(lchar-fchar+1) -> "
                      << values.size() << "!=" << lchar << "-" << fchar << "+1";
       }
 
@@ -2584,7 +2619,7 @@ namespace pdflib
       {
 	if(cnt>=values.size())
 	  {
-	    LOG_S(ERROR) << "going out of bounds with " << cnt << " >= " << values.size();
+	    LOG_S(WARNING) << "going out of bounds with " << cnt << " >= " << values.size();
 	    continue;
 	  }
 	
@@ -2750,7 +2785,7 @@ namespace pdflib
 	  {
 	    std::string message = "qpdf_obj.isName(): " + qpdf_object::debug(qpdf_obj);
 
-	    LOG_S(ERROR) << message;
+	    LOG_S(WARNING) << message;
 	    //throw std::logic_error(message);	    
 	  }    
 	else
@@ -2789,7 +2824,7 @@ namespace pdflib
     std::string data;
     try
       {
-        auto buffer = to_shared_ptr(qpdf_obj.getStreamData());
+        auto buffer = qpdf_obj.getStreamData();
         data.assign(reinterpret_cast<const char*>(buffer->getBuffer()), buffer->getSize());
       }
     catch(const std::bad_alloc&)
@@ -2924,7 +2959,7 @@ namespace pdflib
 	  }
 	catch(const std::exception& exc)
 	  {
-	    LOG_S(ERROR) << "could not dump the descendant font with error: " 
+	    LOG_S(INFO) << "could not dump the descendant font with error: " 
 			 << exc.what();
 	  }
 
@@ -2955,7 +2990,7 @@ namespace pdflib
 	  }
 	catch(const std::exception& exc)
 	  {
-	    LOG_S(ERROR) << "could not dump the descendant font with error: " 
+	    LOG_S(INFO) << "could not dump the descendant font with error: " 
 			 << exc.what();
 	  }
 
@@ -3463,7 +3498,7 @@ namespace pdflib
                 for(int i = 0; i < 6; i++)
                   {
                     QPDFObjectHandle v = fm.getArrayItem(i);
-                    if(v.isNumber()) { font_matrix_[i] = v.getNumericValue(); }
+                    if(v.isNumber()) { font_matrix_[i] = utils::numeric::locale_safe_numeric_value(v); }
                   }
               }
           }

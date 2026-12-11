@@ -1,399 +1,224 @@
-# Docling Parse
+# docling-pdf
 
-[![PyPI version](https://img.shields.io/pypi/v/docling-parse)](https://pypi.org/project/docling-parse/)
-[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-parse)](https://pypi.org/project/docling-parse/)
-[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![Pybind11](https://img.shields.io/badge/build-pybind11-blue)](https://github.com/pybind/pybind11/)
-[![Platforms](https://img.shields.io/badge/platform-macos%20|%20linux%20|%20windows-blue)](https://github.com/docling-project/docling-parse/)
-[![License MIT](https://img.shields.io/github/license/docling-project/docling-parse)](https://opensource.org/licenses/MIT)
+<!-- not-final: packaging | add the PyPI badges once 0.1.0 is on PyPI: [![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/) [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/) -->
+<!-- not-final: packaging | every repository link and badge below points at docling-project/docling-parse on GitHub: recheck the repository name after #513's merge (L305), and switch to the docs site once it is deployed -->
+[![Platforms](https://img.shields.io/badge/platform-linux%20|%20macos%20|%20windows-blue)](https://github.com/docling-project/docling-parse/blob/main/docs/getting_started/installation.md)
+[![License MIT](https://img.shields.io/github/license/docling-project/docling-parse)](https://github.com/docling-project/docling-parse/blob/main/LICENSE)
 
-Simple package to extract text, paths and bitmap images with coordinates from programmatic PDFs. This package is used in the [Docling](https://github.com/docling-project/docling) PDF conversion. Below, we show a few output of the latest parser with char, word and line level output for text, in addition to the extracted paths and bitmap resources.
+docling-pdf is a standalone library and command-line tool for PDF files. It parses PDFs: the text, words, lines,
+shapes and images of each page, each with its coordinates. It renders pages to images, and it edits PDFs. Its
+biggest user is [Docling](https://github.com/docling-project/docling), the document conversion toolkit.
 
-To do the visualizations yourself, simply run (change `word` into `char` or `line`),
+docling-pdf is the successor of docling-parse; the
+[migration guide](https://github.com/docling-project/docling-parse/blob/main/docs/migration/docling-parse.md)
+shows how to move your code.
 
+## Key features
+
+- **Very fast**: pages are parsed on worker threads, many documents at once.
+- **High-quality text extraction and rendering**: every glyph, word and line with its box, font, clip and
+  visibility.
+- **Thread-safe and multi-threaded**: pages, tables and images may be read and rendered from many threads at once.
+- **A permissive license**: MIT.
+- **Usable today from Python, C, C++ and Rust**, and from the shell.
+
+**Scope:** docling-pdf reads PDFs that contain text. It does no text recognition (OCR), so a scanned page gives no
+text.
+
+## Install
+
+<!-- not-final: packaging | 0.1.0 is not on PyPI yet: this line works once the first release is published; recheck then, with the platforms badge -->
 ```sh
-uv run python ./docling_parse/visualize.py -i <path-to-pdf-file> -c word --interactive
+pip install docling-pdf
 ```
 
-<table>
-
-  <tr>
-    <th>original</th>
-    <th>char</th>
-    <th>word</th>
-    <th>line</th>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_1.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_3.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/ligatures_01.pdf.page_4.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_1.line.png" alt="screenshot" width="170"/></td>
-  </tr>
-  <tr>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.orig.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.char.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.word.png" alt="screenshot" width="170"/></td>
-    <td><img src="./docs/visualisations/table_of_contents_01.pdf.page_4.line.png" alt="screenshot" width="170"/></td>
-  </tr>  
-</table>
+The [installation guide](https://github.com/docling-project/docling-parse/blob/main/docs/getting_started/installation.md)
+lists the platforms and covers C, C++, Rust and the system fonts.
 
 ## Quick start
 
-Install the package from PyPI:
-
-```sh
-pip install docling-parse
-```
-
-### Sequential parsing
-
-`docling-parse` v7 split page parsing into two public configs:
-
-- `DecodeConfig`: how to compute pages. This is fixed when a document is opened.
-- `ContentConfig`: what to keep or materialize per page. This can be overridden per page.
-
-```python
-from docling_core.types.doc.page import TextCellUnit
-from docling_parse.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    DoclingPdfParser,
-)
-
-parser = DoclingPdfParser(loglevel="fatal")
-
-pdf_doc = parser.load(
-    path_or_stream="<path-to-pdf>",
-    decode_config=DecodeConfig(
-        do_sanitization=True,
-        keep_glyphs=False,
-    ),
-    content_config=ContentConfig(
-        char_cells_content_level=ContentLevel.SKIP,
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        shapes_content_level=ContentLevel.SKIP,
-        bitmaps_content_level=ContentLevel.SKIP,
-    ),
-)
-
-for page_no, page in pdf_doc.iterate_pages():
-    print(page_no, len(page.word_cells), len(page.textline_cells))
-
-    for word in page.iterate_cells(unit_type=TextCellUnit.WORD):
-        print(word.rect, word.text)
-
-    image = page.render_as_image(cell_unit=TextCellUnit.WORD)
-    image.show()
-```
-
-Duplicate removal is enabled by default. It removes exact overprints across
-the page and nearby same-line copies before building words and lines. The
-distance tolerance scales with glyph width so adjacent repeated letters in
-very small text survive. Set `DecodeConfig(do_remove_duplicate_cells=False)`
-to preserve repeated drawing passes at every cell level.
-
-After construction, repeated words and lines at nearly the same position are
-also removed. Full text and font must match, clipping must be compatible, and
-the corresponding rotated corners must be closer than 0.5 pt and 10% of the
-smaller box dimension. A partial text match or overlapping boxes alone do not
-qualify. These passes can remove shifted copies separated by other lines that
-the character pass leaves in place.
-
-This option is independent of `do_sanitization`. It changes extracted cells;
-the PDF's rendering instructions are preserved.
-The native CLI option to preserve copies is `--do-remove-duplicate-cells=false`.
-
-If you open cheaply and later need richer output, request it per page. When the
-new `content_config` needs entities that were previously skipped, that page is
-re-decoded automatically:
-
-```python
-from docling_parse.pdf_parser import ContentConfig, ContentLevel
-
-page = pdf_doc.get_page(
-    1,
-    content_config=ContentConfig(
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-    ),
-)
-```
-
-### Clipped text
-
-Some producers fit long text into a table cell by clipping it to the cell's
-box (`q <cell> re W n ... Q`): the page shows the part that fits, the text
-layer keeps the whole string. Every char, word and line cell carries the
-bounding box of the clip it was painted under as `clip_bbox` (`None` when
-nothing clipped it), so a consumer can tell which cell a hidden tail belongs
-to. Two glyphs under different clips, of which one is cut by its clip, never
-join into one word or line. Clip paths are tracked even when shapes are
-skipped; `DecodeConfig(keep_clips=False)` turns that off.
-
-### v6 -> v7 migration
-
-The main API break in v7 is that the old public `DecodePageConfig` selection
-flags were split into two concerns:
-
-- `DecodeConfig`: compute-time tuning only
-- `ContentConfig`: what to skip, compute, or materialize per page
-
-In practice:
-
-- open-time `decode_config` replaces the old per-page decode tuning
-- per-page content selection now lives in `content_config`
-- `materialize_bitmap_bytes` became `include_bitmap_bytes`
-- threaded `page_materialization_config` became `page_content_config`
-
-Typical migration examples:
-
-- old `DecodePageConfig.keep_char_cells=True` -> `ContentConfig(char_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE)`
-- old `DecodePageConfig.create_word_cells=True` without surfacing them everywhere -> `ContentConfig(word_cells_content_level=ContentLevel.COMPUTE)`
-- old `materialize_bitmap_bytes=False` -> `ContentConfig(include_bitmap_bytes=False)`
-
-One semantic change matters: `decode_config` is now fixed when the document or
-threaded batch is opened. If you want richer page output later, override
-`content_config` on `get_page(...)` instead. On the sequential path this may
-re-decode that page; on the threaded path you can only materialize entities the
-batch already computed.
-
-### Parallel parsing (multi-threaded)
-
-Parse one or more PDFs in parallel with backpressure:
-
-```python
-from docling_parse.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    ThreadedPdfParserConfig,
-)
-
-parser = DoclingThreadedPdfParser(
-    parser_config=ThreadedPdfParserConfig(
-        loglevel="fatal",
-        threads=4,
-        max_concurrent_results=32,
-        page_content_config=ContentConfig(
-            word_cells_content_level=ContentLevel.COMPUTE,
-            line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        ),
-    ),
-    decode_config=DecodeConfig(),
-)
-
-doc_key = parser.load("doc_a.pdf", page_numbers=[1, 3, 5])
-print(doc_key, parser.page_count(doc_key), parser.scheduled_page_count(doc_key))
-
-for result in parser.iterate_results():
-    if not result.success:
-        print(result.doc_key, result.page_number, result.error_message)
-        continue
-
-    # Batch decode kept word cells in C++, but did not materialize them by default.
-    page = result.get_page(
-        ContentConfig(
-            word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-            line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        )
-    )
-    print(
-        result.doc_key,
-        result.page_number,
-        len(page.word_cells),
-        result.timings.total_s,
-    )
-```
-
-For threaded parse-and-render workloads, set
-`ThreadedPdfParserConfig.render_config` and use `result.get_image()`,
-`result.get_image(scale=...)`, or `result.get_image(canvas_size=...)`.
-
-Call `parser.cancel(doc_key)` before or during iteration to discard that
-document's pending pages and unread results. The call returns `None` immediately
-after removing work from the queue. Workers finish pages they already claimed in
-the background and discard their results. Iteration ends as soon as the batch
-has no results left to deliver.
-
-After consuming any remaining results, call `unload()` or `unload_all()`.
-These calls wait for running workers while other Python threads can continue.
-Use `all_scheduled_work_completed()` to check whether all results have been
-consumed or discarded and the workers have already exited. The check leaves
-batch startup to `has_tasks()`. Destroying the parser discards queued work and
-unread results across the batch and joins the workers.
-
-Use the CLI
-
-```sh
-$ docling-parse -h
-usage: docling-parse [-h] -p PDF
-
-Process a PDF file.
-
-options:
-  -h, --help         show this help message and exit
-  -p PDF, --pdf PDF  Path to the PDF file
-```
-
-## PDF reading and editing
-
-Use `PdfEditor` for PDF inspection, text extraction, editing and output.
-Its methods take named arguments and one-based page numbers.
-
-```python
-from docling_parse import PdfEditor, PdfExtractionMode
-
-with PdfEditor(source="document.pdf") as editor:
-    print(editor.page_count(), editor.metadata.get("Title"))
-    print(editor.extract_text(page_no=1, extraction_mode=PdfExtractionMode.LAYOUT))
-    editor.rotate_page(page_no=1, angle=90)
-    editor.write(target="changed.pdf")
-```
-
-For existing pypdf applications, `PdfReader` and `PdfWriter` support a subset
-of pypdf workflows, including zero-based `pages` sequences. See the
-[editing guide](./docs/editing.md) and its
-[pypdf migration section](./docs/editing.md#migrate-from-pypdf).
-
-## System fonts
-
-A PDF may name a font without embedding it. There is then nothing in the file
-to draw with, and the renderer substitutes a face installed on the host --
-which is why the same document renders differently on two machines, and why a
-container with no fonts in it renders text as `.notdef` boxes ("tofu").
-
-Install the usual desktop font packages for text, plus a CJK face for Chinese,
-Japanese and Korean documents:
-
-| | |
-|---|---|
-| Debian / Ubuntu | `fonts-dejavu-core fonts-liberation2 fonts-freefont-ttf fonts-urw-base35 fonts-noto-core fonts-noto-cjk` |
-| Fedora / RHEL | `dejavu-sans-fonts liberation-sans-fonts urw-base35-fonts google-noto-sans-fonts google-noto-sans-cjk-fonts` |
-
-On Fedora and RHEL take the packages **without** `-vf-` in the name. The
-variable-font builds carry CFF2 outlines, which the pinned Blend2D cannot read;
-such a file is still drawn, through FreeType and without shaping, but the
-static build is the better path.
-
-Three environment variables override what gets substituted. Each names a font
-**file** (`.ttf`, `.otf`, `.ttc`), and each is tried before the built-in
-candidate list -- a path that does not exist, or that neither Blend2D nor
-FreeType can open, is skipped rather than fatal:
-
-| Variable | Used for |
-|---|---|
-| `DOCLING_PARSE_FALLBACK_FONT` | the general fallback, when a font name resolves to nothing |
-| `DOCLING_PARSE_CJK_FALLBACK_FONT` | requests for a CJK family (`/Batang`, `/SimSun`, `/MS Gothic`, ...) |
-| `DOCLING_PARSE_ARABIC_FALLBACK_FONT` | runs of Arabic script |
-
-Setting them is also how a render is made reproducible across machines: pin the
-same file everywhere and the substituted typeface stops being a property of the
-host. Run with `loglevel="info"` to see which file was chosen for each font.
-
-## Performance Benchmarks
-
-[`docs/performance_benchmarks.md`](./docs/performance_benchmarks.md) compares `docling-parse` against the other widely used PDF packages on parsing and rendering, with the methodology and the commands to reproduce it.
-
-The tooling behind it lives under [`scripts/benchmarking/`](./scripts/benchmarking/README.md):
-
-Publish an existing run with `uv run python scripts/tools/update_performance_docs.py --performance-run-dir RUN`
-(preview), then add `--apply` after review. Results are organized by dataset and CPU/setup;
-publication enforces documentation and image size budgets before writing files.
-
-- [`scripts/benchmarking/run_performance_benchmarking.py`](./scripts/benchmarking/run_performance_benchmarking.py): measure — thread-scaling sweeps and the cross-package comparison
-- [`scripts/benchmarking/run_performance_eval.py`](./scripts/benchmarking/run_performance_eval.py): plot — per-page distributions, thread scaling, and per-package correlations
-- [`scripts/benchmarking/run_performance_analysis.py`](./scripts/benchmarking/run_performance_analysis.py): drill down — replay the slowest pages with C++ stage timings
-- [`scripts/benchmarking/run_quality_benchmarking.py`](./scripts/benchmarking/run_quality_benchmarking.py): compare quality — textual output and rendered pixels across PDF engines
-
-For historical V1 vs V2 benchmarks, see [legacy_performance_benchmarks.md](./docs/legacy/legacy_performance_benchmarks.md).
-
-## Development
-
-### CXX
-
-To build the parser, simply run the following command in the root folder,
-
-```sh
-rm -rf build; cmake -B ./build; cd build; make
-```
-
-You can run the parser from your build folder:
-
-```sh
-% ./parse.exe -h
-program to process PDF files or configuration files
-Usage:
-  PDFProcessor [OPTION...]
-
-  -i, --input arg          Input PDF file
-  -c, --config arg         Config file
-      --create-config arg  Create config file
-  -p, --page arg           Pages to process (default: -1 for all) (default:
-                           -1)
-      --password arg       Password for accessing encrypted, password-protected files
-  -o, --output arg         Output file
-  -l, --loglevel arg       loglevel [error;warning;success;info]
-  -h, --help               Print usage
-```
-
-If you don't have an input file, a template input file will be printed on the terminal.
-
+The examples open `report.pdf`, a three-page paper; coordinates are PDF points from the page's bottom-left corner.
 
 ### Python
 
-To build the package, simply run (make sure [uv](https://docs.astral.sh/uv/) is [installed](https://docs.astral.sh/uv/getting-started/installation)),
+```python
+import docling_pdf as dp
 
-```sh
-uv sync
+with dp.Parser() as parser:
+    doc = parser.load(dp.Source.from_file("report.pdf"))
+    for result in parser.run([dp.PageRequest.all(doc)]):
+        page = result.page
+        print(f"--- page {page.number}")
+        print(page.text())
 ```
 
-The latter will only work after a clean `git clone`. If you are developing and updating C++ code, please use,
-
-```sh
-# uv pip install --force-reinstall --no-deps -e .
-rm -rf .venv; uv venv; uv pip install --force-reinstall --no-deps -e ".[perf-tools]"
+Pages arrive in the order they finish, which can differ from the page order:
+<!-- any-order -->
+```text
+--- page 3
+6. Conclusions
+...
+--- page 1
+Whitesides' Group: Writing a Paper**
+...
+--- page 2
+Next, take each of these sections, and organize it on yet
+...
 ```
 
-or 
+<details>
+<summary>The words of a page with their boxes, and a render</summary>
 
-```sh
-BUILD_THREADS=12 uv pip install --force-reinstall --no-deps -e ".[perf]"
+```python
+import docling_pdf as dp
+
+with dp.Parser() as parser:
+    doc = parser.load(dp.Source.from_file("report.pdf"))
+    for result in parser.run([dp.PageRequest.pages(doc, [1], renderable=True)]):
+        page = result.page
+        for word in page.cells(dp.CellKind.word_cells):
+            print(f"{word.text:12} {word.x0:7.2f} {word.y0:7.2f} {word.x1:7.2f} {word.y1:7.2f}")
+        page.render(2.0).to_pil().save("page-1.png")  # scale 2: 144 pixels per inch
 ```
 
-To test the package, run:
-
-```sh
-uv run pytest ./tests -v -s
+```text
+Whitesides'    49.61  697.86  175.41  715.92
+Group:        183.72  692.51  261.54  715.92
+Writing       269.85  692.26  352.85  715.92
+...
 ```
+
+</details>
+
+### C++
+
+```cpp
+#include <docling_pdf.hpp>
+#include <iostream>
+
+namespace dp = docling_pdf;
+
+int main()
+{
+    dp::Parser parser;
+    const dp::DocumentId doc = parser.load(dp::Source::from_file("report.pdf"));
+    for (const dp::PageResult& result : parser.run({dp::PageRequest::all(doc)})) {
+        const dp::Page page = result.page();
+        std::cout << "--- page " << page.number() << '\n' << page.text() << '\n';
+    }
+}
+```
+
+<details>
+<summary>The words of a page, and a render</summary>
+
+```cpp
+#include <docling_pdf.hpp>
+#include <iostream>
+
+namespace dp = docling_pdf;
+
+int main()
+{
+    dp::Parser parser;
+    const dp::DocumentId doc = parser.load(dp::Source::from_file("report.pdf"));
+    for (const dp::PageResult& result : parser.run({dp::PageRequest::pages(doc, {1}, {.renderable = true})})) {
+        const dp::Page page = result.page();
+        const dp::CellTable words = page.cells(dp::CellKind::word_cells);
+        const dp::TextColumn text = words.text(); // keep the column: its rows borrow from it
+        std::cout << text[0] << " at x0 = " << words.x0()[0] << '\n';
+        const dp::Image image = page.render(2.0); // RGBA rows: image.pixels()
+        std::cout << image.width() << " x " << image.height() << " pixels\n";
+    }
+}
+```
+
+</details>
+
+### Rust
+
+```rust
+use docling_pdf::{PageRequest, Parser, ParserOptions, Source, TextMode};
+
+fn main() -> docling_pdf::Result<()> {
+    let parser = Parser::new(ParserOptions::default())?;
+    let doc = parser.load(&Source::from_file("report.pdf", None)?)?;
+    for result in parser.run(&[PageRequest::all(doc)])? {
+        let page = result?.into_page()?;
+        println!("--- page {}\n{}", page.number(), page.text(TextMode::Plain)?);
+    }
+    Ok(())
+}
+```
+
+<details>
+<summary>The words of a page, and a render</summary>
+
+```rust
+use docling_pdf::{CellKind, PageRequest, Parser, ParserOptions, Source};
+
+fn main() -> docling_pdf::Result<()> {
+    let parser = Parser::new(ParserOptions::default())?;
+    let doc = parser.load(&Source::from_file("report.pdf", None)?)?;
+    for result in parser.run(&[PageRequest::pages(doc, &[1]).renderable(true)])? {
+        let page = result?.into_page()?;
+        let words = page.cells(CellKind::WordCells)?;
+        println!("{} at x0 = {}", words.text()?.get(0)?, words.x0()?.get(0).unwrap());
+        let image = page.render(2.0)?; // RGBA rows: image.pixels()
+        println!("{} x {} pixels", image.width(), image.height());
+    }
+    Ok(())
+}
+```
+
+</details>
+
+### Command line (experimental)
+
+<!-- not-final: cli | the command line is experimental; recheck the commands and output when it is declared stable (1.0) -->
+```console
+$ docling-pdf text report.pdf --pages 1 | head -3
+Whitesides' Group: Writing a Paper**
+By George M. Whitesides*
+1. What is a Scientific Paper?
+```
+
+<details>
+<summary>Tables and renders</summary>
+
+```console
+$ docling-pdf table report.pdf --pages 1 --kind word_cells --fields text,x0,y0,x1,y1 | head -3
+page_number	text	x0	y0	x1	y1
+1	Whitesides'	49.6063	697.8629877999999	175.40953660000008	715.9202727999999
+1	Group:	183.7183783600001	692.5080687999999	261.53905006000014	715.9202727999999
+$ docling-pdf render report.pdf --scale 2 -o pages/
+$ ls pages
+report-1.png
+report-2.png
+report-3.png
+```
+
+</details>
+
+## Documentation
+
+The [documentation](https://github.com/docling-project/docling-parse/blob/main/docs/index.md) has the quick start,
+the concepts, a usage guide per language, the Python editing guide and the
+[API specification](https://github.com/docling-project/docling-parse/blob/main/docs/api/spec.md).
+
+<!-- not-final: versioning | the 0.x note; recheck at each 0.x minor and at 1.0.0 -->
+<!-- not-final: cli | "the command line is experimental"; recheck when it is declared stable (1.0) -->
+**Stability:** docling-pdf is released as 0.x versions until 1.0. A patch release keeps the interface; a new minor
+version may change it. The command line is experimental. See
+[versions and stability](https://github.com/docling-project/docling-parse/blob/main/docs/stability.md).
 
 ## Contributing
 
-Please read [Contributing to Docling Parse](https://github.com/docling-project/docling-parse/blob/main/CONTRIBUTING.md) for details.
+Please read [Contributing](https://github.com/docling-project/docling-parse/blob/main/CONTRIBUTING.md).
 
-## References
+## Citation
 
-If you use Docling in your projects, please consider citing the following:
+If you use docling-pdf in your projects, please consider citing the Docling technical report:
 
 ```bib
 @techreport{Docling,
@@ -410,12 +235,13 @@ If you use Docling in your projects, please consider citing the following:
 
 ## License
 
-The Docling Parse codebase is under MIT license.
-For individual model usage, please refer to the model licenses found in the original packages.
+docling-pdf is under the [MIT license](https://github.com/docling-project/docling-parse/blob/main/LICENSE); the
+bundled libraries' licenses are [in the docs](https://github.com/docling-project/docling-parse/blob/main/docs/licenses.md).
 
 ## LF AI & Data
 
-Docling (and also docling-parse) is hosted as a project in the [LF AI & Data Foundation](https://lfaidata.foundation/projects/).
+Docling, and with it docling-pdf, is hosted as a project in the
+[LF AI & Data Foundation](https://lfaidata.foundation/projects/).
 
 ### IBM ❤️ Open Source AI
 

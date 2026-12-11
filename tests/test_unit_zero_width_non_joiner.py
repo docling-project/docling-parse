@@ -8,12 +8,12 @@ between two letters, also when the PDF paints it as a cell of its own, and
 dropped where it joins nothing (next to a space or at the end of a word).
 """
 
-from io import BytesIO
+from typing import NamedTuple
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)
 GLYPHS = {
@@ -69,7 +69,16 @@ def _parse(runs: list[tuple[float, float, str]]):
         media_box="[0 0 300 100]",
         extra_objects=_font_objects(),
     )
-    return DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf)).get_page(1)
+    page = parse_results(pdf, page_numbers=[1])[1].page
+    return Cells(
+        list(page.cells(dp.CellKind.word_cells)),
+        list(page.cells(dp.CellKind.line_cells)),
+    )
+
+
+class Cells(NamedTuple):
+    word_cells: list
+    textline_cells: list
 
 
 # The runs in paint order, then the expected words and line in logical order.

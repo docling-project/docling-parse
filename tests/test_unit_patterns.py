@@ -17,7 +17,15 @@ from __future__ import annotations
 
 import pytest
 
-from tests.pdf_builder import parse_page, render_page, simple_page_pdf, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import (
+    parse_page,
+    parse_results,
+    render_page,
+    simple_page_pdf,
+    stream_object,
+    visible_image_boxes,
+)
 from tests.rendering_regression import (
     assert_color_near,
     center_color,
@@ -459,23 +467,8 @@ def _text_cell_pattern_page() -> bytes:
 
 
 def _textline_texts(pdf_bytes: bytes, *, keep_shapes: bool) -> list[str]:
-    from io import BytesIO
-
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel, DoclingPdfParser
-
-    config = ContentConfig(
-        char_cells_content_level=ContentLevel.COMPUTE,
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        shapes_content_level=(
-            ContentLevel.COMPUTE if keep_shapes else ContentLevel.SKIP
-        ),
-        bitmaps_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        include_bitmap_bytes=False,
-    )
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf_bytes), lazy=True)
-    page = doc.get_page(1, content_config=config)
-    return [cell.text for cell in page.textline_cells]
+    page = parse_results(pdf_bytes, keep_shapes=keep_shapes)[1].page
+    return [cell.text for cell in page.cells(dp.CellKind.line_cells)]
 
 
 def test_tiling_lattice_is_not_replayed_when_shapes_are_skipped():
@@ -508,21 +501,8 @@ def test_tiling_lattice_is_not_replayed_when_shapes_are_skipped():
 
 
 def _parse_shapes(pdf_bytes: bytes):
-    """Parse one page with shapes materialised and return its shape items."""
-    from io import BytesIO
-
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel, DoclingPdfParser
-
-    config = ContentConfig(
-        char_cells_content_level=ContentLevel.COMPUTE,
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        shapes_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        bitmaps_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        include_bitmap_bytes=False,
-    )
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf_bytes), lazy=True)
-    return doc.get_page(1, content_config=config).shapes
+    """Parse one page and return its shape rows."""
+    return list(parse_results(pdf_bytes)[1].page.shapes())
 
 
 def _hatched_regions_page(count: int) -> bytes:
@@ -634,21 +614,8 @@ def test_pattern_cell_that_paints_with_itself_terminates():
 
 
 def _parse_bitmaps(pdf_bytes: bytes):
-    """Parse one page with bitmaps materialised and return its bitmap items."""
-    from io import BytesIO
-
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel, DoclingPdfParser
-
-    config = ContentConfig(
-        char_cells_content_level=ContentLevel.COMPUTE,
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        shapes_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        bitmaps_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        include_bitmap_bytes=False,
-    )
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf_bytes), lazy=True)
-    return doc.get_page(1, content_config=config).bitmap_resources
+    """Parse one page and return the boxes of its visible images."""
+    return visible_image_boxes(parse_results(pdf_bytes)[1].page)
 
 
 def test_image_cell_pattern_reports_one_image_over_the_fill():
@@ -684,7 +651,7 @@ def test_image_cell_pattern_reports_one_image_over_the_fill():
 
     bitmaps = _parse_bitmaps(pdf)
     assert len(bitmaps) == 1, f"expected one page image, got {len(bitmaps)}"
-    box = bitmaps[0].rect.to_bounding_box()
+    box = bitmaps[0]
     assert abs(box.l - FILL_BOX[0]) < 0.5 and abs(box.r - FILL_BOX[2]) < 0.5, (
         "the page image must span the filled region"
     )

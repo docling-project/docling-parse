@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Tests for locale-independent PDF coordinate parsing.
 
-Validates that docling-parse produces correct results regardless of
+Validates that docling-pdf produces correct results regardless of
 the system's LC_NUMERIC setting — specifically for locales that use
 ',' as the decimal separator (French, German, Portuguese, etc.).
 
@@ -18,13 +18,18 @@ import glob
 import locale
 import os
 import platform
+import re
+import subprocess
 import sys
 from contextlib import contextmanager
 from typing import Generator, List, Optional, Tuple
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser, PdfDocument
+import docling_pdf as dp
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
+from tests.pdf_builder import build_pdf, loaded_page_count, parse_results, stream_object
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -110,11 +115,27 @@ def _get_regression_pdfs() -> List[str]:
 
 
 def _parse_first_page(pdf_path: str) -> Tuple:
-    """Parse page 1 of a PDF and return (page, dimension, cells)."""
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(pdf_path)
-    page = doc.get_page(1)
-    return page, page.dimension, page.char_cells
+    """Parse page 1 of a PDF and return (page, geometry, cells)."""
+    page = _first_page(pdf_path)
+    return page, page.geometry, page.cells(dp.CellKind.char_cells)
+
+
+def _box_polygon(box) -> list:
+    """The corners of an axis box, as docling-core's rect of it listed them."""
+    return [(box.x0, box.y0), (box.x1, box.y0), (box.x1, box.y1), (box.x0, box.y1)]
+
+
+def _cell_polygon(cell) -> list:
+    return [
+        (cell.r_x0, cell.r_y0),
+        (cell.r_x1, cell.r_y1),
+        (cell.r_x2, cell.r_y2),
+        (cell.r_x3, cell.r_y3),
+    ]
+
+
+def _first_page(source):
+    return parse_results(source, page_numbers=[1])[1].page
 
 
 # ---------------------------------------------------------------------------
@@ -145,8 +166,8 @@ class TestLocaleIndependentParsing:
             _, hostile_dim, _ = _parse_first_page(baseline_pdf)
 
         # Dimensions must match exactly
-        baseline_rect = baseline_dim.rect.to_polygon()
-        hostile_rect = hostile_dim.rect.to_polygon()
+        baseline_rect = _box_polygon(baseline_dim.crop)
+        hostile_rect = _box_polygon(hostile_dim.crop)
 
         for i in range(4):
             assert abs(baseline_rect[i][0] - hostile_rect[i][0]) < 0.001, (
@@ -174,13 +195,14 @@ class TestLocaleIndependentParsing:
         for pdf_path in pdfs[:5]:  # test first 5 for speed
             locale.setlocale(locale.LC_NUMERIC, "C")
             _, baseline_dim, _ = _parse_first_page(pdf_path)
-            baseline = baseline_dim.crop_bbox
+            baseline = baseline_dim.crop
 
             with hostile_locale():
                 _, hostile_dim, _ = _parse_first_page(pdf_path)
-                hostile = hostile_dim.crop_bbox
+                hostile = hostile_dim.crop
 
-            for attr in ("l", "t", "r", "b"):
+            # docling-core's l, t, r, b of the crop box
+            for attr in ("x0", "y1", "x1", "y0"):
                 assert abs(getattr(baseline, attr) - getattr(hostile, attr)) < 1e-6, (
                     f"crop_bbox.{attr} mismatch in {pdf_path}: "
                     f"baseline={getattr(baseline, attr)} hostile={getattr(hostile, attr)}"
@@ -216,8 +238,8 @@ class TestLocaleIndependentParsing:
         )
 
         for i, (bc, hc) in enumerate(zip(baseline_cells, hostile_cells)):
-            b_rect = bc.rect.to_polygon()
-            h_rect = hc.rect.to_polygon()
+            b_rect = _cell_polygon(bc)
+            h_rect = _cell_polygon(hc)
 
             for v in range(4):
                 assert abs(b_rect[v][0] - h_rect[v][0]) < 0.01, (
@@ -248,15 +270,16 @@ class TestFullPipelineLocaleResilience:
         with hostile_locale():
             for pdf_path in pdfs:
                 try:
-                    parser = DoclingPdfParser(loglevel="fatal")
-                    doc = parser.load(pdf_path)
-                    n_pages = doc.number_of_pages()
+                    results = parse_results(pdf_path)
+                    assert sorted(results) == list(
+                        range(1, loaded_page_count(pdf_path) + 1)
+                    ), "every page must produce a result"
 
-                    for page_no in range(1, n_pages + 1):
-                        page = doc.get_page(page_no)
+                    for page_no in sorted(results):
+                        page = results[page_no].page
                         # Accessing dimension forces coordinate parsing
-                        _ = page.dimension
-                        _ = page.char_cells
+                        _ = page.geometry
+                        _ = page.cells(dp.CellKind.char_cells)
 
                 except Exception as e:
                     failures.append((os.path.basename(pdf_path), str(e)))
@@ -274,15 +297,11 @@ class TestFullPipelineLocaleResilience:
         locale.setlocale(locale.LC_NUMERIC, "C")
         c_counts = {}
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            c_counts[pdf_path] = doc.number_of_pages()
+            c_counts[pdf_path] = loaded_page_count(pdf_path)
 
         with hostile_locale():
             for pdf_path in pdfs:
-                parser = DoclingPdfParser(loglevel="fatal")
-                doc = parser.load(pdf_path)
-                hostile_count = doc.number_of_pages()
+                hostile_count = loaded_page_count(pdf_path)
                 assert hostile_count == c_counts[pdf_path], (
                     f"{os.path.basename(pdf_path)}: "
                     f"C locale={c_counts[pdf_path]}, hostile={hostile_count}"
@@ -296,10 +315,8 @@ class TestFullPipelineLocaleResilience:
         # Find a PDF with shapes
         test_pdf = None
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            page = doc.get_page(1)
-            if len(page.shapes) > 0:
+            page = _first_page(pdf_path)
+            if len(page.shapes()) > 0:
                 test_pdf = pdf_path
                 break
 
@@ -307,14 +324,10 @@ class TestFullPipelineLocaleResilience:
             pytest.skip("No regression PDF with shapes found")
 
         locale.setlocale(locale.LC_NUMERIC, "C")
-        parser = DoclingPdfParser(loglevel="fatal")
-        doc = parser.load(test_pdf)
-        baseline_shapes = doc.get_page(1).shapes
+        baseline_shapes = _first_page(test_pdf).shapes()
 
         with hostile_locale():
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(test_pdf)
-            hostile_shapes = doc.get_page(1).shapes
+            hostile_shapes = _first_page(test_pdf).shapes()
 
         assert len(baseline_shapes) == len(hostile_shapes), (
             f"Shape count: {len(baseline_shapes)} vs {len(hostile_shapes)}"
@@ -324,16 +337,14 @@ class TestFullPipelineLocaleResilience:
             assert abs(bs.line_width - hs.line_width) < 0.001, (
                 f"Shape {i} line_width: {bs.line_width} vs {hs.line_width}"
             )
-            assert len(bs.points) == len(hs.points), (
-                f"Shape {i} point count: {len(bs.points)} vs {len(hs.points)}"
+            # one row per shape: docling-core split a shape into its subpaths
+            bpoints, hpoints = list(zip(bs.x, bs.y)), list(zip(hs.x, hs.y))
+            assert len(bpoints) == len(hpoints), (
+                f"Shape {i} point count: {len(bpoints)} vs {len(hpoints)}"
             )
-            for j, (bp, hp) in enumerate(zip(bs.points, hs.points)):
-                assert abs(bp.x - hp.x) < 0.01, (
-                    f"Shape {i} point {j} X: {bp.x} vs {hp.x}"
-                )
-                assert abs(bp.y - hp.y) < 0.01, (
-                    f"Shape {i} point {j} Y: {bp.y} vs {hp.y}"
-                )
+            for j, ((bx, by), (hx, hy)) in enumerate(zip(bpoints, hpoints)):
+                assert abs(bx - hx) < 0.01, f"Shape {i} point {j} X: {bx} vs {hx}"
+                assert abs(by - hy) < 0.01, f"Shape {i} point {j} Y: {by} vs {hy}"
 
 
 # ---------------------------------------------------------------------------
@@ -356,12 +367,10 @@ class TestNumericEdgeCases:
             with open(pdfs[0], "rb") as f:
                 data = BytesIO(f.read())
 
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(data)
-            page = doc.get_page(1)
+            page = _first_page(data)
 
             # Must not raise, and dimension must be valid
-            assert page.dimension.crop_bbox.r > 0
+            assert page.geometry.crop.x1 > 0
 
     @requires_comma_locale
     def test_multi_page_document_all_pages_valid(self):
@@ -371,9 +380,7 @@ class TestNumericEdgeCases:
         # Find multi-page PDF
         multi_page_pdf = None
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            if doc.number_of_pages() > 1:
+            if loaded_page_count(pdf_path) > 1:
                 multi_page_pdf = pdf_path
                 break
 
@@ -381,20 +388,18 @@ class TestNumericEdgeCases:
             pytest.skip("No multi-page regression PDF found")
 
         with hostile_locale():
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(multi_page_pdf)
+            results = parse_results(multi_page_pdf)
+            assert sorted(results) == list(
+                range(1, loaded_page_count(multi_page_pdf) + 1)
+            )
 
-            for page_no in range(1, doc.number_of_pages() + 1):
-                page = doc.get_page(page_no)
-                dim = page.dimension
+            for page_no in sorted(results):
+                page = results[page_no].page
+                dim = page.geometry
 
                 # Every page must have positive dimensions
-                assert dim.crop_bbox.r > 0, (
-                    f"Page {page_no}: crop_bbox.r = {dim.crop_bbox.r}"
-                )
-                assert dim.crop_bbox.t > 0, (
-                    f"Page {page_no}: crop_bbox.t = {dim.crop_bbox.t}"
-                )
+                assert dim.crop.x1 > 0, f"Page {page_no}: crop.x1 = {dim.crop.x1}"
+                assert dim.crop.y1 > 0, f"Page {page_no}: crop.y1 = {dim.crop.y1}"
 
     @requires_comma_locale
     def test_widgets_and_hyperlinks_under_comma_locale(self):
@@ -403,26 +408,22 @@ class TestNumericEdgeCases:
 
         # Find PDFs with widgets or hyperlinks
         for pdf_path in pdfs:
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(pdf_path)
-            page = doc.get_page(1)
+            page = _first_page(pdf_path)
 
-            if len(page.widgets) > 0 or len(page.hyperlinks) > 0:
+            if len(page.widgets()) > 0 or len(page.hyperlinks()) > 0:
                 # Re-parse under hostile locale
                 with hostile_locale():
-                    parser2 = DoclingPdfParser(loglevel="fatal")
-                    doc2 = parser2.load(pdf_path)
-                    page2 = doc2.get_page(1)
+                    page2 = _first_page(pdf_path)
 
-                    for w in page2.widgets:
-                        poly = w.rect.to_polygon()
+                    for w in page2.widgets():
+                        poly = _box_polygon(w)
                         for v in range(4):
                             # Coordinates should be finite and reasonable
                             assert -10000 < poly[v][0] < 10000
                             assert -10000 < poly[v][1] < 10000
 
-                    for h in page2.hyperlinks:
-                        poly = h.rect.to_polygon()
+                    for h in page2.hyperlinks():
+                        poly = _box_polygon(h)
                         for v in range(4):
                             assert -10000 < poly[v][0] < 10000
                             assert -10000 < poly[v][1] < 10000
@@ -458,18 +459,16 @@ class TestCoordinateReproducibility:
             else:
                 locale.setlocale(locale.LC_NUMERIC, COMMA_LOCALE)
 
-            parser = DoclingPdfParser(loglevel="fatal")
-            doc = parser.load(test_pdf)
-            page = doc.get_page(1)
-            dim = page.dimension
+            page = _first_page(test_pdf)
+            dim = page.geometry
 
             results.append(
                 {
-                    "crop_r": dim.crop_bbox.r,
-                    "crop_t": dim.crop_bbox.t,
-                    "crop_l": dim.crop_bbox.l,
-                    "crop_b": dim.crop_bbox.b,
-                    "n_cells": len(page.char_cells),
+                    "crop_r": dim.crop.x1,
+                    "crop_t": dim.crop.y1,
+                    "crop_l": dim.crop.x0,
+                    "crop_b": dim.crop.y0,
+                    "n_cells": len(page.cells(dp.CellKind.char_cells)),
                 }
             )
 
@@ -516,40 +515,93 @@ class TestCoordinateReproducibility:
 
 
 # ---------------------------------------------------------------------------
-# Python-level defence test
+# Editor under a comma locale (the same PDF as tests/cpp/test_locale.cpp)
+# ---------------------------------------------------------------------------
+
+# Real numbers in the page boxes, /UserUnit, a Type3 /FontMatrix, the text
+# state, a form widget's /Rect and its /DA font size, and a link's /Rect.
+# Two pages, so the parser copies each page into a PDF of its own.
+REAL_NUMBER_PDF = build_pdf(
+    [
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DA (/Helv 0 Tf 0 g)"
+        b" /DR << /Font << /Helv 5 0 R >> >> >> >>",
+        b"<< /Type /Pages /Kids [3 0 R 10 0 R] /Count 2 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612.5 792.25]"
+        b" /TrimBox [10.5 10.25 600.75 780.5] /UserUnit 1.5"
+        b" /Resources << /Font << /F1 5 0 R /T3 7 0 R >> >> /Contents 4 0 R /Annots [6 0 R 9 0 R] >>",
+        stream_object(
+            "",
+            b"BT /F1 12.5 Tf 0.25 Tc 72.5 700.25 Td (Hello world) Tj ET\n"
+            b"BT /T3 10.5 Tf 72.5 650.5 Td (aa) Tj ET",
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (value) /F 4 /P 3 0 R"
+        b" /Rect [100.5 600.25 300.75 620.5] /DA (/Helv 10.5 Tf 0 g) >>",
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 750 750] /FontMatrix [0.001 0 0 0.001 0 0]"
+        b" /CharProcs << /a 8 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >>"
+        b" /FirstChar 97 /LastChar 97 /Widths [750.5] /Resources << >> >>",
+        stream_object("", b"750.5 0 0 0 750 750 d1 0 0 750 750 re f"),
+        b"<< /Type /Annot /Subtype /Link /Rect [72.5 690.25 140.75 712.5]"
+        b" /A << /S /URI /URI (https://example.com/) >> >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300.5 400.25] >>",
+    ]
+)
+
+
+def _edit_real_number_pdf() -> Tuple:
+    """Read and edit through QPDF's page, annotation and form helpers, then write."""
+    with (
+        PdfEditor(source=REAL_NUMBER_PDF) as editor,
+        PdfEditor(source=REAL_NUMBER_PDF) as other,
+    ):
+        page = editor.get_page(page_no=1)
+        boxes = [(r.x0, r.y0, r.x1, r.y1) for r in (page.mediabox, page.trimbox)]
+        read = (boxes, page.user_unit, er.fields(editor))
+        editor.update_form_field_values(fields={"name": "2.5"})
+        editor.overlay_page(page_no=1, source_page=other.get_page(page_no=1), fit=True)
+        editor.scale_page(page_no=1, sx=1.5, sy=0.75)
+        edited = er.fields(editor)
+        editor.flatten_annotations()
+        # QPDF's /ID changes with every write
+        written = re.sub(
+            rb"/ID \[<[0-9a-f]+><[0-9a-f]+>\]", b"/ID", bytes(editor.to_bytes())
+        )
+    return read, edited, written
+
+
+class TestEditorUnderCommaLocale:
+    @requires_comma_locale
+    def test_edit_matches_c_locale_and_keeps_the_locale(self):
+        locale.setlocale(locale.LC_NUMERIC, "C")
+        expected = _edit_real_number_pdf()
+
+        with hostile_locale():
+            actual = _edit_real_number_pdf()
+            assert locale.setlocale(locale.LC_NUMERIC) == COMMA_LOCALE
+            assert locale.localeconv()["decimal_point"] == ","
+
+        assert actual[0] == expected[0]
+        assert actual[1] == expected[1]
+        assert actual[2] == expected[2]
+
+
+# ---------------------------------------------------------------------------
+# Importing docling_pdf
 # ---------------------------------------------------------------------------
 
 
-class TestPythonLocaleGuard:
-    """Verify the Python __init__.py locale guard works."""
+class TestImportKeepsLocale:
+    """Importing docling_pdf leaves the process locale alone."""
 
     @requires_comma_locale
-    def test_import_resets_numeric_locale(self):
-        """Importing docling_parse must ensure LC_NUMERIC uses '.' separator."""
-        # Set hostile locale first
-        locale.setlocale(locale.LC_NUMERIC, COMMA_LOCALE)
-
-        # Re-trigger the guard (it runs at import time, but we can call it)
-        import docling_parse
-
-        docling_parse._ensure_safe_numeric_locale()
-
-        conv = locale.localeconv()
-        assert conv["decimal_point"] == ".", (
-            f"LC_NUMERIC still uses '{conv['decimal_point']}' after import"
+    def test_import_keeps_numeric_locale(self):
+        code = (
+            "import locale; "
+            f"locale.setlocale(locale.LC_NUMERIC, {COMMA_LOCALE!r}); "
+            "import docling_pdf; "
+            "print(locale.setlocale(locale.LC_NUMERIC))"
         )
-
-        # Restore
-        locale.setlocale(locale.LC_NUMERIC, "C")
-
-    def test_guard_is_noop_under_c_locale(self):
-        """The guard must not change anything when LC_NUMERIC is already safe."""
-        locale.setlocale(locale.LC_NUMERIC, "C")
-
-        import docling_parse
-
-        docling_parse._ensure_safe_numeric_locale()
-
-        # Should still be C or equivalent
-        conv = locale.localeconv()
-        assert conv["decimal_point"] == "."
+        result = subprocess.run(
+            [sys.executable, "-c", code], check=True, capture_output=True, text=True
+        )
+        assert result.stdout.splitlines()[-1] == COMMA_LOCALE

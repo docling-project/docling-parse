@@ -1,30 +1,3 @@
-## [v7.29.1](https://github.com/docling-project/docling-parse/releases/tag/v7.29.1) - 2026-12-11
-
-### Fix
-
-* Drop shapes entirely outside page bounds ([#519](https://github.com/docling-project/docling-parse/issues/519)) ([`60a43e4`](https://github.com/docling-project/docling-parse/commit/60a43e41570d60278d0e4c673c9d282cc2195c18))
-* Open RC4 and AES-128 PDFs with a non-ASCII password ([#521](https://github.com/docling-project/docling-parse/issues/521)) ([`03e97a3`](https://github.com/docling-project/docling-parse/commit/03e97a34ef988f8e23e686f5c97ccdc4f6bcb3ee))
-* **text:** Join right-to-left runs of mixed Persian and Latin digits ([#518](https://github.com/docling-project/docling-parse/issues/518)) ([`06c9034`](https://github.com/docling-project/docling-parse/commit/06c9034d15bb62c649bd4880fa5cdb0369d7a2e2))
-* **text:** Keep the zero-width non-joiner in Persian words ([#516](https://github.com/docling-project/docling-parse/issues/516)) ([`a7fab1c`](https://github.com/docling-project/docling-parse/commit/a7fab1cef68748daa402d973f9c56ade44a68a9e))
-
-## [v7.29.0](https://github.com/docling-project/docling-parse/releases/tag/v7.29.0) - 2026-12-08
-
-### Feature
-
-* **text:** Decide per-glyph visibility (rendering mode, clipping, transparency, occlusion) and export visibility ([#501](https://github.com/docling-project/docling-parse/issues/501)) ([`074afd4`](https://github.com/docling-project/docling-parse/commit/074afd4ec5e5c0896bfdcce0e8a43bfc1f26e216))
-* Add complex shading and update quality benchmarks ([#493](https://github.com/docling-project/docling-parse/issues/493)) ([`6f7de18`](https://github.com/docling-project/docling-parse/commit/6f7de18cbbac8ab25f5a083c3aa215b309400d18))
-
-### Fix
-
-* **fonts:** Keep the /ToUnicode mapping after an unclosed `<<` ([#512](https://github.com/docling-project/docling-parse/issues/512)) ([`466f034`](https://github.com/docling-project/docling-parse/commit/466f034958ec4c2995216db89d796ec6748777aa))
-* Join right-to-left line runs that Word paints out of order ([#503](https://github.com/docling-project/docling-parse/issues/503)) ([`0bd5dcb`](https://github.com/docling-project/docling-parse/commit/0bd5dcb10d6af1b4353782fe5bfe009b9108c90e))
-* Read /Rotate, /CropBox and /Resources that a page inherits from the page tree ([#510](https://github.com/docling-project/docling-parse/issues/510)) ([`63a79a3`](https://github.com/docling-project/docling-parse/commit/63a79a3a59af7250be4d546468137248b95fbdd2))
-* **text:** Read glyphs repainted before a line continues once ([#499](https://github.com/docling-project/docling-parse/issues/499)) ([`89f3c4b`](https://github.com/docling-project/docling-parse/commit/89f3c4b175e13ad9f3fd3ad329836e64d8a22a20))
-* Drop off-page cells and images in one pass ([#507](https://github.com/docling-project/docling-parse/issues/507)) ([`9b1683f`](https://github.com/docling-project/docling-parse/commit/9b1683f99b4987b842dfe2a0e416d93e363710fb))
-* Keep a letter and its combining mark together in /ActualText spans ([#502](https://github.com/docling-project/docling-parse/issues/502)) ([`b3044fa`](https://github.com/docling-project/docling-parse/commit/b3044fa5a83c3fff72a3663529334d208c6df6ba))
-* **fonts:** Ignore a /ToUnicode that is not a stream ([#505](https://github.com/docling-project/docling-parse/issues/505)) ([`a462eeb`](https://github.com/docling-project/docling-parse/commit/a462eeb886560dda3050ad31597b043ad6993b86))
-* Keep Persian and Arabic-Indic numbers in order in right-to-left text ([#494](https://github.com/docling-project/docling-parse/issues/494)) ([`ecdda46`](https://github.com/docling-project/docling-parse/commit/ecdda46b6f15033f57c80ddfc69ddbb2b3286804))
-
 ## [v7.28.0](https://github.com/docling-project/docling-parse/releases/tag/v7.28.0) - 2026-11-24
 
 ### Feature

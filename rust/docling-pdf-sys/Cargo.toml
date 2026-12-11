@@ -1,0 +1,11 @@
+[package]
+name = "docling-pdf-sys"
+description = "Raw bindings to the docling-pdf C ABI (include/docling_pdf.h)"
+links = "docling_pdf"
+build = "build.rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true

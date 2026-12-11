@@ -17,18 +17,12 @@ the group would take at face value and paint opaque.
 These tests assert on rendered pixels, because compositing has no other output.
 """
 
-from io import BytesIO
 from typing import List, Tuple
 
 import pytest
 from PIL import Image as PILImage
 
-from docling_parse.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
+from tests.pdf_builder import render_results
 
 PAGE_WIDTH = 200
 PAGE_HEIGHT = 100
@@ -84,25 +78,9 @@ def _build_pdf(content: str) -> bytes:
 
 
 def _render(content: str) -> PILImage.Image:
-    render_config = RenderConfig()
-    render_config.scale = 1.0
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=1,
-            render_config=render_config,
-        ),
-        decode_config=DecodeConfig(),
-    )
-    key = parser.load(BytesIO(_build_pdf(content)))
-    try:
-        results = list(parser.iterate_results())
-        assert len(results) == 1
-        return results[0].get_image().convert("RGB")
-    finally:
-        parser.unload(key)
+    results = render_results(_build_pdf(content), scale=1.0)
+    assert len(results) == 1
+    return next(iter(results.values())).get_image().convert("RGB")
 
 
 def _center_pixel(image: PILImage.Image) -> Tuple[int, int, int]:

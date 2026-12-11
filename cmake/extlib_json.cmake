@@ -3,12 +3,9 @@ message(STATUS "entering in extlib_json.cmake")
 
 set(ext_name "json")
 
-if(USE_SYSTEM_DEPS)
-    # this will define the nlohmann_json::nlohmann_json target
-    find_package(nlohmann_json REQUIRED)
-
-    add_library(${ext_name} INTERFACE IMPORTED)
-    add_dependencies(${ext_name} nlohmann_json::nlohmann_json)
+if(DOCLING_PDF_SYSTEM_JSON)
+    find_package(nlohmann_json 3.11.3 CONFIG REQUIRED)
+    add_library(${ext_name} ALIAS nlohmann_json::nlohmann_json)
 
 else()
 

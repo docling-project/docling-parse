@@ -49,6 +49,7 @@ from run_quality_benchmarking import (
 from run_text_extraction_quality import (
     BACKENDS,
     SURROGATE,
+    ExtractionMode,
     OpenDocument,
     exception_message,
     extract_pages,
@@ -58,7 +59,8 @@ from run_text_extraction_quality import (
     write_text_artifact,
 )
 
-from docling_parse import PdfExtractionMode, pdf_parsers
+import docling_pdf as dp
+from docling_pdf import _native
 from tests.constants import (
     HF_DATASET_REPO_ID,
     HF_DATASET_REVISION,
@@ -147,12 +149,12 @@ def pdfium_layout(page: pdfium.PdfPage, text_page: pdfium.PdfTextPage) -> str:
 def open_pdfium(path: Path) -> Iterator[OpenDocument]:
     with pdfium.PdfDocument(path) as document:
 
-        def extract(page_number: int, mode: PdfExtractionMode) -> str:
+        def extract(page_number: int, mode: ExtractionMode) -> str:
             with (
                 closing(document[page_number - 1]) as page,
                 closing(page.get_textpage()) as text_page,
             ):
-                if mode is PdfExtractionMode.LAYOUT:
+                if mode is ExtractionMode.LAYOUT:
                     return pdfium_layout(page, text_page)
                 return text_page.get_text_bounded()
 
@@ -196,7 +198,7 @@ def write_text_results(
             for name in references
         }
     )
-    pdf_parsers.pdf_parser("fatal")
+    dp.set_log_level(dp.LogLevel.fatal)
     rows = []
     for path, page_numbers in ProgressBar(schedule, desc="Text extraction", unit="PDF"):
         for page, mode, outputs in extract_pages(path, page_numbers, backends):
@@ -213,7 +215,7 @@ def write_text_results(
                 token_score = position_score = None
                 if actual.text is not None and reference.text is not None:
                     token_score = text_f1(actual.text, reference.text)
-                    if mode is PdfExtractionMode.LAYOUT:
+                    if mode is ExtractionMode.LAYOUT:
                         position_score = positioned_token_f1(
                             actual.text, reference.text
                         )
@@ -284,7 +286,7 @@ def write_render_results(
         PageJob(
             pdf_path=path,
             page_number=page,
-            renderers=("docling-parse",),
+            renderers=("docling-pdf",),
             reference_renderer="pypdfium2",
             parsers=(),
             reference_parser="pypdfium2",
@@ -437,7 +439,7 @@ def summarize_text(directory: Path, rows: list[TextRow]) -> list[str]:
         if tokens:
             write_histogram(
                 directory / histogram,
-                PdfExtractionMode(mode),
+                ExtractionMode(mode),
                 tokens,
                 title=f"Docling vs {label} · {mode} token F1",
             )
@@ -505,7 +507,7 @@ def write_worst_text_examples(
     )
     header = "| " + " | ".join(metric_columns) + " | "
     separator = "|---|" + "---:|" * (len(metric_columns) - 1) + "---|"
-    for mode in (PdfExtractionMode.PLAIN, PdfExtractionMode.LAYOUT):
+    for mode in (ExtractionMode.PLAIN, ExtractionMode.LAYOUT):
         pages: dict[tuple[str, int], dict[str, TextRow]] = defaultdict(dict)
         for row in rows:
             if row.mode == mode.value:
@@ -800,7 +802,7 @@ def saved_publication(run_dir: Path) -> tuple[Path, str, str]:
         groups = {
             (backend, text_mode.value)
             for backend in backends
-            for text_mode in PdfExtractionMode
+            for text_mode in ExtractionMode
         }
         expected_text = Counter(
             (document, page, backend, text_mode)
@@ -949,8 +951,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def build_provenance(references: list[str]) -> dict:
     packages = sorted(
         {
-            "docling-parse",
-            "docling-core",
+            "docling-pdf",
             "pypdfium2",
             "pillow",
             "matplotlib",
@@ -964,7 +965,7 @@ def build_provenance(references: list[str]) -> dict:
     return {
         "source_revision": source_revision,
         "source_diff_sha256": hashlib.sha256(source_diff).hexdigest(),
-        "extension_sha256": digest(Path(pdf_parsers.__file__)),
+        "extension_sha256": digest(Path(_native.__file__)),
         "packages": {name: version(name) for name in packages},
         "script_sha256": {
             name: digest(Path(__file__).with_name(name))
@@ -1074,7 +1075,7 @@ def run(args: argparse.Namespace) -> tuple[Path, Path | None]:
         label = "Regression suite" if args.dataset == "regression" else args.dataset
         dataset = f"{label} at `{dataset_info['revision']}`"
     relevant_packages = (
-        "docling-parse",
+        "docling-pdf",
         "pypdfium2",
         *(("pypdf",) if "pypdf" in text_backends else ()),
     )
@@ -1159,7 +1160,7 @@ def run(args: argparse.Namespace) -> tuple[Path, Path | None]:
     missing_text = {
         (reference, mode.value)
         for reference in text_backends
-        for mode in PdfExtractionMode
+        for mode in ExtractionMode
     } - {(row.reference, row.mode) for row in text_rows if row.token_f1 is not None}
     if missing_text:
         raise ValueError(f"No text scores for {sorted(missing_text)}. See {report}")

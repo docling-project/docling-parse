@@ -55,12 +55,8 @@ namespace pdflib
     const std::string& get_load_error_category() const { return load_error_category; }
     const std::string& get_load_error_message() const { return load_error_message; }
 
-    nlohmann::json get_annotations();
     nlohmann::json get_structure();
     std::unordered_map<std::string, double> get_document_timings();
-
-    nlohmann::json get_meta_xml();
-    nlohmann::json get_table_of_contents();
 
     bool process_document_from_file(std::string& _filename,
                                     std::optional<std::string>& _password,
@@ -71,46 +67,28 @@ namespace pdflib
                                        std::string description = "processing buffer",
                                        bool keep_qpdf_warnings = false);
 
-    void decode_document(const decode_config& config);
-
-    void decode_document(std::vector<int>& page_numbers,
-                         const decode_config& config);
-
-    // Decode a single page and return the page decoder directly
-    page_decoder_ptr decode_page(int page_number,
-                                 const decode_config& config);
     page_decoder_ptr make_thread_safe_page_decoder(int page_number,
                                                    bool keep_qpdf_warnings);
 
     // Throws when a page references an object missing from the source file.
     void ensure_page_content_present(int page_number);
-    
-    // New: Direct access to page decoders (typed API)
-    bool has_page_decoder(int page_number);
-    page_decoder_ptr get_page_decoder(int page_number);
-
-    bool unload_pages();
-
-    bool unload_page(int page_number);
 
     pdf_timings& get_timings() { return timings; }
 
   private:
 
+    // `source_annotations`: the source page's annotation rows when the buffer holds a copy of the page,
+    // whose /Annots fixCopiedAnnotations rewrites (dictionaries only, each /Rect ordered)
     std::pair<int, std::shared_ptr<std::string> > get_thread_safe_page_buffer(
       int page_ind,
-      bool keep_qpdf_warnings);
+      bool keep_qpdf_warnings,
+      std::optional<std::vector<annotation_row> >& source_annotations);
 
     QPDFAcroFormDocumentHelper& source_acroform_helper();
 
-    void ensure_annots_loaded();
     void ensure_structure_loaded();
-    void load_annots();
-    nlohmann::json annots_field(const char* key) const;
 
     void record_load_error(const std::string& category, const std::string& message);
-
-    void update_timings(pdf_timings& timings_, bool set_timer);
 
   private:
 
@@ -142,19 +120,8 @@ namespace pdflib
     std::string load_error_category;
     std::string load_error_message;
 
-    // Built on the first call to get_annotations(), get_meta_xml() or
-    // get_table_of_contents(), never during load: a conversion that reads
-    // only the pages pays nothing for the form, the metadata stream and the
-    // outline. Written exactly once, by load_annots() under
-    // thread_safe_buffer_mutex; annots_once publishes the result, and the
-    // getters then read it without taking that mutex.
-    nlohmann::json json_annots;
-    std::once_flag annots_once;
     std::once_flag structure_once;
     nlohmann::json json_structure;
-
-    // New: Persistent page decoders for typed API
-    std::map<int, page_decoder_ptr> page_decoders;
   };
 
   pdf_decoder<DOCUMENT>::pdf_decoder():
@@ -168,10 +135,7 @@ namespace pdflib
     qpdf_pages({}),
 
     number_of_pages(-1),
-    qpdf_reported_damage(false),
-
-    json_annots(nlohmann::json::value_t::null),
-    page_decoders({})
+    qpdf_reported_damage(false)
   {
     configure_qpdf_warnings(qpdf_document);
   }
@@ -187,10 +151,7 @@ namespace pdflib
     qpdf_pages({}),
 
     number_of_pages(-1),
-    qpdf_reported_damage(false),
-
-    json_annots(nlohmann::json::value_t::null),
-    page_decoders({})
+    qpdf_reported_damage(false)
   {
     configure_qpdf_warnings(qpdf_document);
   }
@@ -203,64 +164,6 @@ namespace pdflib
   {
     std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
     return function(qpdf_document);
-  }
-
-  void pdf_decoder<DOCUMENT>::ensure_annots_loaded()
-  {
-    // The first caller builds json_annots; every later caller returns as
-    // soon as that has happened, without queueing behind the page-buffer
-    // writer for a value that is already there. A plain flag read outside
-    // the mutex would be a data race; call_once publishes it properly.
-    std::call_once(annots_once, [this]() { load_annots(); });
-  }
-
-  void pdf_decoder<DOCUMENT>::load_annots()
-  {
-    // Reads qpdf_document, which the page-buffer writer below also uses:
-    // with the threaded parser a worker may be copying a page out while the
-    // main thread asks for the annotations.
-    std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
-
-    try
-      {
-        QPDFObjectHandle qpdf_root = qpdf_document.getRoot();
-
-        utils::timer annots_timer;
-        json_annots = extract_document_annotations_in_json(qpdf_document, qpdf_root);
-
-        // composed here rather than inside the extractor above: resolving the
-        // outline's destinations needs the pages and their geometry
-        json_annots["table_of_contents"] = pdf_outline(qpdf_document, qpdf_pages).get();
-
-        double annots_elapsed = annots_timer.get_time();
-        timings.add_timing(pdf_timings::KEY_EXTRACT_DOC_ANNOTATIONS, annots_elapsed);
-      }
-    catch(const std::exception& exc)
-      {
-        LOG_S(WARNING) << "filename: " << filename << " can not find any `annotations` " << exc.what();
-      }
-  }
-
-  nlohmann::json pdf_decoder<DOCUMENT>::annots_field(const char* key) const
-  {
-    // Not operator[]: on a missing key it inserts, and on a null json_annots
-    // it first turns the value into an object. Both are writes to a value
-    // that other threads may be reading.
-    auto itr = json_annots.find(key);
-    if(itr==json_annots.end())
-      {
-        return nlohmann::json(nullptr);
-      }
-
-    return *itr;
-  }
-
-  nlohmann::json pdf_decoder<DOCUMENT>::get_annotations()
-  {
-    ensure_annots_loaded();
-    auto result = json_annots;
-    result["structure"] = get_structure();
-    return result;
   }
 
   void pdf_decoder<DOCUMENT>::ensure_structure_loaded()
@@ -293,18 +196,6 @@ namespace pdflib
   {
     std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
     return timings.to_sum_map();
-  }
-
-  nlohmann::json pdf_decoder<DOCUMENT>::get_meta_xml()
-  {
-    ensure_annots_loaded();
-    return annots_field("meta_xml");
-  }
-
-  nlohmann::json pdf_decoder<DOCUMENT>::get_table_of_contents()
-  {
-    ensure_annots_loaded();
-    return annots_field("table_of_contents");
   }
 
   bool pdf_decoder<DOCUMENT>::process_document_from_file(std::string& _filename,
@@ -417,7 +308,8 @@ namespace pdflib
 
   std::pair<int, std::shared_ptr<std::string> > pdf_decoder<DOCUMENT>::get_thread_safe_page_buffer(
     int page_ind,
-    bool keep_qpdf_warnings)
+    bool keep_qpdf_warnings,
+    std::optional<std::vector<annotation_row> >& source_annotations)
   {
     std::pair<int, std::shared_ptr<std::string> > result(-1, nullptr);
 
@@ -472,6 +364,9 @@ namespace pdflib
       QPDFObjectHandle qpdf_annots = qpdf_page.getKey("/Annots");
       if(qpdf_annots.isArray() and qpdf_annots.getArrayNItems()>0)
         {
+          // the annotation table reads the file's /Annots, not the copy's (L199 (2): the raw /Rect as stored)
+          source_annotations = read_annotation_rows(qpdf_page);
+
           QPDFAcroFormDocumentHelper out_afdh(out_pdf);
           out_afdh.fixCopiedAnnotations(out_page.getObjectHandle(),
                                         page_helper.getObjectHandle(),
@@ -547,175 +442,24 @@ namespace pdflib
   {
     ensure_page_content_present(page_number);
 
+    std::optional<std::vector<annotation_row> > source_annotations;
     std::pair<int, std::shared_ptr<std::string> > result =
-      get_thread_safe_page_buffer(page_number, keep_qpdf_warnings);
+      get_thread_safe_page_buffer(page_number, keep_qpdf_warnings, source_annotations);
 
     int orig_page_number = page_number;
     int curr_page_number = result.first;
 
     std::shared_ptr<std::string> page_buffer = result.second;
     
-    return std::make_shared<pdf_decoder<PAGE>>(page_buffer,
-                                               password,
-                                               orig_page_number,
-                                               curr_page_number,
-                                               keep_qpdf_warnings);
+    auto decoder = std::make_shared<pdf_decoder<PAGE>>(page_buffer,
+                                                       password,
+                                                       orig_page_number,
+                                                       curr_page_number,
+                                                       keep_qpdf_warnings);
+    if(source_annotations) { decoder->set_source_annotations(std::move(*source_annotations)); }
+    return decoder;
   }
   
-  void pdf_decoder<DOCUMENT>::decode_document(const decode_config& config)
-  {
-    LOG_S(INFO) << "start decoding all pages ...";
-    utils::timer timer;
-
-    for(int page_number = 0; page_number < number_of_pages; page_number++)
-      {
-        decode_page(page_number, config);
-      }
-
-    timings.add_timing(pdf_timings::KEY_DECODE_DOCUMENT, timer.get_time());
-  }
-
-  void pdf_decoder<DOCUMENT>::decode_document(std::vector<int>& page_numbers,
-                                              const decode_config& config)
-  {
-    LOG_S(INFO) << "start decoding selected pages:\n" << config.to_string();
-    utils::timer timer;
-
-    for(auto page_number : page_numbers)
-      {
-        decode_page(page_number, config);
-      }
-
-    timings.add_timing(pdf_timings::KEY_DECODE_DOCUMENT, timer.get_time());
-  }
-
-  void pdf_decoder<DOCUMENT>::update_timings(pdf_timings& timings_,
-                                             bool set_timer)
-  {
-    std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
-    if(set_timer)
-      {
-        // Clear existing timings when starting a new batch
-        timings.clear();
-      }
-    // Merge all timings from the page decoder
-    timings.merge(timings_);
-  }
-
-  bool pdf_decoder<DOCUMENT>::has_page_decoder(int page_number)
-  {
-    return page_decoders.count(page_number) > 0;
-  }
-
-  pdf_decoder<DOCUMENT>::page_decoder_ptr pdf_decoder<DOCUMENT>::get_page_decoder(int page_number)
-  {
-    auto itr = page_decoders.find(page_number);
-    if(itr != page_decoders.end())
-      {
-        return itr->second;
-      }
-    return nullptr;
-  }
-
-  pdf_decoder<DOCUMENT>::page_decoder_ptr pdf_decoder<DOCUMENT>::decode_page(int page_number,
-                                                                             const decode_config& config)
-  {
-    LOG_S(INFO) << __FUNCTION__ << " for page: " << page_number;
-    utils::timer timer;
-
-    // Check bounds
-    if((page_number < 0) or (page_number >= number_of_pages))
-      {
-        LOG_S(ERROR) << "page " << page_number << " is out of bounds (0-" << number_of_pages-1 << ")";
-        return nullptr;
-      }
-
-    // Return cached decoder if already decoded
-    if(has_page_decoder(page_number))
-      {
-        LOG_S(INFO) << "returning cached page decoder for page: " << page_number;
-        return page_decoders[page_number];
-      }
-
-    // Get the QPDF page and decode it
-    std::shared_ptr<pdf_decoder<PAGE> > page_decoder = nullptr;
-    {
-      bool set_timer;
-      {
-        std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
-        set_timer = timings.empty();
-      }
-      std::unique_lock<std::mutex> document_lock(thread_safe_buffer_mutex, std::defer_lock);
-
-      if(config.do_thread_safe)
-        {
-	  LOG_S(INFO) << "decoding page thread-safe";
-          page_decoder = make_thread_safe_page_decoder(page_number,
-                                                       config.keep_qpdf_warnings);
-        }
-      else
-        {
-	  LOG_S(INFO) << "decoding page thread-unsafe";
-          ensure_page_content_present(page_number);
-          // This path decodes directly from the shared QPDF. A lazy structure
-          // reader can run with the GIL released, so protect the whole decode.
-          document_lock.lock();
-          QPDFObjectHandle qpdf_page = qpdf_pages.at(page_number);
-
-          page_decoder = std::make_shared<pdf_decoder<PAGE>>(qpdf_page, page_number);
-        }
-
-      page_decoder->decode_page(config);
-      if(document_lock.owns_lock()) { document_lock.unlock(); }
-
-      update_timings(page_decoder->get_timings(), set_timer);
-    }
-
-    // Create word and line cells if requested
-    if(config.create_word_cells)
-      {
-        LOG_S(INFO) << "creating word-cells for page: " << page_number;
-        page_decoder->create_word_cells(config);
-      }
-
-    if(config.create_line_cells)
-      {
-        LOG_S(INFO) << "creating line-cells for page: " << page_number;
-        page_decoder->create_line_cells(config);
-      }
-
-    // Store in cache
-    page_decoders[page_number] = page_decoder;
-
-    std::stringstream ss;
-    ss << pdf_timings::PREFIX_DECODE_PAGE << page_number;
-    {
-      std::lock_guard<std::mutex> lock(thread_safe_buffer_mutex);
-      timings.add_timing(ss.str(), timer.get_time());
-    }
-
-    return page_decoder;
-  }
-
-  bool pdf_decoder<DOCUMENT>::unload_page(int page_number)
-  {
-    if(page_decoders.count(page_number) > 0)
-      {
-        page_decoders.erase(page_number);
-        LOG_S(INFO) << "unloaded page decoder for page: " << page_number;
-      }
-
-    return true;
-  }
-
-  bool pdf_decoder<DOCUMENT>::unload_pages()
-  {
-    page_decoders.clear();
-    LOG_S(INFO) << "unloaded all page decoders";
-
-    return true;
-  }
-
 }
 
 #endif

@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <limits>
 
 #include <parse/qpdf/stream_filters.h>
 #include <parse/utils/ccitt/ccitt_utils.h>
@@ -196,6 +197,19 @@ namespace pdflib
     // they are tagged as glyph bitmaps.
     bool paints_type3_glyph = false;
 
+    // Decodes the image's samples, at 1/2^decode_reduction_shift of the
+    // stored resolution where the codec supports it. Depends on nothing but
+    // the image, so a bitmap_instruction can call it again at render time,
+    // and dpdf_page_decoded_image at full resolution (5c part 2).
+    static bitmap_samples decode_samples(const page_item<PAGE_IMAGE>& image,
+                                         int decode_reduction_shift);
+
+    // The decode size of every render route (L236): the reduction shift for a
+    // render at `pixels_per_unit` (0: full resolution). The decode when the
+    // page is parsed (at decode_config::bitmap_target_pixels_per_unit) and a
+    // later render's re-decode (bitmap_instruction::redecoded_for) both ask it.
+    static int decode_shift(const page_item<PAGE_IMAGE>& image, double pixels_per_unit);
+
   private:
 
     enum visible_bbox_state
@@ -208,12 +222,6 @@ namespace pdflib
     void add_bitmap_instruction(const page_item<PAGE_IMAGE>& image,
                                 clip_state_instruction clip_state,
                                 bitmap_source source);
-
-    // Decodes the image's samples, at 1/2^decode_reduction_shift of the
-    // stored resolution where the codec supports it. Depends on nothing but
-    // the image, so a bitmap_instruction can call it again at render time.
-    static bitmap_samples decode_samples(const page_item<PAGE_IMAGE>& image,
-                                         int decode_reduction_shift);
 
     void populate_geometry(page_item<PAGE_IMAGE>& image,
                            const clip_state_instruction& clip_state) const;
@@ -590,33 +598,7 @@ namespace pdflib
                                                  clip_state_instruction clip_state,
                                                  bitmap_source source)
   {
-    // An oversampled image is decoded down to the resolution it is drawn at,
-    // when the codec can do that natively. Three cases are held back:
-    //
-    //  - /Indexed images, whose bytes are palette indices rather than colour;
-    //    a codec resampling them would interpolate between index values, which
-    //    means nothing.
-    //  - stencil masks (/ImageMask), which are bilevel and go through CCITT or
-    //    JBIG2 anyway, neither of which decodes at a reduced resolution.
-    //  - images carrying a soft mask or /Mask, whose alpha plane is resolved on
-    //    its own grid; shrinking the colour plane would only make the resampling
-    //    at the end of this function pull it straight back up again.
-    //
-    // Only /DCTDecode and /JPXDecode act on this; the other branches ignore it.
-    const bool may_reduce_decode =
-      config.bitmap_target_pixels_per_unit > 0.0
-      and not image.soft_mask_data
-      and not image.image_mask
-      and not (image.indexed_palette and not image.indexed_palette->empty());
-
-    const int decode_reduction_shift =
-      may_reduce_decode
-      ? detail::codec_reduction_shift(image.x1 - image.x0,
-                                      image.y1 - image.y0,
-                                      image.image_width,
-                                      image.image_height,
-                                      config.bitmap_target_pixels_per_unit)
-      : 0;
+    const int decode_reduction_shift = decode_shift(image, config.bitmap_target_pixels_per_unit);
 
     bitmap_samples samples = decode_samples(image, decode_reduction_shift);
 
@@ -640,40 +622,55 @@ namespace pdflib
     binstr.set_filters(image.filters);
     binstr.set_matte_color(image.soft_mask_matte);
 
-    // The reduced samples fit a render at the configured scale only. A later
-    // render at a finer scale (PageParseResult.get_image(scale=...)) decodes
-    // the image again from its encoded bytes, which the page keeps anyway.
-    //
-    // Only /DCTDecode and /JPXDecode honour the shift. Every other branch
-    // (Flate, raw, CCITT, JBIG2, or a stream QPDF already decoded) returns
-    // full-resolution samples, which a finer render would only decode again
-    // unchanged, so the re-decoder is kept for samples that really are reduced.
-    const auto& decoded_shape = binstr.get_shape();
-    const bool samples_reduced =
-      binstr.has_data()
-      and (decoded_shape[0] < image.image_height
-           or decoded_shape[1] < image.image_width);
-
-    if(decode_reduction_shift > 0 and samples_reduced)
+    // The samples fit a render at the configured scale only (none: full
+    // resolution). A render at any other scale decodes the image again from
+    // its encoded bytes, which the page keeps anyway, at the size decode_shift
+    // picks for that scale, finer or coarser. Only an image that reduces at
+    // some scale gets the re-decoder (the smallest target reduces most).
+    if(binstr.has_data() and decode_shift(image, std::numeric_limits<double>::min()) > 0)
       {
         binstr.set_redecoder(
-          config.bitmap_target_pixels_per_unit,
           [image, decode_reduction_shift](double target_pixels_per_unit) -> bitmap_samples
           {
-            const int shift = detail::codec_reduction_shift(image.x1 - image.x0,
-                                                            image.y1 - image.y0,
-                                                            image.image_width,
-                                                            image.image_height,
-                                                            target_pixels_per_unit);
-            if(shift >= decode_reduction_shift)
-              {
-                return {};
-              }
-            return decode_samples(image, shift);
+            const int shift = decode_shift(image, target_pixels_per_unit);
+            return shift == decode_reduction_shift ? bitmap_samples{} : decode_samples(image, shift);
           });
       }
 
     instructions.add_bitmap_instruction(std::move(binstr));
+  }
+
+  int pdf_state<BITMAP>::decode_shift(const page_item<PAGE_IMAGE>& image, double pixels_per_unit)
+  {
+    // An oversampled image is decoded down to the resolution it is drawn at,
+    // when the codec can do that natively. Three cases are held back:
+    //
+    //  - /Indexed images, whose bytes are palette indices rather than colour;
+    //    a codec resampling them would interpolate between index values, which
+    //    means nothing.
+    //  - stencil masks (/ImageMask), which are bilevel and go through CCITT or
+    //    JBIG2 anyway, neither of which decodes at a reduced resolution.
+    //  - images carrying a soft mask or /Mask, whose alpha plane is resolved on
+    //    its own grid; shrinking the colour plane would only make the resampling
+    //    at the end of add_bitmap_instruction pull it straight back up again.
+    //
+    // Only /DCTDecode and /JPXDecode decode reduced; every other branch of
+    // decode_samples (Flate, raw, CCITT, JBIG2, or a stream QPDF already
+    // decoded) returns full-resolution samples, so it gets 0.
+    const bool codec_reduces =
+      not image.soft_mask_data
+      and not image.image_mask
+      and not (image.indexed_palette and not image.indexed_palette->empty())
+      and not (image.decoded_stream_data and image.decoded_stream_data->getSize() > 0)
+      and std::any_of(image.filters.begin(), image.filters.end(),
+                      [](const std::string& f) { return f == "/DCTDecode" or f == "/JPXDecode"; });
+    return codec_reduces
+      ? detail::codec_reduction_shift(image.x1 - image.x0,
+                                      image.y1 - image.y0,
+                                      image.image_width,
+                                      image.image_height,
+                                      pixels_per_unit)
+      : 0;
   }
 
   bitmap_samples pdf_state<BITMAP>::decode_samples(const page_item<PAGE_IMAGE>& image,

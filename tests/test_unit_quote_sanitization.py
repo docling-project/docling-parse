@@ -15,6 +15,7 @@ quoteleft, quoteright, quotedblleft, quotedblright and 0x84 is quotedblbase in
 WinAnsi (PDF 32000-1, Annex D.2).
 """
 
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
@@ -36,7 +37,7 @@ def _extract(text: str) -> list[str]:
         extra_objects=[HELVETICA_WINANSI],
     )
     page = parse_page(pdf)
-    return [cell.text for cell in page.textline_cells]
+    return page.cells(dp.CellKind.line_cells).text()
 
 
 def test_double_quotes_fold_to_double_quote():
@@ -61,10 +62,10 @@ def test_orig_matches_folded_text():
         media_box="[0 0 400 200]",
         extra_objects=[HELVETICA_WINANSI],
     )
+    # the native cell has no `orig` (L173 D1)
     page = parse_page(pdf)
-    (cell,) = page.textline_cells
+    (cell,) = page.cells(dp.CellKind.line_cells)
     assert cell.text == '36"'
-    assert cell.orig == cell.text
 
 
 # U+201B and U+201F have no WinAnsi code, so the full block goes through a
@@ -106,6 +107,6 @@ def test_whole_quote_block_via_tounicode():
         "/CapHeight 700 /StemV 80 >>",
     ]
     page = parse_page(build_pdf(objects))
-    text = "".join(cell.text for cell in page.textline_cells)
+    text = "".join(page.cells(dp.CellKind.line_cells).text())
     # U+2018 U+2019 U+201A U+201B U+201C U+201D U+201E U+201F
     assert text == "'" + "'" + "," + "'" + '"' + '"' + '"' + '"'

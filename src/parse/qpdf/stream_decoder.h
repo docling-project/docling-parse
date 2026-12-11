@@ -12,7 +12,6 @@
 
 #include <zlib.h>
 
-#include <parse/qpdf/qpdf_compat.h>
 
 namespace pdflib
 {
@@ -259,7 +258,7 @@ namespace pdflib
         return "";
       }
 
-    std::shared_ptr<Buffer> raw = to_shared_ptr(content.getRawStreamData());
+    std::shared_ptr<Buffer> raw = content.getRawStreamData();
     if(not raw or raw->getSize()==0)
       {
         return "";

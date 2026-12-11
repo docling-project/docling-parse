@@ -14,6 +14,9 @@ carry a real JPEG or a packed sub-byte raster.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import NamedTuple
+
 Object = str | bytes
 
 
@@ -120,67 +123,222 @@ def exponential_function(c0: str, c1: str, *, domain: str = "[0 1]") -> str:
     return f"<< /FunctionType 2 /Domain {domain} /C0 {c0} /C1 {c1} /N 1 >>"
 
 
-def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
-    """Parse and render one page of an in-memory PDF.
+class RenderedPage:
+    """A renderable native page with its eager render: what the legacy threaded
+    parser's render result gave the tests, under its names. `options` are the
+    `RenderConfig` the eager render was made with (`scale`, ...)."""
 
-    Returns the threaded parser's result object, so a caller can reach both the
-    rendered image and the parsed page. The parser is unloaded before returning;
-    the result keeps what the tests need.
+    def __init__(self, page, **options):
+        self.page = page
+        self.options = options
+
+    def get_image(self, scale: float | None = None, crop=None):
+        """The page as a PIL RGBA image: the eager render, or a render with the
+        same options at `scale`; `crop` is a `docling_pdf.Rect` in the cell frame
+        (bottom-left origin)."""
+        from PIL import Image
+
+        import docling_pdf as dp
+
+        options = dict(self.options, crop=crop)
+        if scale is not None:
+            options["scale"] = scale
+        with self.page.render(dp.RenderConfig(**options)) as image:
+            size, data = (image.width, image.height), image.pixels.tobytes()
+        return Image.frombytes("RGBA", size, data)
+
+
+def render_results(
+    source,
+    *,
+    page_numbers: list[int] | None = None,
+    decode: dict | None = None,
+    **render_options,
+) -> dict:
+    """Decode and render a PDF on the native parser: `RenderedPage`s by page number.
+
+    `decode` holds `PageRequest`'s decode options (the defaults otherwise);
+    `render_options` are the eager `RenderConfig`'s (`scale`, ...). A failed page
+    raises its error.
     """
-    from io import BytesIO
+    import docling_pdf as dp
 
-    from docling_parse.pdf_parser import (
-        DecodeConfig,
-        DoclingThreadedPdfParser,
-        RenderConfig,
-        ThreadedPdfParserConfig,
+    results = parse_results(
+        source,
+        page_numbers=page_numbers,
+        renderable=True,
+        eager=dp.RenderConfig(**render_options),
+        **(decode or {}),
     )
+    return {n: RenderedPage(r.page, **render_options) for n, r in results.items()}
 
-    render_config = RenderConfig()
-    render_config.scale = scale
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=4,
-            render_config=render_config,
-        ),
-        decode_config=DecodeConfig(
-            do_sanitization=True,
-            keep_glyphs=True,
-            keep_qpdf_warnings=False,
-        ),
+
+def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
+    """Parse and render one page of an in-memory PDF on the native parser.
+
+    Glyphs kept and the page renderable, with an eager render at `scale`, as the
+    legacy threaded parser rendered it. The result keeps what the tests need.
+    """
+    result = render_results(
+        pdf_bytes, page_numbers=[page_no], decode={"keep_glyphs": True}, scale=scale
+    ).get(page_no)
+    assert result is not None, f"page {page_no} produced no render result"
+    return result
+
+
+def as_source(source, password: str | None = None):
+    import docling_pdf as dp
+
+    if hasattr(source, "getvalue"):  # a BytesIO
+        source = source.getvalue()
+    if isinstance(source, bytes):
+        return dp.Source.from_bytes(source, password)
+    return dp.Source.from_file(source, password)
+
+
+def parse_results(
+    source,
+    *,
+    password: str | None = None,
+    page_numbers: list[int] | None = None,
+    **options,
+) -> dict:
+    """Decode a PDF on the native parser and return its results by page number.
+
+    `source` is PDF bytes, a path or a BytesIO; only `page_numbers` are decoded when given;
+    `options` are `PageRequest`'s decode options (`keep_glyphs`, ...). A failed
+    page is a result that is false, and its `.page` raises its error.
+    """
+    import docling_pdf as dp
+
+    parser = dp.Parser(threads=1)
+    doc = parser.load(as_source(source, password))
+    request = (
+        dp.PageRequest.all(doc, **options)
+        if page_numbers is None
+        else dp.PageRequest.pages(doc, page_numbers, **options)
     )
-    key = parser.load(BytesIO(pdf_bytes), page_numbers=[page_no])
-    try:
-        for result in parser.iterate_results():
-            if result.doc_key == key and result.page_number == page_no:
-                assert result.success, result.error_message
-                # touch the image while the page is still loaded
-                result.get_image()
-                return result
-    finally:
-        parser.unload_all()
+    return {result.page_number: result for result in parser.run([request])}
 
-    raise AssertionError(f"page {page_no} produced no render result")
+
+def loaded_page_count(source, *, password: str | None = None) -> int:
+    """The page count the native parser reports once `source` is loaded.
+
+    No page is decoded. `source` is PDF bytes, a path or a BytesIO.
+    """
+    import docling_pdf as dp
+
+    parser = dp.Parser(threads=1)
+    return parser.page_count(parser.load(as_source(source, password)))
 
 
 def parse_page(
     pdf_bytes: bytes, *, page_no: int = 1, do_char_normalization: bool = True
 ):
-    """Parse one page of an in-memory PDF without rendering it."""
-    from io import BytesIO
+    """Parse one page of an in-memory PDF on the native parser, glyphs kept."""
+    return parse_results(
+        pdf_bytes,
+        page_numbers=[page_no],
+        keep_glyphs=True,
+        char_normalization=do_char_normalization,
+    )[page_no].page
 
-    from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        BytesIO(pdf_bytes),
-        decode_config=DecodeConfig(
-            do_sanitization=True,
-            do_char_normalization=do_char_normalization,
-            keep_glyphs=True,
-            keep_qpdf_warnings=False,
-        ),
-    )
-    return doc.get_page(page_no)
+class Box(NamedTuple):
+    l: float  # noqa: E741 (docling-core's name)
+    b: float
+    r: float
+    t: float
+
+    @property
+    def width(self) -> float:
+        return self.r - self.l
+
+    @property
+    def height(self) -> float:
+        return abs(self.t - self.b)
+
+
+def cell_box(cell) -> Box:
+    """The box over a cell's four corners, as docling-core's
+    `BoundingRectangle.to_bounding_box()` computed it (bottom-left origin)."""
+    xs = (cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3)
+    ys = (cell.r_y0, cell.r_y1, cell.r_y2, cell.r_y3)
+    return Box(min(xs), min(ys), max(xs), max(ys))
+
+
+def table_boxes(table) -> list[Box]:
+    """The rows of a table with x0, y0, x1, y1 columns (a `BoxTable`, ...)."""
+    columns = (table.column(f).tolist() for f in ("x0", "y0", "x1", "y1"))
+    return [Box(*row) for row in zip(*columns)]
+
+
+def visible_image_boxes(page) -> list[Box]:
+    """The page's visible images, each by its visible box where it has one: the
+    bitmaps docling-core's page listed (`bitmap_resources`)."""
+    return [
+        Box(i.visible_x0, i.visible_y0, i.visible_x1, i.visible_y1)
+        if i.has_visible_bbox
+        else Box(i.x0, i.y0, i.x1, i.y1)
+        for i in page.images()
+        if i.is_visible
+    ]
+
+
+def structure_tree(source, *, password: str | None = None) -> dict | None:
+    """The document's structure tree as the native `DocumentInfo` JSON (L159), or None."""
+    import json
+
+    import docling_pdf as dp
+
+    parser = dp.Parser(threads=1)
+    tree = parser.document_info(parser.load(as_source(source, password))).structure_tree
+    return None if tree is None else json.loads(tree)
+
+
+def structure_elements(tree: dict) -> list[dict]:
+    """Every element of a structure tree, depth first (the logical content order)."""
+    stack = list(reversed(tree.get("elements", [])))
+    elements = []
+    while stack:
+        element = stack.pop()
+        elements.append(element)
+        stack.extend(
+            k for k in reversed(element.get("kids", [])) if k["kind"] == "element"
+        )
+    return elements
+
+
+def structure_bbox(element: dict) -> Box | None:
+    """An element's Layout /BBox in the cell frame, as the JSON carries it."""
+    bbox = element.get("bbox")
+    return None if bbox is None else Box(bbox["l"], bbox["b"], bbox["r"], bbox["t"])
+
+
+@dataclass(frozen=True)
+class MarkedContentTag:
+    index: int  # the char cell's row
+    text: str
+    box: Box
+    mcid: int
+    artifact_type: str | None
+    artifact_subtype: str | None
+
+
+def marked_content(page) -> list[MarkedContentTag]:
+    """The char cells inside a marked-content sequence with an /MCID or inside an
+    /Artifact: the legacy `get_marked_content()` tags, read from the native cells."""
+    import docling_pdf as dp
+
+    return [
+        MarkedContentTag(
+            i,
+            c.text,
+            cell_box(c),
+            c.mcid,
+            c.artifact_type or None,
+            c.artifact_subtype or None,
+        )
+        for i, c in enumerate(page.cells(dp.CellKind.char_cells))
+        if c.mcid >= 0 or c.artifact_type
+    ]

@@ -6,6 +6,7 @@ import zlib
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_page, render_page, simple_page_pdf, stream_object
 
 FONT = (
@@ -65,7 +66,7 @@ def test_damaged_form_prefix_survives_repeated_invocation_and_parent_continues()
         extra_objects=[form, FONT],
     )
 
-    assert [cell.text for cell in parse_page(pdf).textline_cells] == [
+    assert [cell.text for cell in parse_page(pdf).cells(dp.CellKind.line_cells)] == [
         "inside",
         "inside",
         "after",
@@ -88,7 +89,7 @@ def test_form_actual_text_scope_finishes_before_parent_suffix(close_scope: bool)
         extra_objects=[form, FONT],
     )
 
-    assert [cell.text for cell in parse_page(pdf).textline_cells] == [
+    assert [cell.text for cell in parse_page(pdf).cells(dp.CellKind.line_cells)] == [
         "replacement" if close_scope else "shown",
         "after",
     ]

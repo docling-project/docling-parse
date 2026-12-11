@@ -9,10 +9,10 @@
 | Coverage | 496 scheduled pages across 20 PDFs |
 | Unavailable PDFs | 0 |
 | Render scale | 2× (144 dpi) |
-| Operating system | macOS 26.6.2 |
+| Operating system | macOS 27.2.1 |
 | Hardware | arm64 · 16 logical CPUs |
-| Source commit | `0407b6323b9a81efda05c170cb94900c07c46ada` |
-| Packages | `docling-parse` 7.28.0 · `pypdfium2` 5.14.0 |
+| Source commit | `71374090328cf28878c2a8259c83431598173c47` |
+| Packages | `docling-pdf` 8.0.0 · `pypdfium2` 5.14.0 |
 
 ## Rendering
 

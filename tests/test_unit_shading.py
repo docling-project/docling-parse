@@ -13,18 +13,12 @@ on the instruction stream, because the whole point of the operator is that
 pixels change.
 """
 
-from io import BytesIO
 from typing import List, Tuple
 
 import pytest
 from PIL import Image as PILImage
 
-from docling_parse.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
+from tests.pdf_builder import render_results
 
 PAGE_WIDTH = 200
 PAGE_HEIGHT = 100
@@ -97,28 +91,9 @@ def _background() -> str:
 
 
 def _render(pdf_bytes: bytes, scale: float = 1.0) -> PILImage.Image:
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=1,
-            render_config=_render_config(scale),
-        ),
-        decode_config=DecodeConfig(),
-    )
-    key = parser.load(BytesIO(pdf_bytes))
-    try:
-        results = list(parser.iterate_results())
-        assert len(results) == 1
-        return results[0].get_image().convert("RGB")
-    finally:
-        parser.unload(key)
-
-
-def _render_config(scale: float) -> RenderConfig:
-    render_config = RenderConfig()
-    render_config.scale = scale
-    return render_config
+    results = render_results(pdf_bytes, scale=scale)
+    assert len(results) == 1
+    return next(iter(results.values())).get_image().convert("RGB")
 
 
 def _pixel(image: PILImage.Image, x: float, y: float) -> Tuple[int, int, int]:

@@ -25,7 +25,7 @@ from __future__ import annotations
 import pytest
 
 from tests.pdf_builder import render_page, simple_page_pdf
-from tests.rendering_regression import coverage_ratio, region_image
+from tests.rendering_regression import coverage_ratio, region_image, render_export
 
 TEXT_BOX = (10.0, 60.0, 290.0, 130.0)
 
@@ -90,7 +90,7 @@ def test_empty_afm_bounds_do_not_hide_euro_or_paint_spaces(base_font: str, text:
         "/Encoding /WinAnsiEncoding >>",
     )
     result = render_page(pdf)
-    instructions = result._export_render_instructions_json()["instructions"]
+    instructions = render_export(result.page)[0]["instructions"]
     glyph = next(item for item in instructions if item["type"] == "text")
     coverage = coverage_ratio(region_image(result, TEXT_BOX))
     if text == " ":

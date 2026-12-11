@@ -2,24 +2,27 @@
 
 [Editing overview](../editing.md) · [Navigation and preservation](navigation.md)
 
-Editor methods take named arguments and one-based page numbers.
+Editor methods take one-based page numbers, by position or keyword, and
+named other arguments.
 Reader and Writer keep zero-based indices for pypdf migration.
 
 ## Open and inspect
 
-A source can be a path, bytes, a binary stream, or another Reader, Writer or
-Editor. Streams you provide are read and remain open. Passwords are supplied
+A source can be a path, bytes, a binary stream, a `docling_pdf.Source` or
+another Editor (a Reader or Writer takes another Reader, Writer or Editor too). Streams you provide are read and remain open. Passwords are supplied
 when opening; there is no separate `decrypt()` step.
 
 ```python
-from docling_parse import PdfEditor, PdfExtractionMode
+from docling_pdf import PdfEditor, TextMode
 
-with PdfEditor(source="document.pdf") as editor:
-    first = editor.get_page(page_no=1)
+with PdfEditor("document.pdf") as editor:
+    first = editor.get_page(1)
     print(editor.page_count(), first.page_no)
-    print(editor.extract_text(page_no=1))
-    print(editor.extract_text(page_no=1, extraction_mode=PdfExtractionMode.LAYOUT))
-    print(first.mediabox, first.cropbox, first.rotation, first.user_unit)
+    with editor.page(1) as page:
+        print(page.text())
+        print(page.text(TextMode.layout))
+    box = first.mediabox
+    print(box.x0, box.y0, box.x1, box.y1, first.rotation, first.user_unit)
 ```
 
 Plain extraction joins the decoder's line cells with newlines. Layout mode
@@ -27,26 +30,31 @@ places words on a character grid to retain columns, indentation and vertical
 spacing. Neither promises character-for-character agreement with pypdf.
 Visitor functions and other pypdf text extraction options are unavailable.
 
-`get_invisible_text_cells` lists the text that leaves no ink, on one page or,
-without `page_no`, in the whole document:
+The page's cells carry a `visibility`: `TextVisibility.painted`, or why the
+text leaves no ink (`invisible` for rendering mode 3, `clip_only` for mode 7
+never painted through, `clipped_out` outside the clip, `transparent` at alpha
+0, `occluded` under a later opaque fill or image). The text that leaves no ink
+is a filter on the cells, of one page or of every page:
 
 ```python
-with PdfEditor(source="document.pdf") as editor:
-    for cell in editor.get_invisible_text_cells(unit="word"):
-        print(cell.page_no, cell.visibility, cell.text, cell.rect.to_bounding_box())
+from docling_pdf import CellKind, PdfEditor, TextVisibility
+
+with PdfEditor("document.pdf") as editor:
+    for page_no in range(1, editor.page_count() + 1):
+        with editor.page(page_no) as page:
+            for cell in page.cells(CellKind.word_cells):
+                if cell.visibility != TextVisibility.painted:
+                    print(page_no, cell.visibility.name, cell.text, cell.x0, cell.y0)
 ```
 
-Each `PdfInvisibleTextCell` has the `page_no`, `unit`, `text`, `rect` (a
-docling-core `BoundingRectangle`, origin bottom left), `rendering_mode`,
-`font_name` and `visibility`, which says why: `"invisible"` (rendering mode
-3), `"clip-only"` (mode 7, never painted through), `"clipped-out"` (outside
-the clip), `"transparent"` (alpha 0) or `"occluded"` (under a later opaque
-fill or image). `unit` is `"char"`, `"word"` or `"line"` (default). A word or
-line that a clip or a cover cuts through is visible and not listed; its hidden
-glyphs are, with `unit="char"`.
+`CellKind.char_cells`, `word_cells` and `line_cells` give chars, words and
+lines. A word or line that a clip or a cover cuts through is visible and not
+listed; its hidden glyphs are, among the chars. `editor.page(n,
+detect_occluded_text=False)` reads covered text as painted.
 
-`mediabox`, `cropbox`, `trimbox`, `bleedbox` and `artbox` are
-`PdfBox(left, bottom, right, top)` values with `width` and `height`.
+On an Editor's page view, `mediabox`, `cropbox`, `trimbox`, `bleedbox` and
+`artbox` are `Rect(x0, y0, x1, y1)` values (left, bottom, right, top); a
+Reader's or Writer's page has pypdf-style boxes with `width` and `height`.
 Coordinates are in default PDF user space: normally one unit is 1/72 inch;
 `user_unit` reports any additional physical scale. The crop box defaults to
 the media box, and the other three boxes default to the crop box.
@@ -54,7 +62,7 @@ the media box, and the other three boxes default to the crop box.
 ## Assemble or split
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor() as editor:
     editor.append(source="document.pdf", page_nos=[1, 3])
@@ -70,7 +78,7 @@ Omit `before_page_no` to append at the end; insertion accepts 1 through
 The compatibility methods use pypdf's argument order:
 
 ```python
-from docling_parse import PdfWriter
+from docling_pdf.compat.pypdf import PdfWriter
 
 with PdfWriter() as writer:
     writer.append("document.pdf", pages=[0, 2])
@@ -92,11 +100,11 @@ Nonempty pypdf `excluded_fields` and `excluded_keys` arguments are unsupported.
 ## Clone and change an existing document
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PageBox, PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.rotate_page(page_no=1, angle=90)
-    editor.set_page_box(page_no=2, box="crop", bounds=(20, 20, 180, 280))
+    editor.set_page_box(page_no=2, box=PageBox.crop, bounds=(20, 20, 180, 280))
     editor.duplicate_page(page_no=1)
     editor.move_page(page_no=3, to_page_no=1)
     editor.remove_page(page_no=4)
@@ -109,7 +117,7 @@ if you explicitly write to its path. `PdfWriter(clone_from=source)` offers the
 same starting point through the compatibility API.
 
 `duplicate_page` appends by default, or inserts before `before_page_no`.
-For a page handle from any Reader, Writer or Editor, use
+For a page view from any Editor (`get_page(page_no)`), use
 `editor.add_page(page=page)` or `editor.insert_page(page=page, before_page_no=1)`.
 
 `PdfEditor.remove_page` detaches the removed page's widgets and tagged
@@ -126,7 +134,7 @@ and nulls the removed page object.
 ## Transform pages
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     editor.scale_page(page_no=1, sx=0.5, sy=0.5)
@@ -148,12 +156,12 @@ absolute value. Both require multiples of 90. Transferring rotation to the
 content adjusts text and graphics, annotation coordinates and page boxes.
 
 After insertion, removal or reordering, reacquire page handles. Old handles
-raise `PdfStaleHandleError`; they do not silently follow a different page.
+raise `StaleHandleError`; they do not silently follow a different page.
 
 ## Stamps and watermarks
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="stamp.pdf") as stamp, PdfEditor(source="document.pdf") as editor:
     overlay = stamp.get_page(page_no=1)

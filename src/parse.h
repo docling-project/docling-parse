@@ -4,6 +4,7 @@
 // std libraries
 #include <set>
 #include <map>
+#include <unordered_set>
 #include <mutex>
 #include <iomanip>
 #include <vector>
@@ -23,10 +24,7 @@
 #endif
 
 // specific libraries
-// NOTE: json.hpp must be included *before* cxxopts.hpp.
-// See https://github.com/docling-project/docling-parse/pull/248 for details.
 #include <nlohmann/json.hpp>
-#include <cxxopts.hpp>
 
 #define LOGURU_WITH_STREAMS 1
 #include <loguru.hpp>
@@ -137,10 +135,10 @@
 #include <parse/pdf_states/global.h>
 
 #include <parse/pdf_decoder.h>
+#include <parse/qpdf/page_error.h>
 #include <parse/pdf_decoders/stream_enums.h>
 #include <parse/pdf_decoders/text_visibility_tracker.h>
 #include <parse/pdf_decoders/stream.h>
+#include <parse/pdf_decoders/page_storage.h>
 #include <parse/pdf_decoders/page.h>
 #include <parse/pdf_decoders/document.h>
-
-#include <parse/parser.h>

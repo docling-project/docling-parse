@@ -12,7 +12,7 @@ namespace pdflib
 {
   // Why an edit, an inspection or a write failed. These extend the load
   // categories of parse/qpdf/load_error.h (password, damaged, unsupported, io,
-  // unknown); the strings cross into Python as docling_parse.pdf_errors, so
+  // unknown); src/capi/docling_pdf.cpp maps the strings to DPDF_ERR_*, so
   // they change together.
   namespace edit_error
   {

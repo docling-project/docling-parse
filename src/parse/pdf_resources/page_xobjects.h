@@ -282,7 +282,7 @@ namespace pdflib
     
     if(not qpdf_obj.isStream())
       {
-	LOG_S(ERROR) << "qpdf-obj is of type " << qpdf_obj.getTypeName() << " and not a stream";
+	LOG_S(WARNING) << "qpdf-obj is of type " << qpdf_obj.getTypeName() << " and not a stream";
 	return XOBJECT_UNKNOWN;
       }
     
@@ -313,7 +313,7 @@ namespace pdflib
         return XOBJECT_POSTSCRIPT;
       }
 
-    LOG_S(ERROR) << "unknown XObject subtype";
+    LOG_S(WARNING) << "unknown XObject subtype";
     return XOBJECT_UNKNOWN;
   }
 
@@ -364,7 +364,7 @@ namespace pdflib
 	    {
 	      if(image_xobjects.count(key)>0)
 		{
-		  LOG_S(ERROR) << key << " is already in image_xobjects, overwriting ...";
+		  LOG_S(INFO) << key << " is already in image_xobjects, overwriting ...";
 		}
 
 	      std::shared_ptr<const pdf_resource<PAGE_XOBJECT_IMAGE> > xobj =
@@ -399,7 +399,7 @@ namespace pdflib
 	    {
 	      if(form_xobjects.count(key)>0)
 		{
-		  LOG_S(ERROR) << key << " is already in form_xobjects, overwriting ...";
+		  LOG_S(INFO) << key << " is already in form_xobjects, overwriting ...";
 		}
 
 	      std::shared_ptr<const pdf_resource<PAGE_XOBJECT_FORM> > xobj =
@@ -425,7 +425,7 @@ namespace pdflib
 	    {
 	      if(postscript_xobjects.count(key)>0)
 		{
-		  LOG_S(ERROR) << key << " is already in postscript_xobjects, overwriting ...";
+		  LOG_S(INFO) << key << " is already in postscript_xobjects, overwriting ...";
 		}
 
 	      std::shared_ptr<const pdf_resource<PAGE_XOBJECT_POSTSCRIPT> > xobj =
@@ -450,7 +450,7 @@ namespace pdflib
 	  default:
 	    {
 	      auto tmp = to_json(qpdf_obj); 
-	      LOG_S(ERROR) << "could not decode xobject: \n" << tmp.dump(2);
+	      LOG_S(WARNING) << "could not decode xobject: \n" << tmp.dump(2);
 	    }
 	  }
 

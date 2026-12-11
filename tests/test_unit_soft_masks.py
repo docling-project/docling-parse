@@ -14,20 +14,13 @@ output.
 
 import subprocess
 import sys
-from io import BytesIO
 from pathlib import Path
 from typing import List, Tuple
 
 import pytest
 from PIL import Image as PILImage
 
-from docling_parse.pdf_parser import (
-    DecodeConfig,
-    DoclingThreadedPdfParser,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
-from tests.pdf_builder import simple_page_pdf
+from tests.pdf_builder import render_results, simple_page_pdf
 
 PAGE_WIDTH = 200
 PAGE_HEIGHT = 100
@@ -91,26 +84,9 @@ def _build_pdf(content: str, resources: str, objects: List[str]) -> bytes:
 
 
 def _render(pdf: bytes, render_soft_masks: bool = True) -> PILImage.Image:
-    render_config = RenderConfig()
-    render_config.scale = 1.0
-    render_config.render_soft_masks = render_soft_masks
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=1,
-            max_concurrent_results=1,
-            render_config=render_config,
-        ),
-        decode_config=DecodeConfig(),
-    )
-    key = parser.load(BytesIO(pdf))
-    try:
-        results = list(parser.iterate_results())
-        assert len(results) == 1
-        return results[0].get_image().convert("RGB")
-    finally:
-        parser.unload(key)
+    results = render_results(pdf, scale=1.0, render_soft_masks=render_soft_masks)
+    assert len(results) == 1
+    return next(iter(results.values())).get_image().convert("RGB")
 
 
 def _pixel(image: PILImage.Image, x: int, y: int) -> Tuple[int, int, int]:
