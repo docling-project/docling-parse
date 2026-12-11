@@ -2265,8 +2265,10 @@ namespace pdflib
     if(std::abs( ascent)<1.e-3 and 
        std::abs(descent)<1.e-3   )
       {
-        // an error only when the font box cannot replace them either
-        if(font_bbox_bottom_usable or font_bbox_top_usable)
+        // an error only when the fallback below still leaves a zero height
+        const double fallback_height =
+          (font_bbox_top_usable ? font_bbox[3] : ascent) - (font_bbox_bottom_usable ? font_bbox[1] : descent);
+        if(std::abs(fallback_height)>1.e-3)
           {
             LOG_S(WARNING) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
                            << "equal to zero. This might lead to weird representation!";

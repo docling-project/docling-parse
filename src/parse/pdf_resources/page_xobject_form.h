@@ -345,7 +345,7 @@ namespace pdflib
             else
               {
                 valid_bbox = false;
-                LOG_S(WARNING) << "'/BBox'[" << l << "] is not a number (type: "
+                LOG_S(ERROR) << "'/BBox'[" << l << "] is not a number (type: "
                              << num.getTypeName() << "), keeping default "
                              << bbox[l] << " (bbox is required!)";
               }
@@ -359,7 +359,7 @@ namespace pdflib
       }
     else
       {
-	LOG_S(WARNING) << "no '/BBox' key detected and it is required!";
+	LOG_S(ERROR) << "no '/BBox' key detected and it is required!";
       }
   }
 

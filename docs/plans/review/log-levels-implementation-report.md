@@ -7,15 +7,15 @@ PDFs. Every `LOG_S(ERROR)` in the engine has been checked. `git grep` finds 177 
 `src/` (`include/` has none). 10 of the 177 are inside comments, which leaves 167 live calls. The default level
 stays `error`. Only log levels change, so the output, the behaviour and the API stay the same.
 
-The change landed in two commits: `b144ab8`, and the fix-up after the review (see "The review and the fix-up"
-below). Together they give:
+The change landed in three commits: `b144ab8`, the fix-up after the review (`0722a0c`), and the fix-up after
+the fix-up check (see "The review and the fix-up" below). Together they give:
 
 | Result | Calls |
 |---|---|
-| ERROR to WARNING | 43 |
+| ERROR to WARNING | 41 |
 | ERROR to INFO | 12 |
-| ERROR, unchanged | 111 |
-| split in two: WARNING when the font box can stand in, ERROR when it cannot (`page_font.h:2268`) | 1 |
+| ERROR, unchanged | 113 |
+| split in two: WARNING when the font-box fallback gives a height, ERROR when it does not (`page_font.h:2268`) | 1 |
 | in a comment, not compiled, left as is | 10 |
 | **total** | **177** |
 
@@ -34,7 +34,6 @@ below). Together they give:
   - a font without a name or subtype;
   - a `Q` without a `q`;
   - a skipped XObject that the resources do not define or that has an unknown type;
-  - a form without its `/BBox`;
   - a `/Rotate` that is not a multiple of 90.
 - **INFO** when the fallback gives what the PDF intends, or only a debug aid fails. Examples:
   - the built-in data of a standard font has no `Ascender`, so the font box gives it (`base_font.h:245`, `:273`).
@@ -44,11 +43,11 @@ below). Together they give:
 
 ### The one call that is split
 
-`page_font.h:2268` says that a font's ascent and descent are both zero. Two branches follow it. When the font box
-has a usable top or bottom, that value replaces the zero. When it has neither, the text keeps a height of zero. The
-call now runs after a check: `LOG_S(WARNING)` when either value is usable, `LOG_S(ERROR)` when neither is. The
-message text and the fallbacks are as before. The change adds nine lines, so the lines of `page_font.h` below
-2268 move down by 9.
+`page_font.h:2268` says that a font's ascent and descent are both zero. Two branches follow it. Where the font box
+has a usable top or bottom, that value replaces the zero. The call now first works out the height these
+fallbacks will give. It logs `LOG_S(WARNING)` when that height is not zero, and `LOG_S(ERROR)` when it is (no
+usable bound, or a top equal to the bottom, so the text has no height). The message text and the fallbacks are
+as before. The change adds 11 lines, so the lines of `page_font.h` below 2268 move down by 11.
 
 ## The review and the fix-up
 
@@ -73,10 +72,23 @@ found most of them right. The first version had applied WARNING too widely: to f
 - **Kept at the new level, against the review**, because the validation found the result sound:
   - `cmap.h:850`: no text is lost;
   - `text.h:1234`: the odd byte is not a whole code;
-  - `stream.h:3166`: the name is not defined, so there is nothing to draw;
-  - `page_xobject_form.h:348` and `:362`: the normal path is sound. The soft-mask gap goes to the backlog.
+  - `stream.h:3166`: the name is not defined, so there is nothing to draw.
 - **The counts are corrected.** There are 10 commented calls, not 8. The first version missed `page_font.h:1221`
   and `utils/files.h:80`.
+
+Codex then checked the fix-up (`log-levels-fixup-check-codex.md`). It asked for changes again, with 2 major and
+2 minor findings. Each was checked against the code and found right, and all four are fixed in the third commit:
+
+- **The split at `page_font.h:2268` had the wrong condition.** It looked only at whether a bound was usable. With
+  `/FontBBox [0 100 100 100]`, both bounds are usable but equal, so the text still had zero height while the call
+  logged WARNING. The condition now uses the height the fallback gives.
+- **`page_xobject_form.h:348` and `:362` are back at ERROR.** Plain form playback copes with a missing or broken
+  `/BBox`, but a soft mask reads the same box without checking it (`stream.h:2497`). Codex's test hid the painted
+  content completely. The soft-mask bug itself goes to the backlog.
+- **The `case_14` wording is corrected.** Of its 10 ERROR lines, one is a real loss. The other nine are cautious:
+  those glyphs are blank and come out as correct spaces. The message of `0722a0c` calls all ten "real losses".
+  That commit is pushed, so its message stays as it is, and this report has the correct account.
+- **The way out in the open question is corrected.** See below.
 
 ## An open question for the owner
 
@@ -89,14 +101,16 @@ paths, and it cannot tell them apart:
 By the rule, the calls stay ERROR. On `case_14.pdf`, all 9 of these lines are blank glyphs (code 1), so in that
 file they are noise.
 
-One way out: log the loss where the marker becomes U+FFFD, and log the code at WARNING here. That moves a log
-call to a new place, which this task did not allow, so it is left to the owner (the ledger's question).
+One way out: log the code at WARNING here, and log the loss at ERROR at a later point, after the blank-glyph
+check (`text.h:745`). Then only a visible glyph with no Unicode would print an error. The point where the marker
+becomes U+FFFD (`text.h:554`) comes too early, before that check. This moves a log call to a new place, which this
+task did not allow, so it is left to the owner (the ledger's question).
 
 ## Checks
 
 The build is in `/tmp/loglevels/build`, configured as in `cli-implementation-report.md` (Release, C API, threaded
 tests, Python), with `make -j10`. The package copy is `/tmp/loglevels/pkg` (the same `pkg.sh`). The numbers below
-are for the fix-up.
+are for the last fix-up, unless they say otherwise.
 
 - **The 18 `tests/data/cases` PDFs, through the quick start's "Read the text of every page"**
   (`docs/getting_started/quickstart.md`, with the path as its argument), at the default level:
@@ -107,11 +121,11 @@ are for the fix-up.
 
     By message: 12 "no 'Ascender'", 6 "no 'Descender'", 9 "could not decode character" (all in `case_14`) and
     1 "Unknown CIDSystemInfo … Identity" (`case_14`);
-  - after: **17 of 18 files print nothing on stderr.** `case_14` prints its 10 lines, and both kinds are real
-    failures by the rule:
-    - "Unknown CIDSystemInfo" (`page_font.h:3010`): the page draws a bullet, and the text reads `r`, 9 times;
-    - "could not decode character" (`page_font.h:856`, 9 lines): see the open question above. Here the glyphs
-      are blank and come out as correct spaces;
+  - after: **17 of 18 files print nothing on stderr.** `case_14` prints its 10 lines:
+    - one real failure: "Unknown CIDSystemInfo" (`page_font.h:3010`). The page draws a bullet, and the text reads
+      `r`, 9 times;
+    - nine cautious lines: "could not decode character" (`page_font.h:856`). These glyphs are blank and come out
+      as correct spaces, but the call cannot tell (the open question above);
   - the text of every page is the same before and after. The pages were compared one by one, because they arrive
     in the order they finish;
   - the docs-round report counted 15 of 18 files with error lines. This run, on the module of the parent commit,
@@ -124,9 +138,19 @@ are for the fix-up.
 - **pytest** `tests/test_unit_cli.py tests/test_unit_native_conformance.py -k log`: 7 passed. This includes
   `test_log_level_default_fatal`, which expects an `ERR|` line from `damaged_page.pdf`. A missing page object
   (`document.h:435`) stays ERROR.
-- **`cargo test --locked`** (on `b144ab8`): 30 passed.
+- **`cargo test --locked`** (on `b144ab8`; Rust code is unchanged since): 30 passed.
+- **The `page_font.h:2268` split, checked by hand** on small made-up PDFs: a TrueType font with `/Ascent 0
+  /Descent 0`, a level of `warning` and a log callback. With `/FontBBox [0 100 100 100]` (top equal to bottom) the
+  call logs ERROR. With an ordinary box, or with only one usable bound, the call is not reached at all: an earlier
+  fallback (`page_font.h:2255`) has already replaced the zero metrics. So the WARNING branch is rare. Only the
+  ERROR branch could be shown, and no test was added.
+- **The full Python suite** (`.venv/bin/pytest -q --import-mode=append -p no:cacheprovider tests`, with the
+  package copy and the CLI of `0722a0c`): 3,086 passed, 30 skipped, 3 failed. These are the same three as in the
+  0.x step. Two are the known launcher-cache failures. The third, `test_assets_beside_the_native_module`, fails
+  only because `DOCLING_PDF_RESOURCES` is set, and passes without it (2 of 2). The last fix-up changes two levels
+  and one condition, so after it only the cases, ctest and the log tests were rerun.
 - **Tests that check a log line's level:** none checks a level that changed, so no test was updated.
-- The full suite and `uv run pre-commit run --all-files` run once at the end. Their counts are in the ledger row.
+- `uv run pre-commit run --all-files` runs once at the end; its result is in the ledger row.
 
 ## Noticed, not changed (port, not bug hunt)
 
@@ -141,7 +165,7 @@ are for the fix-up.
 ## Every call
 
 Line numbers are those before this change (`git show b144ab8~1:<file>`). In `page_font.h`, the lines below 2268
-have moved down by 9. "Throws" means the call is followed by a `throw`, and the exception then fails the operator
+have moved down by 11. "Throws" means the call is followed by a `throw`, and the exception then fails the operator
 (`stream.h:628`), the page or the load.
 
 ### `src/edit/editor.h`
@@ -285,7 +309,7 @@ have moved down by 9. "Throws" means the call is followed by a `throw`, and the 
 | 1494 | ERROR | WARNING | a font without /BaseFont; the name stays "null" and parsing goes on |
 | 1522 | ERROR | WARNING | a font without any name; the name stays "null" and parsing goes on |
 | 1568 | ERROR | WARNING | a malformed /FontBBox; the default box is kept (the sibling "could not find font-bbox" is already WARNING) |
-| 2268 | ERROR | WARNING / ERROR | ascent and descent are zero: split in two calls, WARNING when the font box can replace one of them, ERROR when it cannot (zero-height text) (split after the review) |
+| 2268 | ERROR | WARNING / ERROR | ascent and descent are zero: split in two calls, WARNING when the font-box fallback gives a non-zero height, ERROR when the height stays zero (split after the review, condition fixed after the fix-up check) |
 | 2602 | ERROR | WARNING | /Widths has the wrong length; the widths present are used |
 | 2611 | ERROR | WARNING | a code past the end of /Widths; it gets no width and the default is used |
 | 2719 | ERROR | ERROR (unchanged) | an entry of /W of an unknown type; throws |
@@ -380,8 +404,8 @@ have moved down by 9. "Throws" means the call is followed by a `throw`, and the 
 |---|---|---|---|
 | 284 | ERROR | ERROR (unchanged) | a form /Matrix of the wrong length; throws |
 | 333 | ERROR | ERROR (unchanged) | a form /BBox of the wrong length; throws |
-| 348 | ERROR | WARNING | a /BBox entry that is not a number; the default is kept (the review asked for ERROR; kept: the normal path is sound, the soft-mask gap is a backlog item) |
-| 362 | ERROR | WARNING | a form without its required /BBox; the default box is kept (the review asked for ERROR; kept: the normal path is sound, the soft-mask gap is a backlog item) |
+| 348 | ERROR | ERROR (unchanged) | a /BBox entry that is not a number; the box is partial, and a soft mask that uses it can hide the painted content (restored after the fix-up check) |
+| 362 | ERROR | ERROR (unchanged) | a form without its required /BBox; the box is zero, and a soft mask that uses it hides the painted content (restored after the fix-up check) |
 
 ### `src/parse/pdf_resources/page_xobject_image.h`
 
