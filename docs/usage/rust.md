@@ -12,8 +12,8 @@ The crates are not published yet. Build and install the library from a checkout 
 
 ```sh
 cmake -B build -DDOCLING_PDF_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-cmake --install build --prefix "$PREFIX"
+cmake --build build --config Release
+cmake --install build --config Release --prefix "$PREFIX"
 ```
 
 In your crate, depend on the safe crate by path:

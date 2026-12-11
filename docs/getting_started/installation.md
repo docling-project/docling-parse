@@ -22,6 +22,8 @@ They are built for CPython 3.11, 3.12, 3.13, 3.14 and 3.15 on:
 | macOS 14 or newer | Apple silicon (ARM64) |
 | Windows | x86-64, ARM64 |
 
+<!-- not-final: cli | the package installs the experimental command; recheck the command and its status when it is declared stable (1.0) -->
+
 The package also puts the experimental `docling-pdf` command on `PATH` (see [the command line](../usage/cli.md)).
 
 ### From a checkout
@@ -52,9 +54,12 @@ In a clone of the repository:
 
 ```sh
 cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF
-cmake --build build-native --parallel
-cmake --install build-native --prefix <prefix>
+cmake --build build-native --config Release --parallel
+cmake --install build-native --config Release --prefix <prefix>
 ```
+
+`--config Release` matters with Visual Studio: the project builds only the Release configuration there, and
+without the option CMake asks Visual Studio for Debug. Other generators ignore it.
 
 <!-- not-final: packaging | the install tree gets a per-minor library file name, a CMake package file and a pkg-config file with the packaging step (L285 (3), L290 (b), Q150); recheck this tree then -->
 
@@ -95,7 +100,7 @@ A C program builds the same way with `cc` and `#include <docling_pdf.h>`.
 
 By default the build compiles its own copy of each library it uses. On a system that ships them, it can link the
 system's copy instead, one library at a time. This is how a Linux distribution package is built. The target is
-RHEL 10 (and CentOS Stream 10 with EPEL 10).
+RHEL 10 (and CentOS Stream 10 with EPEL 10, the Extra Packages for Enterprise Linux).
 
 Each switch is a CMake option; `USE_SYSTEM_DEPS=ON` turns them all on at the first configure of a build folder.
 
@@ -114,7 +119,8 @@ Each switch is a CMake option; `USE_SYSTEM_DEPS=ON` turns them all on at the fir
 
 Blend2D (the renderer, a patched copy) and the JBIG2 decoder are always bundled. zlib always comes from the system.
 
-On RHEL 10, enable CRB and EPEL, install the libraries, and configure with every switch on:
+On RHEL 10, enable two more package repositories, CodeReady Builder (`crb`) and EPEL, which hold the libraries'
+development packages. Then install the libraries and configure with every switch on:
 
 ```sh
 dnf -y install dnf-plugins-core epel-release
@@ -123,7 +129,7 @@ dnf -y install gcc-c++ make cmake git pkgconf-pkg-config \
   zlib-ng-compat-devel qpdf-devel libjpeg-turbo-devel openjpeg2-devel lcms2-devel freetype-devel \
   json-devel utf8cpp-devel cxxopts-devel loguru-devel utf8proc-devel
 cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DUSE_SYSTEM_DEPS=ON
-cmake --build build-native --parallel
+cmake --build build-native --config Release --parallel
 ```
 
 The Python package builds the same way: the environment variables `USE_SYSTEM_DEPS=ON` or
@@ -193,6 +199,10 @@ is skipped; it is not an error.
 | `DOCLING_PDF_CJK_FALLBACK_FONT` | requests for a CJK font family (`/Batang`, `/SimSun`, `/MS Gothic`, ...) |
 | `DOCLING_PDF_ARABIC_FALLBACK_FONT` | runs of Arabic script |
 
-Setting them also makes a render the same on every machine: give every machine the same font file, and the
-substituted font is the same everywhere. To see which file was chosen for each font, set the log level
-to info, for example `docling_pdf.set_log_level(docling_pdf.LogLevel.info)` in Python.
+They choose only the font that is put in place. Before that, the renderer looks the font's name up among the
+installed fonts, and a match there wins. So the same font file on every machine makes the substituted font the
+same everywhere only when the machines have the same installed fonts too, or when the render option
+`resolve_fonts` is off, which skips the name lookup ([rendering](../concepts/rendering.md#fonts)).
+
+To see which file was chosen for each font, set the log level to info, for example
+`docling_pdf.set_log_level(docling_pdf.LogLevel.info)` in Python.

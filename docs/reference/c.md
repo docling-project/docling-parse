@@ -1,5 +1,8 @@
 # C reference
 
+<!-- not-final: versioning | "the stable interface" and PROVISIONAL after 1.0; recheck at 1.0.0 -->
+<!-- not-final: packaging | where the native install puts the header; recheck with the packaging step (Q150) -->
+
 The C API is the library's stable interface: every other language is built on it. It is declared in one header,
 `include/docling_pdf.h`, which the [native install](../getting_started/installation.md#native-build-with-cmake) puts
 in `<prefix>/include`. Every function starts with `dpdf_`.

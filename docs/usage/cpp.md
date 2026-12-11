@@ -12,8 +12,8 @@ Build and install the library from a checkout as for [C](c.md#build-and-link):
 
 ```sh
 cmake -B build -DDOCLING_PDF_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-cmake --install build --prefix "$PREFIX"
+cmake --build build --config Release
+cmake --install build --config Release --prefix "$PREFIX"
 ```
 
 `$PREFIX/include` then holds both headers, and `$PREFIX/lib` the library with its `pdf_resources` folder.

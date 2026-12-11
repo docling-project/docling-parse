@@ -11,6 +11,8 @@ most of their calls.
 
 ### The package
 
+<!-- not-final: packaging | the package name, the Python versions and the system-library build target; recheck when 0.1.0 is published and with the packaging step (Q150) -->
+
 - Install `docling-pdf` instead of `docling-parse`.
 - `import docling_parse` becomes `import docling_pdf`; every remaining module moves with it. There is no
   `docling_parse` alias: an old import fails with `ModuleNotFoundError`.
@@ -79,7 +81,7 @@ Catch `docling_pdf.Error` for all of them.
 | docling-parse 7.x | docling-pdf 0.1 |
 |---|---|
 | `PdfPasswordError` | `PasswordError` |
-| `PdfLoadError` | `DamagedError`, `IoError` or `PasswordError`, by category |
+| `PdfLoadError` | `PasswordError`, `DamagedError`, `UnsupportedError`, `IoError` or `UnknownError`, by category |
 | `PdfEditError` | `InvalidEditError`, `InvalidArgumentError` or the category's class |
 | `PdfUnsupportedError` | `UnsupportedError` |
 | `PdfStaleHandleError` | `StaleHandleError` |
@@ -263,6 +265,8 @@ True (1190, 1588)
 
 ## `SegmentedPdfPage` names
 
+<!-- not-final: cli | the page command's JSON names; recheck when the command line is declared stable (1.0) -->
+
 Where docling-core's `SegmentedPdfPage` (7.28.0) held a page, docling-pdf has a `Page` with tables. The names are
 the API's: the same in the Python attributes, the table field names and the JSON of the
 [command line](../usage/cli.md)'s `page` command.
@@ -273,13 +277,13 @@ the API's: the same in the Python attributes, the table field names and the JSON
 | `dimension.angle` | `geometry.rotation` |
 | `dimension.boundary_type` | `page_boundary` (`crop_box` becomes `crop`) |
 | `dimension.crop_bbox` `{l,t,r,b,coord_origin}` (media, bleed, trim, art) | `geometry.crop` `{x0,y0,x1,y1}`, bottom-left origin |
-| `dimension.rect` | none: `geometry.crop` |
+| `dimension.rect` | none: `geometry.crop`, or `geometry.media` when the request's `page_boundary` is `media` |
 | `char_cells`, `word_cells` | `page.cells(CellKind.char_cells)`, `cells(CellKind.word_cells)` |
 | `textline_cells` | `page.cells(CellKind.line_cells)` |
 | cell `rect.r_x0` ... `r_y3` | `r_x0` ... `r_y3` |
 | cell `text_direction` | `left_to_right` (`True`/`False`) |
 | cell `index`, `rgba`, `orig`, `confidence`, `from_ocr` | none (the row's position is its index) |
-| `has_chars`, `has_words`, `has_lines` | the table is there, or `MissingContentError` |
+| `has_chars`, `has_words`, `has_lines` | `len(page.cells(kind)) > 0`; a table the request switched off raises `MissingContentError` |
 | `bitmap_resources` | `page.images()` (placements); the pixels and bytes: `decoded_image(i)`, `encoded_images()` |
 | `shapes` `points` `[[x, y], ...]` | `page.shapes()` `x`, `y` (two arrays per row) |
 | shape `rgb_stroking` `{r,g,b}`, `rgb_filling` | `rgb_stroking_r`, `_g`, `_b`, `rgb_filling_r`, `_g`, `_b` |

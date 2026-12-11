@@ -115,7 +115,7 @@ every table, but neither what a render needs nor the image bytes:
 
 | Option | Default | Effect |
 |---|---|---|
-| `renderable` | `False` | keep what a render needs (also the second positional argument) |
+| `renderable` | `False` | keep what a render needs |
 | `keep_char_cells`, `create_word_cells`, `create_line_cells` | `True` | the char, word and line tables |
 | `keep_shapes`, `keep_bitmaps`, `keep_clips` | `True` | the shapes, the image placements, the clip paths |
 | `keep_image_bytes` | `False` | the images' encoded bytes (`encoded_images()`) |
@@ -282,7 +282,9 @@ with dp.Parser() as parser:
 
 `page.images()` lists where each image is placed. `page.decoded_image(i)` decodes image `i` into RGBA pixels at
 its own resolution; it needs a `renderable` request or `keep_image_bytes=True`. `page.encoded_images()` gives the
-bytes as the PDF stores them (JPEG, JPEG 2000, JBIG2, CCITT or raw samples); it needs `keep_image_bytes=True`:
+encoded bytes (JPEG, JPEG 2000, JBIG2, CCITT or raw samples); it needs `keep_image_bytes=True`. They are not always
+the stored bytes: an image compressed with Flate comes back as a JPEG, for example
+([images in a page](../concepts/rendering.md#images-in-a-page)):
 
 ```python
 import docling_pdf as dp

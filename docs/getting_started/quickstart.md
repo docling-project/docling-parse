@@ -31,10 +31,11 @@ result names its page.
     #include <stdio.h>
     #include <stdlib.h>
 
-    static void check(dpdf_status status, dpdf_error_t* err)
+    /* err is a pointer to the error, so it is read only after the call has set it. */
+    static void check(dpdf_status status, dpdf_error_t** err)
     {
         if (status != DPDF_OK) {
-            fprintf(stderr, "error %d: %s\n", (int)status, dpdf_error_message(err));
+            fprintf(stderr, "error %d: %s\n", (int)status, dpdf_error_message(*err));
             exit(1);
         }
     }
@@ -47,23 +48,31 @@ result names its page.
         dpdf_request_t* request = NULL;
         dpdf_run_t* run = NULL;
         uint64_t doc = 0;
+        int failed = 0;
 
-        check(dpdf_source_from_file("report.pdf", 0, NULL, 0, &source, &err), err);
-        check(dpdf_parser_create(4, 32, 0, &parser, &err), err);
-        check(dpdf_parser_load(parser, source, &doc, &err), err);
-        check(dpdf_request_create(doc, &request, &err), err);
+        check(dpdf_source_from_file("report.pdf", 0, NULL, 0, &source, &err), &err);
+        check(dpdf_parser_create(4, 32, 0, &parser, &err), &err);
+        check(dpdf_parser_load(parser, source, &doc, &err), &err);
+        check(dpdf_request_create(doc, &request, &err), &err);
         const dpdf_request_t* requests[] = {request};
-        check(dpdf_run_create(parser, requests, 1, &run, &err), err);
+        check(dpdf_run_create(parser, requests, 1, &run, &err), &err);
 
         for (;;) {
             int32_t state = 0, page_number = 0;
             dpdf_page_t* page = NULL;
-            check(dpdf_run_next(run, &state, &doc, &page_number, &page, &err), err);
+            check(dpdf_run_next(run, &state, &doc, &page_number, &page, &err), &err);
+            if (state == DPDF_RUN_PAGE_ERROR) { /* the call succeeded, err says why the page failed */
+                fprintf(stderr, "page %d failed: %s\n", (int)page_number, dpdf_error_message(err));
+                dpdf_error_release(err);
+                err = NULL;
+                failed = 1;
+                continue; /* the run goes on with the other pages */
+            }
             if (state != DPDF_RUN_PAGE) {
-                break; /* done; a failed page would be DPDF_RUN_PAGE_ERROR */
+                break; /* DPDF_RUN_DONE or DPDF_RUN_CANCELLED */
             }
             dpdf_span_t text;
-            check(dpdf_page_text(page, DPDF_TEXT_PLAIN, &text, &err), err);
+            check(dpdf_page_text(page, DPDF_TEXT_PLAIN, &text, &err), &err);
             printf("--- page %d\n%.*s\n", (int)page_number, (int)text.length, (const char*)text.data);
             dpdf_page_release(page);
         }
@@ -72,7 +81,7 @@ result names its page.
         dpdf_request_release(request);
         dpdf_parser_release(parser);
         dpdf_source_release(source);
-        return 0;
+        return failed;
     }
     ```
 
@@ -168,10 +177,11 @@ bottom-left corner of the page.
     #include <stdio.h>
     #include <stdlib.h>
 
-    static void check(dpdf_status status, dpdf_error_t* err)
+    /* err is a pointer to the error, so it is read only after the call has set it. */
+    static void check(dpdf_status status, dpdf_error_t** err)
     {
         if (status != DPDF_OK) {
-            fprintf(stderr, "error %d: %s\n", (int)status, dpdf_error_message(err));
+            fprintf(stderr, "error %d: %s\n", (int)status, dpdf_error_message(*err));
             exit(1);
         }
     }
@@ -192,26 +202,30 @@ bottom-left corner of the page.
         uint64_t doc = 0;
         const int32_t first_page[] = {1};
 
-        check(dpdf_source_from_file("report.pdf", 0, NULL, 0, &source, &err), err);
-        check(dpdf_parser_create(4, 32, 0, &parser, &err), err);
-        check(dpdf_parser_load(parser, source, &doc, &err), err);
-        check(dpdf_request_create(doc, &request, &err), err);
-        check(dpdf_request_set_pages(request, first_page, 1, &err), err);
+        check(dpdf_source_from_file("report.pdf", 0, NULL, 0, &source, &err), &err);
+        check(dpdf_parser_create(4, 32, 0, &parser, &err), &err);
+        check(dpdf_parser_load(parser, source, &doc, &err), &err);
+        check(dpdf_request_create(doc, &request, &err), &err);
+        check(dpdf_request_set_pages(request, first_page, 1, &err), &err);
         const dpdf_request_t* requests[] = {request};
-        check(dpdf_run_create(parser, requests, 1, &run, &err), err);
+        check(dpdf_run_create(parser, requests, 1, &run, &err), &err);
 
         int32_t state = 0, page_number = 0;
         dpdf_page_t* page = NULL;
-        check(dpdf_run_next(run, &state, &doc, &page_number, &page, &err), err);
+        check(dpdf_run_next(run, &state, &doc, &page_number, &page, &err), &err);
+        if (state == DPDF_RUN_PAGE_ERROR) { /* the call succeeded, err says why the page failed */
+            fprintf(stderr, "page %d failed: %s\n", (int)page_number, dpdf_error_message(err));
+            exit(1);
+        }
         if (state == DPDF_RUN_PAGE) {
             dpdf_table_t* words = NULL;
             dpdf_column_t text, x0, y0, x1, y1;
-            check(dpdf_page_table(page, DPDF_TABLE_WORD_CELLS, &words, &err), err);
-            check(dpdf_table_column(words, "text", &text, &err), err);
-            check(dpdf_table_column(words, "x0", &x0, &err), err);
-            check(dpdf_table_column(words, "y0", &y0, &err), err);
-            check(dpdf_table_column(words, "x1", &x1, &err), err);
-            check(dpdf_table_column(words, "y1", &y1, &err), err);
+            check(dpdf_page_table(page, DPDF_TABLE_WORD_CELLS, &words, &err), &err);
+            check(dpdf_table_column(words, "text", &text, &err), &err);
+            check(dpdf_table_column(words, "x0", &x0, &err), &err);
+            check(dpdf_table_column(words, "y0", &y0, &err), &err);
+            check(dpdf_table_column(words, "x1", &x1, &err), &err);
+            check(dpdf_table_column(words, "y1", &y1, &err), &err);
             for (int64_t i = 0; i < text.length; ++i) {
                 const dpdf_span_t* word = row(&text, i);
                 printf("%-12.*s %7.2f %7.2f %7.2f %7.2f\n", (int)word->length, (const char*)word->data,
@@ -323,10 +337,11 @@ per channel, rows from top to bottom.
     #include <stdio.h>
     #include <stdlib.h>
 
-    static void check(dpdf_status status, dpdf_error_t* err)
+    /* err is a pointer to the error, so it is read only after the call has set it. */
+    static void check(dpdf_status status, dpdf_error_t** err)
     {
         if (status != DPDF_OK) {
-            fprintf(stderr, "error %d: %s\n", (int)status, dpdf_error_message(err));
+            fprintf(stderr, "error %d: %s\n", (int)status, dpdf_error_message(*err));
             exit(1);
         }
     }
@@ -341,25 +356,29 @@ per channel, rows from top to bottom.
         uint64_t doc = 0;
         const int32_t first_page[] = {1};
 
-        check(dpdf_source_from_file("report.pdf", 0, NULL, 0, &source, &err), err);
-        check(dpdf_parser_create(4, 32, 0, &parser, &err), err);
-        check(dpdf_parser_load(parser, source, &doc, &err), err);
-        check(dpdf_request_create(doc, &request, &err), err);
-        check(dpdf_request_set_pages(request, first_page, 1, &err), err);
-        check(dpdf_request_set_renderable(request, true, &err), err);
+        check(dpdf_source_from_file("report.pdf", 0, NULL, 0, &source, &err), &err);
+        check(dpdf_parser_create(4, 32, 0, &parser, &err), &err);
+        check(dpdf_parser_load(parser, source, &doc, &err), &err);
+        check(dpdf_request_create(doc, &request, &err), &err);
+        check(dpdf_request_set_pages(request, first_page, 1, &err), &err);
+        check(dpdf_request_set_renderable(request, true, &err), &err);
         const dpdf_request_t* requests[] = {request};
-        check(dpdf_run_create(parser, requests, 1, &run, &err), err);
+        check(dpdf_run_create(parser, requests, 1, &run, &err), &err);
 
         int32_t state = 0, page_number = 0;
         dpdf_page_t* page = NULL;
-        check(dpdf_run_next(run, &state, &doc, &page_number, &page, &err), err);
+        check(dpdf_run_next(run, &state, &doc, &page_number, &page, &err), &err);
+        if (state == DPDF_RUN_PAGE_ERROR) { /* the call succeeded, err says why the page failed */
+            fprintf(stderr, "page %d failed: %s\n", (int)page_number, dpdf_error_message(err));
+            exit(1);
+        }
         if (state == DPDF_RUN_PAGE) {
             dpdf_image_t* image = NULL;
             int32_t width = 0, height = 0, format = 0;
             int64_t stride = 0;
             const uint8_t* pixels = NULL;
             size_t size = 0;
-            check(dpdf_page_render(page, 2.0, &image, &err), err);
+            check(dpdf_page_render(page, 2.0, &image, &err), &err);
             dpdf_image_info(image, &width, &height, &stride, &format);
             dpdf_image_pixels(image, &pixels, &size);
             /* A PAM file: a short header, then the RGBA rows. */

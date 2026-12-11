@@ -32,7 +32,7 @@ compute for those pages:
 | `keep_shapes` | on | the vector paths |
 | `keep_bitmaps` | on | the image placements |
 | `keep_clips` | on | the clip box of each cell, also without shapes |
-| `keep_image_bytes` | off | the images' bytes as stored in the PDF |
+| `keep_image_bytes` | off | the images' encoded bytes ([encoded images](rendering.md#images-in-a-page)) |
 | `page_boundary` | crop box | measure the page on its crop box or on its media box |
 | `min_visible_clip_extent` | 0.001 | a clip path at most this wide does not hide an image |
 | `max_num_lines`, `max_num_bitmaps` | no limit | fail a page with more shapes or images than this |

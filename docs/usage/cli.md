@@ -21,8 +21,8 @@ A native build from a checkout installs it too ([installation](../getting_starte
 
 ```sh
 cmake -B build -DDOCLING_PDF_BUILD_PYTHON=OFF
-cmake --build build
-cmake --install build --prefix "$PREFIX"
+cmake --build build --config Release
+cmake --install build --config Release --prefix "$PREFIX"
 ```
 
 This gives `$PREFIX/bin/docling-pdf`, with the library and its `pdf_resources` folder in `$PREFIX/lib` (on Windows
@@ -117,7 +117,8 @@ report-3-0.png
 ```
 
 `render` and `images` (without `--list`) write files, so they need `-o DIR`, which is made if it is missing.
-`images --encoded` writes the image bytes as stored in the PDF instead, with the extension of their format.
+`images --encoded` writes the encoded image bytes instead, with the extension of their format. They are not always
+the bytes the PDF stores ([images in a page](../concepts/rendering.md#images-in-a-page)).
 
 ## Many files
 

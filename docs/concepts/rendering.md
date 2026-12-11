@@ -53,9 +53,12 @@ image's size in samples. Two calls give the image itself:
 
 - the **decoded image** of a placement: its samples decoded into RGBA pixels at their own resolution, in the same
   colours a render uses. It needs a renderable request or `keep_image_bytes`.
-- the **encoded image**: the bytes as the PDF stores them, with their format (JPEG, JPEG 2000, JBIG2, CCITT or raw
-  samples) and colour model. It needs `keep_image_bytes`. Some of these bytes are not usable as files on their
-  own: JBIG2 bytes come without their shared data and CCITT bytes without their parameters. The decoded image
+- the **encoded image**: the image as encoded bytes, with their format (JPEG, JPEG 2000, JBIG2, CCITT or raw
+  samples) and colour model. It needs `keep_image_bytes`. These are not always the bytes the PDF stores. JPEG 2000,
+  JBIG2 and CCITT images keep their stored bytes, and so does a JPEG image unless its colours need correcting: then
+  it is encoded again. An image compressed with Flate (zlib) is encoded as JPEG, which loses some detail. Other
+  images give their samples, uncompressed. Some of these bytes are not usable as files on their own: JBIG2 bytes
+  come without their shared data and CCITT bytes without their parameters. The decoded image
   gives pixels for these too; it refuses only images of 16 bits per component and Lab colour images
   ([spec §9](../api/spec.md#9-image)).
 

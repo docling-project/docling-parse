@@ -19,14 +19,14 @@ Hugging Face at the start of the session:
 uv run pytest
 ```
 
-The CI runs the regression tests in two worker processes:
+The automated checks run the regression tests in two worker processes:
 
 ```sh
 uv run pytest -v -n 2 --dist loadfile tests/test_regression_*.py
 ```
 
 The render tests compare against images made with the [system fonts](../getting_started/installation.md#system-fonts)
-installed. The CI also pins the CJK font with `DOCLING_PDF_CJK_FALLBACK_FONT`.
+installed. The automated checks also pin the CJK font with `DOCLING_PDF_CJK_FALLBACK_FONT`.
 
 ## Native tests
 
@@ -34,8 +34,8 @@ The C and C++ tests run with `ctest` on a native build with the test option on:
 
 ```sh
 cmake -S . -B build-native-tests -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON
-cmake --build build-native-tests --parallel
-ctest --test-dir build-native-tests --output-on-failure
+cmake --build build-native-tests --config Release --parallel
+ctest --test-dir build-native-tests -C Release --output-on-failure
 ```
 
 They include the plain C program `tests/c/c_consumer.c`, the C++ SDK conformance test, the thread and
@@ -50,7 +50,7 @@ DOCLING_PDF_LIB_DIR=$PWD/build-native DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf
   cargo test --manifest-path rust/Cargo.toml --locked
 ```
 
-The CI runs them on stable Rust and on the oldest supported version, 1.75.
+The automated checks run them on stable Rust and on the oldest supported version, 1.75.
 
 `rust/docling-pdf-sys/src/bindings.rs` is generated from `include/docling_pdf.h` and committed. After a change to
 the header, run `rust/docling-pdf-sys/bindgen.sh` with the generator version it names, and commit the result.

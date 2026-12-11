@@ -14,6 +14,8 @@ it again:
 uv pip install --force-reinstall --no-deps -e .
 ```
 
+<!-- not-final: packaging | where the Python build puts its files; recheck with the packaging step (Q150) -->
+
 The build puts the compiled module, the library and the `docling-pdf` binary into `docling_pdf/`, and its build
 files into `build/`. These environment variables change it:
 
@@ -31,11 +33,13 @@ For example:
 BUILD_THREADS=8 uv pip install --force-reinstall --no-deps -e .
 ```
 
-The build folder remembers the Python it was configured for. After you switch to another Python version, remove
-`build/` before you build again; otherwise the module is built for the old version and does not import.
+<!-- not-final: packaging | workaround: remove build/ after a Python switch, because the build folder keeps the Python it was configured for; remove this note when the build detects the switch itself (packaging step) -->
+!!! warning "Workaround"
+    The build folder remembers the Python it was configured for. After you switch to another Python version, remove
+    `build/` before you build again; otherwise the module is built for the old version and does not import.
 
 The Python module's type stubs, `docling_pdf/_native.pyi`, are generated and committed. After a change to the
-Python binding (`src/python/`), generate them again with Python 3.15, the version the CI check uses:
+Python binding (`src/python/`), generate them again with Python 3.15, the version the automated check uses:
 
 ```sh
 uv run python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi
@@ -45,12 +49,16 @@ uv run python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_nati
 
 ```sh
 cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF
-cmake --build build-native --parallel
+cmake --build build-native --config Release --parallel
 ```
 
 This builds `libdocling_pdf`, the `docling-pdf` command and the thread-scaling benchmark `run_scaling.exe`.
-`cmake --install build-native --prefix <prefix>` installs them, as described in
-[Installation](../getting_started/installation.md#native-build-with-cmake).
+
+<!-- not-final: packaging | what the native install holds; recheck with the packaging step (Q150) -->
+
+`cmake --install build-native --config Release --prefix <prefix>` installs the library, the headers, its
+`pdf_resources` and the command, as described in
+[Installation](../getting_started/installation.md#native-build-with-cmake). The benchmark stays in the build folder.
 
 ### Options
 
@@ -69,6 +77,6 @@ This builds `libdocling_pdf`, the `docling-pdf` command and the thread-scaling b
 
 Each `DOCLING_PDF_SYSTEM_*` switch links the system's copy of one library instead of the bundled one. The switches,
 the minimum versions and the RHEL 10 packages are listed in
-[Installation](../getting_started/installation.md#build-against-the-system-libraries). The CI job
+[Installation](../getting_started/installation.md#build-against-the-system-libraries). The automated check
 `rhel10-system-deps` in `.github/workflows/checks.yml` builds the Python package this way on CentOS Stream 10 and
 checks that the system libraries are the ones linked.

@@ -41,7 +41,11 @@ threads run while a page decodes or renders. The C++ and Rust types encode these
 The first parser of the process loads the font tables. A load reads the file structure, not the pages. Waiting
 for the next result blocks until a page is ready. The first read of a text column builds its index, and the first
 text of a mode lays the text out; later reads are immediate. A render draws now, unless it is the eager image.
-Everything else is quick ([spec §1.4](../api/spec.md#14-threads-blocking-and-memory)).
+A few calls work on every call: the shape lines and the connected shape bounds walk the page's shapes (the
+connected bounds take time that grows with the square of the number of shapes), the encoded images build their
+bytes (some by a JPEG encode), and the document info reads the catalog, the outline, the destinations, the
+attachments and the structure tree. In the editor, opening, decoding a page and writing take time too. The
+other calls are quick ([spec §1.4](../api/spec.md#14-threads-blocking-and-memory)).
 
 ## Errors
 
@@ -74,6 +78,8 @@ number.
 | 22 | closed | a call on a closed object (C++ and Python) |
 | 24 | fatal | a run failed outside a page and is over |
 | 25 | internal | anything else, including out of memory |
+
+<!-- not-final: cli | the command line's exit status; recheck when the command line is declared stable (1.0) -->
 
 The command line uses the same numbers as its exit status. The spec lists the names in each language
 ([§1.3](../api/spec.md#13-errors)).

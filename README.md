@@ -207,6 +207,7 @@ the concepts, a usage guide per language, the Python editing guide and the
 [API specification](https://github.com/docling-project/docling-parse/blob/main/docs/api/spec.md).
 
 <!-- not-final: versioning | the 0.x note; recheck at each 0.x minor and at 1.0.0 -->
+<!-- not-final: cli | "the command line is experimental"; recheck when it is declared stable (1.0) -->
 **Stability:** docling-pdf is released as 0.x versions until 1.0. A patch release keeps the interface; a new minor
 version may change it. The command line is experimental. See
 [versions and stability](https://github.com/docling-project/docling-parse/blob/main/docs/stability.md).

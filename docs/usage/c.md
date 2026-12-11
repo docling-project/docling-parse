@@ -12,8 +12,8 @@ your choice ([installation](../getting_started/installation.md)):
 
 ```sh
 cmake -B build -DDOCLING_PDF_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-cmake --install build --prefix "$PREFIX"
+cmake --build build --config Release
+cmake --install build --config Release --prefix "$PREFIX"
 ```
 
 `$PREFIX` then holds `include/docling_pdf.h`, `lib/libdocling_pdf` (`.so` on Linux, `.dylib` on macOS) and

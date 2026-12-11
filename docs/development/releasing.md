@@ -1,6 +1,7 @@
 # Releasing
 
 <!-- not-final: packaging | the release process changes with the packaging step (Q150) and with the merge of docling-project/docling-parse#513 (L305); recheck this page then -->
+<!-- not-final: versioning | how the version is chosen and where it is written (L290, L312); recheck at each 0.x minor and at 1.0.0 -->
 
 This page describes how a release is made today. It will change with the packaging step, which adds the native
 packages and the Rust crates.
