@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L280; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L281; "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L281**, next question **Q134**, next backlog **B124**.
+   its date, reasoning, and source. Continue the numbering: next decision **L282**, next question **Q148**, next backlog **B124**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -273,11 +273,17 @@ that carries the privacy rule.
    **Then, once all of 5c is done and checked (L248):** start a new top-level conversation for the delta report: one
    self-contained HTML report with pictures of every difference from docling-parse 7.28.0 in the test data (text lines,
    words, bitmaps, page renders and the rest), each rated (classes it proposes) and explained.
-3. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
+3. **CLI — the `docling-pdf` command-line tool (L281), before 5d.** Scoping `review/cli-scoping.md` (rev 3 carries the
+   owner's answers Q134–Q146, among them the new batch mode, Q146). Order: a read-only Codex check of rev 3's changes and
+   its validation; then, on the owner's go, writing agents in a chain, one at a time (scoping §6: part A, the shared parts,
+   the reads and the batch mode, briefed as two agents up front given its size; part B, the edits); beside the first, a
+   read-only probe for Q147 (packaging); then the gate (full suite once, pre-commit, the Windows VM) and the external
+   review (rule 4). Q147 is asked with the probe's results, before 5d.
+4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
    pull request lock and the archive (L191); then the ABI 1 freeze; the README rewrite (L209). Release prep owned by
    the owner (L175): the dataset publication (Q44, Q45, B53), then the pin in `tests/constants.py`. 5d inputs from
    5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree binaries into the sdist (B13).
-4. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
+5. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 
 ### Where 5c stands (hand-over, 2026-12-10)
 
@@ -309,7 +315,7 @@ that carries the privacy rule.
   (#514, #506's pypdf bump, #491's script; bo20 run after the core lane), later the #493 picture page from a snapshot export.
   At most two agents; no branches or worktrees; each commits only its own paths.
 - **Upstream port approved (L280)** and pushed: `d0e5805..2a84a07`. Report `review/upstream-port-implementation-report.md`;
-  review, validation and fix-up check `review/upstream-port-*`. Local only: `review/upstream-port-evidence/`. Next: **5d**, on the owner's go.
+  review, validation and fix-up check `review/upstream-port-*`. Local only: `review/upstream-port-evidence/`. Next: the **CLI** step (L281), then **5d**, on the owner's go.
 - Pushed to `origin/docling-pdf` through L260 (2026-12-10, on the owner's word, after the privacy scan).
 - Reports: `review/step5c-part3-implementation-report.md` ("Part 3 summary" first; the gate, then the sections "Fix-up after
   the external review", "Second fix-up …" and "Third fix-up …"), `review/step5c-part3-freeze-list.md`,
@@ -385,4 +391,4 @@ that carries the privacy rule.
 
 ### Next free numbers
 
-Decision **L281**, question **Q134**, backlog **B124**.
+Decision **L282**, question **Q148**, backlog **B124**.

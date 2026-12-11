@@ -1,7 +1,9 @@
 # A docling-pdf command-line tool: scoping
 
-**Rev 2** (after the external review `cli-scoping-external-review-codex.md` and its validation
-`cli-scoping-external-review-validation.md`: 14 findings legitimate, 2 minor, all answered here). Rev 1 was at
+**Rev 3** (2026-12-11): the owner's answers to §7 (Q134–Q147, ledger L281) are built in, and the owner's batch mode
+(Q146) is new in §2.6. What rev 3 changed: §0, §1.6, §1.9, §2.2 (the v1 edits), §2.3 (experimental), §2.6, §5, §6,
+§7. Rev 2 (`19a712c`) followed the external review `cli-scoping-external-review-codex.md` and its validation
+`cli-scoping-external-review-validation.md` (14 findings legitimate, 2 minor, all answered). Rev 1 was at
 `5c01865`; rev 2 is checked against `2da7a42`.
 
 Read-only scoping. It answers: what a CLI should do, how its commands, options and values are named so that they read
@@ -24,15 +26,18 @@ Paths are repo-relative.
 - **Output shapes** (§1.7, §2.5): plain text (`text`); one flat table per kind as TSV or JSON lines (`table`); **one
   JSON object per page with every content kind as a list of row objects (`page`), laid out like the old
   `SegmentedPdfPage` but with the API's names**; one JSON object per document (`info`).
-- **v1 commands** (§2, C4): reads `info`, `page`, `geometry`, `text`, `table`, `render`, `images`; edits `append` and
-  `remove-page` (the owner's fuse, trim and delete), plus, if the owner wants them, `rotate-page`, `encrypt`,
-  `remove-encryption`. §4 lists the later commands, under the same rule.
+- **v1 commands** (§2, Q137): reads `info`, `page`, `geometry`, `text`, `table`, `render`, `images`; edits `append` and
+  `remove-page` (the owner's fuse, trim and delete) and `remove-encryption` (the way through C11's refusal, Q144).
+  `rotate-page` and `encrypt` go to §4, which lists the later commands, under the same rule.
+- **Batch mode** (§2.6, Q146): `text`, `table`, `page`, `geometry` and `render` take several PDF files or one or more
+  folders and write one result per file under an output folder, as fast as the current API allows.
 - **Safety** (§1.7, §1.8, §2.2): no output may be an input; a destructive selection is never implied; an edit of an
   encrypted file never drops the encryption silently (C11); a failed page or image is reported and skipped, the rest
   is written.
 - **Stays separate** (§3): `run_scaling.exe`, every script under `scripts/`, the conformance runners and test tools.
-- **Size**: about 1,700–2,200 lines of C++ plus tests; two writing agents in a chain (§6).
-- **Open decisions** (§7): twelve, each with a recommendation.
+- **Size**: about 2,050–2,600 lines of C++ plus 850 of tests, with the batch mode; three writing agents in a chain
+  (§6).
+- **Decisions** (§7): answered by the owner (Q134–Q146, L281) except C3, packaging (Q147, after two probes).
 
 ---
 
@@ -128,7 +133,9 @@ crop box, whatever `--page-boundary` is, which `info` does not take anyway). `--
   bytes must be UTF-8 without NUL (else the API's `invalid_argument`, §1.5). An empty file is an empty password,
   which is not the same as none (§11 `encrypt`). No message, log line or `--help` output echoes a password.
 - No prompt, ever: a missing or wrong password is the `password` error (§1.8).
-- One input per read command. A directory of PDFs is a shell loop; `run_scaling.exe` keeps its directory mode.
+- One input per `images` and `info`. `text`, `table`, `page`, `geometry` and `render` also take several inputs, the
+  batch mode (§2.6, Q146). `run_scaling.exe` keeps its own directory mode.
+- **No input is modified** unless asked (Q142): an edit writes `-o OUT`; only `--in-place` replaces its input.
 
 ### 1.7 Outputs
 
@@ -188,9 +195,10 @@ crop box, whatever `--page-boundary` is, which `info` does not take anyway). `--
 ### 1.9 What the CLI adds, and nothing more
 
 The closed list of CLI controls: `--pages`, `--keep`, `--fields`, `--file-type`, `--list`, `--encoded`, `-o` /
-`--output`, `--in-place`, the `-file` forms of the password options, `--help`. Beside them: the selection grammar, the
-file names, the file formats, the page-order output, the refusals of §1.4 (`remove-page` without a selection, or
-removing every page), §1.7 (an output that is an input) and §2.2 (an encrypted input, C11), and the exit status. Anything else a command does is an API call. A wish the API cannot meet
+`--output`, `--in-place`, `--recursive` (§2.6), the `-file` forms of the password options, `--help`. Beside them: the
+selection grammar, the file names, the file formats, the page-order output, the batch inputs and their output tree
+(§2.6), the refusals of §1.4 (`remove-page` without a selection, or removing every page), §1.7 (an output that is an
+input), §2.2 (an encrypted input, C11) and §2.6 (files and folders mixed), and the exit status. Anything else a command does is an API call. A wish the API cannot meet
 is an API change first, decided on its own, never a CLI workaround.
 
 ### 1.10 What is not borrowed, and why
@@ -257,13 +265,13 @@ three cell switches off: `invalid_argument` for the whole command, §6.1); `text
 
 Every edit: `docling-pdf <command> IN [sources] [options] (-o OUT | --in-place)`, with the Editor and Output groups.
 
-| Command | API (§11) | Options | v1 (C4) |
+| Command | API (§11) | Options | v1 (Q137) |
 |---|---|---|---|
 | `append IN SOURCE [SOURCE …]` | `append(source, AppendOptions)` once per source, in order, on `IN` opened as the editor | per source: `--pages` (`page_nos`), `--password`/`--password-file`, `--before-page-no`, `--no-import-outline`, `--outline-item TITLE` | core |
 | `remove-page IN` | `remove_page(page_no, clean, detach_references)` per page, highest first | exactly one of `--pages SEL`, `--keep SEL`; `--clean`, `--no-detach-references` | core |
-| `rotate-page IN` | `rotate_page(page_no, angle)` per page | `--pages`, `--angle N` | optional |
-| `encrypt IN` | `encrypt(user_password, owner_password, algorithm, permissions)` | `--user-password[-file]`, `--owner-password[-file]`, `--algorithm rc4_40\|rc4_128\|aes_128\|aes_256_r5\|aes_256` (default `aes_256`), `--permissions` (default `all`) | optional |
-| `remove-encryption IN` | `remove_encryption()` | — (the input's `--password` opens it) | optional |
+| `remove-encryption IN` | `remove_encryption()` | — (the input's `--password` opens it) | in (Q144) |
+| `rotate-page IN` | `rotate_page(page_no, angle)` per page | `--pages`, `--angle N` | later (§4, Q137) |
+| `encrypt IN` | `encrypt(user_password, owner_password, algorithm, permissions)` | `--user-password[-file]`, `--owner-password[-file]`, `--algorithm rc4_40\|rc4_128\|aes_128\|aes_256_r5\|aes_256` (default `aes_256`), `--permissions` (default `all`) | later (§4, Q137) |
 
 The owner's examples: **fuse** `docling-pdf append a.pdf b.pdf -o ab.pdf`; **trim to pages 3–7**
 `docling-pdf remove-page in.pdf --keep 3-7 -o out.pdf`; **delete pages** `docling-pdf remove-page in.pdf --pages 2,5
@@ -281,18 +289,19 @@ it (the API resolves at the call, §11). This is the only place where order matt
 settings) stays; starting from an empty editor would drop them (C9).
 
 **Encryption on output** (§11 `to_bytes`): an edited document is written unencrypted unless `encrypt` was called,
-whatever the input was. So `append`, `remove-page` and `rotate-page` would silently turn an encrypted input into an
-unencrypted output, worst with `--in-place`. They **refuse an encrypted input** (status 20, the message names
-`remove-encryption` and `encrypt`): decrypting is explicit (`remove-encryption`), and re-encrypting is a second step
-(`encrypt`) (C11). `encrypt` and `remove-encryption` are the two edits that may take an encrypted input.
+whatever the input was. So `append` and `remove-page` would silently turn an encrypted input into an unencrypted
+output, worst with `--in-place`. They **refuse an encrypted input** (status 20, the message names
+`remove-encryption`): decrypting is explicit (`remove-encryption`) (C11, Q144). `remove-encryption` is the one v1 edit
+that takes an encrypted input; re-encrypting (`encrypt`) is a later command (§4), which may take one too.
 
-The spec's classes apply (§11 *Classes*): `append`, `remove-page`, `rotate-page` and the encryption are core calls;
-the later commands over provisional calls are provisional (C10).
+The spec's classes apply (§11 *Classes*): `append`, `remove-page` and `remove_encryption` are core calls; the later
+commands over provisional calls are provisional. The CLI itself makes no stability promise in v1 (C10, Q143, §2.3).
 
 ### 2.3 `--help`, `--version`, Windows
 
 `--help` per command lists its options with the API name each sets and the spec section; `--version` prints
-`version()` and `abi_version()`. Paths and values reach the library as UTF-8 (spec §1.5): on Windows the binary reads
+`version()` and `abi_version()`. `--help` and the README mark the CLI **experimental** in v1: commands, options and
+output names may change (Q143). Paths and values reach the library as UTF-8 (spec §1.5): on Windows the binary reads
 its arguments as UTF-16 (`wmain`) and converts them, or a non-ASCII path cannot be opened. Text on stdout is UTF-8
 with `\n`.
 
@@ -381,6 +390,42 @@ placeholders) would bring docling-core's model back into this project's surface,
 make the CLI's names differ from the API's (§1). A consumer that needs a `SegmentedPdfPage` builds it from the page
 JSON with the map above, as Docling's adapter builds it from the tables (L10 Q9). That stays decision C12.
 
+### 2.6 Batch mode (Q146)
+
+The owner's wish: parse or render a whole set of PDFs, as efficiently as possible.
+
+- **Commands**: `text`, `table`, `page`, `geometry`, `render`. Not `images`, `info` or the edits (`append` already
+  takes many sources).
+- **Inputs**: either two or more PDF files (`docling-pdf text a.pdf b.pdf c.pdf -o out/`; the shell expands `*.pdf`)
+  or one or more folders (`docling-pdf render docs/ more/ -o out/`). Files and folders in one command are refused
+  (status 20). A folder means its files ending in `.pdf` (any case), with `--recursive` those of its subfolders too,
+  taken in path order. No list file (§1.10 leaves out `@argfile`). One input file is the single-file command of §2.1.
+- **Options** are the command's own and apply to every input: one `--pages` (a page beyond a document is that
+  document's failure; `A-` clips), one `--password` (a file it does not open fails with `password`).
+- **Outputs**: files only, so `-o DIR` is required (made if missing). The input tree is mirrored: a folder's file
+  `docs/sub/report.pdf` writes under `out/docs/sub/`, a file argument directly under `out/`; the file names are those of
+  one file (`report.txt` for `text`, `report.tsv` or `report.jsonl` for `table` and `geometry`, `report.jsonl` for
+  `page`, `report-007.png` for `render`). Two inputs that would write the same output path (two file arguments of the
+  same name, two folders of the same name) are refused before anything is written. §1.7's checks apply to every
+  output.
+- **Results equal the single-file command's, byte for byte** (L236: the route makes no difference); a test checks it.
+- **Failures**: a file that fails to load (password, damaged) or fails on a page is reported with its path and
+  skipped, or its page left out, as §1.8; the others are written. The exit status is the category of the first failed
+  file in input order (Q140).
+- **How it is fast, within the current API** (no library change):
+  - one process: the resources are loaded once, the parsers made once;
+  - the pages of many files go into one run, so the parser's worker threads do not idle at the end of a file. A run
+    takes requests of several documents and delivers pages as they finish (spec §6.2);
+  - a parser refuses a load while its run is running (spec §5), so the CLI uses two parsers in turn: while one runs
+    a group of files (up to the `64 × threads` pages of §1.7), a loader thread loads the next group into the other;
+    when the first run ends the second starts at once, and the first group is unloaded. Only one run works at a time,
+    so the machine is not oversubscribed;
+  - serializing and writing (TSV, JSON, PNG compression) run on a pool of writer threads with a bounded queue, not on
+    the thread that reads the run; each output file is written to a temporary name and renamed (§1.7). The same
+    writer serves the single-file `render`;
+  - the implementing agent measures the batch against a shell loop over the single-file command on a sample (not the
+    corpus) and records both times in its report.
+
 ---
 
 ## 3. From the 7.28.0 apps, and what stays separate
@@ -418,7 +463,8 @@ and `render_with_docling` in `scripts/check_rendering_regression.py` (it compare
 
 ## 4. Later commands, under the same rule
 
-Not in v1; each is one API call, so each is added when asked, with no new rule: `move-page` (`--page-no`,
+Not in v1; each is one API call, so each is added when asked, with no new rule: `rotate-page` and `encrypt` (their rows in §2.2, out of
+v1 by Q137), `move-page` (`--page-no`,
 `--to-page-no`), `set-page-rotation` (`--pages`, `--angle`), `set-page-box` (`--box`, `--bounds`), `scale-page`,
 `scale-page-to`, `duplicate-page`, `insert-blank-page`, `overlay-page`, `add-metadata`, `set-xmp-metadata`,
 `set-page-layout`, `set-page-mode`, `set-open-destination`, `set-page-label`, `add-named-destination`,
@@ -459,7 +505,10 @@ Two need more than a call, and so a decision each when they come up:
   `info` with `DocumentInfo`, each edit by page count and the `digest` the conformance rows use. And the refusals: a
   wrong password, a damaged file, a bad selection, an output that is an input (also through a link), `remove-page`
   without a selection, an encrypted input to `append`, a misplaced `append` source option, a per-page failure that
-  leaves the other pages written. A ctest smoke run of `--version` and `text`.
+  leaves the other pages written. The batch mode (§2.6): each file's batch output equals its single-file output byte
+  for byte, for each of the five commands; files and folders mixed are refused; two inputs that would write one
+  output path are refused; a damaged or locked file among good ones is reported and skipped, the others written;
+  `--recursive`. A ctest smoke run of `--version` and `text`.
 
 ---
 
@@ -467,30 +516,34 @@ Two need more than a call, and so a decision each when they come up:
 
 | Part | Content | Size |
 |---|---|---|
-| A | shared parts (selection grammar, option groups, output-path checks, error and exit status, TSV/JSON lines writers with NaN, PNG writer, bounded page-order output, password files, Windows arguments) and the reads (`info`, `page`, `geometry`, `text`, `table`, `render`, `images`), their tests, `--help` | about 1,300–1,600 lines of C++, 500 of tests |
-| B | the edits (`append` with its option split, `remove-page`, the optional `rotate-page`, `encrypt`, `remove-encryption`, the encrypted-input refusal), their tests, the README section | about 400–600 lines of C++, 300 of tests |
+| A1 | shared parts (selection grammar, option groups, output-path checks, error and exit status, TSV/JSON lines writers with NaN, bounded page-order output, password files, Windows arguments) and the reads `info`, `geometry`, `text`, `table`, their tests, `--help` | about 800–1,000 lines of C++, 300 of tests |
+| A2 | the reads `page`, `render`, `images`, the PNG writer, the writer pool, the batch mode (§2.6) with its measurement, their tests | about 900–1,100 lines of C++, 300 of tests |
+| B | the edits (`append` with its option split, `remove-page`, `remove-encryption`, the encrypted-input refusal), their tests, the README section (experimental, Q143) | about 350–500 lines of C++, 250 of tests |
 
-Two writing agents in a chain on `docling-pdf`, B after A, one external review after B. The Windows build is checked
-on the Windows VM route already used for the wheels. Packaging (C3) is a separate small part once decided.
+Three writing agents in a chain on `docling-pdf`, one at a time: A1, A2, B (part A was briefed as one agent in rev 2;
+with the batch mode it is split up front, as the host prompt's budget lessons ask). One external review after B.
+The Windows build is checked on the Windows VM route already used for the wheels. A read-only probe for Q147 (§7 C3)
+may run beside A1; packaging is a separate small part once Q147 is answered.
 
 ---
 
-## 7. Open decisions
+## 7. Decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| C1 | The binary's name: `docling-pdf` or `dpdf`? | `docling-pdf`: the project's and the package's name; `dpdf` is the C prefix, which users never type |
-| C2 | C++ on the SDK or Rust on the crate? | C++: every dependency is already in the build, it builds where the library builds, and no new toolchain joins the release |
-| C3 | Where it ships: wheels (on `PATH` after `pip install`), the native/system builds (`install(TARGETS)`), or both? | both, each with a precondition. Wheel: the binary goes to the environment's `bin` (the wheel's data `scripts` folder) while the library stays in `site-packages/docling_pdf/`; how the binary finds it on all three platforms (a run path relative to the binary does not know the Python version's folder) needs a probe first. Native: the install must also install `pdf_resources` beside the library (§5) |
-| C4 | The v1 edit set | core: `append`, `remove-page` (the owner's fuse, trim, delete). Optional, cheap, but beyond the examples: `rotate-page`, `encrypt`, `remove-encryption`; recommended in, since `remove-encryption` is the way through C11's refusal. `move-page` and `set-page-rotation` go to §4 |
-| C5 | Passwords | the `-file` form of each password option, one trailing newline removed (§1.6); no bytes password in v1 |
-| C6 | Image files: PNG only, or JPEG too (libjpeg is in the build)? | PNG only in v1: lossless, keeps alpha |
-| C7 | Exit status: the `dpdf_status` number, or a small fixed set (0, 1, 2)? | the status number: one meaning per number, already documented in the header |
-| C8 | Table files: TSV and JSON lines, or one of them? | both: TSV for shells and spreadsheets, JSON lines for exact text |
-| C9 | `append`: edit `IN` (keeps its document data) or start empty and append every file (all inputs alike)? | edit `IN` |
-| C10 | Stability: what does the CLI promise? | what the spec promises (§1.6): commands over core calls and their options are stable from ABI 1; commands over provisional calls are provisional; output columns and `info` keys grow by addition only (no column or key removed, renamed, retyped or changed in meaning), so a script reading by name keeps working. Say so in `--help` and the README |
-| C11 | An edit of an encrypted input: refuse (decrypt and re-encrypt explicitly), or write it unencrypted with a warning, or re-encrypt with the input's password (not possible through the API without the owner's details)? | refuse, except `encrypt` and `remove-encryption` (§2.2) |
-| C12 | The page JSON (§2.5): row objects with the API's names (as recommended), columns per kind (format 2's layout: smaller, but harder to read), or `SegmentedPdfPage`'s own keys? | row objects with the API's names; the old-name map goes into `--help` and the README, so a `SegmentedPdfPage` reader can convert |
+The owner answered them on 2026-12-10/11 (ledger L281); C3 stays open as Q147.
 
-These are local numbers; the host gives them Q-numbers in `docs/plans/LEDGER.md` and `docs/plans/HOST-PROMPT.md`
-when this scoping is taken up (not done here: other sessions are editing those files).
+| # | Question | Recommendation | Answer |
+|---|---|---|---|
+| C1 | The binary's name: `docling-pdf` or `dpdf`? | `docling-pdf`: the project's and the package's name; `dpdf` is the C prefix, which users never type | **Q135**: `docling-pdf` |
+| C2 | C++ on the SDK or Rust on the crate? | C++: every dependency is already in the build, it builds where the library builds, and no new toolchain joins the release | **Q136**: C++ |
+| C3 | Where it ships: wheels (on `PATH` after `pip install`), the native/system builds (`install(TARGETS)`), or both? | both, each with a precondition. Wheel: the binary goes to the environment's `bin` (the wheel's data `scripts` folder) while the library stays in `site-packages/docling_pdf/`; how the binary finds it on all three platforms (a run path relative to the binary does not know the Python version's folder) needs a probe first. Native: the install must also install `pdf_resources` beside the library (§5) | **Q147, open**: decided after the two probes, before 5d |
+| C4 | The v1 edit set | core: `append`, `remove-page` (the owner's fuse, trim, delete). Optional, cheap, but beyond the examples: `rotate-page`, `encrypt`, `remove-encryption`; recommended in, since `remove-encryption` is the way through C11's refusal. `move-page` and `set-page-rotation` go to §4 | **Q137**: `append`, `remove-page`, and `remove-encryption` (Q144); `rotate-page` and `encrypt` later (§4) |
+| C5 | Passwords | the `-file` form of each password option, one trailing newline removed (§1.6); no bytes password in v1 | **Q138**: as recommended |
+| C6 | Image files: PNG only, or JPEG too (libjpeg is in the build)? | PNG only in v1: lossless, keeps alpha | **Q139**: PNG only |
+| C7 | Exit status: the `dpdf_status` number, or a small fixed set (0, 1, 2)? | the status number: one meaning per number, already documented in the header | **Q140**: the status number; a batch exits with the first failed file's |
+| C8 | Table files: TSV and JSON lines, or one of them? | both: TSV for shells and spreadsheets, JSON lines for exact text | **Q141**: both |
+| C9 | `append`: edit `IN` (keeps its document data) or start empty and append every file (all inputs alike)? | edit `IN` | **Q142**: edit `IN` in memory; no input is modified unless asked, `--in-place` stays |
+| C10 | Stability: what does the CLI promise? | what the spec promises (§1.6): commands over core calls and their options are stable from ABI 1; commands over provisional calls are provisional; output columns and `info` keys grow by addition only (no column or key removed, renamed, retyped or changed in meaning), so a script reading by name keeps working. Say so in `--help` and the README | **Q143**: no promise in v1; the CLI is marked experimental in `--help` and the README |
+| C11 | An edit of an encrypted input: refuse (decrypt and re-encrypt explicitly), or write it unencrypted with a warning, or re-encrypt with the input's password (not possible through the API without the owner's details)? | refuse, except `encrypt` and `remove-encryption` (§2.2) | **Q144**: refuse; `remove-encryption` is in v1 as the way through |
+| C12 | The page JSON (§2.5): row objects with the API's names (as recommended), columns per kind (format 2's layout: smaller, but harder to read), or `SegmentedPdfPage`'s own keys? | row objects with the API's names; the old-name map goes into `--help` and the README, so a `SegmentedPdfPage` reader can convert | **Q145**: as recommended |
+
+Q146 (the batch mode, §2.6) is the owner's own addition, not one of C1–C12.
