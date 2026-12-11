@@ -827,7 +827,8 @@ table! {
 pub enum PixelFormat {
     /// 8-bit RGBA, straight alpha, rows top to bottom, `stride = width * 4`.
     Rgba8 = sys::DPDF_PIXEL_RGBA8,
-    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    /// A value newer than this crate (Q94: output value sets may grow within a 0.x minor and within
+    /// ABI 1): the C number.
     Unrecognized(i32),
 }
 
@@ -1073,7 +1074,8 @@ pub enum ImageFormat {
     Ccitt = sys::DPDF_IMAGE_FORMAT_CCITT,
     /// The defiltered samples.
     Raw = sys::DPDF_IMAGE_FORMAT_RAW,
-    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    /// A value newer than this crate (Q94: output value sets may grow within a 0.x minor and within
+    /// ABI 1): the C number.
     Unrecognized(i32),
 }
 
@@ -1102,7 +1104,8 @@ pub enum ColorModel {
     Bilevel = sys::DPDF_COLOR_MODEL_BILEVEL,
     /// `/Indexed`, `/Lab`, `/Separation`, ...
     Other = sys::DPDF_COLOR_MODEL_OTHER,
-    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    /// A value newer than this crate (Q94: output value sets may grow within a 0.x minor and within
+    /// ABI 1): the C number.
     Unrecognized(i32),
 }
 

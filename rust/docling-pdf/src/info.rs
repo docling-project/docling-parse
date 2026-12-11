@@ -55,7 +55,8 @@ pub enum EncryptionMethod {
     /// AES-256.
     Aesv3 = sys::DPDF_CRYPT_AESV3,
     Unknown = sys::DPDF_CRYPT_UNKNOWN,
-    /// A value newer than this crate (Q94: output value sets may grow within ABI 1): the C number.
+    /// A value newer than this crate (Q94: output value sets may grow within a 0.x minor and within
+    /// ABI 1): the C number.
     Unrecognized(i32),
 }
 

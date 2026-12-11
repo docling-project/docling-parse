@@ -135,11 +135,11 @@ whose `visibility` is not `TextVisibility.painted`. Occlusion detection needs
 the clip, so `keep_shapes` or `keep_clips`; `detect_occluded_text=False` on the
 request turns it off. `intersects` with chars counts painted cells only.
 
-### v7 -> v8 migration
+### docling-parse 7.x -> docling-pdf 0.1 migration
 
-v8 renames the package (docling-parse is now docling-pdf), moves the pypdf
-compat classes, replaces the legacy Python parser, and drops some legacy API and
-platforms:
+docling-pdf 0.1 renames the package (docling-parse is now docling-pdf), moves
+the pypdf compat classes, replaces the legacy Python parser, and drops some
+legacy API and platforms:
 
 - install `docling-pdf` instead of `docling-parse`
 - `import docling_parse` -> `import docling_pdf`; every remaining module moves
@@ -160,7 +160,7 @@ platforms:
   `info()` tables (metadata, outline, destinations, page labels, attachments,
   encryption), JSON text (`get_fields()`, `get_object()`, `trailer`,
   `root_object`, a page view's `annotations`, `add_annotation`'s result) and
-  `Rect` boxes. The v7 dictionary reads (`metadata`, `outline`,
+  `Rect` boxes. The 7.x dictionary reads (`metadata`, `outline`,
   `named_destinations`, `page_labels`, `encryption`, `permissions`,
   `attachments`, ...) are `PdfReader`'s and `PdfWriter`'s, also on an editor
   (`PdfReader(editor)`). `extract_text` and `PdfExtractionMode` ->
@@ -183,12 +183,12 @@ platforms:
   `DOCLING_PARSE_CJK_FALLBACK_FONT` and `DOCLING_PARSE_ARABIC_FALLBACK_FONT`
   are now `DOCLING_PDF_FALLBACK_FONT`, `DOCLING_PDF_CJK_FALLBACK_FONT` and
   `DOCLING_PDF_ARABIC_FALLBACK_FONT`; the old names are ignored
-- importing docling-pdf no longer changes the process locale: v7 switched
-  `LC_NUMERIC` to `"C"` at import under a comma-decimal locale, v8 leaves it
+- importing docling-pdf no longer changes the process locale: 7.x switched
+  `LC_NUMERIC` to `"C"` at import under a comma-decimal locale, 0.1 leaves it
   as it is and parses numbers the same under any locale
 - `visualize.py` is gone; from a checkout, `scripts/inspect_rendering.py`
   renders a page with its boxes
-- Python 3.11 or newer is required (v7 supported 3.10)
+- Python 3.11 or newer is required (7.x supported 3.10)
 - building against qpdf 10 (RHEL 9) is no longer supported; the system-library
   build targets RHEL 10 (qpdf 11.8 or newer)
 
@@ -199,7 +199,7 @@ There is no `docling_parse` alias: old imports fail with `ModuleNotFoundError`.
 v7 split the old `DecodePageConfig` selection flags into an open-time
 `DecodeConfig` (compute-time tuning) and a per-page `ContentConfig` (what to
 skip, compute or materialize); `materialize_bitmap_bytes` became
-`include_bitmap_bytes`. Both configs went with the legacy parser in v8.
+`include_bitmap_bytes`. Both configs went with the legacy parser in docling-pdf 0.1.
 
 ### Parallel parsing (multi-threaded)
 

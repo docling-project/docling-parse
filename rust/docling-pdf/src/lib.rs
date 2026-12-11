@@ -103,7 +103,7 @@ use std::path::Path;
 use std::ptr;
 use std::sync::{Mutex, PoisonError};
 
-/// The library's ABI version; this crate requires its own (`0`: unfrozen until 5c).
+/// The library's ABI version; this crate requires its own (`0`: unfrozen until `1.0.0`).
 pub fn abi_version() -> u32 {
     unsafe { sys::dpdf_abi_version() }
 }

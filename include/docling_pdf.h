@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 
 /* docling-pdf C ABI: the single stable boundary (plan §3). Plain C99.
- * Status: UNFROZEN (DPDF_ABI_VERSION 0); see docs/api/spec.md, the normative
+ * Status: UNFROZEN (DPDF_ABI_VERSION 0 in every 0.x release; within one 0.x
+ * minor the rules of spec §1.6 apply); see docs/api/spec.md, the normative
  * description of every entry below. An entry marked PROVISIONAL may change
  * after the freeze (spec §1.6): a function's parameters only under a new
  * name, its behaviour with a release note. Every other entry is frozen with
- * ABI 1. */
+ * ABI 1 (1.0.0). */
 
 #ifndef DOCLING_PDF_H
 #define DOCLING_PDF_H

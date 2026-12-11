@@ -65,8 +65,9 @@ namespace
 {
   // ---- output enums (Q94) ----------------------------------------------------
 
-  // An output value set may grow within ABI 1: a value newer than this module converts to a member of its enum
-  // that carries the number (made by the enum's _missing_, set below), where nanobind would raise ValueError.
+  // An output value set may grow within a 0.x minor and within ABI 1 (spec §1.6): a value newer than this module
+  // converts to a member of its enum that carries the number (made by the enum's _missing_, set below), where
+  // nanobind would raise ValueError.
   template<typename E>
   nb::object output_enum(E value)
   {

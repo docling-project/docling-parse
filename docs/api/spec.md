@@ -1,6 +1,7 @@
 # docling-pdf API specification
 
-**Status: UNFROZEN until 5c. ABI version 0.** This file is the one list of the public surface (plan §3).
+**Status: UNFROZEN until `1.0.0` (ABI 1). ABI version 0 in every 0.x release (§1.6).**
+This file is the one list of the public surface (plan §3).
 The C header (`include/docling_pdf.h`), the C++ SDK (`include/docling_pdf.hpp`), the Python stubs
 (`docling_pdf/_native.pyi`) and the Rust crate (`rust/docling-pdf`)
 are checked against it in review. Steps 3b and 4a cover the vertical slice and the parser slice of plan §14,
@@ -17,8 +18,9 @@ options, raw objects) in C and C++ (§11), 4e.2a its page edits, `append` and `o
 4f.2 the JSON dictionaries, typed outline and form specs, contents pages and images and 4f.3 the write to a path in
 C and C++ (§11), 4f.4 all of 4f in Python, 4f.5 in Rust; §12 lists what is not specified yet.
 
-ABI version 0 cannot tell two development builds apart: the version check passes for any pair. Until the freeze
-(5c) a wrapper ships with, and is tested against, the library it was built with (the wheel bundles both).
+ABI version 0 cannot tell two development builds or two 0.x minors apart: the version check passes for any pair.
+Until the freeze (ABI 1, `1.0.0`) a wrapper ships with, and is tested against, the library it was built with (the
+wheel bundles both); §1.6 has the rules of the 0.x releases.
 
 Each entry has one row per language. Columns not yet built say so.
 
@@ -256,6 +258,11 @@ Before 4f the Python editor kept the NUL.
 
 ### 1.6 ABI evolution
 
+- **The 0.x releases** (L290, L312). docling-pdf is released as `0.x` until `1.0.0`, which freezes ABI 1;
+  `DPDF_ABI_VERSION` is `0` in every 0.x release. Within one 0.x minor (`0.1.0` and its patch releases) the rules of
+  this section apply: where they say "within ABI 1", read also "within one 0.x minor". A new 0.x minor may break the
+  ABI. The ABI number cannot tell one 0.x minor from another: the guard against a library of another minor is the
+  shared library's file name, one per minor (from the packaging step on); the Python wheels bundle their own library.
 - The public structs are the fixed-width descriptors `dpdf_column_t` and `dpdf_span_t`, which the library fills,
   and the editor's three input structs `dpdf_outline_item_t`, `dpdf_field_changes_t` and `dpdf_picture_t` (§11),
   which the caller fills. The surface grows by adding functions, and an input struct by members appended at its end.
@@ -294,14 +301,14 @@ Before 4f the Python editor kept the NUL.
   does not know. `dpdf_column_t.reserved` stays 0, and neither descriptor grows.
 - **Classes** (L187 D2; 5c part 3, Q88, Q102, L244, L252; Q101, L253). Every public C item is **core** (the parser
   and the core edits), **shim** (a `docling_pdf.compat.pypdf` call needs it) or **provisional**; the C++, Python and
-  Rust calls over a C function have its class. Core and shim items are frozen with ABI 1 as this section and §2–§11
+  Rust calls over a C function have its class. Core and shim items are frozen with ABI 1 (`1.0.0`) as this section and §2–§11
   describe them. A **provisional** item (§11 lists them; `PROVISIONAL` in `docling_pdf.h`, "Provisional" in the C++,
   Python and Rust docs) is shipped and tested but may change after the freeze. A provisional C function changes its
   parameters only under a new name (the old name removed or kept), so an older caller fails to link or load instead
   of passing wrong arguments; its behaviour may change with a release note. The ABI baseline dump (4.9) holds all 206
   public functions with their class and fails only on a change to a core or shim item.
-- `DPDF_ABI_VERSION` (compile time) and `dpdf_abi_version()` (run time). 0 means unfrozen; a wrapper requires
-  equality.
+- `DPDF_ABI_VERSION` (compile time) and `dpdf_abi_version()` (run time). 0 means unfrozen (every 0.x release); a
+  wrapper requires equality.
 - The shared library exports `dpdf_*` and nothing else (hidden visibility plus a linker export list;
   `check_exports` tests it).
 - One exported entry is not part of the API: `dpdf_private_page_render_export` (declared in the uninstalled
@@ -1447,7 +1454,7 @@ explicit, `std::optional` is `Option`, a JSON text is a `String`, a `Result` car
 4f calls with the input shapes of §1.10.
 
 **Classes** (§1.6; L187 D2, 5c part 3 L244 Q88, L252 Q102, L253 Q101). Every call of this section is core (frozen with
-ABI 1) but for these. **Provisional** (may change after the freeze, §1.6; their C++, Python and Rust calls too): 31
+ABI 1, `1.0.0`) but for these. **Provisional** (may change after the freeze, §1.6; their C++, Python and Rust calls too): 31
 `dpdf_editor_` functions, `set_output_options`, `get_object`, `trailer`, `root_object`, `move_page`, `scale_page_to`,
 `duplicate_page`, `draw_text`, `set_xmp_metadata`, `set_xmp_metadata_text`, `set_page_mode`, `set_open_destination`,
 `remove_outline_item`, `clear_outline`, `update_outline_item`, `update_form_field_values`, `flatten_annotations`,

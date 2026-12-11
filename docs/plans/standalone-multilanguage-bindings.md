@@ -23,7 +23,8 @@ The user's answers after the post-5b audit (L184) override this text where they 
 - **The owner's second answers (L187–L196)** settle all open audit decisions but D13 (the coordinate convention,
   pending `review/audit-6f-coordinate-conventions-survey.md`; answered by L197, below) and the rest of D10 (CI, at 5c;
   now 5d, L198):
-  - Editor in ABI 1 (L187): the parser and the core edits are frozen; the long tail stays provisional; whatever a
+  - Editor in ABI 1 (L187) _(L290: ABI 1 is frozen at `1.0.0`; within one 0.x minor its rules apply already)_: the
+    parser and the core edits are frozen; the long tail stays provisional; whatever a
     pypdf shim user could expect to work must work, unless it is obscure niche stuff.
   - Limits (L188): only the crash fixes before v1; no other limit docling-parse did not have (backlog B88–B93).
     `max_num_lines` and `max_num_bitmaps` work now, default no cap; a page over a cap fails with an error.
@@ -51,7 +52,8 @@ The user's answers after the post-5b audit (L184) override this text where they 
 ### Post-audit sequence: steps 5c and 5d (2026-12-08, L198; L199, L200 and L202 the same day; approved through the external gate, L203)
 
 The old step "5c — Release" (§14) does not start yet. The audit decisions change the API, and the API must be
-complete before the ABI 1 freeze. So a new step **5c — API completion** comes first, and the release step is
+complete before the ABI 1 freeze _(L290: the first release, `0.1.0` (5d), keeps the 0.x rules of spec §1.6; the
+ABI 1 freeze moves to `1.0.0`)_. So a new step **5c — API completion** comes first, and the release step is
 renamed **5d — Release**. §14's "5c" text stays as written; read it as 5d. In ledger rows before L197, "5c" means
 the release step (L198 (2)). The parts come from the master report's §5 phases 2 and 3; the step numbers there
 (2.1, 3.1, …) are cited below.
@@ -150,15 +152,19 @@ Starts after 5c is approved, with its own scoping. Scope: §14's "5c" text, plus
   here** (Q54); win_arm64 ships as untested (L193); one Windows VM session and one RHEL replay;
 - 4.3 licence notices in the wheel and sdist; 4.4 the installed layout, a clean sdist, clean-prefix clients;
 - 4.6 leak checks over open/run/cancel/close cycles and a fuzz smoke run;
-- 4.7 the docling-pdf `AGENTS.md` and the v7→v8 migration notes;
-- the `README.md` rewrite after the ABI 1 freeze (L209): what docling-pdf is, how to install it, a short example in
+- 4.7 the docling-pdf `AGENTS.md` and the v7→v8 migration notes _(L290: docling-parse 7.x → docling-pdf 0.1)_;
+- the `README.md` rewrite after the ABI 1 freeze (L209) _(L312: since L290, read "with the `0.1.0` release", still
+  in 5d)_: what docling-pdf is, how to install it, a short example in
   each of C, C++, Python and Rust, the link to the spec, and the migration notes; it replaces 4.7's fix of the
   README's stale flag and module names.
 
 Then **4.8, the single upstream port** (L191): lock new pull requests on docling-parse for the window, port the
 upstream commits since the fork and the new reference revision, list their output changes for the owner (L139), and
 archive docling-parse. Then **4.9:** freeze ABI 1 with a baseline dump, the 8.0.0 version and the v7 tags (Q15), and
-release. Exit: §14's "5c" exit, plus 4.1–4.9 done.
+release _(L290: the first release is `0.1.0`, tagged `v0.1.0` by hand, with no `v7.x` tags; the baseline dump is
+still made, as a record of what changes; `DPDF_ABI_VERSION` stays `0` and ABI 1 is frozen at `1.0.0`; L312: no
+start-up minor check, the per-minor library file name of the packaging step is the guard)_.
+Exit: §14's "5c" exit, plus 4.1–4.9 done.
 
 **Outside this plan.** The Docling integration is a separate effort (L192); its task and decision list is the
 master report's §5, phase 5. Everything else deferred is in the ledger's Post-v1 backlog (B1–B98); new finds go
@@ -197,7 +203,7 @@ D-K1 (no backward compatibility), D-K4/D-K5 (render config per call, re-decode o
 | Library files | `libdocling_pdf.so.<abi>` (Linux), `libdocling_pdf.<abi>.dylib` (macOS), `docling_pdf.dll` + import lib (Windows) |
 | Rust crates | `docling-pdf-sys` (bindgen over `docling_pdf.h`), `docling-pdf` (safe) |
 | Environment / CMake options | `DOCLING_PDF_RESOURCES` (asset override); every `DOCLING_PARSE_*` option becomes `DOCLING_PDF_*` |
-| Version | ~~`0.1.0`~~ **`8.0.0`**: docling-pdf continues docling-parse's version line (ledger L21 supersedes the original row) |
+| Version | ~~`0.1.0`~~ ~~`8.0.0`~~ **`0.1.0`**: ~~docling-pdf continues docling-parse's version line (ledger L21 supersedes the original row)~~ _(L285, L290: the first release is `0.1.0`, a 0.x version because the ABI is not final; `DPDF_ABI_VERSION` stays `0`; ABI 1 comes with `1.0.0`)_ |
 
 The rename is Step 2a (§14). Until the C ABI slice exists, the old pybind11 module keeps working under the new package name.
 

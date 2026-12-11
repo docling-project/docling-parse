@@ -3,9 +3,10 @@
 // docling-pdf C++ SDK (plan §3, §9.2): header-only, written only against the C
 // ABI in docling_pdf.h. No STL type and no exception crosses the library
 // boundary: every non-OK status becomes a docling_pdf::Error on this side.
-// Status: UNFROZEN (DPDF_ABI_VERSION 0); docs/api/spec.md is normative.
+// Status: UNFROZEN (DPDF_ABI_VERSION 0 in every 0.x release; within one 0.x
+// minor the rules of spec §1.6 apply); docs/api/spec.md is normative.
 // An entry marked PROVISIONAL stands on a provisional C call and may change
-// after the freeze (spec §1.6); every other entry is frozen with ABI 1.
+// after the freeze (spec §1.6); every other entry is frozen with ABI 1 (1.0.0).
 
 #ifndef DOCLING_PDF_HPP
 #define DOCLING_PDF_HPP
