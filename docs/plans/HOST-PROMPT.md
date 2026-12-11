@@ -255,7 +255,8 @@ in doubt.
    the "ABI 1" wording (spec, headers, plan) where it means the first release, the SDK's start-up check of the 0.x minor,
    and the README's migration section ("docling-parse 7.x → docling-pdf 0.1"). The per-minor library file name comes with
    the packaging step's install tree. One writing agent, two commits, its tests and the conformance runners; one Codex
-   check (rule 4).
+   check (rule 4). The "ABI 1" wording includes L209's "5d rewrites the README after the ABI 1 freeze": since L290, 5d is the
+   `0.1.0` release and the full freeze is `1.0.0`; the README rewrite stays in 5d. **This is the next step** (owner, 2026-12-11).
 2. _Done (L301–L310): reports `review/last-upstream-port-*`; B129 added._ **The last upstream port (L292), its own small step.** All three upstream commits since `a7fab1c`: `06c9034` #518
    (right-to-left runs of mixed Persian and Latin digits), `03e97a3` #521 (RC4 and AES-128 PDFs with a non-ASCII password),
    `60a43e4` #519 (shapes entirely outside the page bounds). `git fetch upstream main` first (never push there); if more
