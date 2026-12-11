@@ -709,3 +709,184 @@ None: every edit's digest equals the Python editor's on the same input and calls
     opened (also `append a.pdf a.pdf --in-place`), and a refused edit leaving the target and no temporary file;
     `render` and `images` replacing existing page files.
   - the output-is-input check by file identity (volume and file index) through a hard link and a symbolic link.
+
+## C
+
+Part C packages the CLI as Q147 was answered (L284): a native install and the wheel. The Windows work stopped
+part-way on the owner's decision (L293); what was deferred is listed below.
+
+### What was built
+
+- **Native install** (`1d52bc4`). In a build without Python, `cmake --install` writes `pdf_resources` beside the
+  installed library (`lib/`, and `bin/` on Windows where the DLL goes), and `docling-pdf` into `bin/` with the run
+  path `@loader_path/../lib` / `$ORIGIN/../lib`. So the installed CLI finds the library and its resources with
+  `DOCLING_PDF_RESOURCES` unset, also after the prefix is moved. `src/resources.h` is unchanged. Two ctests check
+  it (only in a build without Python, where the install rules exist): `cli_install` installs the build into
+  `<build>/cli_install` (a fixture), and `cli_installed_text` runs the installed binary's `text` with
+  `DOCLING_PDF_RESOURCES` empty.
+- **Link fix for glibc before 2.34** (`1d52bc4`, needed for the wheel). The manylinux_2_28 wheel build failed to link
+  `docling-pdf` (`pthread_create`, the writer pool's threads) and `run_scaling.exe` (`dladdr`, from loguru). The
+  CLI and `cli_writer` now link `Threads::Threads`, and `run_scaling.exe` links `${CMAKE_DL_LIBS}`.
+- **Wheel** (`6d9ae58`). The Python build installs `docling-pdf` into `docling_pdf/` beside the library, with the
+  run path `@loader_path` / `$ORIGIN` (the same as `_native`). `package-data` lists `docling-pdf` and
+  `docling-pdf.exe`, and `.gitignore` ignores both in-tree. `[project.scripts] docling-pdf =
+  "docling_pdf._cli:main"`. `docling_pdf/_cli.py` is 17 lines: on POSIX it `os.execv`s the binary, and on Windows it
+  runs it with `subprocess.call` on the same stdin/stdout/stderr, then `sys.exit`s with its status.
+- **Windows DLL finder** (`6d9ae58`, **not compiled**, L293). MSVC links `/DELAYLOAD:docling_pdf.dll` with
+  `delayimp`. At the start of `wmain`, before any `dpdf_*` call, the CLI runs
+  `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)` and then `AddDllDirectory` on its own folder and on
+  `..\docling_pdf.libs` when that folder exists. This is the combination the probe ran.
+- **Tests and README** (`6d9ae58`). `tests/test_unit_cli_entry_point.py` runs `docling_pdf._cli.main` in a
+  subprocess. It checks `--version` against the package version, checks that `text` on `pages.pdf` equals the
+  binary's own output, and checks that a missing file's non-zero status passes through. It is skipped when the
+  package holds no binary. The subprocess runs from the package's parent folder, so that `-c` imports the same
+  package and not one in the current folder. The docstring of `tests/test_unit_cli.py` no longer says the binary is
+  not in the wheel. The README's CLI section now says how to get the CLI: `pip install` puts it on `PATH`, the
+  package binary can be called directly, and it gives the native-install command and layout.
+
+### Files
+
+`CMakeLists.txt`, `app/docling_pdf_cli.cpp` (`wmain`), `docling_pdf/_cli.py` (new), `pyproject.toml`, `.gitignore`,
+`tests/test_unit_cli_entry_point.py` (new), `tests/test_unit_cli.py` (docstring), `README.md`.
+
+### Results per platform
+
+- **macOS arm64, native install** (build `/tmp/cli/c/native`, `-DDOCLING_PDF_BUILD_PYTHON=OFF
+  -DDOCLING_PDF_BUILD_THREADED_TESTS=ON`, `cmake --install` into `/tmp/cli/c/prefix`):
+  - Layout: `bin/docling-pdf`, `lib/libdocling_pdf.dylib`, `lib/pdf_resources/` and `include/`. The binary's only
+    `LC_RPATH` is `@loader_path/../lib`.
+  - With `DOCLING_PDF_RESOURCES` unset, `--version`, `text` and `info` work. After the prefix is moved, and through
+    a symbolic link to `bin/docling-pdf` from another folder, they still work and `text` gives the same bytes.
+  - With `pdf_resources` renamed away, the CLI exits 4 with `asset folder not found: <prefix>/lib/pdf_resources`.
+  - ctest, run serially: 19 of 19 passed, including `cli_install` and `cli_installed_text`.
+- **macOS arm64, wheel** (CPython 3.13, `uv build --wheel`, then `delocate-wheel --require-archs arm64` as the CI
+  runs it):
+  - In the zip the binary keeps mode `rwxr-xr-x`, and `entry_points.txt` holds the console script.
+  - delocate treats the binary like `_native`. It rewrites `@rpath/libdocling_pdf.dylib` to
+    `@loader_path/libdocling_pdf.dylib` and deletes the `@loader_path` rpath. It copies no `.dylibs`, and the
+    signature stays valid.
+  - The repaired wheel is 11.27 MB. The binary adds 0.85 MB raw, 0.29 MB compressed (L288).
+  - In a fresh venv, with `DOCLING_PDF_RESOURCES` unset, the console script's `--version` and `text` work (form
+    feeds kept), and a missing file's exit status 4 passes through.
+  - `tests/test_unit_cli.py` with `tests/test_unit_cli_entry_point.py`, with `DOCLING_PDF_CLI` set to the package
+    binary: 175 passed. `tests/test_unit_cli.py` through the console script on `PATH`: 174 passed.
+- **Linux aarch64, wheel** (container `quay.io/pypa/manylinux_2_28_aarch64`, `docker run --memory 6g`, CPython 3.12,
+  `pip wheel .`, then `auditwheel repair`):
+  - The first build failed to link (see the link fix above); after the fix it builds.
+  - The repaired wheel is tagged `manylinux_2_26_aarch64.manylinux_2_28_aarch64` and is 12.17 MB. The binary is
+    0.49 MB compressed.
+  - auditwheel grafts nothing (no `docling_pdf.libs`; `libz.so.1` is in the policy). It leaves the binary as it
+    was: `RUNPATH $ORIGIN`, `NEEDED libdocling_pdf.so`.
+  - In a fresh venv, with `DOCLING_PDF_RESOURCES` unset, the console script's `--version` and `text` and the
+    package binary's `info` work.
+  - `tests/test_unit_cli.py` with the entry point test, with `DOCLING_PDF_CLI` set to the binary: 174 passed,
+    1 skipped. `tests/test_unit_cli.py` through the console script: 173 passed, 1 skipped. The skip is
+    `test_batch_unwritable_output_stops`, which skips when run as root. The container and the image were removed
+    afterwards.
+- **A1's build** `/tmp/cli/a1/build` (Python ON) after both commits: ctest 17 of 17 passed, run serially. With the
+  native build's binary and the in-tree package, `tests/test_unit_cli.py` 174 passed. pre-commit passed at both
+  commits.
+- **The hand-over list, on macOS**: `/tmp/cli/c/wincheck.py` is a scratch script, not committed, meant for the VM.
+  On macOS, run on the native binary, all its checks pass:
+  - non-ASCII input and output paths, non-ASCII `append` paths and `--outline-item`, the `ﬁx` password and a wrong
+    password (1);
+  - no `\r\n` on stdout for `text`, `table`, `page`, `geometry` and `info`, and the form feeds kept;
+  - `-o` over an existing file, `--in-place` over the open input, `append x.pdf x.pdf --in-place`, a refused
+    `--in-place` that leaves the input, and no temporary file left;
+  - `render` and `images` run twice into the same folder;
+  - `-o` refused through a symbolic link and through a hard link, and `--in-place` through a symbolic link
+    keeping the link.
+
+  This proves nothing about Windows.
+
+### Windows: stopped, deferred to packaging and 5d (L293)
+
+**Before the stop**, as SYSTEM through the VM's command runner (user-account behaviour is not covered), only
+this ran:
+
+- the sources went to the VM;
+- one wheel build ran: VS 2022 Build Tools, ARM64, CPython 3.13, zlib-ng static, `pip wheel . --no-build-isolation`.
+  It **failed in the library before the CLI was compiled**: `src/parse/page_item_sanitators/cells.h(1669)`, error
+  C2513 at `const bool near = …`. `<windows.h>` defines `near` as an empty macro, and `src/capi/docling_pdf.cpp`
+  includes it (through `src/resources.h`). The line came with `fe13378`, the port of upstream #503 and #516. This
+  is pre-existing and not fixed here (a library change, and Windows work stopped); see the backlog.
+
+Then the VM was cleaned: the work folder in the VM user's profile and `C:\Windows\Temp\cli-c` were removed (checked
+gone). The VM was left running.
+
+**Deferred**, item by item. None of these was compiled or run on Windows:
+
+1. The CLI's Windows build: `wmain`, `_setmode` binary stdout, the delay-load link (`/DELAYLOAD`, `delayimp`) and
+   the DLL finder. This needs the `near` fix first.
+2. `wmain`: a non-ASCII input path, a non-ASCII password (`remove-encryption password_aes256.pdf --password ﬁx`) and
+   a non-ASCII `--outline-item` reach the library as UTF-8.
+3. Binary stdout: `text`, `table` and `page` on stdout keep `\n` (no `\r\n`) and the form feed.
+4. The edits' rename over an existing file: `-o` over an existing output; `--in-place` over the input the editor has
+   open, also `append a.pdf a.pdf --in-place`; a refused edit leaving the target and no temporary file; `render`
+   and `images` replacing existing page files.
+5. The output-is-input check by file identity (volume and file index) through a hard link and a symbolic link.
+6. The delvewheel-repaired wheel (`delvewheel repair --ignore-existing --with-mangle`, as the CI runs it):
+   whether delvewheel leaves `docling-pdf.exe` alone. Then whether it starts from the wheel layout, with its own
+   folder and the renamed runtime in `docling_pdf.libs`, both called directly and through `Scripts\docling-pdf.exe`.
+   Then `tests/test_unit_cli.py` and `tests/test_unit_cli_entry_point.py` against both.
+7. A machine without the Visual C++ runtime (probe). The exe itself imports `MSVCP140`/`VCRUNTIME140`, which load
+   before `wmain`, and delvewheel vendors only the DLL's renamed `MSVCP140`. The finder's
+   `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS` also drops `PATH` from the delay-loaded DLL's search.
+8. The native install on Windows: `bin\docling-pdf.exe`, `bin\docling_pdf.dll` and `bin\pdf_resources\`, and the
+   ctests `cli_install` and `cli_installed_text` (with `${CMAKE_EXECUTABLE_SUFFIX}` and `--config $<CONFIG>`).
+9. The console script on Windows: the exit status passes through; Ctrl+C.
+
+### Deviations and choices, with reasons
+
+- **The link fix is outside the CLI's own code.** `run_scaling.exe`'s missing `dl` is older than the CLI step
+  (`928a236`), but it blocked the manylinux wheel build, so it was fixed (L42: it blocks). The CLI's missing
+  `Threads` came in with A2b's writer pool. Both are link lines only, with no library change. The CI's Linux wheels
+  at the previous HEAD would have failed the same way.
+- **The native-install check is a ctest, not a manual check.** It is six lines, and it guards the `pdf_resources`
+  rule, which nothing else exercises. It exists only in builds without Python, so A1's build (Python ON) does not
+  run it.
+- **The entry point test is its own module.** `tests/test_unit_cli.py` is skipped as a whole without a binary, and
+  this test must run whenever the package holds one.
+- **The finder also adds its own folder**, although `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS` already includes the
+  application folder. It is one line, and it keeps the exact combination the probe ran.
+- **The in-tree `docling_pdf/` was rebuilt.** The `pyproject.toml` change made `uv run` (for ruff and pre-commit)
+  re-sync the editable project. That rebuilt `_native.cpython-315-darwin.so` and `libdocling_pdf.dylib` from the
+  current sources and installed `docling_pdf/docling-pdf`, which is now ignored by git. The fresh build was kept,
+  since it matches the `.venv`'s new `docling-pdf` console script. The previous two files are in
+  `/tmp/cli/c/intree-backup`.
+- **Windows** stopped by L293; see above.
+
+### Backlog candidates
+
+- (pre-existing, **blocks every MSVC build of the library**) `cells.h:1669` names a variable `near`, which
+  `<windows.h>` defines as a macro. The fix is a rename. It came with `fe13378` (an upstream port), so it is
+  probably upstream's too.
+- (pre-existing, minor) The Linux `libdocling_pdf.so` keeps a `RUNPATH` to the build's `externals/lib`, an absolute
+  build path. auditwheel leaves it alone, since every dependency is found. It is harmless but leaks the build
+  folder's name into the wheel.
+- (introduced, minor) The console script gives a Python traceback in two cases: when the package has no binary (a
+  `FileNotFoundError`), and on Windows when Ctrl+C reaches Python as well (`KeyboardInterrupt`).
+- (introduced, minor, unverified) If the delay-loaded DLL is not found, the process ends with `0xC06D007E` and no
+  message of ours.
+- (introduced, minor) In a dev venv whose console script exists but whose package has no binary (an editable build
+  from before this change), `tests/test_unit_cli.py` finds `docling-pdf` on `PATH`, so it does not skip, and it
+  fails. Rebuilding the package fixes it.
+
+## Hand-over to the gate
+
+- **Builds:**
+  - `/tmp/cli/c/native`: no Python, threaded tests, ctest 19, including the native-install tests.
+  - `/tmp/cli/a1/build`: Python ON, ctest 17.
+  - `/tmp/cli/c/repaired-mac`: the delocated macOS wheel (cp313).
+  - `/tmp/cli/c/venv-mac`: a venv with that wheel, pytest, pytest-xdist, pypdf and huggingface-hub.
+  - `/tmp/cli/c/linux/repaired`: the auditwheel-repaired Linux aarch64 wheel (cp312).
+  - The in-tree `docling_pdf/` holds a fresh build that includes the binary (see Deviations).
+- **Still to run:**
+  - the full pytest suite (L40);
+  - the CLI tests: `DOCLING_PDF_CLI=<binary>`, or the console script on `PATH`, plus
+    `tests/test_unit_cli_entry_point.py`;
+  - ctest serially (B124).
+  - Note: the first `uv run` after this change re-syncs the project, which rebuilds it (about 3 minutes).
+- **Not for the gate (L293):** every Windows item above goes to the packaging steps and 5d. Tell the external review
+  that the Windows code (`wmain`, binary stdout, the delay-load and DLL finder, and `_cli.py`'s Windows branch) has
+  not been compiled or run.
