@@ -890,3 +890,82 @@ gone). The VM was left running.
 - **Not for the gate (L293):** every Windows item above goes to the packaging steps and 5d. Tell the external review
   that the Windows code (`wmain`, binary stdout, the delay-load and DLL finder, and `_cli.py`'s Windows branch) has
   not been compiled or run.
+
+## Gate
+
+macOS arm64, Apple clang, the in-tree `.venv` (CPython 3.15). HEAD at the start: `61a63ca`. Scratch and logs in
+`/tmp/cli/gate/`. Each check ran once (L40), nothing beside the suite.
+
+### The `near` fix (L294)
+
+`a1d93f9` renames the local `near` in `src/parse/page_item_sanitators/cells.h` (the line-run merge of #503/#516) to
+`close_enough`. `<windows.h>` defines `near` and `far` as empty macros. A grep of `src/` and `app/` for `near` or
+`far` used as a name found no other one (the rest are comments and log strings). The rename changes no code: the
+rebuilt binaries have the same sizes.
+
+- Rebuilt after the fix: the in-tree `docling_pdf/` (`BUILD_THREADS=10 UV_NO_SYNC=1 uv run python local_build.py`,
+  which installs `_native`, `libdocling_pdf.dylib` and `docling-pdf` into `docling_pdf/`), `/tmp/cli/c/native` and
+  `/tmp/cli/a1/build` (`cmake --build … -j10`). No warning from `src/`.
+- Tests on the fix: the text-cell and right-to-left run tests (`test_regression_cell_contraction`,
+  `test_unit_actual_text`, `_invisible_text_cells`, `_rotated_cell_contraction`, `_rtl_digits`, `_rtl_line_runs`,
+  `_rtl_logical_order`, `_zero_width_glyphs`, `_zero_width_non_joiner`): 75 passed. The parse regression ran in the
+  suite below.
+- **Windows was not built** (L293), so the fix is not proven on MSVC; it goes with the Windows checks to the
+  packaging steps and 5d.
+
+### Results, against the upstream port's gate (`8e2a0d1`)
+
+| Check | Result | Baseline | Change |
+|---|---|---|---|
+| `UV_NO_SYNC=1 DOCLING_PDF_RESOURCES=<repo>/docling_pdf/pdf_resources uv run pytest tests -p no:cacheprovider -q -rfEs --junitxml=…` (the console script `docling-pdf` on `PATH` through `uv run`, so the CLI tests ran) | **3,008 passed / 69 failed / 30 skipped**, 10 min 32 s, at `a1d93f9` | 2,897 / 2 / 30 | +178 tests; 67 new failures, below |
+| the same, after the two test fixes below (not rerun in full; derived, and the touched modules rerun) | **3,075 passed / 2 failed / 30 skipped** | 2,897 / 2 / 30 | +178 passed |
+| ctest, serial, `/tmp/cli/c/native` (no Python, threaded tests) | **19/19** (with `cli_install`, `cli_installed_text`) | 19/19 (C) | — |
+| ctest, serial, `/tmp/cli/a1/build` (Python ON) | **17/17** | 17/17 (C) | — |
+| C runner, comma-locale C runner, C++ runner (in ctest) | **1,289 rows, 0 failures** each (C++ "+ closed") | 1,289 | — |
+| `UV_NO_SYNC=1 uv run pre-commit run --all-files` (after the last commit) | all hooks pass, no file changed | pass | — |
+| `cargo test` | not run: `git diff --stat f196216..HEAD -- rust/` is empty | 30 | — |
+
+**The +178 tests:** `test_unit_cli.py` 174 and `test_unit_cli_entry_point.py` 1 (this step), and 3 from the upstream
+port's review fix-ups after its gate (`365364f`: one conformance test, 1,318 with the 26 skipped rows; `5458838` and
+`d175b42`: `test_unit_text_visibility_cost.py`, 2).
+
+**The 2 failures** are the known launcher-cache tests in `test_unit_performance_report.py` (`[compatible-…]`,
+`[after-sync-…]`), as at every gate since 5c part 3: pre-existing (environment).
+
+**The 30 skips** are the baseline's: 26 C/C++-only conformance rows, the opt-in editor parity corpus run, the Arabic
+fallback-face case, the Linux ACL test (`setfacl`) and the `/proc` VmRSS test. No CLI test skipped.
+
+### Failures the CLI step introduced, both fixed in its tests
+
+1. **67 failures in `test_unit_cli.py`** (56 `test_table`, 8 `test_page`, 3 `test_info`): `TypeError:
+   docling_pdf._native.CellIterator: no constructor defined!`. The helper `columns()` calls every public name of a
+   table's class. nanobind's `make_iterator` adds the iterator class (`CellIterator`, …) to the table class the first
+   time a table of that kind is iterated in the process. So the module passed alone (as in parts A1 to C) and failed
+   in the full suite, after earlier modules had iterated tables. Fix `93ea365`: `columns()` skips names that are
+   classes. Check: `tests/test_unit_[a-c]*.py` (suite order) 48 failed before the fix, 326 passed after; then
+   `tests/test_regression_*.py tests/test_unit_[a-c]*.py` (the full suite's order up to the CLI module): 485 passed,
+   1 skipped, 1 failed, the next item.
+2. **`test_edit_in_place`, flaky** (in that rerun only): it compared the bytes of an `append` written with `-o` and
+   the same `append` written `--in-place`. qpdf seeds the trailer's `/ID` with the current time in seconds, so the two
+   differ when the runs straddle a second. Fix `1e6ef18`: compare them with the module's `digest()`, which drops the
+   `/ID`, as the edit conformance tests do. Check: two `append`s 1.2 s apart differ in bytes and have equal digests;
+   `test_unit_cli.py` with `test_unit_cli_entry_point.py`: 175 passed; pre-commit passed.
+
+Neither is a product bug. No library or CLI code changed besides the rename.
+
+### Not run
+
+- **Windows** (L293): no MSVC build, so neither the `near` fix nor the CLI's Windows code (`wmain`, binary stdout, the
+  delay-load and DLL finder, `_cli.py`'s Windows branch) was compiled or run. The list in "Windows: stopped" above
+  goes to the packaging steps and 5d.
+- Linux: part C's manylinux wheel run is the only one; not rerun at the gate (the fixes since are a rename and two
+  test changes).
+- The full suite was not rerun after the test fixes (L40); the modules they touch were, in the suite's order.
+- `cargo test` (no Rust change), the timing benchmark (not beside the suite), the route matrix and the bindgen drift
+  check (no render, header or binding change in this step).
+
+### Backlog candidate (L42: not fixed)
+
+- (pre-existing, minor) Every edit's output gets a time-seeded `/ID`, so the same edit run twice is not
+  byte-identical unless the runs fall in the same second. A deterministic `/ID` (qpdf's `setDeterministicID`) would
+  make CLI and editor outputs reproducible; this is a product choice for the owner.
