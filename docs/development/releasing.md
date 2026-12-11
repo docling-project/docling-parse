@@ -1,0 +1,23 @@
+# Releasing
+
+<!-- not-final: packaging | the release process changes with the packaging step (Q150) and with the merge of docling-project/docling-parse#513 (L305); recheck this page then -->
+
+This page describes how a release is made today. It will change with the packaging step, which adds the native
+packages and the Rust crates.
+
+Releases are made from `main` by GitHub Actions:
+
+1. **Run CD** (`.github/workflows/cd.yml`) is started by hand. It runs the checks, then asks
+   python-semantic-release for the next version from the commit messages since the last tag: a `feat` commit
+   raises the minor version, a `fix` or `perf` commit the patch version. If there is a new version, the release
+   script (`.github/scripts/release.sh`) sets it in `pyproject.toml`, writes the release notes into
+   `CHANGELOG.md`, commits and pushes to `main`, and creates the GitHub release with its tag `v<version>`.
+2. **Build and publish package** (`.github/workflows/release.yml`) runs when the GitHub release is published. It
+   builds the source package and the wheels for every platform (`.github/workflows/wheels.yml`), signs them, adds
+   them to the GitHub release and publishes them to PyPI.
+
+The version comes from the tags only (`version_source = "tag_only"` in `pyproject.toml`). The first release,
+`v0.1.0`, is tagged by hand; the release tool counts on from there.
+
+The version is also written in `CMakeLists.txt`, the Rust manifests (`rust/Cargo.toml`, `rust/docling-pdf/Cargo.toml`,
+`rust/Cargo.lock`). The release script sets only `pyproject.toml` today.
