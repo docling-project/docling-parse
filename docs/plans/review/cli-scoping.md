@@ -1,5 +1,6 @@
 # A docling-pdf command-line tool: scoping
 
+**Rev 4.1** (2026-12-11): §2.6 and §5 close the fix-up check `cli-scoping-rev4-fixup-check-codex.md` (L283).
 **Rev 4** (2026-12-11): §2.6 closes the external review of rev 3 (`cli-scoping-rev3-external-review-codex.md`,
 validated in `cli-scoping-rev3-external-review-validation.md`; Q148), with §1.2, §5 and §6. **Rev 3** (2026-12-11): the owner's answers to §7 (Q134–Q147, ledger L281) are built in, and the owner's batch mode
 (Q146) is new in §2.6. What rev 3 changed: §0, §1.6, §1.9, §2.2 (the v1 edits), §2.3 (experimental), §2.6, §5, §6,
@@ -440,11 +441,16 @@ The owner's wish: parse or render a whole set of PDFs, as efficiently as possibl
     A file larger than either bound is a group of its own: it stays loaded on its parser and runs in slices of
     `64 × threads` pages, one run after the other, and is unloaded after its last slice;
   - serializing and writing (TSV, JSON, PNG compression) run on a pool of writer threads, not on the thread that reads
-    the run. Writers never wait for page order: each page is serialized as it arrives, and a per-file assembler appends
-    serialized pages to the file's temporary output in page order (a failed page counts as done; the TSV header and
-    the form feeds as in the single-file command), keeping the ones that arrived early. Held output is bounded by the
-    groups: at most the current and the previous group's pages. A file's temporary output is renamed when its last
-    page is written, across slices too. The same writer serves the single-file commands;
+    the run. Writers never wait for page order: each page is serialized as it arrives. For `text`, `table`, `page`
+    and `geometry` (one file per input), a per-file assembler appends serialized pages to the file's temporary output
+    in page order (a failed page counts as done; the TSV header and the form feeds as in the single-file command),
+    keeping the ones that arrived early; the file is renamed when its last page is written, across slices too. For
+    `render` each page is its own PNG file, compressed, written to a temporary name and renamed on its own (§1.7). The
+    same writer serves the single-file commands;
+  - **the output in memory is bounded by runs** (rev 4.1): a run is a group or one slice of an oversized file. A new
+    run is admitted only when the writers have finished every page of all runs but the one before it, so queued,
+    serializing and reordered pages together never exceed two runs (`2 × 64 × threads` pages), slices of one file
+    included;
   - parser threads and writer threads together are budgeted against the machine (the writer count is set from the
     measurement, at most `--threads`);
   - the implementing agent measures the batch against a shell loop over the single-file command on a sample (not the
@@ -535,7 +541,10 @@ Two need more than a call, and so a decision each when they come up:
   `--recursive`. Rev 4 adds: a batch over several groups and a file larger than the group bound (sliced), files of
   different lengths under one `--pages` (one beyond a short file), a password that opens some files only, a folder
   link not followed, the same file reached twice, an `-o` inside an input folder, an unwritable output that stops the
-  batch and leaves no temporary file, and the `timings` exception (rows equal, values free). A ctest smoke run of `--version` and `text`.
+  batch and leaves no temporary file, and the `timings` exception (rows equal, values free). Rev 4.1 adds unit tests
+  of the shared writer with synthetic pages, no engine: pages delivered late and out of order across slices into a
+  slow sink (ordered bytes, the two-run bound held, the batch ends), and a sink that fails after writing has started
+  (the batch stops, finished files stay, no temporary file is left). A ctest smoke run of `--version` and `text`.
 
 ---
 

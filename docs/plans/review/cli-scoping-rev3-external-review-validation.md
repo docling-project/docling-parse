@@ -21,3 +21,17 @@ appeared in the review. Rev 4 of the scoping answers each; one finding needed th
 
 Fix-up: rev 4 of `cli-scoping.md`, by the host (a scoping text change; no code). Next: one read-only Codex check of
 rev 4's changes (rule 4).
+
+## The fix-up check of rev 4
+
+`cli-scoping-rev4-fixup-check-codex.md` (Codex, read-only, of `git diff b8ed538 5bb7bd5`; verdict REWORK): findings
+1, 4–9 of the review fixed as validated, 2 fixed except as below; Q148 carried out. Three findings, checked against
+rev 4's text, all introduced by rev 4:
+
+| # | Finding | Checked | Rating | Rev 4.1 |
+|---|---|---|---|---|
+| 1 | Held output is bounded by groups, but an oversized file is one group of many slices | true (§2.6: the bound named groups; the hand-over waits for delivery only) | LEGITIMATE (review finding 3 partly open) | §2.6: bounded by runs (a group or a slice); a run is admitted only when the writers finished all runs but the previous one; at most two runs of pages |
+| 2 | Byte equality does not prove the bound, progress and cleanup under slow or failing writers | true; the remedy asked for is unit tests at the writer with synthetic pages, not the engine fault injection rated over-cautious before | LEGITIMATE | §5: two unit tests of the shared writer (late, out-of-order pages into a slow sink; a sink failing after writing started) |
+| 3 | Ordered assembly into one file contradicts one PNG per page for `render` | true (§2.1, §1.7) | LEGITIMATE-MINOR | §2.6: assembly for `text`, `table`, `page`, `geometry`; `render` writes and renames each page's PNG on its own |
+
+The check agrees that the extra benchmark baseline is not needed.
