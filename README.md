@@ -17,6 +17,18 @@ Install the package from PyPI:
 pip install docling-pdf
 ```
 
+### From the shell
+
+The package puts the `docling-pdf` command on `PATH`
+([experimental](#command-line-tool-experimental)):
+
+```sh
+docling-pdf text report.pdf                         # the text of every page, to stdout
+docling-pdf table report.pdf --kind word_cells      # every word with its box, as TSV
+docling-pdf render report.pdf --scale 2 -o pages/   # pages/report-1.png, pages/report-2.png, ...
+docling-pdf text pdfs/ --recursive -o out/          # a folder: one .txt per PDF under out/
+```
+
 ### The native API (preview)
 
 `docling_pdf.Parser` is the new parser API, the same in C, C++ and Python
@@ -271,29 +283,131 @@ which can also be called directly to save the Python start). A native build inst
 `cmake -B build -DDOCLING_PDF_BUILD_PYTHON=OFF && cmake --build build && cmake --install build --prefix <prefix>`:
 `<prefix>/bin/docling-pdf`, with the library and `pdf_resources` in `<prefix>/lib` (on Windows all in `bin`).
 
+The examples run on `tests/data/cases/case_03.pdf` (two pages of a paper) copied to `report.pdf`.
+Pages are 1-based everywhere (`--pages 1,3-5,9-`).
+
+### Text and tables
+
 ```sh
-docling-pdf info report.pdf                                # DocumentInfo as one JSON object
-docling-pdf page report.pdf --pages 1-3                    # geometry and every table, one JSON line per page
-docling-pdf geometry report.pdf --page-boundary media      # Page.geometry as a table
-docling-pdf text report.pdf --mode layout -o report.txt    # Page.text, pages separated by a form feed
-docling-pdf table report.pdf --kind word_cells --file-type jsonl   # one table by its field names (TSV by default)
-docling-pdf render report.pdf --scale 2 -o pages/          # one PNG per page
-docling-pdf images report.pdf --encoded -o images/         # each image's bytes (default: decoded, as PNG)
-docling-pdf append a.pdf b.pdf --pages 1-3 c.pdf -o abc.pdf                # a.pdf, then b.pdf's pages 1-3, then c.pdf
-docling-pdf remove-page in.pdf --keep 3-7 -o out.pdf                       # or --pages 2,5 for the pages to remove
-docling-pdf remove-encryption locked.pdf --password-file pw.txt -o open.pdf
+$ docling-pdf text report.pdf --pages 2 | head -3       # Page.text to stdout, pages separated by a form feed
+dolomarlstones (facies 1) at the base are succeeded by
+(marly) bioturbated or graded laminated lime mud-
+stones (facies 4 and 5) and the potential reservoir
+$ docling-pdf text report.pdf --mode layout -o report.txt   # to a file, in layout mode
 ```
 
-Pages are 1-based (`--pages 1,3-5,9-`). The edits write `-o OUT` and never an input; only `--in-place` replaces the
-input. `append` and `remove-page` refuse an encrypted input: `remove-encryption` first. The exit status is the
-`dpdf_status` of the failure (0 OK, 1 password, 2 damaged, ..., 20 invalid_argument).
+`table` writes one page table by its field names, a `page_number` column first. `--kind` picks the table
+(`char_cells`, `word_cells`, `line_cells`, `shapes`, `images`, `widgets`, `hyperlinks`, `annotations`,
+`timings`), `--fields` keeps some fields, and `--file-type jsonl` writes JSON lines instead of TSV:
 
-`text`, `table`, `page`, `geometry` and `render` also take several files or folders (`--recursive`) and write one
-output per input under `-o DIR`, mirroring the input tree; each file's output is the single-file command's.
+```sh
+$ docling-pdf table report.pdf --pages 2 --kind word_cells --fields text,x0,y0,x1,y1 | head -4
+page_number	text	x0	y0	x1	y1
+2	dolomarlstones	313.0015	693.331038113464	380.57582327999984	702.0593436
+2	(facies	382.6789281399998	693.331038113464	411.1978668999997	702.0593436
+2	1)	413.3009717599997	693.331038113464	422.7913445199997	702.0593436
+$ docling-pdf table report.pdf --pages 2 --kind line_cells --fields text,x0,y0 --file-type jsonl | head -2
+{"page_number":2,"text":"dolomarlstones (facies 1) at the base are succeeded by","x0":313.0015,"y0":693.331038113464}
+{"page_number":2,"text":"(marly) bioturbated or graded laminated lime mud-","x0":313.0015,"y0":680.4055608734641}
+```
+
+`page` writes a page's geometry and every table as one JSON line per page, `geometry` the page boxes as a
+table, `info` the document as one JSON object:
+
+```sh
+$ docling-pdf page report.pdf | jq -c '{page_number, words: (.word_cells | length)}'
+{"page_number":1,"words":504}
+{"page_number":2,"words":531}
+$ docling-pdf geometry report.pdf | cut -f1-5
+page_number	width	height	rotation	user_unit
+1	576	756	0	1
+2	576	756	0	1
+$ docling-pdf info report.pdf --fields page_count,pdf_version
+{"page_count":2,"pdf_version":"1.5"}
+```
+
+These reads write to stdout without `-o` or with `-o -`, so they pipe:
+
+```sh
+$ docling-pdf table report.pdf --kind line_cells --file-type jsonl -o - | jq -r .text | head -2
+Table 1. Lower Muschelkalk Facies
+Facies
+```
+
+### Rendering and images
+
+```sh
+$ docling-pdf render report.pdf --scale 2 -o pages/     # one RGBA PNG per page: pages/report-1.png, pages/report-2.png
+$ docling-pdf images report.pdf --list                  # the images as a table; without --list, each as a PNG under -o DIR
+```
+
+`render` and `images` (without `--list`) write files, so they need `-o DIR` (made if missing).
+
+### Many files
+
+`text`, `table`, `page`, `geometry` and `render` take several files or folders (`--recursive`: their sub-folders
+too) and write one output per input under `-o DIR`, mirroring the input tree; a file argument lands directly in
+`DIR`. Each file's output is the single-file command's. A file that fails is reported with its path and skipped.
+
+```sh
+$ docling-pdf text pdfs --recursive -o out/
+$ find out -type f | sort
+out/pdfs/2024/c.txt
+out/pdfs/a.txt
+out/pdfs/b.txt
+$ docling-pdf table report.pdf pdfs/a.pdf --kind line_cells -o tables/    # tables/report.tsv, tables/a.tsv
+```
+
+### Edits
+
+The edits write `-o OUT` and never an input; only `--in-place` replaces the input. `append` and `remove-page`
+refuse an encrypted input: `remove-encryption` first.
+
+```sh
+$ docling-pdf append report.pdf pdfs/a.pdf pdfs/b.pdf --pages 1 -o combined.pdf   # report.pdf, a.pdf, then b.pdf's page 1
+$ docling-pdf info combined.pdf --fields page_count
+{"page_count":4}
+$ docling-pdf remove-page combined.pdf --pages 2 -o trimmed.pdf      # remove page 2 (--keep 1-2: keep pages 1-2)
+$ docling-pdf remove-page combined.pdf --pages 1 --in-place          # replace combined.pdf
+$ docling-pdf append report.pdf pdfs/a.pdf -o report.pdf
+docling-pdf: invalid_argument: the output report.pdf is the input report.pdf (only an edit's --in-place may replace its input)
+```
+
+### Passwords
+
+`--password TEXT` or `--password-file PATH` (the file's bytes, less one trailing newline) opens an encrypted
+input. Here `locked.pdf` is `tests/conformance/encrypted.pdf`, user password `secret`:
+
+```sh
+$ docling-pdf text locked.pdf
+docling-pdf: password: parsing of 1 from bytesio: invalid password
+$ docling-pdf text locked.pdf --password secret
+P1
+$ docling-pdf remove-encryption locked.pdf --password-file pw.txt -o open.pdf
+```
+
+### Help, exit status and log lines
+
+`docling-pdf --help` lists the commands; `docling-pdf <command> --help` lists a command's options with the API
+name each sets; `docling-pdf --version` prints `docling-pdf 8.0.0 (ABI 0)`.
+
+The exit status is the `dpdf_status` of the failure: 0 OK, 1 password, 2 damaged, 3 unsupported, 4 io, 5 unknown,
+6 over_limit, 10 invalid_edit, 11 stale_handle, 12 write, 20 invalid_argument (also a wrong option), 21
+missing_content, 22 closed. With several inputs it is the first failed file's.
+
+```sh
+$ docling-pdf text missing.pdf; echo $?
+docling-pdf: io: could not open file: missing.pdf
+4
+$ docling-pdf text report.pdf --mode fancy; echo $?
+docling-pdf: invalid_argument: --mode fancy: not one of layout|plain
+20
+```
 
 By default `--log-level` is `fatal`, so a failure prints only the tool's one-line message on stderr;
 `--log-level error`, `warning` or `info` bring the library's own log lines back.
 
+### The `SegmentedPdfPage` names
 `page` writes what docling-core's `SegmentedPdfPage` (7.28.0) held, under the API's names
 (`docling-pdf page --help` has the same map):
 
