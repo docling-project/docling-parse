@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import (
     Annotated,
     Any,
+    Callable,
     Dict,
     Iterator,
     List,
@@ -41,6 +42,7 @@ from docling_core.types.doc.page import (
 from PIL import Image as PILImage
 from pydantic import BaseModel, ConfigDict, Field
 
+from docling_parse._pdf_password import input_passwords
 from docling_parse.pdf_errors import (
     PdfLoadError,
     PdfLoadErrorCategory,
@@ -104,6 +106,14 @@ def _load_error(native_parser, key: str, password: str | None) -> PdfLoadError:
     if category is PdfLoadErrorCategory.PASSWORD:
         return PdfPasswordError(key, detail, password_supplied=password is not None)
     return PdfLoadError(key, category, detail)
+
+
+def _load_with_password(
+    load: Callable[[bytes | None], bool], password: str | None
+) -> bool:
+    """Try each encoding of the password, as `PdfReader` does."""
+    primary, alternatives = input_passwords(password)
+    return any(load(candidate) for candidate in (primary, *alternatives))
 
 
 class PdfAnnotations(BaseModel):
@@ -1358,11 +1368,14 @@ class DoclingPdfParser:
 
         if isinstance(path_or_stream, Path):
             key = f"key={path_or_stream!s}"  # use filepath as internal handle
-            success = self._load_document(
-                key=key,
-                filename=str(path_or_stream),
-                password=password,
-                keep_qpdf_warnings=effective_decode_config.keep_qpdf_warnings,
+            success = _load_with_password(
+                lambda candidate: self._load_document(
+                    key=key,
+                    filename=str(path_or_stream),
+                    password=candidate,
+                    keep_qpdf_warnings=effective_decode_config.keep_qpdf_warnings,
+                ),
+                password,
             )
 
         elif isinstance(path_or_stream, BytesIO):
@@ -1374,11 +1387,14 @@ class DoclingPdfParser:
             hash = hasher.hexdigest()
 
             key = f"key={hash}"  # use md5 hash as internal handle
-            success = self._load_document_from_bytesio(
-                key=key,
-                data=path_or_stream,
-                password=password,
-                keep_qpdf_warnings=effective_decode_config.keep_qpdf_warnings,
+            success = _load_with_password(
+                lambda candidate: self._load_document_from_bytesio(
+                    key=key,
+                    data=path_or_stream,
+                    password=candidate,
+                    keep_qpdf_warnings=effective_decode_config.keep_qpdf_warnings,
+                ),
+                password,
             )
 
         else:
@@ -1405,7 +1421,7 @@ class DoclingPdfParser:
         self,
         key: str,
         filename: str,
-        password: str | None = None,
+        password: str | bytes | None = None,
         keep_qpdf_warnings: bool = False,
     ) -> bool:
         """Load a document by key and filename.
@@ -1413,7 +1429,7 @@ class DoclingPdfParser:
         Parameters:
             key (str): The unique key to identify the document.
             filename (str): The path to the document file to load.
-            password (str, optional): Optional password for password-protected files
+            password (str | bytes, optional): Optional password for password-protected files
 
         Returns:
             bool: True if the document was successfully loaded, False otherwise.)")
@@ -1429,7 +1445,7 @@ class DoclingPdfParser:
         self,
         key: str,
         data: BytesIO,
-        password: str | None = None,
+        password: str | bytes | None = None,
         keep_qpdf_warnings: bool = False,
     ) -> bool:
         """Load a document by key from a BytesIO-like object.
@@ -1953,18 +1969,22 @@ class DoclingThreadedPdfParser:
         """
         if page_numbers is not None and page_range is not None:
             raise ValueError("page_numbers and page_range are mutually exclusive")
+        pages = list(page_numbers) if page_numbers is not None else None
 
         if isinstance(path_or_stream, str):
             path_or_stream = Path(path_or_stream)
 
         if isinstance(path_or_stream, Path):
             key = f"key={path_or_stream!s}"
-            success = self._parser.load_document(
-                key=key,
-                filename=str(path_or_stream).encode("utf8"),
-                password=password,
-                page_numbers=list(page_numbers) if page_numbers is not None else None,
-                page_range=page_range,
+            success = _load_with_password(
+                lambda candidate: self._parser.load_document(
+                    key=key,
+                    filename=str(path_or_stream).encode("utf8"),
+                    password=candidate,
+                    page_numbers=pages,
+                    page_range=page_range,
+                ),
+                password,
             )
         elif isinstance(path_or_stream, BytesIO):
             hasher = hashlib.sha256(usedforsecurity=False)
@@ -1974,12 +1994,15 @@ class DoclingThreadedPdfParser:
             hash_val = hasher.hexdigest()
 
             key = f"key={hash_val}"
-            success = self._parser.load_document_from_bytesio(
-                key=key,
-                bytes_io=path_or_stream,
-                password=password,
-                page_numbers=list(page_numbers) if page_numbers is not None else None,
-                page_range=page_range,
+            success = _load_with_password(
+                lambda candidate: self._parser.load_document_from_bytesio(
+                    key=key,
+                    bytes_io=path_or_stream,
+                    password=candidate,
+                    page_numbers=pages,
+                    page_range=page_range,
+                ),
+                password,
             )
         else:
             raise TypeError(

@@ -45,11 +45,11 @@ def _plain_pdf() -> bytes:
     )
 
 
-def _encrypted_pdf(password: str) -> bytes:
+def _encrypted_pdf(password: str, algorithm: str | None = None) -> bytes:
     pypdf = pytest.importorskip("pypdf", reason="pypdf writes the encrypted fixture")
 
     writer = pypdf.PdfWriter(clone_from=BytesIO(_plain_pdf()))
-    writer.encrypt(password)
+    writer.encrypt(password, algorithm=algorithm)
 
     out = BytesIO()
     writer.write(out)
@@ -102,11 +102,12 @@ def test_encrypted_document_without_password(make_parser):
 
 
 @PARSERS
-def test_encrypted_document_with_wrong_password(make_parser):
+@pytest.mark.parametrize("password", ["not-it", "wröng"])
+def test_encrypted_document_with_wrong_password(make_parser, password):
     parser = make_parser()
 
     with pytest.raises(PdfPasswordError) as exc_info:
-        _load(parser, _encrypted_pdf("secret"), password="not-it")
+        _load(parser, _encrypted_pdf("secret"), password=password)
 
     exc = exc_info.value
     assert exc.password_supplied is True
@@ -123,11 +124,22 @@ def test_encrypted_document_with_the_right_password_loads(make_parser):
 
 
 @PARSERS
-def test_damaged_document_is_not_mistaken_for_a_password_problem(make_parser):
+@pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
+def test_non_ascii_password_loads(make_parser, algorithm):
+    parser = make_parser()
+
+    loaded = _load(parser, _encrypted_pdf("pässwörd", algorithm), password="pässwörd")
+
+    assert _page_count(parser, loaded) == 1
+
+
+@PARSERS
+@pytest.mark.parametrize("password", [None, "pässwörd"])
+def test_damaged_document_is_not_mistaken_for_a_password_problem(make_parser, password):
     parser = make_parser()
 
     with pytest.raises(PdfLoadError) as exc_info:
-        _load(parser, GARBAGE)
+        _load(parser, GARBAGE, password=password)
 
     exc = exc_info.value
     assert not isinstance(exc, PdfPasswordError)
