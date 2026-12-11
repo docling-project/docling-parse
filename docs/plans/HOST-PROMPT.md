@@ -216,95 +216,91 @@ git ignores; never commit it.
 
 You start cold. Read the ledger and the plan amendment first (above), then do the next action below.
 
-### Where things stand
+### Where things stand (2026-12-11)
 
-- Steps 0 to **5b are approved** (5a except the dataset publication, L156; 5b L183).
-- The post-5b audit is done. Its status board is `docs/plans/review/audit-0-master-report.md`; read its §2–§5
-  yourself (an exception to the rule above): §2 settled, §3 open, §4 facts still to measure, §5 the work order.
-- Every audit decision is answered (L184–L202), except the rest of **D10** (CI on the fork, x86-64), decided at 5d
-  (Q54).
-- **The 5c plan is approved** (L203). Step **5c — API completion** has three parts, then **5d — Release** (the old
-  "5c", L198). Plan: "Amendments after step 5b", part "Post-audit sequence". In ledger rows before L197, "5c" means 5d.
-  Plan changes since: part 3 gains an idiom check per language before the freeze list (L206); **each part gets its own
-  external review** (L208); the README stays true in each part, the rewrite is in 5d (L209).
-- **5c part 1 is approved** (L216): `c1ed750..6375243` plus the review files; decisions L204–L215. Reports:
-  `review/step5c-part1-scoping.md`, `review/step5c-part1-implementation-report.md` (its "Part 1 summary" first),
-  `review/step5c-part1-b57-memory.md`, the review, its validation and the fix-up check with its validation.
-- **5c part 2 is approved** (L229; Q74–Q78 answered, all as built). It passed its review gate (L226): implementation `ba7383e..14f36e4`, gate `c102d8e`, review fix-up
-  `201b950`, `17beb93`, fix-up check APPROVE; decisions L217–L229. Part 3 starts in a fresh top-level host
-  conversation on the owner's go (L218, L229). Report: `review/step5c-part2-implementation-report.md`
-  ("Part 2 summary" first). Baseline after part 2: pytest 2,601 passed / 2 failed / 4 skipped of 2,607; ctest 14/14;
-  C and C++ conformance 1,212 rows; Python conformance 1,238; `cargo test` 27; 205 public `dpdf_*` + 1 private.
-- Baseline after part 1 (reported by the fix-up agent, L216): `uv run pytest tests -p no:cacheprovider` 2,471 passed /
-  2 failed / 4 skipped of 2,477 (the 2 are the environment-dependent launcher-cache tests in
-  `test_unit_performance_report.py`); ctest 14/14; C and C++ conformance 1,100 rows, 0 failures; Python conformance
-  1,124; `cargo test` 27 on 1.100.1 and 1.75; pre-commit green; **199 public `dpdf_*` functions plus 1 private**. The full
-  suite now takes about 9 minutes. Python runs need `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`. The last
-  build and parity set-up is described in the part 1 report's hand-overs (`/tmp/step5c1/`; it may be gone after a reboot).
-- Work is on the branch **`docling-pdf`** of the public fork (L200). Upstream draft PR
-  docling-project/docling-parse#513 shows the diff, for inspection only. The fork's `main` stays as it was.
-  **Part 1 is not pushed:** `origin/docling-pdf` was at `850083d` (L203) when part 1 closed. Check
-  `git log origin/docling-pdf..HEAD`; push only when the owner asks, after the privacy scan of that range.
+- **Approved:** steps 0–5b (5a except the dataset publication, L156), the post-5b audit (L184–L202), **5c** (all three
+  parts, L216, L229, L260), the delta report (L261–L267), the **upstream port** (L280) and the **CLI** (L300).
+- **Pushed:** `origin/docling-pdf` is at `e9e24dd` (L300, 2026-12-11, on the owner's word, after the privacy scan). Before
+  any later push: `git log -p origin/docling-pdf..HEAD` scanned, the owner's word, fast-forward only.
+- **Decided for the release (not yet carried out):** the first release is `0.1.0`, ABI `0`, the full freeze at `1.0.0`, no
+  `v7.x` tags (L285, L290, Q15 closed); distribution priorities (L288): an offline source release without Python first, then
+  GitHub releases, distribution packages later, wheels self-contained and within PyPI's limits; the CLI in every system
+  package (L285 (2)); 5d also checks the CLI (L291).
+- **Open owner questions:** Q150 (distribution beyond PyPI, in part answered by L288), Q152 (how many wheels per release),
+  Q54 (the rest of D10: CI on the fork, x86-64), Q44 and Q45 (at the dataset's publication), Q16 (CI part, in D10).
+- The upstream draft PR docling-project/docling-parse#513 shows the diff, for inspection only. The fork's `main` stays.
+- **Build and test set-up:** the latest is in `review/cli-implementation-report.md` (the hand-overs and the Gate section;
+  folders under `/tmp/cli/`, gone after a reboot: rebuild as described). Python runs need
+  `DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources`; the CLI tests need the binary (`DOCLING_PDF_CLI` or on `PATH`).
 
 ### Next actions
 
-The host only orchestrates. Each action goes to a subagent (at most two at a time), with a self-contained brief
-that carries the privacy rule.
+The host only orchestrates. Each action goes to a subagent (at most two at a time, one writing), with a self-contained
+brief that carries the privacy rule, `git commit -s` as the owner only, no Claude attribution, named files only.
 
-- _Done: 5c part 1 (L216)._
+- _Done: 5c parts 1–3 (L216, L229, L260); the delta report (L267); the upstream port (L280); the CLI (L300)._ The CLI's
+  reports: `review/cli-scoping.md` (rev 4.1), `review/cli-implementation-report.md` (A1, A2a, A2b, B, C, Gate, and the two
+  fix-up sections), `review/cli-q147-probe.md`, `review/cli-external-review-*`, `review/cli-fixup-check-*`,
+  `review/cli-fixup2-check-*`.
 
-1. _Done: 5c part 2 (L229)._ **5c part 2, larger API.** Plan: "Post-audit sequence", "Part 2" (the one Python editor first, then the page
-   frame before the annotation table; crop cache and decoded images in any order). Carried into part 2 from part 1:
-   the legacy `pdf_errors` categories lacking `internal` / `over_limit`, and the legacy password path outside `Source`
-   (L214; part 1 report candidates 2 and 5), and D5's positional page numbers on Python editor calls.
-   - First a short read-only scoping by one subagent, written to `docs/plans/review/step5c-part2-scoping.md`: the
-     files and tests per change, the converters' form within L197 (plan "Two host readings" (2)), the D2 list of
-     shim calls a pypdf user could expect, the parity run as the gate, the native differences to collect for the
-     owner, a commit split into agents of **two or three commits each**, and where part 2's review splits if it
-     grows past about twice part 1's added code (L208 (2)). Its open points become Q-numbers for the owner (Q69 on). _Done: the scoping is in; Q69–Q73 answered (L217); the review splits after the editor (L217 (6))._
-   - Ask the owner its questions, batched, with facts and recommendations; record the answers; then implement with
-     chained agents and checkpoint commits. Report: `docs/plans/review/step5c-part2-implementation-report.md`.
-   - Then part 2's gate (the full suite once, the full parity run, bindgen), its external review, the validation, the
-     fix-up and the fix-up check (rule 4, L208).
-2. _Done: 5c part 3 (L260)._ **5c part 3, cleanup, the idiom check (L206) and the freeze list**, on one go; then part 3's review (L208). Plan: "Part 3".
-   _Scoping done_ (`review/step5c-part3-scoping.md`, `11c323d`); Q79–Q83 answered (L231: Q79 adds the two run_scaling
-   timings and a glyph-cache option as public API; Q81 drops the #357 test; Q82 keeps rendering mode and text direction in
-   the references). Implementation started on the owner's go (L232): 1a, 3a, 1b done (L234, L235); 2a, 2b done (L237, L238); the lazy-render fix in (L240), Q93 answered (L242) and in (L243); agent 3 in; idiom check `449cdb8`; Q84–Q91, Q94 answered (L244); agent 4 (spec) in (L241). Next: the agents of L245 for L244's changes, then the freeze list, then the gate and part 3's review.
-   **Then, once all of 5c is done and checked (L248):** start a new top-level conversation for the delta report: one
-   self-contained HTML report with pictures of every difference from docling-parse 7.28.0 in the test data (text lines,
-   words, bitmaps, page renders and the rest), each rated (classes it proposes) and explained.
-3. _Done: the CLI (L300)._ **CLI — the `docling-pdf` command-line tool (L281), before 5d.** Scoping `review/cli-scoping.md` (rev 4.1 carries the
-   owner's answers Q134–Q146 and Q148, among them the new batch mode, Q146; reviewed, fixed and checked, L282, L283).
-   Order: on the owner's go, three writing agents in a chain, one at a time (scoping §6: A1 the shared parts and four
-   reads, A2 `page`, `render`, `images` and the batch mode, B the edits); beside the first, a
-   read-only probe for Q147 (packaging); then the gate (full suite once, pre-commit, the Windows VM) and the external
-   review (rule 4). Q147 is asked with the probe's results, before 5d.
-   _Status (L284):_ A1 done (`c07c1ce`, `7b2dfca`; report `review/cli-implementation-report.md`). Q147 answered (both: native
-   install with `pdf_resources`, wheel binary inside `docling_pdf/` behind an entry point, Windows DLL finder); Q149: the CLI's
-   default `--log-level` is `fatal`. Packaging is part **C**, after B, before the gate. A2 split into A2a (done: `6e2180a`, `f7e2f8a`)
-   and A2b (done: `f005b8b`, `a6fc9eb`, L287), L286. B done (`8115747`, `cb6eb52`, `8cce9a8`, L289). C done (`1d52bc4`, `6d9ae58`, `1f72141`, L294; its Windows part deferred, L293). The gate passed on macOS (`a1d93f9..826357b`, L295). The review is in (REQUEST CHANGES, L296). Validated (L297); README refreshed (`8ddc17e`). Fix-up `229d7d8`, `8736374`; its check found 3 (L298). Fixed in `02704a8`; its check APPROVE WITH CHANGES (L299). **The CLI step is approved and pushed (L300).**
-   the push only after the CLI review (owner).
-   The CLI is also part of every system package (L285 (2)); the channels are Q150, at 5d.
-   **Then, before the packaging step and 5d: the last upstream port (L292).** It takes all three commits on upstream
-   main since the last port's `a7fab1c`: #518, #521 and #519 (Q153). The previous port's rules carry over (L139, L143,
-   Q130). Do not start packaging or 5d before it is done.
-   **The packaging step (or 5d, whichever builds the Windows artifacts first) runs the CLI's deferred Windows checks (L293):**
-   the CLI's Windows build; its tests on Windows; non-ASCII paths, passwords and `--outline-item` through `wmain`; binary stdout
-   keeping `\n` and the form feed; the edits' rename over an existing file and over the open input (`--in-place`,
-   `append a.pdf a.pdf --in-place`); the output-is-input check through hard and symbolic links; the delvewheel-repaired wheel's
-   entry point with the DLL finder; a machine without the Visual C++ runtime; a normal user account, not only the system account; an edit to `-o NUL`
-   refused with 20, not 12 (L299: `filesystem::exists()` is false for `NUL` on MSVC), and the test's `os.devnull` asserts outside its FIFO skip.
-4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 is decided there; the one upstream port with the
-   pull request lock and the archive (L191); then the ABI 1 freeze; the README rewrite (L209). _(L285: the first
-   release is 0.x, not 8.0.0, and the ABI is not final yet; open at 5d: Q150, distribution beyond PyPI with the CLI in
-   every system package, and Q151, the 0.x ABI number, the library file names and the tags, which replaces Q15 (answered by L290: `0.1.0`, ABI `0` with a per-minor library name and minor check, the full freeze at `1.0.0`, no v7 tags; applied in a small step after the CLI review). L291: 5d also checks the CLI in every shipped artifact, in CI, with one leak and data-race run over a batch command, and in the README rewrite. L288: first an offline source release without Python, and
-   GitHub releases; distribution packages, conda-forge, Homebrew and winget later; wheels stay self-contained and must
-   fit PyPI's 10 GB project limit, so the wheel count is Q152.)_ Release prep owned by
-   the owner (L175): the dataset publication (Q44, Q45, B53), then the pin in `tests/constants.py`. 5d inputs from
-   5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree binaries into the sdist (B13).
+The order of 1 and 2 is not fixed by the owner (both "after the CLI review, before packaging"); they touch different
+files (1: version strings, "ABI 1" wording, the SDK check; 2: text, encryption and shape code with their references), so
+they run one after the other, never together. Host proposal: 1 first (small, no output change), then 2. Ask the owner if
+in doubt.
+
+1. **The 0.x version step (L290), small.** The version strings (`CMakeLists.txt:4`, `pyproject.toml:3`, `rust/Cargo.toml:6`,
+   `rust/docling-pdf/Cargo.toml:13`, `rust/Cargo.lock`, `include/docling_pdf.h:301`, `src/python/native.cpp:983`,
+   `docling_pdf/_native.pyi:323`, `rust/docling-pdf/src/lib.rs:111`, `tests/conformance/slice.tsv:6`; re-grep, lines move),
+   the "ABI 1" wording (spec, headers, plan) where it means the first release, the SDK's start-up check of the 0.x minor,
+   and the README's migration section ("docling-parse 7.x → docling-pdf 0.1"). The per-minor library file name comes with
+   the packaging step's install tree. One writing agent, two commits, its tests and the conformance runners; one Codex
+   check (rule 4).
+2. **The last upstream port (L292), its own small step.** All three upstream commits since `a7fab1c`: `06c9034` #518
+   (right-to-left runs of mixed Persian and Latin digits), `03e97a3` #521 (RC4 and AES-128 PDFs with a non-ASCII password),
+   `60a43e4` #519 (shapes entirely outside the page bounds). `git fetch upstream main` first (never push there); if more
+   has been merged, ask the owner. The previous port's rules carry over (L139, L143, Q130/L276: an output change against
+   7.28.0 that equals upstream main's new references is accepted); its reports `review/upstream-port-*` show the method
+   (a short read-only scoping, agents of two or three commits, the reference rebuild if the dataset moved, the gate, the
+   review). #521 may touch B128 (the password message). 5d's 4.8 then keeps only the lock and the archive (the owner's).
+3. **The packaging step (Q150 (1), L288), with its own scoping**, after 1 and 2. The complete install tree (CMake package
+   file, pkg-config file, `SOVERSION` / the per-minor library name of L290, `pdf_resources`, the CLI with its relative run
+   path; C already installs the last two), the offline source release (vendored libraries or §13.4's switches), GitHub
+   release archives; Q152 (the wheel count) is asked there with facts. **It runs the CLI's deferred Windows checks (L293,
+   L299)** if it builds the Windows artifacts (else 5d does): the CLI's Windows build; its tests on Windows; non-ASCII
+   paths, passwords and `--outline-item` through `wmain`; binary stdout keeping `\n` and the form feed; the edits' rename
+   over an existing file and over the open input (`--in-place`, `append a.pdf a.pdf --in-place`); the output-is-input check
+   through hard and symbolic links; the delvewheel-repaired wheel's entry point with the DLL finder; a machine without the
+   Visual C++ runtime; a normal user account, not only the system account; an edit to `-o NUL` refused with 20, not 12
+   (L299: `filesystem::exists()` is false for `NUL` on MSVC), and the test's `os.devnull` asserts outside its FIFO skip.
+   Also compile the library itself on MSVC first: the `near` rename (`a1d93f9`, L294) is unproven there.
+4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 (Q54) is decided there; 4.8 the lock and the archive
+   (L191, L292); the ABI baseline dump as a record (L290); the README rewrite (L209), keeping the CLI section marked
+   experimental (L291 (4)); the CLI in every shipped artifact, in CI, and one leak and data-race run over a batch command
+   (L291). Release prep owned by the owner (L175): the dataset publication (Q44, Q45, B53), then the pin in
+   `tests/constants.py`. 5d inputs from 5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree
+   binaries into the sdist (B13).
 5. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 
-### Where 5c stands (hand-over, 2026-12-10)
+### Lessons from the CLI step
+
+- **The owner may cut a platform mid-step** (the Windows checks, L293): record it, stop the
+  agent's VM work, and put the full list of skipped checks into the next steps' entries here and in the step log, not only
+  in the decision row.
+- **The Windows VM is slow** (no SSH, one command at a time through the command runner). Briefs for VM work ask for a warm
+  build folder kept on the VM (dependencies fetched once), one build-and-test script per run writing one log, and Ninja.
+  A stable VM address (SSH) is the owner's to fix.
+- **The fix-up check earns its keep again:** the first fix-up closed the BLOCKER only for a file's own input (a batch could
+  still overwrite another input) and introduced a malformed-output bug; the second check found a Windows-only gap.
+  Output-path safety needs tests that point links at a *different* input and run on a case-sensitive disk image too.
+- **Tests that pass alone can fail in the full suite** (nanobind adds iterator classes to a type once one is iterated): the
+  gate's single full run found 67 such failures. Keep the full suite at the gate.
+- **Other sessions edit the ledger and this file concurrently** (the distribution conversation took L285, L288, L290–L292):
+  re-read the counters right before each row, never commit another session's uncommitted hunks, coordinate by message.
+- **Split by budget up front:** A2 (about 1,000 lines plus the batch mode) ran as A2a and A2b; every agent stayed under
+  250k tokens. The validator that has the reproductions applies the fix-up.
+- **A README written by running every example** found four real bugs (L297 (a)–(d)): ask for it whenever docs show output.
+
+### History: 5c to the upstream port (hand-over of 2026-12-10; its "Next action" lines are done)
 
 - **Step 5c is approved** (L260): part 3 is `11c323d..356eacf`: implementation and gate `9c46f5b` (L245), the review and
   three fix-ups with their checks (L255–L259). Every owner question of 5c is answered (up to Q106). The owner's **render
@@ -341,6 +337,10 @@ that carries the privacy rule.
   `review/step5c-part3-lazy-render.md` (§1–§8), `review/step5c-part3-q82-references.md`, `review/step5c-part3-idioms.md`.
   Local only, never staged: `review/step5c2-image-evidence/`, `review/step5c3-lazy-render-evidence/` (the Q93, Q105, Q106,
   render-review and case D picture pages).
+- **Latest counts (CLI gate, L295, macOS):** full suite 3,075 passed / 2 known failures (launcher cache) / 30 skipped (the
+  CLI fix-ups after it reran only the CLI tests: 177 passed, 176 on a case-sensitive disk image); ctest 19/19 in the native
+  build without Python, 17/17 with it (run serially, B124); C, comma-locale C and C++ runners 1,289 rows, 0 failures;
+  `cargo test` not rerun since the upstream port (no Rust change). Windows not built since the upstream port (L293).
 - Latest counts (third fix-up): C, comma-locale C, C++ and Rust conformance 1,276 rows, 0 failures; full suite 2,673
   passed / 2 known failures / 30 skipped; ctest 14/14; `cargo test` 30; route matrix 1,043 pairs, 0 mismatched; 206 public
   `dpdf_*` + 1 private. Windows (through `utmctl`, first fix-up): runners 1,256 rows, only B51's row fails; not rerun after.
