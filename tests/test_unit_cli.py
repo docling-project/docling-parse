@@ -1314,8 +1314,9 @@ def test_edit_in_place(tmp_path: Path) -> None:
     cli("append", pdf, other, "-o", out)
     count = dp.page_count(dp.Source.from_file(out))
     cli("append", pdf, other, "--in-place")
+    # digest() drops the trailer /ID: qpdf seeds it with the time in seconds
     assert (
-        pdf.read_bytes() == out.read_bytes()
+        digest(pdf.read_bytes()) == digest(out.read_bytes())
         and other.read_bytes() == files["other.pdf"]
     )
     cli("remove-page", tmp_path / "link.pdf", "--pages", "1", "--in-place")
