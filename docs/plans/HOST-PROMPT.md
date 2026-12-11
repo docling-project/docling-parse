@@ -105,7 +105,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L312**, next question **Q154**, next backlog **B130**.
+   its date, reasoning, and source. Continue the numbering: next decision **L313**, next question **Q154**, next backlog **B131**.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -252,9 +252,9 @@ in doubt.
 1. **The 0.x version step (L290), small.** The version strings (`CMakeLists.txt:4`, `pyproject.toml:3`, `rust/Cargo.toml:6`,
    `rust/docling-pdf/Cargo.toml:13`, `rust/Cargo.lock`, `include/docling_pdf.h:301`, `src/python/native.cpp:983`,
    `docling_pdf/_native.pyi:323`, `rust/docling-pdf/src/lib.rs:111`, `tests/conformance/slice.tsv:6`; re-grep, lines move),
-   the "ABI 1" wording (spec, headers, plan) where it means the first release, the SDK's start-up check of the 0.x minor,
-   and the README's migration section ("docling-parse 7.x → docling-pdf 0.1"). The per-minor library file name comes with
-   the packaging step's install tree. One writing agent, two commits, its tests and the conformance runners; one Codex
+   the "ABI 1" wording (spec, headers, plan) where it means the first release, and the README's migration section ("docling-parse 7.x → docling-pdf 0.1"). The per-minor library file name comes with
+   the packaging step's install tree; it is the only guard against a library of another 0.x minor (L312: no start-up minor
+   check in the SDKs, no version macros). One writing agent, two commits, its tests and the conformance runners; one Codex
    check (rule 4). The "ABI 1" wording includes L209's "5d rewrites the README after the ABI 1 freeze": since L290, 5d is the
    `0.1.0` release and the full freeze is `1.0.0`; the README rewrite stays in 5d. **This is the next step** (owner, 2026-12-11).
 2. _Done (L301–L310): reports `review/last-upstream-port-*`; B129 added._ **The last upstream port (L292), its own small step.** All three upstream commits since `a7fab1c`: `06c9034` #518
@@ -412,4 +412,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L312**, question **Q154**, backlog **B130**.
+Decision **L313**, question **Q154**, backlog **B131**.
