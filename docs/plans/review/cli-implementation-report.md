@@ -182,3 +182,153 @@ About 1,400 lines of C++ (the reads and shared parts) and 210 + 470 lines of tes
 - **Left for A2:** `page`, `render`, `images`, the PNG writer (and `ZLIB::ZLIB` on the target), the writer pool, the
   batch mode (§2.6) with its measurement, and their tests. Per §5, A2's tests rerun the whole read set, single file
   and batch, and extend `cli_writer` with the pool and the batch stop.
+
+## A2a
+
+### What was built
+
+- **`page`** writes the page JSON of §2.5, one line per page: `page_number`, `page_boundary` (the request's
+  `PageBoundary` member name), `geometry` (`width`, `height`, `rotation`, `user_unit`, then `media` … `art` as
+  `{x0, y0, x1, y1}`), and one list of row objects per table kind (Q145). Rows come from A1's `Columns` and
+  `put_json_rows`, so a row object has every field of its table in the spec's §8 order, U8 flags as `true`/`false`
+  and NaN as `null`, the same as `table --kind K --file-type jsonl`.
+  - `--kind K,K` narrows the sections.
+  - The default is every kind but `timings`, less the kinds a Decode switch turns off: `--no-keep-char-cells`,
+    `--no-create-word-cells`, `--no-create-line-cells`, `--no-keep-shapes` and `--no-keep-bitmaps` drop
+    `char_cells`, `word_cells`, `line_cells`, `shapes` and `images`.
+  - A kind named in `--kind` whose switch is off is the API's `missing_content` on every page.
+  - `--help` carries the `SegmentedPdfPage` map of §2.5.
+- **`render IN -o DIR`** writes `<stem>-<page>.png` per page, zero-padded to the width of the page count. The pages
+  are requested `renderable`, with `eager` set to the config, so they render on the parser's threads. With `--crop`
+  there is no eager config, and each page is rendered after it arrives (§2.4). Both routes call
+  `Page::render(config)`.
+  - The Render group of §1.3 is complete, under the `RenderConfig` names (switches as A1's `add_switch`; `--crop`
+    `x0,y0,x1,y1`; `--color-widgets` `r,g,b`).
+  - Each PNG goes through A1's `write_file` (a temporary name, then a rename), each file on its own. There is no
+    page-order assembly (rev 4.1).
+- **`images IN -o DIR`** writes one file per `IMAGES` row, visible or not: `<stem>-<page>-<index>.png` from
+  `decoded_image(i)`, or with `--encoded` the bytes of `encoded_image(i)` as `.jpeg|.jpx|.jbig2|.ccitt|.raw`. The
+  request sets `keep_image_bytes` (§2.4).
+  - An image that fails (for example `unsupported`), or that has no bytes (`missing_content`), is reported as
+    `(page N, image I)` and skipped, and the others are written.
+  - `--list` writes the table of §2.1 (`page_number`, `index`, `name`, `format`, `color_model`, `width`, `height`,
+    `bits_per_component`, `box.x0` … `box.y1`, `size`) as TSV or JSON lines, to stdout or `-o FILE`.
+  - `--help` gives the caveats on encoded bytes from §2.1.
+- **The PNG writer** is `app/cli/png.h`, `encode_png(width, height, stride, pixels)`: 8-bit RGBA, filter 0 on each
+  row, one deflate stream at zlib's default level, split into IDAT chunks of 1 GiB. It is about 85 lines. The
+  target links `ZLIB::ZLIB` (§5).
+- **Q149.** `--log-level` defaults to `fatal`, and `--help` says so. A1's tests did not depend on the old default.
+- **The loop** (`run_page_read`) now hands each page to an output seam (see "Hand-over to A2b"). A1's
+  `read_pages_to_output(read, header, separator, serializer)` keeps its signature and is now a thin wrapper.
+
+### Files
+
+- `app/cli/png.h` (new).
+- `app/docling_pdf_cli.cpp`: `page`, `render`, `images`, the Render group, the output-folder helpers, the loop's
+  seam and Q149.
+- `CMakeLists.txt`: `ZLIB::ZLIB` on `docling-pdf`.
+- `tests/test_unit_cli.py`.
+
+### Build and test
+
+- A1's build folder, `/tmp/cli/a1/build`, and its package copy are reused unchanged. The configure step is A1's,
+  and the in-tree `docling_pdf/` was not touched. Scratch files are in `/tmp/cli/a2a`.
+- The commands are A1's: pytest with `DOCLING_PDF_CLI`, `DOCLING_PDF_RESOURCES` and `PYTHONPATH=/tmp/cli/a1/pkg`,
+  then `ctest -j6`, then pre-commit.
+
+### Counts
+
+- pytest `tests/test_unit_cli.py`: 142 passed (A1's 99 plus 43). The new tests:
+  - `page` against the Python API's page data: four files, crop and media, with the row keys in the order of
+    `table --kind K`. Also `--kind` and the default list under Decode switches.
+  - `render` pixel for pixel against `Page.render(RenderConfig(...))` after arrival: five files and five configs
+    (default, `--scale`, `--canvas-width`, `--crop`, render switches). The CLI's eager pixels equal the late
+    render's.
+  - `images` pixel for pixel against `decoded_image(i)`, and `--encoded` byte for byte against
+    `encoded_image(i).bytes`, on four files. The per-image failures on `decoded.pdf` (`unsupported`, rows 1 and 2)
+    are reported in order, the other images are written, and the exit status is 3.
+  - `images --list` (TSV and JSON lines) against `EncodedImage`.
+  - The refusals:
+    - `page`, `render` and `images` refuse the input as `-o` (20).
+    - `render` refuses a link in `DIR` named like one of its output files that points to the input, and `images`
+      refuses a hard link of that kind (20, input unchanged).
+    - `render --no-keep-shapes` is the API's 20, and no folder is made.
+    - An `-o` that is a file is 12.
+    - A damaged page leaves the other page's PNG (exit 2, no temporary file).
+    - Syntax errors: a missing `-o DIR`, a bad `--crop` or `--color-widgets`, a `--file-type` other than `png`,
+      both forms of a switch, `--list --encoded`, an unknown `--kind`.
+  - Q149: a single stderr line by default, and the library's `ERR|` lines with `--log-level error`.
+- ctest: 17 of 17 passed. `c_consumer`, `c_consumer_comma_locale` and `sdk_conformance` were run with `-j1`
+  (see the backlog).
+- pre-commit: all hooks passed. The repo's `locale-safe-numbers` hook bans `strtod`, so `--crop` and
+  `--color-widgets` are parsed with `std::from_chars`.
+- Strict warnings (`-Wall -Wextra -Wpedantic -Wconversion -Wshadow`): none on the CLI.
+- Checked by hand: `render` on the 115-page `tests/data/cases/case_19.pdf` gives the same PNG bytes with
+  `--threads 1` and `--threads 8`. The runs took 5.0 s and 1.4 s, with a peak resident memory of 86 MB and 441 MB.
+- Not run: the full pytest suite, which runs at the step's gate (L40).
+
+### Deviations and choices, with reasons
+
+1. **The output folder is checked by name prefix.** Before the load, every file already in `DIR` named
+   `<stem>-<digit>…` must not be the input (§1.7). For `images` the index range is known only after a page is
+   decoded, so an exact list of names cannot be checked "before anything is written". The prefix covers every name
+   both commands write. A new file cannot be the input.
+2. **Outputs are opened after the first run is made**, for every read (A1's too). Before, the writer (a temporary
+   file, or the TSV header on stdout) was opened before `dpdf_run_create`. Now a request the API refuses (`render`
+   without shapes) leaves no file and no folder. The bytes written are unchanged.
+3. **A `write` error raised by a serializer stops the command.** `images` writes its files while it reads a page.
+   The loop rethrows the `write` category instead of counting it as a page failure: a file the CLI cannot write is
+   12, which stops the command (§1.8, §2.6). A read never raises that category.
+4. **The page JSON's sections follow the spec's order** (§8), whatever the order of `--kind`. A kind given twice is
+   one section.
+5. **`--file-type`**: `render` and `images` take `png` only (Q139), and `images --list` takes `tsv|jsonl`.
+   `--list --encoded` is refused (20), since `--list` writes no files.
+6. **`--color-widgets`** takes integers. The API checks the range.
+7. **A failed image is reported as `(page N, image I)`**, the same as the page form of §1.8 with the image's row
+   index.
+
+### Output differences for the owner
+
+None. Rendered pages equal the Python API's `render()` pixel for pixel, on the eager route and with `--crop`.
+Decoded images equal `decoded_image()`, and encoded bytes equal `encoded_image().bytes` byte for byte.
+
+### Backlog candidates
+
+- **Pre-existing:** `c_consumer`, `c_consumer_comma_locale` and `sdk_conformance` all write
+  `dpdf-write-row.pdf` in the build folder (the `write_path` rows, 4f.3). Under `ctest -j6` they can collide, and
+  one fails at `slice.pdf write_path`. This happened in both full parallel runs here. They pass when run one at a time.
+- **Introduced (a known limit, not a bug):** a single-file `render` with many threads holds up to one slice
+  (64 × threads pages) of eager images while the reading thread compresses PNGs: 441 MB at `--threads 8` on 115
+  pages. That is the §1.7 bound, and A2b's writer pool takes the compression off the reading thread.
+- **Upstream:** none found.
+
+## Hand-over to A2b
+
+- **Build:** `/tmp/cli/a1/build` (A1's configure; `make -j10 docling-pdf`), package copy `/tmp/cli/a1/pkg`. The
+  in-tree `docling_pdf/` is unchanged.
+- **The loop's seam** (`app/docling_pdf_cli.cpp`) is
+  `run_page_read(read, OpenOutputs open, PageSerializer serialize, Failures& failures)`:
+  - `PageSerializer(page, page_number) -> std::string` is the per-page work (serializing, rendering, PNG
+    compression). It throws `dp::Error` to fail that page. For `text`, `table`, `page`, `geometry` and `render` it
+    reads only the page and the command's options (captured as const), so it can move to the writer threads.
+  - `OpenOutputs(count, sorted_pages) -> PagePut` is called once per file, after the load, the page check and the
+    first `parser.run`.
+  - `PagePut(page_number, optional<bytes>)` is where a page goes; `nullopt` means it failed.
+    - For `text`, `table`, `page` and `geometry` it is `PageOrderWriter::put`, which may be called from any thread.
+    - For `render` it is `write_file(dir / page_file_stem(input, count, n) + ".png")`. Each page is independent.
+      `FileSink` takes a random temporary name under a mutex, so it is safe from several threads.
+  - `Failures` is a `std::map<(page, image or -1), dp::Error>`, reported in key order. The batch puts the input's
+    position first and ranks by it (§2.6).
+- **What each of the five batch commands sets up** is inside `command_<name>` today: header, separator,
+  serializer, and the decode changes (`render` sets `renderable` and `eager`). The batch needs the same setup for
+  each input. Lift each command's setup into a value (header, separator, serializer, file-per-page or ordered) that
+  the single-file path and the batch both call, so the bytes stay the same (§2.6 (d)).
+- **`render`'s file names** come from `page_file_stem(input, count, page)`. The folder check is `output_folder(read)`
+  (by prefix, before the load), and the folder is made by `make_folder(dir)` once the input is loaded. In a batch,
+  `dir` is the input's mirrored folder.
+- **`images` is not batched.** Its serializer writes the files and adds per-image failures to `failures` on the
+  reading thread. That is not thread-safe, and it does not need to be.
+- **A `write` error from a serializer or a put stops the command:** the loop rethrows it. The batch's stop
+  (cancel, drain, join, discard) goes there.
+- **Left:** the writer pool, the batch mode (§2.6) and its measurement, the batch tests of §5, and `cli_writer`'s
+  pool and batch-stop cases.
