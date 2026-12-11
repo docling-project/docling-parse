@@ -332,3 +332,230 @@ Decoded images equal `decoded_image()`, and encoded bytes equal `encoded_image()
   (cancel, drain, join, discard) goes there.
 - **Left:** the writer pool, the batch mode (§2.6) and its measurement, the batch tests of §5, and `cli_writer`'s
   pool and batch-stop cases.
+
+## A2b
+
+### What was built
+
+- **The writer pool** is `WriterPool(threads)` in `app/cli/output.h`. Tasks run on its threads in the order they are
+  posted, and a task never waits for the engine.
+  - The first task that throws fails the pool. The tasks still queued are dropped, later posts are ignored, and
+    `finish()` rethrows the exception. The destructor drops what is queued and joins.
+  - With 0 threads a task runs inline. `images` uses this, because its serializer writes files and adds to
+    `failures` on the reading thread.
+  - `post_page` (`app/docling_pdf_cli.cpp`) is one page's task. It serializes the page, releases it, puts the
+    bytes, then calls `RunWindow::done`. A page failure goes to the failure list. A write error stops the window, so
+    the reader stops too: it cancels the run, and `finish()` rethrows.
+  - The single-file reads use it as well: `run_page_read` takes a writer count.
+  - The writer count is `min(cores − threads, threads)`, at least 1. With the default `--threads 4` on a 16-core
+    machine that is 4.
+- **The batch mode** (§2.6): `text`, `table`, `page`, `geometry` and `render`.
+  - It is taken for two or more inputs or for a folder. One file is the single-file command, unchanged.
+  - Each command's setup is now a `ReadOutput` value: header, separator, the batch file's extension, one file or a
+    file per page, and the serializer. `run_read(read, output)` takes the single-file route or `run_batch`, so both
+    routes use the same serializer.
+  - `batch_inputs` builds the complete list before anything is written:
+    - files or folders, not both (20). A folder gives its `.pdf` files (any case) in path order, and with
+      `--recursive` those of its sub-folders. A link to a file is taken; a link to a folder is not followed.
+    - refused with 20, before anything is written:
+      - the same file reached twice, compared by file identity or real path. Only files of one size are compared,
+        so the check is not quadratic.
+      - two inputs that would write one output path. Paths that differ only by ASCII case count as one.
+      - two folder arguments with the same name.
+      - an `-o` that is, or is inside, an input folder.
+      - an existing file that a batch output would replace and that is an input. For `render` the check uses the
+        name prefix, as A2a's `output_folder` does.
+  - Outputs go under `-o DIR`, which is required. The folder argument's name and its sub-folders are mirrored; a
+    file argument writes directly into `DIR`. The file names are the single-file command's: `<stem>.txt`, `.tsv`
+    or `.jsonl`, and `<stem>-<page>.png`.
+  - **Groups.**
+    - A loader (`std::async`) loads the next group on the other parser while the reading thread runs the current
+      one. The two parsers take turns, and each is used by one thread at a time.
+    - Each `Source` is released after its load. `--pages` is resolved per file once it is loaded. A page beyond
+      the file, or no page selected, is that file's `invalid_argument`, and the file is skipped.
+    - A group closes at 64 × threads selected pages or 64 MiB of files. It is run in slices of at most 64 × threads
+      pages, and each slice is one run with one request per file.
+    - Runs are numbered over the whole batch and pass through one `RunWindow`, so at most two runs are outstanding.
+    - The group's documents are unloaded after its last slice.
+  - **Writing.**
+    - Each file's output opens once its first slice's run is made: A1's `PageOrderWriter` over a `FileSink`, or for
+      `render` one `write_file` per page.
+    - Pages are serialized and written on the pool.
+  - **Failures.**
+    - They are kept by (input, page) and reported in that order, as
+      `docling-pdf: <category>: <message> (<path>)` or `(<path>, page N)`.
+    - A file that cannot be written, a run that cannot start and a fatal run all stop the batch. No new run starts,
+      the running one is cancelled, the loader is waited for, and the pool drops its queue and joins. The
+      unfinished writers are then destroyed, which removes their temporary files. Finished files stay.
+    - The exit status is the category of the first failure in input order (Q140), chosen after the join.
+  - `--help` of the five commands describes the batch mode, its bounds and its writer threads. `--recursive` is in
+    their "Selection and output" group.
+- No library change.
+
+### Files
+
+- `app/cli/output.h`: `WriterPool`.
+- `app/docling_pdf_cli.cpp`: `post_page`, `writer_threads`, `ReadOutput`, `run_read`, `batch_inputs`,
+  `InputIndex`, `run_batch`, the batch help, and `report` with a path.
+- `tests/cpp/test_cli_writer.cpp`: two pool cases.
+- `tests/test_unit_cli.py`: 17 batch tests.
+
+### Build and test
+
+- A1's build folder `/tmp/cli/a1/build` and package copy `/tmp/cli/a1/pkg` are reused, with A1's configure. Scratch
+  files are in `/tmp/cli/a2b`. The in-tree `docling_pdf/` was not touched.
+- The commands are A1's: pytest with `DOCLING_PDF_CLI`, `DOCLING_PDF_RESOURCES` and `PYTHONPATH=/tmp/cli/a1/pkg`;
+  `ctest -j1`; pre-commit.
+- The sanitizer builds of the writer test were compiled by hand in `/tmp/cli/a2b`: `c++ -std=gnu++20 -g -O1
+  -fsanitize=thread` (and `address,undefined`), with `-Iinclude -Iexternals/include -Iapp
+  tests/cpp/test_cli_writer.cpp -ldocling_pdf`.
+
+### Counts
+
+- pytest `tests/test_unit_cli.py`: 159 passed (A2a's 142 plus 17). The new tests:
+  - byte equality with the single-file command:
+    - `text`, `table` (TSV, and `shapes` as JSON lines), `page` and `geometry` on five files given as arguments;
+    - `render` on a folder of five files.
+  - several groups and a sliced file, byte equal: `--threads 1`, three small files and a 70-page file that pypdf
+    builds in the test, for `text` and `table`. The 70-page file closes the first group and runs in two slices.
+  - refusals:
+    - files and folders mixed, no `-o DIR`, and `images` with several inputs;
+    - two inputs to one output path (two file arguments of one name, two names that differ only in case, two
+      folders of one name, and `render`);
+    - the same file reached twice (two arguments, a link, a hard link, overlapping folders);
+    - an `-o` inside or equal to an input folder;
+    - an existing output that is a hard link to an input, for `text` and for `render`'s page files.
+  - a damaged page, a locked file and a file that is not a PDF among good ones: reported in input order with their
+    paths, the others written byte equal, exit 2.
+  - `--recursive`, with a trailing `/` on the folder argument.
+  - one `--pages 2-3` over files of 2, 3 and 5 pages: the short file is 20 and skipped, the others equal the
+    single-file command.
+  - a password that opens one locked file, leaves an unlocked file readable, and fails another locked file (1).
+  - a folder link that is not followed, and a file link that is followed.
+  - an unwritable output folder stops the batch:
+    - exit 12, the first folder's finished file stays, byte equal, and no temporary file is left.
+    - With `--threads 1` the first folder's runs (0 and 1) are done before the failing folder's first run (4) is
+      admitted, so the result does not depend on timing.
+    - Also an `-o` that is a file (12).
+  - the `timings` exception (Q148): `table --kind timings` and `page --kind timings,word_cells`. The rows and steps
+    match, the rest of the page JSON is equal, and the durations are not compared.
+- `cli_writer`: two new cases with synthetic pages and no engine.
+  - The pool over two files: one file's 20 pages in three slices, then the other's 12, in runs of 8 posted
+    shuffled into slow sinks. Both files come out in page order, at most two runs are outstanding, and the batch
+    ends.
+  - A batch of three files that stops on a sink failing at its second write. One file is finished, one is half
+    written. The pool fails and ignores later posts, the window is stopped, and `finish()` rethrows `WriteError`.
+    The finished file stays, and no temporary or unfinished file is left.
+- Parallel loop, once: `cli_writer` 100 times in the Release build and 100 times in a build that checks for data
+  races, at 8 at a time; then 100 times in a build that checks memory use (no use of freed memory, no undefined
+  behaviour). No failure, and no report from either check.
+- ctest: 17 of 17 passed, run serially.
+- pre-commit: all hooks passed.
+- Strict warnings (`-Wall -Wextra -Wpedantic -Wconversion -Wshadow`): none on the CLI or the writer test.
+- Not run: the full pytest suite, which runs at the step's gate (L40).
+
+### The measurement
+
+The sample is `tests/data/cases` (18 files) and the first 32 files of `tests/data/regression` in name order: 50 files,
+153 MB, 886 pages. It includes a 90 MB one-page file (`case_10.pdf`) and the 115-page `case_19.pdf`.
+
+- The machine is an arm64 Mac with 16 cores. A Spotlight indexer used about two cores during the run.
+- The batch is `docling-pdf <cmd> <sample> -o <out>`. The loop is one `docling-pdf <cmd> <file> -o …` per file.
+- Both use the defaults: 4 parser threads. The batch adds 4 writer threads and one loader thread; a single-file run
+  has 4 writer threads too.
+- The peak memory is the batch's maximum resident set size, and for the loop the largest of its runs.
+- Wall time is for all 50 files.
+- The loop's output equals the batch's for both commands (`diff -r`).
+
+| Command | Batch: time | Batch: peak memory | Loop: time | Loop: peak memory |
+|---|---|---|---|---|
+| `text` | 9.4 s | 971 MiB | 12.6 s | 572 MiB |
+| `render` | 11.6 s | 1,209 MiB | 18.1 s | 578 MiB |
+
+- **Time.** The batch is 25 % faster for `text` and 36 % faster for `render`.
+- **Memory.** The batch's peak is about twice the largest single run's.
+  - The largest single run is `case_10.pdf` on its own (571 MiB).
+  - In the batch, the other parser's group is loaded and two runs of pages are held, on top of that file.
+  - Without `case_10.pdf` the batch's `text` peak was 627 MiB. With `--threads 1` (groups and runs of 64 pages)
+    it was 353 MiB.
+- **The byte bound.** With a 256 MiB bound the batch peaks were 1,045 MiB (`text`) and 1,398 MiB (`render`).
+  - That is little more than at 64 MiB, because the largest file and the runs set the peak, not the bound.
+  - 64 MiB was kept as the lower risk: a group of many middle-sized files cannot hold 256 MiB of documents.
+- **Single-file `render`.** On `case_19.pdf` with `--threads 8` it now takes 0.77 s with a peak of 204 MB. A2a
+  measured 1.4 s and 441 MB, when PNG compression ran on the reading thread. With `--threads 1`: 4.9 s and 88 MB
+  (one writer), as before.
+
+### Deviations and choices, with reasons
+
+1. **A group closes after the file that reaches a bound,** not before it. A file's page count is known only after
+   it is loaded on a parser, and moving it to the other parser would mean loading it again.
+   - A group past the page bound runs in slices of 64 × threads pages, so every run stays within §1.7's bound and
+     at most two runs are outstanding (rev 4.1).
+   - So a file larger than the page bound is sliced on one parser, as §2.6 says, but it can share its first slice
+     with the smaller files loaded before it.
+   - The byte bound is checked before the load, so a file larger than 64 MiB always starts its own group.
+2. **The byte bound is 64 MiB,** set from the measurement above.
+3. **The writer count is `min(cores − threads, threads)`, at least 1.** §2.6 asks for "at most `--threads`" and a
+   budget against the machine. Only one count was measured (4 writers beside 4 parser threads).
+4. **Output paths that differ only by ASCII case count as one.** On a case-insensitive file system (the macOS and
+   Windows defaults), `a/Report.pdf` and `b/report.pdf` would write one file. On a case-sensitive one this refuses a
+   batch that could have run.
+5. **Two folder arguments with the same name are refused outright,** even when none of their files would collide.
+   §2.6 names "two folders of the same name" as a case of one output path.
+6. **A failure of the batch itself is ranked with its input.** That is the file that could not be written, or the
+   first file of the run that failed. The exit status is the first failure's in input order (Q140), so a stopped
+   batch can exit with an earlier file's category, for example 2, rather than 12. The message for the stop is
+   always printed.
+7. **In a batch, a file that selects no page (a PDF with no pages) is `invalid_argument` and skipped,** as §2.6 says.
+   The single-file command writes the header only (A1). That is the only case where a batch writes no file and the
+   single-file command writes one.
+8. **`--recursive` with file arguments is accepted and does nothing.**
+9. **Messages in a batch end with `(<path>)` or `(<path>, page N)`,** so "reported with its path" (§2.6) keeps
+   §1.8's one-line form.
+
+### Output differences for the owner
+
+None. Every batch output tested equals the single-file output byte for byte, apart from the `timings` durations
+(Q148). This holds for the five commands, the 50-file sample (`text` and `render`), and the sliced and multi-group
+batches.
+
+### Backlog candidates
+
+- **Introduced (known limits, not bugs):**
+  - the batch's peak memory is about twice the largest single run's on the sample (see the measurement). It is
+    bounded by the two runs and the two parsers' groups. If that is too much, smaller bounds or one parser are the
+    levers.
+  - when a batch stops, `render` pages already written stay. Each is a complete file, and §1.7 renames each on its
+    own.
+  - a folder that cannot be read during the walk (for example a sub-folder without permission) stops the batch with
+    `io` before anything is written, rather than being skipped.
+- **Pre-existing:** the `dpdf-write-row.pdf` collision of `c_consumer`, `c_consumer_comma_locale` and
+  `sdk_conformance` under `ctest -j` (A2a). ctest was run serially.
+- **Upstream:** none found.
+
+## Hand-over to B
+
+- **Build:** `/tmp/cli/a1/build` (A1's configure; `make -j10 docling-pdf cli_writer`), package copy `/tmp/cli/a1/pkg`
+  (`/tmp/cli/a1/pkg.sh <repo>`). The in-tree `docling_pdf/` is unchanged.
+- **Edits are not batched** (§2.6), so B uses none of the batch's parts.
+  - Parse the command line with `CommandLine(command, summary, "IN")`, plus `add_source`, `add_global` and the
+    edit's own options.
+  - Take the input with `single_input(r)`, and the password with `get_password(r, "password")`.
+    `get_password(r, name)` reads any `--<name>` / `--<name>-file` pair, so it serves the `append` sources' options
+    too (§2.2).
+  - Do not call `get_read(r, true)`: its second argument switches the batch on.
+  - Add the edit to `commands[]` and to `print_usage`.
+- **Outputs:**
+  - `refuse_output_over_inputs(output, inputs)` checks the output against the input and every `append` source
+    (20), before anything is opened.
+  - An edit writes through the API's `write_to_path`, which is atomic (§11 *Writing to a path*). `--in-place` is
+    that call on the input. `open_output("-")` and `StdoutSink` are there if an edit ever writes to stdout. The
+    writer pool and `PageOrderWriter` are not needed.
+- **Errors:**
+  - throw `dp::Error` subclasses. `run()` reports one line and returns `status_of(e)`.
+  - a CLI write failure is `dp::WriteError` (12).
+  - `report(e, page, image, file)` adds `(file, page N)` if a message ever needs a path.
+- **Selections:** `remove-page` uses `parse_selection` and `expand_selection` (given order, repeats kept), and
+  `append` uses them for a source's `--pages`. `read_pages` (sorted, de-duplicated) is for the reads.
+- **Tests:** `tests/test_unit_cli.py`. The helpers `cli(...)`, `folder_of(...)` and `no_temporary_files(...)` are
+  there to reuse. Edits compare by page count and the conformance rows' `digest` (§5).

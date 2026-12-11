@@ -9,6 +9,7 @@ import math
 import os
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -716,3 +717,293 @@ def test_log_level_default_fatal() -> None:
     loud = cli("text", HERE / "damaged_page.pdf", "--log-level", "error", check=2)
     assert b"ERR|" in loud.stderr
     assert "default fatal" in cli("text", "--help").stdout.decode()
+
+
+# ---- the batch mode (§2.6) ----------------------------------------------------
+
+BATCH_FILES = [
+    "pages.pdf",
+    "content.pdf",
+    "rotated.pdf",
+    "annotations.pdf",
+    "images.pdf",
+]
+BATCH_COMMANDS = {
+    "text": (["text", "--mode", "layout"], ".txt"),
+    "table": (["table", "--kind", "word_cells"], ".tsv"),
+    "table_jsonl": (["table", "--kind", "shapes", "--file-type", "jsonl"], ".jsonl"),
+    "page": (["page"], ".jsonl"),
+    "geometry": (["geometry", "--file-type", "jsonl"], ".jsonl"),
+}
+
+
+def folder_of(tmp_path: Path, name: str, files: Sequence[Path | str]) -> Path:
+    folder = tmp_path / name
+    folder.mkdir(parents=True)
+    for f in files:
+        f = HERE / f if isinstance(f, str) else f
+        shutil.copyfile(f, folder / f.name)
+    return folder
+
+
+def long_pdf(tmp_path: Path, name: str = "long.pdf") -> Path:
+    """70 pages: more than one group (64 pages at --threads 1), so it runs in two slices."""
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    for _ in range(14):
+        writer.append(HERE / "pages.pdf")
+    path = tmp_path / name
+    writer.write(path)
+    return path
+
+
+def no_temporary_files(root: Path) -> bool:
+    return not [p for p in root.rglob("*") if p.name.endswith(".tmp")]
+
+
+def single(tmp_path: Path, args: list, path: Path, ext: str, *more: object) -> bytes:
+    out = tmp_path / "single" / (path.stem + ext)
+    out.parent.mkdir(exist_ok=True)
+    cli(*args, path, *more, "-o", out, check=None)
+    return out.read_bytes()
+
+
+@pytest.mark.parametrize("command", list(BATCH_COMMANDS))
+def test_batch_equals_single(tmp_path: Path, command: str) -> None:
+    # Q146 (d): each file's batch output is its single-file output, byte for byte
+    args, ext = BATCH_COMMANDS[command]
+    files = [HERE / n for n in BATCH_FILES]
+    cli(*args, *files, "-o", tmp_path / "out")
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == sorted(
+        f.stem + ext for f in files
+    )
+    for f in files:
+        assert (tmp_path / "out" / (f.stem + ext)).read_bytes() == single(
+            tmp_path, args, f, ext
+        ), f.name
+
+
+def test_batch_render_equals_single(tmp_path: Path) -> None:
+    folder = folder_of(tmp_path, "docs", BATCH_FILES)
+    cli("render", folder, "--scale", "0.5", "-o", tmp_path / "out")
+    for f in BATCH_FILES:
+        stem = Path(f).stem
+        cli("render", HERE / f, "--scale", "0.5", "-o", tmp_path / "single" / stem)
+        want = sorted((tmp_path / "single" / stem).iterdir())
+        got = sorted((tmp_path / "out" / "docs").glob(stem + "-*.png"))
+        assert [p.name for p in got] == [p.name for p in want]
+        assert [p.read_bytes() for p in got] == [p.read_bytes() for p in want], f
+
+
+def test_batch_groups_and_slices(tmp_path: Path) -> None:
+    # --threads 1: groups of 64 pages; the 70-page file closes its group and runs in two slices, the files after it
+    # form the next group, and the bytes stay the single-file command's
+    files = [
+        HERE / "pages.pdf",
+        HERE / "content.pdf",
+        long_pdf(tmp_path),
+        HERE / "rotated.pdf",
+    ]
+    for args, ext in (BATCH_COMMANDS["text"], BATCH_COMMANDS["table"]):
+        out = tmp_path / ("out" + ext)
+        cli(*args, *files, "--threads", "1", "-o", out)
+        for f in files:
+            assert (out / (f.stem + ext)).read_bytes() == single(
+                tmp_path, args, f, ext, "--threads", "1"
+            ), f.name
+
+
+def test_batch_files_and_folders_refused(tmp_path: Path) -> None:
+    folder = folder_of(tmp_path, "docs", ["pages.pdf"])
+    err = cli("text", HERE / "pages.pdf", folder, "-o", tmp_path / "out", check=20)
+    assert b"not both" in err.stderr
+    assert not (tmp_path / "out").exists()
+    cli("text", HERE / "pages.pdf", HERE / "rotated.pdf", check=20)  # no -o DIR
+    cli("images", HERE / "pages.pdf", HERE / "rotated.pdf", "-o", tmp_path, check=20)
+
+
+def test_batch_one_output_path_refused(tmp_path: Path) -> None:
+    a = folder_of(tmp_path, "a", ["pages.pdf"])
+    b = folder_of(tmp_path, "b", ["pages.pdf"])
+    out = tmp_path / "out"
+    err = cli("text", a / "pages.pdf", b / "pages.pdf", "-o", out, check=20).stderr
+    assert b"would write the same output" in err
+    upper = folder_of(tmp_path, "c", [])
+    shutil.copyfile(
+        HERE / "pages.pdf", upper / "PAGES.pdf"
+    )  # one file on a case-insensitive file system
+    cli("text", a / "pages.pdf", upper / "PAGES.pdf", "-o", out, check=20)
+    folder_of(tmp_path / "c", "a", ["rotated.pdf"])  # two folders named a
+    assert (
+        b"one name" in cli("text", a, tmp_path / "c" / "a", "-o", out, check=20).stderr
+    )
+    cli("render", a / "pages.pdf", b / "pages.pdf", "-o", out, check=20)
+    assert not out.exists()
+
+
+def test_batch_failed_files_skipped(tmp_path: Path) -> None:
+    names = ["pages.pdf", "damaged_page.pdf", "encrypted.pdf", "rotated.pdf"]
+    files = [HERE / n for n in names] + [HERE / "not_a_pdf.bin"]
+    out = cli(
+        "text", *files, "-o", tmp_path / "out", check=2
+    )  # the first failure in input order
+    lines = out.stderr.decode().splitlines()
+    assert lines[0].startswith("docling-pdf: damaged: ") and lines[0].endswith(
+        "damaged_page.pdf, page 2)"
+    )
+    assert (
+        lines[1].startswith("docling-pdf: password: ") and "encrypted.pdf" in lines[1]
+    )
+    assert "not_a_pdf.bin" in lines[2] and len(lines) == 3
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
+        "damaged_page.txt",
+        "pages.txt",
+        "rotated.txt",
+    ]
+    for n in ["pages.pdf", "damaged_page.pdf", "rotated.pdf"]:
+        assert (tmp_path / "out" / n.replace(".pdf", ".txt")).read_bytes() == single(
+            tmp_path, ["text"], HERE / n, ".txt"
+        )
+    assert no_temporary_files(tmp_path)
+
+
+def test_batch_recursive(tmp_path: Path) -> None:
+    docs = folder_of(tmp_path, "docs", ["pages.pdf"])
+    folder_of(docs, "sub", ["rotated.pdf"])
+    (docs / "notes.txt").write_text("not a pdf")
+    out = tmp_path / "out"
+    cli("text", docs, "-o", out)
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*.txt")) == [
+        "docs/pages.txt"
+    ]
+    shutil.rmtree(out)
+    cli("text", str(docs) + "/", "--recursive", "-o", out)
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*.txt")) == [
+        "docs/pages.txt",
+        "docs/sub/rotated.txt",
+    ]
+    assert (out / "docs" / "sub" / "rotated.txt").read_bytes() == single(
+        tmp_path, ["text"], HERE / "rotated.pdf", ".txt"
+    )
+
+
+def test_batch_pages_per_file(tmp_path: Path) -> None:
+    # one --pages for files of different lengths: a file it names a page beyond fails 20 and is skipped
+    files = [HERE / "annotations.pdf", HERE / "content.pdf", HERE / "pages.pdf"]
+    counts = [len(pages_of(f)) for f in files]
+    assert counts[0] < 3 <= counts[1]
+    out = cli("text", *files, "--pages", "2-3", "-o", tmp_path / "out", check=20)
+    assert b"is beyond the document" in out.stderr and b"annotations.pdf" in out.stderr
+    assert not (tmp_path / "out" / "annotations.txt").exists()
+    for f in files[1:]:
+        assert (tmp_path / "out" / (f.stem + ".txt")).read_bytes() == single(
+            tmp_path, ["text", "--pages", "2-3"], f, ".txt"
+        )
+
+
+def test_batch_password_opens_some(tmp_path: Path) -> None:
+    files = [HERE / "encrypted.pdf", HERE / "password_raw.pdf", HERE / "pages.pdf"]
+    out = cli("text", *files, "--password", "secret", "-o", tmp_path / "out", check=1)
+    assert b"password_raw.pdf" in out.stderr
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == [
+        "encrypted.txt",
+        "pages.txt",
+    ]
+    assert (tmp_path / "out" / "encrypted.txt").read_bytes() == single(
+        tmp_path, ["text", "--password", "secret"], HERE / "encrypted.pdf", ".txt"
+    )
+
+
+def test_batch_links(tmp_path: Path) -> None:
+    docs = folder_of(tmp_path, "docs", ["pages.pdf"])
+    other = folder_of(tmp_path, "other", ["rotated.pdf"])
+    (docs / "linked").symlink_to(other, target_is_directory=True)  # not followed
+    (docs / "file_link.pdf").symlink_to(HERE / "content.pdf")  # a file: followed
+    out = tmp_path / "out"
+    cli("text", docs, "--recursive", "-o", out)
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*.txt")) == [
+        "docs/file_link.txt",
+        "docs/pages.txt",
+    ]
+    # the same file reached twice: two arguments, a link, a hard link, overlapping folders
+    cli("text", HERE / "pages.pdf", HERE / "./pages.pdf", "-o", out, check=20)
+    (other / "content_link.pdf").symlink_to(HERE / "content.pdf")
+    assert b"are the same file" in cli("text", docs, other, "-o", out, check=20).stderr
+    (other / "content_link.pdf").unlink()
+    os.link(other / "rotated.pdf", docs / "hard.pdf")
+    cli("text", docs, other, "-o", out, check=20)
+    (docs / "hard.pdf").unlink()
+    folder_of(docs, "sub", ["annotations.pdf"])
+    cli("text", docs, docs / "sub", "--recursive", "-o", out, check=20)
+
+
+def test_batch_output_inside_input(tmp_path: Path) -> None:
+    docs = folder_of(tmp_path, "docs", ["pages.pdf"])
+    err = cli("text", docs, "-o", docs / "out", check=20).stderr
+    assert b"is inside the input folder" in err
+    cli("text", docs, "-o", docs, check=20)
+    assert not (docs / "out").exists()
+    # an existing output that is an input (a hard link) is refused, also for render's page files
+    out = tmp_path / "out" / "docs"
+    out.mkdir(parents=True)
+    os.link(docs / "pages.pdf", out / "pages.txt")
+    cli("text", docs, "-o", tmp_path / "out", check=20)
+    os.link(docs / "pages.pdf", out / "pages-1.png")
+    cli("render", docs, "-o", tmp_path / "out", check=20)
+    assert (docs / "pages.pdf").read_bytes() == (HERE / "pages.pdf").read_bytes()
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="needs a read-only folder"
+)
+def test_batch_unwritable_output_stops(tmp_path: Path) -> None:
+    # --threads 1: a's 70 pages (runs 0-1) finish before z's first run (4, after b's runs 2-3) may start, so a's file
+    # stays; z's folder cannot be written: the batch stops with 12 and leaves no temporary file
+    a = folder_of(tmp_path, "a", [long_pdf(tmp_path)])
+    long_pdf(folder_of(tmp_path, "b", []))
+    z = folder_of(tmp_path, "z", ["pages.pdf", "rotated.pdf"])
+    out = tmp_path / "out"
+    (out / "z").mkdir(parents=True)
+    (out / "z").chmod(0o555)
+    try:
+        err = cli("text", a, tmp_path / "b", z, "--threads", "1", "-o", out, check=12)
+    finally:
+        (out / "z").chmod(0o755)
+    assert err.stderr.decode().startswith("docling-pdf: write: ")
+    assert list((out / "z").iterdir()) == []
+    assert (out / "a" / "long.txt").read_bytes() == single(
+        tmp_path, ["text"], a / "long.pdf", ".txt"
+    )
+    assert no_temporary_files(out)
+    assert sorted(p.name for p in a.iterdir()) == ["long.pdf"]
+    (tmp_path / "file").write_text("x")  # -o a file: the folder cannot be made
+    cli("text", a, z, "-o", tmp_path / "file", check=12)
+
+
+def jsonl_rows(data: bytes) -> list[dict]:
+    return [json.loads(line) for line in data.splitlines()]
+
+
+def test_batch_timings_rows(tmp_path: Path) -> None:
+    # Q148: the measured durations may differ; the rows and steps are the single-file command's
+    args = ["table", "--kind", "timings", "--file-type", "jsonl"]
+    files = [HERE / "pages.pdf", HERE / "content.pdf"]
+    cli(*args, *files, "-o", tmp_path / "out")
+    for f in files:
+        got = jsonl_rows((tmp_path / "out" / (f.stem + ".jsonl")).read_bytes())
+        want = jsonl_rows(single(tmp_path, args, f, ".jsonl"))
+        assert [(r["page_number"], r["step"]) for r in got] == [
+            (r["page_number"], r["step"]) for r in want
+        ]
+    page_args = ["page", "--kind", "timings,word_cells"]
+    cli(*page_args, *files, "-o", tmp_path / "pages")
+    for f in files:
+        got = jsonl_rows((tmp_path / "pages" / (f.stem + ".jsonl")).read_bytes())
+        want = jsonl_rows(single(tmp_path, page_args, f, ".jsonl"))
+        assert len(got) == len(want)
+        for g, w in zip(got, want):
+            assert [r["step"] for r in g.pop("timings")] == [
+                r["step"] for r in w.pop("timings")
+            ]
+            assert g == w
