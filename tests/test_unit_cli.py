@@ -228,6 +228,12 @@ def test_table_nan_and_fields() -> None:
         "jsonl",
     ).stdout.decode()
     assert any(json.loads(line)["rect_x0"] is None for line in out.splitlines())
+    # page_number may be named: it stays the first column (README finding (d))
+    args = ["table", HERE / "pages.pdf", "--kind", "word_cells", "--fields"]
+    want = cli(*args, "text").stdout
+    assert cli(*args, "page_number,text").stdout == want
+    assert cli(*args, "text,page_number").stdout == want
+    assert cli(*args, "page_number").stdout.splitlines()[0] == b"page_number"
 
 
 def test_table_timings_rows() -> None:
@@ -516,8 +522,61 @@ def test_syntax_errors() -> None:
         ["images", HERE / "images.pdf"],  # no -o DIR
         ["images", HERE / "images.pdf", "--list", "--encoded"],
         ["images", HERE / "images.pdf", "--list", "--file-type", "png"],
+        # a number is read whole (review finding 6)
+        ["text", HERE / "pages.pdf", "--min-visible-clip-extent", "0.1oops"],
+        ["render", HERE / "pages.pdf", "-o", "x", "--scale", "1,5"],
+        ["render", HERE / "pages.pdf", "-o", "x", "--min-stroke-width", "1x"],
+        ["render", HERE / "pages.pdf", "-o", "x", "--font-similarity-cutoff", ".5."],
+        # an edit's Output options are checked before its input is opened (review finding 7)
+        [
+            "remove-encryption",
+            "missing.pdf",
+            "--object-streams",
+            "bogus",
+            "-o",
+            "x.pdf",
+        ],
+        [
+            "remove-encryption",
+            HERE / "encrypted.pdf",
+            "--object-streams",
+            "bogus",
+            "-o",
+            "x.pdf",
+        ],
+        [
+            "remove-page",
+            "missing.pdf",
+            "--pages",
+            "1",
+            "--linearize",
+            "--no-linearize",
+            "-o",
+            "x.pdf",
+        ],
+        [
+            "append",
+            "missing.pdf",
+            HERE / "pages.pdf",
+            "--object-streams",
+            "bogus",
+            "-o",
+            "x.pdf",
+        ],
     ):
         assert cli(*args, check=20).stdout == b""
+    assert not Path("x").exists() and not Path("x.pdf").exists()
+
+
+def test_message_is_one_line() -> None:
+    # control characters in a value or a file name are escaped (§1.8, review finding 8)
+    run = cli("text", HERE / "pages.pdf", "--mode", "x\nFORGED: y", check=20)
+    assert (
+        run.stderr
+        == b"docling-pdf: invalid_argument: --mode x\\nFORGED: y: not one of layout|plain\n"
+    )
+    run = cli("text", "no\nsuch\x1b.pdf", check=4)
+    assert run.stderr.count(b"\n") == 1 and b"no\\nsuch\\x1b.pdf" in run.stderr
 
 
 def geometry_json(g) -> dict:

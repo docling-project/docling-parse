@@ -80,7 +80,22 @@ namespace
     if(not page) { page = e.page_number(); }
     if(page) { at += (at.empty() ? "page " : ", page ") + std::to_string(*page) + (image >= 0 ? ", image " + std::to_string(image) : ""); }
     if(not at.empty()) { line += " (" + at + ")"; }
-    std::fprintf(stderr, "%s\n", line.c_str());
+    std::string escaped; // one line (§1.8): control characters in a value or a file name are escaped
+    for(const char ch : line)
+      {
+        const auto c = static_cast<unsigned char>(ch);
+        if(c == '\n') { escaped += "\\n"; }
+        else if(c == '\r') { escaped += "\\r"; }
+        else if(c == '\t') { escaped += "\\t"; }
+        else if(c < 0x20 or c == 0x7f)
+          {
+            char hex[5];
+            std::snprintf(hex, sizeof hex, "\\x%02x", c);
+            escaped += hex;
+          }
+        else { escaped += ch; }
+      }
+    std::fprintf(stderr, "%s\n", escaped.c_str());
   }
 
   int status_of(const dp::Error& e) { return static_cast<int>(e.category()); }
@@ -218,10 +233,32 @@ namespace
         add_switch(o, g, s.name, d, snake(s.name) + " = " + (d ? "false" : "true"));
       }
     o.add_options(g)
-      ("min-visible-clip-extent", "min_visible_clip_extent (default 1e-3)", cxxopts::value<double>(), "X")
+      ("min-visible-clip-extent", "min_visible_clip_extent (default 1e-3)", cxxopts::value<std::string>(), "X")
       ("max-num-lines", "max_num_lines (default: no cap)", cxxopts::value<int>(), "N")
       ("max-num-bitmaps", "max_num_bitmaps (default: no cap)", cxxopts::value<int>(), "N");
   }
+
+  // A comma list of exactly n numbers (a rect x0,y0,x1,y1, a colour r,g,b; §1.2); anything else is status 20.
+  std::vector<double> number_list(const std::string& option, const std::string& text, std::size_t n)
+  {
+    std::vector<double> out;
+    const char *p = text.data(), *const last = text.data() + text.size();
+    while(true)
+      {
+        double v = 0;
+        const auto [end, ec] = std::from_chars(p, last, v); // locale-free, no leading space or '+'
+        if(ec != std::errc() or end == p) { break; }
+        out.push_back(v);
+        if(end == last and out.size() == n) { return out; }
+        if(end == last or *end != ',') { break; }
+        p = end + 1;
+      }
+    throw dp::InvalidArgumentError("--" + option + " " + text + ": " +
+                                   (n == 1 ? std::string("not a number") : "not " + std::to_string(n) + " numbers separated by commas"));
+  }
+
+  // One number, read whole (cxxopts' stream parse stops at the first character it cannot use: 0.1oops, 1,5).
+  double number(const cxxopts::ParseResult& r, const std::string& option) { return number_list(option, r[option].as<std::string>(), 1)[0]; }
 
   dp::DecodeOptions get_decode(const cxxopts::ParseResult& r)
   {
@@ -230,7 +267,7 @@ namespace
                                std::map<std::string, dp::PageBoundary>{{"crop", dp::PageBoundary::crop}, {"media", dp::PageBoundary::media}},
                                d.page_boundary);
     for(const DecodeSwitch& s : decode_switches()) { d.*s.field = get_switch(r, s.name, d.*s.field); }
-    if(r.count("min-visible-clip-extent")) { d.min_visible_clip_extent = r["min-visible-clip-extent"].as<double>(); }
+    if(r.count("min-visible-clip-extent")) { d.min_visible_clip_extent = number(r, "min-visible-clip-extent"); }
     if(r.count("max-num-lines")) { d.max_num_lines = r["max-num-lines"].as<int>(); }
     if(r.count("max-num-bitmaps")) { d.max_num_bitmaps = r["max-num-bitmaps"].as<int>(); }
     return d;
@@ -558,8 +595,14 @@ namespace
     if(not r->count("kind")) { throw dp::InvalidArgumentError("--kind is required"); }
     std::map<std::string, int> kinds(table_kinds().begin(), table_kinds().end());
     const int kind = get_enum(*r, "kind", kinds, 0);
-    const std::vector<std::string> fields =
-      r->count("fields") ? comma_list("fields", (*r)["fields"].as<std::string>(), table_fields(kind)) : table_fields(kind);
+    std::vector<std::string> fields = table_fields(kind);
+    if(r->count("fields"))
+      {
+        std::vector<std::string> known = fields;
+        known.push_back("page_number"); // always the first column: naming it changes nothing
+        fields = comma_list("fields", (*r)["fields"].as<std::string>(), known);
+        std::erase(fields, "page_number");
+      }
     const FileType type = get_file_type(*r);
     const Read read = get_read(*r, true);
     return run_read(read, {type == FileType::tsv ? tsv_header(fields, true) : "", "", type == FileType::tsv ? ".tsv" : ".jsonl", false,
@@ -719,24 +762,6 @@ namespace
 
   // ---- render and images: files in -o DIR (§1.7) ------------------------------
 
-  // A comma list of exactly n numbers (a rect x0,y0,x1,y1, a colour r,g,b; §1.2); anything else is status 20.
-  std::vector<double> number_list(const std::string& option, const std::string& text, std::size_t n)
-  {
-    std::vector<double> out;
-    const char *p = text.data(), *const last = text.data() + text.size();
-    while(true)
-      {
-        double v = 0;
-        const auto [end, ec] = std::from_chars(p, last, v); // locale-free, no leading space or '+'
-        if(ec != std::errc() or end == p) { break; }
-        out.push_back(v);
-        if(end == last and out.size() == n) { return out; }
-        if(end == last or *end != ',') { break; }
-        p = end + 1;
-      }
-    throw dp::InvalidArgumentError("--" + option + " " + text + ": not " + std::to_string(n) + " numbers separated by commas");
-  }
-
   struct RenderSwitch
   {
     const char* name;
@@ -766,12 +791,12 @@ namespace
   void add_render(cxxopts::Options& o)
   {
     o.add_options(render_group)
-      ("scale", "scale: multiples of 72 ppi (default unset: scale 1, or the canvas's scale)", cxxopts::value<double>(), "X")
+      ("scale", "scale: multiples of 72 ppi (default unset: scale 1, or the canvas's scale)", cxxopts::value<std::string>(), "X")
       ("canvas-width", "canvas_width in pixels (default 0: from the other side)", cxxopts::value<int>(), "N")
       ("canvas-height", "canvas_height in pixels (default 0: from the other side)", cxxopts::value<int>(), "N")
       ("crop", "crop: x0,y0,x1,y1 in the page frame (rendered after the page arrives, not on the workers)", cxxopts::value<std::string>(), "R")
-      ("min-stroke-width", "min_stroke_width in device pixels (default 1)", cxxopts::value<double>(), "X")
-      ("font-similarity-cutoff", "font_similarity_cutoff in [0, 1] (default 0.75)", cxxopts::value<double>(), "X")
+      ("min-stroke-width", "min_stroke_width in device pixels (default 1)", cxxopts::value<std::string>(), "X")
+      ("font-similarity-cutoff", "font_similarity_cutoff in [0, 1] (default 0.75)", cxxopts::value<std::string>(), "X")
       ("color-widgets", "color_widgets: r,g,b (default 0,153,255)", cxxopts::value<std::string>(), "C")
       ("glyph-bbox-cache-capacity", "glyph_bbox_cache_capacity (default 65536; 0: no cache)", cxxopts::value<std::int64_t>(), "N");
     const dp::RenderConfig defaults;
@@ -785,7 +810,7 @@ namespace
   dp::RenderConfig get_render(const cxxopts::ParseResult& r)
   {
     dp::RenderConfig c;
-    if(r.count("scale")) { c.scale = r["scale"].as<double>(); }
+    if(r.count("scale")) { c.scale = number(r, "scale"); }
     if(r.count("canvas-width")) { c.canvas_width = r["canvas-width"].as<int>(); }
     if(r.count("canvas-height")) { c.canvas_height = r["canvas-height"].as<int>(); }
     if(r.count("crop"))
@@ -793,8 +818,8 @@ namespace
         const auto v = number_list("crop", r["crop"].as<std::string>(), 4);
         c.crop = dp::Rect{v[0], v[1], v[2], v[3]};
       }
-    if(r.count("min-stroke-width")) { c.min_stroke_width = r["min-stroke-width"].as<double>(); }
-    if(r.count("font-similarity-cutoff")) { c.font_similarity_cutoff = r["font-similarity-cutoff"].as<double>(); }
+    if(r.count("min-stroke-width")) { c.min_stroke_width = number(r, "min-stroke-width"); }
+    if(r.count("font-similarity-cutoff")) { c.font_similarity_cutoff = number(r, "font-similarity-cutoff"); }
     if(r.count("color-widgets"))
       {
         const std::string text = r["color-widgets"].as<std::string>();
@@ -1163,55 +1188,62 @@ namespace
       std::future<std::vector<Loaded>> next;
       try
         {
-          next = std::async(std::launch::async, load_group, &parsers[0]);
-          for(std::size_t g = 0, run = 0;; ++g)
+          try
             {
-              const std::vector<Loaded> group = next.get();
-              if(group.empty()) { break; }
-              dp::Parser& parser = parsers[g % 2];
-              next = std::async(std::launch::async, load_group, &parsers[(g + 1) % 2]);
-              std::map<dp::DocumentId, std::size_t> by_doc;
-              std::vector<std::pair<std::size_t, int>> flat; // (file in the group, page), in input then page order
-              for(std::size_t k = 0; k < group.size(); ++k)
+              next = std::async(std::launch::async, load_group, &parsers[0]);
+              for(std::size_t g = 0, run = 0;; ++g)
                 {
-                  by_doc.emplace(group[k].doc, k);
-                  for(const int p : group[k].pages) { flat.emplace_back(k, p); }
-                }
-              for(std::size_t start = 0; start < flat.size(); start += bound, ++run)
-                {
-                  const std::size_t end = std::min(start + bound, flat.size());
-                  std::vector<dp::PageRequest> requests;
-                  for(std::size_t i = start; i < end;)
+                  const std::vector<Loaded> group = next.get();
+                  if(group.empty()) { break; }
+                  dp::Parser& parser = parsers[g % 2];
+                  next = std::async(std::launch::async, load_group, &parsers[(g + 1) % 2]);
+                  std::map<dp::DocumentId, std::size_t> by_doc;
+                  std::vector<std::pair<std::size_t, int>> flat; // (file in the group, page), in input then page order
+                  for(std::size_t k = 0; k < group.size(); ++k)
                     {
-                      const std::size_t k = flat[i].first;
-                      std::vector<std::int32_t> part;
-                      for(; i < end and flat[i].first == k; ++i) { part.push_back(flat[i].second); }
-                      requests.push_back(dp::PageRequest::pages(group[k].doc, std::move(part), read.decode));
+                      by_doc.emplace(group[k].doc, k);
+                      for(const int p : group[k].pages) { flat.emplace_back(k, p); }
                     }
-                  stop_input = group[flat[start].first].input;
-                  if(not window.admit(run, end - start)) { throw Stopped{}; }
-                  dp::Run r = parser.run(requests);
-                  for(const dp::PageRequest& q : requests)
+                  for(std::size_t start = 0; start < flat.size(); start += bound, ++run)
                     {
-                      const Loaded& f = group[by_doc.at(q.document())];
-                      stop_input = f.input;
-                      if(not puts[f.input]) { open(f); }
-                    }
-                  while(auto result = r.next())
-                    {
-                      const std::size_t input = group[by_doc.at(result->document())].input;
-                      post_page(pool, window, run, std::move(*result), out.serialize, puts[input],
-                                [&fail, input](int page_number, const dp::Error& e) { fail(input, page_number, e); });
-                      if(pool.failed())
+                      const std::size_t end = std::min(start + bound, flat.size());
+                      std::vector<dp::PageRequest> requests;
+                      for(std::size_t i = start; i < end;)
                         {
-                          r.cancel();
-                          throw Stopped{};
+                          const std::size_t k = flat[i].first;
+                          std::vector<std::int32_t> part;
+                          for(; i < end and flat[i].first == k; ++i) { part.push_back(flat[i].second); }
+                          requests.push_back(dp::PageRequest::pages(group[k].doc, std::move(part), read.decode));
+                        }
+                      stop_input = group[flat[start].first].input;
+                      if(not window.admit(run, end - start)) { throw Stopped{}; }
+                      dp::Run r = parser.run(requests);
+                      for(const dp::PageRequest& q : requests)
+                        {
+                          const Loaded& f = group[by_doc.at(q.document())];
+                          stop_input = f.input;
+                          if(not puts[f.input]) { open(f); }
+                        }
+                      while(auto result = r.next())
+                        {
+                          const std::size_t input = group[by_doc.at(result->document())].input;
+                          post_page(pool, window, run, std::move(*result), out.serialize, puts[input],
+                                    [&fail, input](int page_number, const dp::Error& e) { fail(input, page_number, e); });
+                          if(pool.failed())
+                            {
+                              r.cancel();
+                              throw Stopped{};
+                            }
                         }
                     }
+                  for(const Loaded& f : group) { parser.unload(f.doc); }
                 }
-              for(const Loaded& f : group) { parser.unload(f.doc); }
+              pool.finish();
             }
-          pool.finish();
+          catch(const Stopped&)
+            {
+              pool.stop(); // a writer's own exception (not a Stopped already in `failures`) is ranked below
+            }
         }
       catch(const Stopped&)
         {
@@ -1535,10 +1567,34 @@ namespace
     return c;
   }
 
+  // The Output group's values (compress_streams, object_streams, linearize); nullopt when none is given.
+  struct EditOutputOptions
+  {
+    bool compress;
+    dp::ObjectStreams object_streams;
+    bool linearize;
+  };
+
+  std::optional<EditOutputOptions> edit_output_options(const cxxopts::ParseResult& r)
+  {
+    const std::map<std::string, dp::ObjectStreams> streams = {{"preserve", dp::ObjectStreams::preserve},
+                                                              {"generate", dp::ObjectStreams::generate},
+                                                              {"disable", dp::ObjectStreams::disable}};
+    const EditOutputOptions o{get_switch(r, "compress-streams", true), get_enum(r, "object-streams", streams, dp::ObjectStreams::preserve),
+                              get_switch(r, "linearize", false)};
+    if(r.count("compress-streams") or r.count("no-compress-streams") or r.count("object-streams") or r.count("linearize") or
+       r.count("no-linearize"))
+      {
+        return o;
+      }
+    return std::nullopt;
+  }
+
   // An edit's output (§1.7): -o OUT or --in-place, exactly one; -o is never an input or an append source. Checked
   // before any file is opened.
   std::string get_edit_output(const cxxopts::ParseResult& r, const std::string& input, const std::vector<std::string>& sources)
   {
+    edit_output_options(r); // a malformed Output option is status 20 before any file is opened (§1.8)
     const bool in_place = r.count("in-place") > 0;
     if(in_place == (r.count("output") > 0)) { throw dp::InvalidArgumentError("give exactly one of -o OUT and --in-place"); }
     if(in_place) { return input; }
@@ -1569,16 +1625,7 @@ namespace
   // Sets the output options given (none given: the API's defaults stay) and writes atomically (write_to_path).
   int write_edit(dp::PdfEditor& editor, const cxxopts::ParseResult& r, const std::string& output)
   {
-    const std::map<std::string, dp::ObjectStreams> streams = {{"preserve", dp::ObjectStreams::preserve},
-                                                              {"generate", dp::ObjectStreams::generate},
-                                                              {"disable", dp::ObjectStreams::disable}};
-    const bool compress = get_switch(r, "compress-streams", true), linearize = get_switch(r, "linearize", false);
-    const dp::ObjectStreams object_streams = get_enum(r, "object-streams", streams, dp::ObjectStreams::preserve);
-    if(r.count("compress-streams") or r.count("no-compress-streams") or r.count("object-streams") or r.count("linearize") or
-       r.count("no-linearize"))
-      {
-        editor.set_output_options(compress, object_streams, linearize);
-      }
+    if(const auto o = edit_output_options(r)) { editor.set_output_options(o->compress, o->object_streams, o->linearize); }
     editor.write_to_path(output);
     return 0;
   }

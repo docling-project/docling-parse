@@ -368,7 +368,15 @@ namespace docling_pdf_cli
   public:
     explicit WriterPool(unsigned threads)
     {
-      for(unsigned i = 0; i < threads; ++i) { workers_.emplace_back([this] { work(); }); }
+      try
+        {
+          for(unsigned i = 0; i < threads; ++i) { workers_.emplace_back([this] { work(); }); }
+        }
+      catch(...) // a thread that cannot start: join the started ones, or their destruction terminates the process
+        {
+          join(true);
+          throw;
+        }
     }
     ~WriterPool() { join(true); } // a stopped command: queued tasks are dropped, running ones finish
 
@@ -400,6 +408,13 @@ namespace docling_pdf_cli
     void finish()
     {
       join(false);
+      if(error_) { std::rethrow_exception(error_); }
+    }
+
+    // A stopped command: drops the queued tasks, joins the threads and rethrows the first task's exception.
+    void stop()
+    {
+      join(true);
       if(error_) { std::rethrow_exception(error_); }
     }
 

@@ -969,3 +969,57 @@ Neither is a product bug. No library or CLI code changed besides the rename.
 - (pre-existing, minor) Every edit's output gets a time-seeded `/ID`, so the same edit run twice is not
   byte-identical unless the runs fall in the same second. A deterministic `/ID` (qpdf's `setDeterministicID`) would
   make CLI and editor outputs reproducible; this is a product choice for the owner.
+
+## Fix-up after the external review
+
+The review `cli-external-review-codex.md` (REQUEST CHANGES) was validated in `cli-external-review-validation.md`
+(L297). Applied: findings 1–8 and README findings (a) and (d), all introduced. Not applied: 9 (wrong: `windows-vm` is
+the prescribed placeholder), (b) (pre-existing library wording, B128) and (c) (by design, L284). Two commits.
+
+**Output paths (findings 1, 2, 4, a).**
+- `render` and `images` fold letter case in the `-o DIR` preflight. Each page file is then checked against the input
+  by the file system's own lookup (`write_file` takes the input), so a link in another case or Unicode form cannot
+  replace the input. Before, `render report.pdf -o out` with a link `out/REPORT-1.png -> report.pdf` overwrote the
+  PDF with exit 0.
+- `FileSink::commit` refuses a second output of one command onto one file (status 20). The set it checks holds
+  canonical paths, and the canonical path of an existing file is its on-disk spelling, so links, Unicode case and
+  NFC/NFD forms all count. Before, two inputs `ä.pdf` in NFC and NFD lost one output with exit 0. The set is
+  process-wide, which is enough for one command per process.
+- An existing `-o` target that is not a regular file (a FIFO, `/dev/null`) is refused with status 20 and a message
+  naming `-o -` (host decision). Before, the rename replaced it; as root it would have replaced `/dev/null`.
+- The temporary name comes from `std::random_device` for each file instead of a seeded `mt19937_64`, whose names can
+  be predicted after 312 have been seen.
+
+**The rest (findings 3, 5, 6, 7, 8, d).**
+- 3: `WriterPool::stop()` drops the queued tasks, joins, and rethrows the first task's exception. When the reader
+  stops on a failed pool, the batch calls it, so a writer exception that is not a `dp::Error` (out of memory) is
+  ranked and reported. Before, it was lost and the batch could exit 0.
+- 5: if a writer thread cannot start, the pool joins the threads already started and rethrows (status 25), instead of
+  calling `std::terminate`.
+- 6: `--scale`, `--min-visible-clip-extent`, `--min-stroke-width` and `--font-similarity-cutoff` are read whole and
+  locale-free with `number_list` (`0.1oops` and `1,5` are now 20).
+- 7: the edits' Output options are parsed in `get_edit_output`, before the input is opened (status 20, not `io` or
+  `password`). `set_output_options` is still applied after the edit.
+- 8: `report()` escapes `\n`, `\r`, `\t` and other control bytes (`\xNN`), so a message stays one line. Backslashes
+  are kept, so Windows paths stay readable.
+- (d): `table --fields` accepts `page_number`. It is always the first column, so naming it changes nothing.
+
+**Tests.**
+- `test_render_refusals`: case and Unicode-form links, single file and batch.
+- `test_batch_one_output_path_refused`: planted links; NFC and NFD names.
+- New `test_output_not_a_regular_file`: a FIFO and `/dev/null`.
+- `test_syntax_errors`: numbers; edit options on a missing or locked input.
+- New `test_message_is_one_line`.
+- `test_table_nan_and_fields`: `page_number`.
+- `cli_writer`: a second write onto one file; an output that is the input; `stop()` rethrows a non-`dp::Error`.
+
+All the new pytest cases fail on the binary before the fix-up. 4 and 5 were checked by reading.
+
+**Verification (L40).**
+- Build `/tmp/cli/a1/build` (`make docling-pdf cli_writer`), no warning.
+- `tests/test_unit_cli.py` with `test_unit_cli_entry_point.py`: 176 passed, 1 skipped (the entry-point test, which
+  needs the binary in the package copy).
+- `cli_writer`: 100 runs, 10 in parallel, no failure.
+- ctest serial: 17/17.
+- pre-commit: green.
+- The full suite was not rerun.

@@ -15,6 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <stdexcept>
 #include <thread>
 
 namespace
@@ -336,6 +337,25 @@ namespace
     check(files_in(root) == 1, "no temporary file and no unfinished file is left");
   }
 
+  // A stopped batch (review finding 3): stop() after failed() rethrows a writer's own exception, which may not be a
+  // dp::Error, and drops the queued tasks.
+  void pool_stop_rethrows()
+  {
+    WriterPool pool(2);
+    pool.post([] { throw std::runtime_error("no memory"); });
+    while(not pool.failed()) { std::this_thread::yield(); }
+    bool threw = false;
+    try
+      {
+        pool.stop();
+      }
+    catch(const std::runtime_error&)
+      {
+        threw = true;
+      }
+    check(threw, "stop() rethrows the writer's exception");
+  }
+
   void window_stop()
   {
     RunWindow window;
@@ -360,6 +380,7 @@ int main()
   window_stop();
   pool_across_slices();
   pool_batch_stop(dir);
+  pool_stop_rethrows();
   fs::remove_all(dir);
   if(failures == 0) { std::printf("cli_writer: OK\n"); }
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
