@@ -244,44 +244,40 @@ namespace pdflib
 
     std::array<double, 4> page_bbox = get_page_boundary(page_boundary);
     
-    // filter everything out
-    for(auto itr=shapes.begin(); itr!=shapes.end(); )
+    // Compact in one stable pass. Keep crossing shapes without clipping their
+    // points, and use inclusive bounds so horizontal and vertical rules survive.
+    auto kept = shapes.begin();
+    for(auto itr=shapes.begin(); itr!=shapes.end(); itr++)
       {
-	page_item<PAGE_SHAPE>& shape = *itr;
+	std::vector<double>& x = itr->get_x();
+	std::vector<double>& y = itr->get_y();
 
-	std::vector<double>& x = shape.get_x();
-	std::vector<double>& y = shape.get_y();
+	if(x.empty())
+	  {
+	    continue;
+	  }
 
-	bool is_contained_in_boundary=true;
+	const auto [x_min, x_max] = std::minmax_element(x.begin(), x.end());
+	const auto [y_min, y_max] = std::minmax_element(y.begin(), y.end());
+	if(*x_max < page_bbox[0] or page_bbox[2] < *x_min or
+	   *y_max < page_bbox[1] or page_bbox[3] < *y_min)
+	  {
+	    continue;
+	  }
+
 	for(std::size_t l=0; l<x.size(); l++)
 	  {
-	    double rx = x.at(l);
-	    double ry = y.at(l);
-	    
-	    if(page_bbox[0]<=rx and rx<=page_bbox[2] and
-	       page_bbox[1]<=ry and ry<=page_bbox[3])
-	      {}
-	    else
-	      {
-		is_contained_in_boundary=true;
-	      }
+	    x.at(l) -= page_bbox[0];
+	    y.at(l) -= page_bbox[1];
 	  }
-	
-	if(is_contained_in_boundary)
+
+	if(kept!=itr)
 	  {
-	    for(std::size_t l=0; l<x.size(); l++)
-	      {
-		x.at(l) -= page_bbox[0];
-		y.at(l) -= page_bbox[1];
-	      }
-	    
-	    itr++;	    
+	    *kept = std::move(*itr);
 	  }
-	else
-	  {
-	    itr = shapes.erase(itr);	    
-	  }
+	kept++;
       }
+    shapes.erase(kept, shapes.end());
 
     // I might need it later for rotated pages ...
     

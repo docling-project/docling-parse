@@ -34,7 +34,7 @@ namespace pdflib
     itr_type begin() { return shapes.begin(); }
     itr_type end() { return shapes.end(); }
     
-    itr_type erase(itr_type itr) { return shapes.erase(itr); }
+    itr_type erase(itr_type first, itr_type last) { return shapes.erase(first, last); }
     
   private:
 

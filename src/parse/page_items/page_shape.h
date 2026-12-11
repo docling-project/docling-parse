@@ -14,7 +14,6 @@ namespace pdflib
   public:
 
     page_item();
-    ~page_item();
 
     nlohmann::json get();
     bool init_from(nlohmann::json& data);
@@ -116,9 +115,6 @@ namespace pdflib
     x = {};
     y = {};
   }
-
-  page_item<PAGE_SHAPE>::~page_item()
-  {}
 
   void page_item<PAGE_SHAPE>::set_graphics_state(double line_width_, double miter_limit_,
                                                     int line_cap_, int line_join_,
