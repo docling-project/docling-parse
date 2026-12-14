@@ -41,7 +41,9 @@ Portions of this software are copyright © The FreeType Project (https://freetyp
 
 The native install puts the license files in `share/doc/docling-pdf/`: `LICENSE`, this page as `licenses.md`, and
 each bundled library's own files from its source tree in `licenses/<library>/` (the PDFium JBIG2 decoder's is
-PDFium's `LICENSE`, kept unmodified beside the vendored code in `src/third_party/pdfium_jbig2/`).
+PDFium's `LICENSE`, kept unmodified beside the vendored code in `src/third_party/pdfium_jbig2/`). The Python wheels
+put the same files in the package's `licenses/` folder, each library's in `licenses/<library>/`, and add those of
+nanobind and its `robin_map`.
 
 ## Bundled data
 

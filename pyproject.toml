@@ -111,7 +111,9 @@ include = ["docling_pdf*"]
 "docling_pdf" = [
     "*.so", "*.pyd", "*.dll", "*.dylib", "docling-pdf", "docling-pdf.exe",
     "*.pyi", "py.typed",
-    "pdf_resources/*"
+    "pdf_resources/*",
+    # The licence files the build installs (CMakeLists.txt): ours and the bundled libraries'.
+    "licenses/*", "licenses/*/*",
 ]
 
 [tool.setuptools.exclude-package-data]

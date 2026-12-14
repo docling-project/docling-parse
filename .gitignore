@@ -5,6 +5,7 @@ build.log*
 dist
 extlib_*/
 scratch_*
+docling_pdf/licenses/
 scratch/
 perf/results/**
 perf/results_*
