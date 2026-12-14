@@ -305,8 +305,9 @@ Before 4f the Python editor kept the NUL.
   describe them. A **provisional** item (§11 lists them; `PROVISIONAL` in `docling_pdf.h`, "Provisional" in the C++,
   Python and Rust docs) is shipped and tested but may change after the freeze. A provisional C function changes its
   parameters only under a new name (the old name removed or kept), so an older caller fails to link or load instead
-  of passing wrong arguments; its behaviour may change with a release note. The ABI baseline dump (4.9) holds all 206
-  public functions with their class and fails only on a change to a core or shim item.
+  of passing wrong arguments; its behaviour may change with a release note. The ABI record of 0.1 (`docs/api/abi/`,
+  L290) holds all 207 public functions with their class; during 0.x it is a record, and the check that fails only on
+  a change to a core or shim item comes with the 1.0.0 freeze.
 - `DPDF_ABI_VERSION` (compile time) and `dpdf_abi_version()` (run time). 0 means unfrozen (every 0.x release); a
   wrapper requires equality.
 - The shared library exports `dpdf_*` and nothing else (hidden visibility plus a linker export list;
@@ -315,7 +316,7 @@ Before 4f the Python editor kept the NUL.
   `src/capi/docling_pdf_private.h`; Python `docling_pdf._native._page_render_export`). It is an **unsupported
   diagnostic**: it returns a renderable page's render instructions and bitmap artifacts in the shapes the render
   references are written in, for the tree's render references and `scripts/inspect_rendering.py`. It has no
-  stability promise, is outside ABI 1 and the freeze baseline (the baseline dump leaves out `dpdf_private_*`), and
+  stability promise, is outside ABI 1 and the freeze (the ABI record of 0.1 lists it, marked `private`), and
   may change or go in any release. Owner: the docling-pdf maintainers (code area: the render references,
   `scripts/inspect_rendering.py`).
 

@@ -19,6 +19,11 @@ Releases are made from `main` by GitHub Actions:
    with the command, one per platform), the offline source release `docling-pdf-<version>.tar.xz` and their
    `SHA256SUMS`. Pull requests build and check all of them but publish nothing.
 
+Before a release whose C header changed, compare its ABI with the record of 0.1 (`docs/api/abi/README.md`, "How
+to compare a later build with it"): `abidiff` over the two dumps, and `diff` over the export lists. Within 0.1.x
+both must report no change; for a new 0.x minor, list the changes in the release notes and add the new minor's
+record beside the old one.
+
 The version comes from the tags only (`version_source = "tag_only"` in `pyproject.toml`). The first release,
 `v0.1.0`, is tagged by hand; the release tool counts on from there.
 

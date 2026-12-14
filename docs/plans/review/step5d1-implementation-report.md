@@ -206,3 +206,106 @@ and the sorted names equal the `::: docling_pdf.<name>` lines of `docs/reference
 - `uv run` does an inexact sync, so a local venv keeps pydantic until `uv sync`; nothing in the tests imports it.
 - `normalize_uri` refuses the address kinds listed above. A future reference with one of them fails loudly in
   `write_page_record` or the comparator, and the function gets that case then.
+
+## Agent C1: blank-glyph log lines, ABI record
+
+Q159 with the owner's answer "yes, now" (L356 (8)) and 4.9's ABI record (L290), scoping `review/step5d1-scoping.md`
+§7, §8. Base `436434b`.
+
+### Commits
+
+1. `b58476f` `fix(log): a code with no Unicode warns; the error comes only for a lost visible glyph (Q159)`:
+   `src/parse/pdf_resources/page_font.h`, `src/parse/pdf_states/text.h`, `tests/test_unit_unmapped_glyph_log.py`
+   (new).
+2. `docs(api): the ABI record of 0.1, and how to compare a later build with it (L290)`: `docs/api/abi/` (new),
+   `docs/api/spec.md`, `docs/development/releasing.md`, this report.
+
+### The log calls
+
+| Place | Old | New | Message |
+|---|---|---|---|
+| `page_font.h:856` (Identity-H/V, no mapping) | ERROR | WARNING | "could not decode character with value=…" |
+| `page_font.h:897` (CMap encoding, no mapping) | ERROR | WARNING | same |
+| `page_font.h:908` (unknown encoding) | ERROR | WARNING | same |
+| `page_font.h:1196` (code not in the encoding) | ERROR | WARNING | "Symbol not found: …" |
+| `text.h:782` (new, in `add_cell`, after the Type 3 and embedded-glyph blank checks) | — | ERROR | "a visible character with no Unicode is lost (code=…, font=…): emitting U+FFFD" |
+
+The new call fires when `text_is_suppressed_glyph` is still true after the blank checks, i.e. exactly where the
+default output keeps U+FFFD. Nothing else changes: the text of every case below is byte-identical before and after.
+
+**`case_14.pdf`** (`.references/tests-data.f6556eca/cases/case_14.pdf`; the CLI's `text --log-level error`, HEAD
+`436434b` against `b58476f`, both built in `/tmp/step5d1-c1/`):
+
+| | Before | After |
+|---|---|---|
+| ERROR lines | 10: 9 × `page_font.h:856` (code 1, JansonText, blank glyphs that become spaces), 1 × `page_font.h:3021` "Unknown CIDSystemInfo … Identity" | **230**: 1 × `page_font.h:3021`, **229** × `text.h:782` (codes 2–35 of `HelveticaNeueLTCom-Roman`) |
+| U+FFFD in the text | 228 | 228 |
+| lines at `--log-level warning` | 1,478 | 1,707 |
+
+So the nine blank-glyph lines are gone as intended, but the file also has **228 visible characters that were
+already lost, silently**: `HelveticaNeueLTCom-Roman` names its glyphs `/g12`-style in `/Differences` with no
+`/ToUnicode`, so they come out as `GLYPH<name:g…>` markers (`page_font.h:3226`), which log nothing, and then as
+U+FFFD. The log-levels report (L321) counted `case_14`'s one real loss as the CIDSystemInfo line and missed these.
+The new ERROR now reports each of them, one line per glyph (229 lines for 228 U+FFFD in the text: one lost glyph does
+not reach the text output; not looked into). The other 17 cases print no error line, before and after.
+
+### The ABI record (`docs/api/abi/`)
+
+| File | Size | Made by |
+|---|---|---|
+| `README.md` | 3,302 bytes | how it was made and how to compare |
+| `docling_pdf-0.1.abi` | 279,297 bytes | `abidw --suppressions docling_pdf.suppr --no-corpus-path --no-show-locs --no-comp-dir-path` over `libdocling_pdf.so.0.1` (Ubuntu 24.04 arm64 container, GCC 13.3, abigail-tools 2.4, `RelWithDebInfo` = `-O2 -g`, target `docling_pdf`), then `sed` makes the 165 `path=` attributes relative |
+| `docling_pdf.suppr` | 221 bytes | the suppressions: types not defined in `include/docling_pdf.h`, functions and variables not named `dpdf_*` |
+| `exports-0.1.txt` | 8,125 bytes | `nm` (Linux and macOS, the macOS one from the Python build's `libdocling_pdf.dylib`, give the same 208 names), each with its class from the header's `PROVISIONAL` comments: 176 `core-or-shim`, 31 `provisional` (spec §11 says 31), 1 `private` |
+
+- Without the suppressions `abidw` wrote 30 MB: the opaque handles' C++ bodies pull in the whole engine, and
+  `--headers-dir` with `--drop-private-types` did not shrink it (34 MB).
+- The dump keeps the 208 ELF symbols, 199 `dpdf_*` declarations and the layouts of the public structs
+  (`dpdf_column_t`, `dpdf_span_t`, `dpdf_picture_t`, `dpdf_outline_item_t`, `dpdf_field_changes_t`). Nine exports
+  (eight `*_retain`, `dpdf_bytes_release`) have no declaration, most likely folded by GCC with an identical export.
+- About 690 declarations of bundled code (asmjit, std) stay as residue; `abidiff` compares only what the exported
+  symbols reach, so they do not matter.
+- No build path: a grep for `/src`, `/build`, `/root`, `/usr`, `/home`, `/Users`, `/tmp` in the dump finds none.
+- The header has **207** `DPDF_API` functions; the spec's "206" (`docs/api/spec.md:308`) now says 207, and that the
+  record is a record during 0.x. Its sentence on `dpdf_private_page_render_export` (":319", "the baseline dump
+  leaves out `dpdf_private_*`") now says the record lists it, marked `private`.
+- `docs/development/releasing.md` has the comparison step. `DPDF_ABI_VERSION` is unchanged (`0`).
+
+### Checks
+
+- `tests/test_unit_unmapped_glyph_log.py`: 2 passed. Its two PDFs through the HEAD CLI: each prints a
+  `page_font.h:856` ERROR (so the blank-glyph test fails before the change); after: the blank one prints no
+  character error, the visible one prints the `text.h:782` line.
+- ctest `c_consumer`, `sdk_conformance`, `check_exports` (the C and C++ log rows): 3 of 3 passed.
+- pytest `tests/test_unit_cli.py tests/test_unit_native_conformance.py -k log`: 6 passed (L321 had 7; both files
+  carry the test audit's uncommitted changes).
+- `tests/test_regression_parse.py` with `DOCLING_PDF_RESOURCES`: 9 passed.
+- The 18 cases' text: byte-identical before and after.
+- The record: made again from the same build, it is byte-identical; `abidiff` record against the new dump: exit 0;
+  the record against itself: exit 0; a copy with `dpdf_span_t` made 192 bits: exit 4 (the change is seen). The
+  export list's names equal `nm`'s.
+- `uv run pre-commit run --files` on each commit's files: passed. The containers are removed.
+
+### Deviations
+
+- `abidiff` with `--suppressions`, or a dump against the library file, does not work with this record
+  (libabigail 2.4 stops on an assertion in its XML reader, or reports all 196 functions changed). The README's
+  comparison is dump against dump, made the same way.
+- The scoping named `abidw --headers-dir include`; it does not shrink the dump here, so the suppressions file
+  replaces it.
+- The test's error filter keeps only character errors: an Identity-H font without `/ToUnicode` also logs
+  `page_font.h:3021` "Unknown CIDSystemInfo … Identity" at ERROR (B160 below).
+- With `keep_glyphs` the marker is kept, not replaced, so the new ERROR does not fire; the code logs only the
+  WARNING.
+
+### Open points
+
+- **For the owner: the new ERROR fires once per lost glyph.** Rule-conformant (a visible character is lost) and
+  the text is unchanged, but `case_14` goes from 10 to 230 error lines at the default level, and any PDF whose
+  glyph names carry no Unicode now prints one error line per character where it printed nothing. Options: keep it
+  (an error per loss, as `page_font.h:856` already did per code); or log the first loss per font and page at ERROR
+  and the rest at WARNING (a small change in `add_cell`).
+- **B160** (pre-existing, proposed): `page_font.h:3021` logs "Unknown CIDSystemInfo … supplement: 0
+  max-supplement: -1" at ERROR for every `Adobe-Identity-0` descendant font without `/ToUnicode`. Identity is a
+  known ordering with no predefined Unicode CMap; the line is cautious, and now that a lost character logs its own
+  error it could be WARNING.
