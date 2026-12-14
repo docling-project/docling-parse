@@ -36,6 +36,31 @@ jobs:
           name: python-package-distributions-sdist
           path: dist/
 
+  source_release:
+    # The offline source release (cmake/source_release.cmake), built offline in CentOS Stream 10 with only
+    # gcc-c++, make, cmake and zlib-devel, no network and no Python (L288 (1)); the fonts and the German locale
+    # are the render and locale tests' (docs/development/index.md).
+    name: Build and check the offline source release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the source tarball
+        run: cmake -DOUT_DIR=release -P cmake/source_release.cmake
+      - name: Build, test and install it with no network
+        run: |
+          docker run --name prep quay.io/centos/centos:stream10 \
+            sh -c 'dnf -y install gcc-c++ make cmake zlib-devel glibc-langpack-de dejavu-sans-fonts dejavu-serif-fonts \
+              dejavu-sans-mono-fonts liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts \
+              urw-base35-fonts google-noto-sans-fonts && rpm -qa "python3*" | xargs rpm -e --nodeps'
+          docker commit prep offline-build
+          tarball=$(basename release/docling-pdf-*.tar.xz)
+          docker run --rm --network none -e JOBS=4 -v "$PWD/release:/release:ro" \
+            -v "$PWD/.github/scripts:/scripts:ro" offline-build sh /scripts/check_source_release.sh "/release/$tarball"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-archives-source
+          path: release/docling-pdf-*.tar.xz
+
   build_wheels:
     name: Build wheel for py${{ matrix.python-version }} ${{ matrix.os.platform_id }}
     runs-on: ${{ matrix.os.name }}
@@ -386,6 +411,8 @@ jobs:
       - name: Download all the dists
         uses: actions/download-artifact@v8
         with:
+          # Only the Python packages: PyPI takes no release archive.
+          pattern: python-package-distributions-*
           merge-multiple: true
           path: dist/
       - name: List dist/

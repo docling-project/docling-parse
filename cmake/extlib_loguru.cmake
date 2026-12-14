@@ -12,10 +12,8 @@ else()
     message(STATUS "ignoring system-deps extlib_loguru.cmake")
 
     include(FetchContent)
-    FetchContent_Declare(LoguruGitRepo
-        GIT_REPOSITORY "https://github.com/emilk/loguru"
-        GIT_TAG        "4adaa185883e3c04da25913579c451d3c32cfac1" # pin current master, because tag v2.1.0 branch does not have full make support, that was introduced later , this SHA also matches the system package .rpm https://koji.fedoraproject.org/koji/rpminfo?rpmID=40293153
-    )
+    dpdf_source(loguru LOGURU_SOURCE)  # the pin and its reason: cmake/vendor.cmake
+    FetchContent_Declare(LoguruGitRepo ${LOGURU_SOURCE})
 
     set(LOGURU_WITH_STREAMS TRUE)
     set(STACKTRACES TRUE)

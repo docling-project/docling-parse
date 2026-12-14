@@ -13,9 +13,7 @@ else()
     include(ExternalProject)
     include(CMakeParseArguments)
 
-    set(JPEG_URL https://github.com/libjpeg-turbo/libjpeg-turbo.git)
-    # set(JPEG_TAG 3.0.3)
-    set(JPEG_TAG 3.1.1)
+    dpdf_source(jpeg JPEG_SOURCE)
 
     # -A ARM64 (CMAKE_GENERATOR_PLATFORM) only sets the MSBuild target platform.
     # CMAKE_SYSTEM_PROCESSOR is a separate variable that CMake always resets to
@@ -46,8 +44,7 @@ else()
         PREFIX extlib_jpeg
 
         UPDATE_COMMAND ""
-        GIT_REPOSITORY ${JPEG_URL}
-        GIT_TAG ${JPEG_TAG}
+        ${JPEG_SOURCE}
 
         BUILD_ALWAYS OFF
 

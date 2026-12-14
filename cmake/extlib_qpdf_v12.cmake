@@ -14,9 +14,7 @@ else()
   include(ExternalProject)
   include(CMakeParseArguments)
 
-  set(QPDF_URL https://github.com/qpdf/qpdf.git)
-  
-  set(QPDF_TAG v12.4.2 )
+  dpdf_source(qpdf QPDF_SOURCE)
   # GCC/MinGW and MSVC name the installed static libraries differently
   # (GCC/MinGW -> libqpdf.a / libjpeg.a, MSVC -> qpdf.lib / jpeg-static.lib).
   # The Windows arm64 wheel builds with MSVC, so select the names per-toolchain.
@@ -60,14 +58,13 @@ else()
 
   ExternalProject_Add(extlib_qpdf
 
-      PREFIX extlib_qpdf-${QPDF_TAG}
+      PREFIX extlib_qpdf-${QPDF_SOURCE_REF}
 
       ${QPDF_DEPENDS}
 
       UPDATE_COMMAND ""
 
-      GIT_REPOSITORY ${QPDF_URL}
-      GIT_TAG        ${QPDF_TAG}
+      ${QPDF_SOURCE}
       
       BUILD_ALWAYS OFF
 

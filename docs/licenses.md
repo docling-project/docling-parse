@@ -9,7 +9,7 @@ Python wheels and the native install. The [system-library build](getting_started
 links the system's copy instead, one library at a time; Blend2D, AsmJit and the PDFium JBIG2 decoder are always
 bundled.
 
-<!-- not-final: packaging | the pinned versions and the bundled set; recheck with the packaging step and at each version bump in cmake/extlib_*.cmake -->
+<!-- not-final: packaging | the pinned versions and the bundled set; recheck with the packaging step and at each version bump in cmake/vendor.cmake -->
 
 | Library | Version | Used for | License |
 |---|---|---|---|

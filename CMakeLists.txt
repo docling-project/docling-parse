@@ -138,6 +138,7 @@ endif()
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # include dependencies
+include(cmake/vendor.cmake)  # the pins, and the offline source release's archives
 include(cmake/extlib_cxxopts.cmake)
 include(cmake/extlib_loguru.cmake)
 include(cmake/extlib_json.cmake)

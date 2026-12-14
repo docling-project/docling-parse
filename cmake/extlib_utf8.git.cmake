@@ -14,14 +14,11 @@ else()
     include(ExternalProject)
     include(CMakeParseArguments)
 
-    set(UTF8_URL https://github.com/nemtrif/utfcpp.git)
-    # set(UTF8_TAG v4.0.5)
-    set(UTF8_TAG v4.0.6)
+    dpdf_source(utf8 UTF8_SOURCE)
     ExternalProject_Add(extlib_utf8
         PREFIX extlib_utf8
 
-        GIT_REPOSITORY ${UTF8_URL}
-        GIT_TAG ${UTF8_TAG}
+        ${UTF8_SOURCE}
 
         UPDATE_COMMAND ""
         CONFIGURE_COMMAND ""

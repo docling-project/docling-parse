@@ -8,18 +8,10 @@ include(FetchContent)
 # Use the inline form of FetchContent_Populate (not deprecated) to download
 # the source only. blend2d will add it via add_subdirectory using ASMJIT_DIR.
 #
-# Pinned alongside the blend2d commit below: asmjit generates blend2d's
-# rasterization pipelines, so tracking master let an unrelated asmjit change
-# shift rendered pixels between builds -- the renderer groundtruth is
-# compared against stored PNGs, so that surfaces as a spurious regression.
-# asmjit publishes no tags at all, so the pin has to be a commit SHA, and
-# GIT_SHALLOW cannot stay: a depth-1 clone only contains the tip, so it
-# cannot check out an arbitrary commit when this is next bumped.
-FetchContent_Populate(
-    asmjit
-    GIT_REPOSITORY https://github.com/asmjit/asmjit.git
-    GIT_TAG        0bd5787b54b575ed94bf32ac452153b34385c514
-)
+# The pin and its reason: cmake/vendor.cmake. No GIT_SHALLOW: a depth-1 clone only
+# contains the tip, so it cannot check out an arbitrary commit when this is next bumped.
+dpdf_source(asmjit ASMJIT_SOURCE)
+FetchContent_Populate(asmjit ${ASMJIT_SOURCE})
 # Point blend2d to the downloaded asmjit source.
 set(ASMJIT_DIR "${asmjit_SOURCE_DIR}" CACHE PATH "Path to AsmJit source" FORCE)
 
@@ -45,18 +37,8 @@ set(BLEND2D_DEMOS      FALSE CACHE BOOL "Disable blend2d demos"              FOR
 # set(BLEND2D_SANITIZE_OPTS  ""    CACHE STRING "Extra flags passed to the sanitizer" FORCE)
 # set(ASMJIT_EMBED           TRUE  CACHE BOOL "Embed asmjit into blend2d (set automatically when BLEND2D_EXTERNAL_ASMJIT=OFF)" FORCE)
 
-FetchContent_Declare(
-    blend2d
-    GIT_REPOSITORY https://github.com/PeterStaar-IBM/blend2d.git
-    # Pinned fork commit from docling/0.21.2-patches (blend2d/blend2d#275):
-    # upstream 6dbc2ce (0.21.2) with fixes #268, #270, #271, and #273.
-    # Keep the matching AsmJit pin above; update both deliberately.
-    # This fork revision is proposed upstream in:
-    # https://github.com/blend2d/blend2d/pull/275
-    # Once merged, switch back to blend2d/blend2d and pin a validated upstream
-    # master commit containing the fixes; check the matching AsmJit revision.
-    GIT_TAG        408cec025e6fc36a7bbd7f641968cc7584600dc5 # 08d76290aded4885aafacd89c59303283a72a118
-)
+dpdf_source(blend2d BLEND2D_SOURCE)  # the pinned fork commit and its reason: cmake/vendor.cmake
+FetchContent_Declare(blend2d ${BLEND2D_SOURCE})
 FetchContent_MakeAvailable(blend2d)
 # Release wheels must not contain Blend2D's debug assertion path. Blend2D
 # normally infers BL_BUILD_RELEASE from NDEBUG, but make that mode explicit

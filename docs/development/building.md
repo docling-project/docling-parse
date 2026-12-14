@@ -3,7 +3,8 @@
 There are two builds: the Python package, which builds the library and the Python module together, and the native
 build, which builds the library, the headers and the command line without Python. Both are driven by
 `CMakeLists.txt`. The first configure of a build folder fetches the bundled libraries at the versions pinned in
-`cmake/extlib_*.cmake`.
+`cmake/vendor.cmake`, or takes them from `vendor/` when that folder holds their archives (the offline source
+release, made by `cmake -P cmake/source_release.cmake`).
 
 ## The Python build
 

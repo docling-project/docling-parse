@@ -28,10 +28,7 @@ else()
     file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/include)
     file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/lib)
 
-    set(UTF8PROC_URL https://github.com/JuliaStrings/utf8proc.git)
-    # v2.11.3: Unicode 17.0, the Unicode version of the Python 3.15 NFKC that the
-    # port replaces (B47); v2.12.0 moves to Unicode 18.
-    set(UTF8PROC_TAG v2.11.3)
+    dpdf_source(utf8proc UTF8PROC_SOURCE)  # the pin and its reason: cmake/vendor.cmake
     # GCC/Clang/MinGW -> libutf8proc.a, MSVC -> utf8proc_static.lib (upstream's name for a static build).
     if(MSVC)
         set(UTF8PROC_IMPORTED_LIB ${EXTERNALS_PREFIX_PATH}/lib/utf8proc_static.lib)
@@ -44,8 +41,7 @@ else()
         PREFIX extlib_utf8proc
 
         UPDATE_COMMAND ""
-        GIT_REPOSITORY ${UTF8PROC_URL}
-        GIT_TAG ${UTF8PROC_TAG}
+        ${UTF8PROC_SOURCE}
 
         BUILD_ALWAYS OFF
 

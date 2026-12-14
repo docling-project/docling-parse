@@ -12,15 +12,12 @@ else()
     include(ExternalProject)
     include(CMakeParseArguments)
 
-    set(JSON_URL https://github.com/nlohmann/json.git)
-    # set(JSON_TAG v3.11.3)
-    set(JSON_TAG v3.12.0)
+    dpdf_source(json JSON_SOURCE)
     ExternalProject_Add(extlib_json
         
         PREFIX extlib_json
 
-        GIT_REPOSITORY ${JSON_URL}
-        GIT_TAG ${JSON_TAG}
+        ${JSON_SOURCE}
 
         UPDATE_COMMAND ""
         CONFIGURE_COMMAND ""
