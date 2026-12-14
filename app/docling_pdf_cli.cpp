@@ -1979,6 +1979,7 @@ int wmain(int argc, wchar_t** wargv)
   for(std::string& s : utf8) { argv.push_back(s.data()); }
   argv.push_back(nullptr);
   _setmode(_fileno(stdout), _O_BINARY);
+  _setmode(_fileno(stderr), _O_BINARY);  // a message ends in "\n" on every system (Q168)
   return run(argc, argv.data());
 }
 #else
