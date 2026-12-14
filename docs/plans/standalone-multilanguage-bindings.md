@@ -149,7 +149,8 @@ Starts after 5c is approved, with its own scoping. Scope: §14's "5c" text, plus
 - 4.1 dataset publication and the `tests/constants.py` pin (L175; Q41/L142, Q44, Q45, B53), the CI regression jobs on
   it, then the converter, the dataset builder and the test-only pydantic go;
 - 4.2 the native CI job builds the default targets; 4.5 CI on the fork and x86-64, with the rest of **D10 decided
-  here** (Q54); win_arm64 ships as untested (L193); one Windows VM session and one RHEL replay;
+  here** (Q54); _(L327: 4.2 and 4.5, with the CI part of Q16, move to the packaging step, whose scoping proposes what of D10 is
+  decided there; 5d keeps 4.1's dataset-pinned regression jobs)_; win_arm64 ships as untested (L193); one Windows VM session and one RHEL replay;
 - 4.3 licence notices in the wheel and sdist; 4.4 the installed layout, a clean sdist, clean-prefix clients;
 - 4.6 leak checks over open/run/cancel/close cycles and a fuzz smoke run;
 - 4.7 the docling-pdf `AGENTS.md` and the v7→v8 migration notes _(L290: docling-parse 7.x → docling-pdf 0.1)_;
