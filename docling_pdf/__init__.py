@@ -193,6 +193,9 @@ _LAZY_EXPORTS = {
     **dict.fromkeys(_NATIVE_EXPORTS, "docling_pdf._native"),
 }
 
+# The public names, as docs/reference/python.md lists them (Q158).
+__all__ = ["PdfEditor", *_NATIVE_EXPORTS]
+
 
 def __getattr__(name: str):
     if name == "__version__":
