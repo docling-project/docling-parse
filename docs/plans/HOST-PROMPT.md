@@ -239,6 +239,9 @@ the ledger win.
 - **In flight at hand-over:** W3b (L341 (1)(2): Ninja `BUILD_BYPRODUCTS`, zlib into the bundled qpdf; L343 (1)(a): the
   RHEL regression in its own step; the offline source release, scoping §3.2 (A); the GitHub release archives, §4).
   Check `git log` and the report's §W3b for how far it got.
+- **W4 is needed (L345):** the first wheel test runs fail on manylinux x86_64/aarch64 (4 pixel checks), Windows x64/arm64
+  (22 failures, editor digests among them) and once on macOS abi3 (a memory-release measurement). Investigate read-only
+  first (causes per platform), then one writing agent; output or skip changes go to the owner.
 - **Next:** (1) finish W3b if not done, push, watch CI until green as defined above (fix through one writing agent);
   (2) **the gate** (one agent): the full pytest suite once on macOS, ctest serially, `uv run pre-commit run
   --all-files`, the local routes (macOS wheel at 14.0; RHEL 10 container system build **with the parse regression
@@ -449,4 +452,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L345**, question **Q168**, backlog **B153**.
+Decision **L346**, question **Q168**, backlog **B153**.
