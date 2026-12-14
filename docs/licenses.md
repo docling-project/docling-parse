@@ -40,8 +40,8 @@ The one Python dependency, [Pillow](https://python-pillow.github.io), is install
 Portions of this software are copyright © The FreeType Project (https://freetype.org). All rights reserved.
 
 The native install puts the license files in `share/doc/docling-pdf/`: `LICENSE`, this page as `licenses.md`, and
-each bundled library's own files from its source tree in `licenses/<library>/` (the vendored PDFium JBIG2 decoder
-has no license file in the tree yet).
+each bundled library's own files from its source tree in `licenses/<library>/` (the PDFium JBIG2 decoder's is
+PDFium's `LICENSE`, kept unmodified beside the vendored code in `src/third_party/pdfium_jbig2/`).
 
 ## Bundled data
 
@@ -52,3 +52,4 @@ The library ships an asset folder, `pdf_resources`, beside it (in the native ins
 | `cmap-resources` | [Adobe CMap resources](https://github.com/adobe-type-tools/cmap-resources) | BSD 3-Clause (its `LICENSE.md`) |
 | `glyphs/standard/glyphlist.dat` | the Adobe Glyph List | BSD 3-Clause (the file's header) |
 | `fonts` | font metrics (`.afm`) of the standard 14 PDF fonts and of other common fonts | each file's own copyright notice |
+| `fonts/custom/TeX` | font metrics of the American Mathematical Society's Type 1 fonts ([AMSFonts](https://ctan.org/pkg/amsfonts)) | SIL Open Font License 1.1 (`fonts/custom/TeX-OFL.txt`, AMSFonts' own `OFL.txt`) |

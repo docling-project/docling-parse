@@ -410,6 +410,7 @@ if(DOCLING_PDF_BUILD_C_API)
         dpdf_install_license(nlohmann-json extlib_json LICENSE.MIT)
         dpdf_install_license(loguru "${logurugitrepo_SOURCE_DIR}" LICENSE)
         dpdf_install_license(cxxopts extlib_cxxopts LICENSE)
+        dpdf_install_license(pdfium-jbig2 "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/pdfium_jbig2" LICENSE)
     endif()
 
     # The thread-scaling benchmark on the C++ SDK: include/, cxxopts and nlohmann/json, and the one

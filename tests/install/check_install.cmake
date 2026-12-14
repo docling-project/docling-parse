@@ -19,7 +19,8 @@ foreach(dir LIBDIR DATADIR RESOURCESDIR)
 endforeach()
 
 foreach(path ${DATADIR}/doc/docling-pdf/LICENSE ${DATADIR}/doc/docling-pdf/licenses.md
-             ${RESOURCESDIR}/pdf_resources/glyphs)
+             ${DATADIR}/doc/docling-pdf/licenses/pdfium-jbig2/LICENSE ${RESOURCESDIR}/pdf_resources/glyphs
+             ${RESOURCESDIR}/pdf_resources/fonts/custom/TeX-OFL.txt)
     if(NOT EXISTS "${path}")
         message(FATAL_ERROR "not installed: ${path}")
     endif()
