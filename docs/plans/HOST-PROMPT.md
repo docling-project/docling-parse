@@ -235,14 +235,14 @@ the ledger win.
   (L304, L344).
 - **Done:** W1 (CI fixes, B124–B128, L335–L336), W2 (the install tree, L339), W1b (the RHEL system build, L342; B152
   closed), W3a (stable-ABI wheels, the wheel test step, `-o NUL`, L343–L344). Windows native build and install checked
-  on windows-vm (L341). Pushed through `a375436`.
-- **In flight at hand-over:** W3b (L341 (1)(2): Ninja `BUILD_BYPRODUCTS`, zlib into the bundled qpdf; L343 (1)(a): the
-  RHEL regression in its own step; the offline source release, scoping §3.2 (A); the GitHub release archives, §4).
-  Check `git log` and the report's §W3b for how far it got.
+  on windows-vm (L341). Pushed through `dc7d716` (L346).
+- **Done at hand-over, also:** W3b (L345, L346): Ninja builds, zlib reaches the bundled qpdf, the RHEL regression in its own
+  step, the offline source release (`cmake/vendor.cmake`, `cmake/source_release.cmake`, CI job `source_release`), the release
+  archives (`wheels.yml`). Pushed through `dc7d716`. Rendering depends on the system's fonts (L336, L345, L346).
 - **W4 is needed (L345):** the first wheel test runs fail on manylinux x86_64/aarch64 (4 pixel checks), Windows x64/arm64
   (22 failures, editor digests among them) and once on macOS abi3 (a memory-release measurement). Investigate read-only
   first (causes per platform), then one writing agent; output or skip changes go to the owner.
-- **Next:** (1) finish W3b if not done, push, watch CI until green as defined above (fix through one writing agent);
+- **Next:** (1) W4, then push and watch CI until green as defined above (fix through one writing agent);
   (2) **the gate** (one agent): the full pytest suite once on macOS, ctest serially, `uv run pre-commit run
   --all-files`, the local routes (macOS wheel at 14.0; RHEL 10 container system build **with the parse regression
   against the locally built reference dataset**, L343 (1)(b); manylinux aarch64; the source tarball offline;
@@ -452,4 +452,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L346**, question **Q168**, backlog **B153**.
+Decision **L347**, question **Q168**, backlog **B153**.
