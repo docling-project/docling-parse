@@ -12,6 +12,7 @@ jobs:
   run-checks:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
     steps:
@@ -96,7 +97,8 @@ jobs:
           cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
             -DDOCLING_PDF_BUILD_C_API=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
-          cmake --build build-native --target threaded_cancellation worker_containment resource_lookup locale_numeric page_finalization docling_pdf c_consumer sdk_conformance run_lifecycle font_init_concurrency --parallel 4
+          # The default targets, so every registered test has its executable (the CLI's cli_* too).
+          cmake --build build-native --parallel 4
           ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Test the Rust crates against the no-Python build
         if: matrix.python-version == '3.12'

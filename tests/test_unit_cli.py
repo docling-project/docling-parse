@@ -543,6 +543,11 @@ def test_syntax_errors() -> None:
         ["render", HERE / "pages.pdf", "-o", "x", "--scale", "1,5"],
         ["render", HERE / "pages.pdf", "-o", "x", "--min-stroke-width", "1x"],
         ["render", HERE / "pages.pdf", "-o", "x", "--font-similarity-cutoff", ".5."],
+        # no leading space or '+', and no exponent without digits (the from_chars syntax kept)
+        ["render", HERE / "pages.pdf", "-o", "x", "--scale", " 1"],
+        ["render", HERE / "pages.pdf", "-o", "x", "--scale", "+1"],
+        ["render", HERE / "pages.pdf", "-o", "x", "--scale", "1e"],
+        ["render", HERE / "pages.pdf", "-o", "x", "--crop", "1,2,.,4"],
         # an edit's Output options are checked before its input is opened (review finding 7)
         [
             "remove-encryption",

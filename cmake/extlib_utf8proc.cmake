@@ -7,7 +7,17 @@ set(ext_name "utf8proc")
 if(DOCLING_PDF_SYSTEM_UTF8PROC)
     # RHEL 10 AppStream ships utf8proc 2.7.0 (utf8proc-devel in CRB).
     find_package(PkgConfig REQUIRED)
-    pkg_check_modules(libutf8proc REQUIRED IMPORTED_TARGET libutf8proc>=2.7.0)
+    # The version comes from utf8proc.h: CentOS Stream 10's libutf8proc.pc says 2.5.0 for utf8proc 2.7.0 (B101).
+    pkg_check_modules(libutf8proc REQUIRED IMPORTED_TARGET libutf8proc)
+    find_file(UTF8PROC_HEADER utf8proc.h HINTS ${libutf8proc_INCLUDE_DIRS})
+    set(UTF8PROC_HEADER_VERSION "")
+    if(EXISTS "${UTF8PROC_HEADER}")
+        file(STRINGS ${UTF8PROC_HEADER} UTF8PROC_HEADER_VERSION REGEX "^#define UTF8PROC_VERSION_(MAJOR|MINOR) ")
+    endif()
+    string(REGEX REPLACE ".*MAJOR ([0-9]+).*MINOR ([0-9]+).*" "\\1.\\2" UTF8PROC_HEADER_VERSION "${UTF8PROC_HEADER_VERSION}")
+    if(NOT UTF8PROC_HEADER_VERSION MATCHES "^[0-9]+\\.[0-9]+$" OR UTF8PROC_HEADER_VERSION VERSION_LESS 2.7)
+        message(FATAL_ERROR "utf8proc 2.7.0 or newer is needed; ${UTF8PROC_HEADER} gives '${UTF8PROC_HEADER_VERSION}'")
+    endif()
 
     add_library(${ext_name} ALIAS PkgConfig::libutf8proc)
 

@@ -14,16 +14,17 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
-#include <charconv>
 #include <exception>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <iterator>
+#include <locale>
 #include <map>
 #include <new>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -241,11 +242,24 @@ namespace
   {
     std::vector<double> out;
     const char *p = text.data(), *const last = text.data() + text.size();
+    const auto digits = [&](const char* q) { while(q != last and std::isdigit(static_cast<unsigned char>(*q))) { ++q; } return q; };
     while(true)
       {
+        // -?(d+.?d*|.d+)([eE][+-]?d+)?, from_chars' decimal syntax (no leading space or '+'); std::from_chars for a
+        // double needs macOS 26 in Apple's libc++, and the wheels target 14.0, so a classic-locale stream converts.
+        const char* const sign_end = p + (p != last and *p == '-');
+        const char* const int_end = digits(sign_end);
+        const char* end = (int_end != last and *int_end == '.') ? digits(int_end + 1) : int_end;
+        if(int_end == sign_end and end - int_end <= 1) { break; } // no digit before or after the point
+        if(end != last and (*end == 'e' or *end == 'E'))
+          {
+            const char* const exp = end + 1 + (end + 1 != last and (end[1] == '+' or end[1] == '-'));
+            if(digits(exp) != exp) { end = digits(exp); }
+          }
+        std::istringstream in(std::string(p, end));
+        in.imbue(std::locale::classic());
         double v = 0;
-        const auto [end, ec] = std::from_chars(p, last, v); // locale-free, no leading space or '+'
-        if(ec != std::errc() or end == p) { break; }
+        if(not(in >> v) or in.peek() != std::char_traits<char>::eof()) { break; } // out of range sets failbit
         out.push_back(v);
         if(end == last and out.size() == n) { return out; }
         if(end == last or *end != ',') { break; }

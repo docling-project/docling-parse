@@ -316,7 +316,7 @@ def test_analysis_replay_raises_refused_options_and_keeps_load_failures(
         analysis = importlib.import_module("run_performance_analysis")
     finally:
         sys.path.pop(0)
-    pdf = str(Path(__file__).parent / "data/regression/font_01.pdf")
+    pdf = str(Path(__file__).parent / "conformance/slice.pdf")
     missing = str(tmp_path / "missing.pdf")
 
     def rows(doc, page):
