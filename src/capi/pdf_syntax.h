@@ -18,6 +18,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <parse/utils/numeric.h>
+
 namespace dpdf_syntax
 {
   // What the converter refuses (Python's ValueError, TypeError, json's JSONDecodeError): INVALID_ARGUMENT.
@@ -199,6 +201,8 @@ namespace dpdf_syntax
   // The JSON text of a dictionary (a JSON object) as PDF syntax.
   inline std::string dictionary(std::string_view text)
   {
+    // nlohmann_json before 3.12 reads LC_NUMERIC: in a comma locale its raw text of 20.5 was "20,5" (B152)
+    utils::numeric::c_numeric_locale_scope c_numeric_locale;
     json value;
     sax builder(value);
     json::sax_parse(text, &builder);

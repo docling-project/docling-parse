@@ -373,6 +373,12 @@ namespace pdflib
           out_afdh.fixCopiedAnnotations(out_page.getObjectHandle(),
                                         page_helper.getObjectHandle(),
                                         source_acroform_helper());
+          // qpdf before 12.4 keeps non-dictionary entries; drop them as 12.4 does (copy position l is source row l)
+          QPDFObjectHandle copied = out_page.getObjectHandle().getKey("/Annots");
+          for(int i = copied.isArray() ? copied.getArrayNItems() : 0; i-- > 0;)
+            {
+              if(not copied.getArrayItem(i).isDictionary()) { copied.eraseItem(i); }
+            }
         }
 
       QPDFWriter writer(out_pdf);

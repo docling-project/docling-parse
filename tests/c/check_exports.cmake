@@ -17,7 +17,7 @@ elseif(APPLE)
     set(command "${NM}" -gU "${LIBRARY}")   # external, defined
     set(prefix "_dpdf_")                    # Mach-O prepends an underscore
 else()
-    set(command "${NM}" -D --defined-only "${LIBRARY}")
+    set(command "${NM}" -D --defined-only --extern-only "${LIBRARY}")  # local dynamic entries are no exports
     # Linker-defined symbols some toolchains leave in the dynamic table.
     set(allowed _init _fini _edata _end __bss_start)
 endif()
