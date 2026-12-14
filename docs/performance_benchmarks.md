@@ -136,5 +136,5 @@ Limits live in [the publication configuration](../scripts/tools/update_performan
 Replacing a publication removes obsolete files owned by its manifest; Git retains
 history. Publish selected refreshes because replacing binary assets still grows Git history.
 
-See [the benchmarking tools README](../scripts/benchmarking/README.md) for build,
+See [the benchmarking tools README](https://github.com/docling-project/docling-parse/blob/main/scripts/benchmarking/README.md) for build,
 pinned datasets, standalone report generation and failed-run recovery.

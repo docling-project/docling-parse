@@ -44,7 +44,7 @@ namespace
   using namespace docling_pdf_cli;
 
   constexpr const char* experimental =
-    "Experimental in v1: commands, options and output names may change. Names follow docs/api/spec.md.";
+    "Experimental: commands, options and output names may change. Names follow docs/api/spec.md.";
 
   // ---- errors (§1.8) --------------------------------------------------------
 

@@ -144,6 +144,14 @@ def test_the_obvious_arguments_are_positional(tmp_path):
         assert editor.page_count() == 4
 
 
+def test_rect_prints_its_values():
+    """B134 (L324): a Rect prints its four values."""
+    assert (
+        repr(dp.Rect(10, 20.5, 150, 250))
+        == "Rect(x0=10.0, y0=20.5, x1=150.0, y1=250.0)"
+    )
+
+
 def test_rect_inputs_take_a_rect():
     """IPY1 (L244): a Rect goes wherever the editor takes a rect."""
 

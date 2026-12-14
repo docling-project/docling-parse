@@ -1002,7 +1002,10 @@ NB_MODULE(_native, m)
     .def_rw("x0", &dp::Rect::x0)
     .def_rw("y0", &dp::Rect::y0)
     .def_rw("x1", &dp::Rect::x1)
-    .def_rw("y1", &dp::Rect::y1);
+    .def_rw("y1", &dp::Rect::y1)
+    .def("__repr__", [](const dp::Rect& r) {
+      return nb::str("Rect(x0={!r}, y0={!r}, x1={!r}, y1={!r})").format(r.x0, r.y0, r.x1, r.y1);
+    });
 
   // ---- tables ----------------------------------------------------------------
 

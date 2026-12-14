@@ -1523,4 +1523,4 @@ def test_edit_help() -> None:
     assert "Experimental" in usage
     for command in ("append", "remove-page", "remove-encryption"):
         assert command in usage
-        assert "Experimental in v1" in cli(command, "--help").stdout.decode()
+        assert "Experimental:" in cli(command, "--help").stdout.decode()

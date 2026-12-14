@@ -77,9 +77,9 @@ if (WIN32)
         # pdfium_jbig2). Optimization comes from a Release build instead: MSVC
         # Release uses /O2 (the -O3 equivalent) and links the redistributable
         # release CRT (/MD). Restrict the multi-config Visual Studio generator to
-        # Release so a config-less `cmake --build` cannot fall back to a Debug
-        # build depending on the non-redistributable debug CRT. The build is
-        # invoked with --config Release (see local_build.py).
+        # Release so no Debug build, which would depend on the non-redistributable
+        # debug CRT, can be made. A config-less `cmake --build` still asks for
+        # Debug and then fails: pass --config Release (see local_build.py).
         set(CMAKE_CONFIGURATION_TYPES "Release" CACHE STRING "MSVC build configurations" FORCE)
 
         # Source files are UTF-8. Without /utf-8, MSVC reads multi-byte characters

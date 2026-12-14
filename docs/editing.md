@@ -123,7 +123,7 @@ the PDF. On `PdfEditor` the same information is `info()`'s typed tables
 - **Lazy work.** Opening parses document structure. Text, image and render
   requests decode the current page directly. Editing and serialization run
   in C++. The editing benchmark measures opening, operations and writing
-  separately. [Editing benchmark](../scripts/benchmarking/README.md#editing-benchmark)
+  separately. [Editing benchmark](https://github.com/docling-project/docling-parse/blob/main/scripts/benchmarking/README.md#editing-benchmark)
 - **Source ownership.** Input streams are read and never closed by the library.
   An opened document costs at least its input byte size in memory. An editor
   starts a separate editing copy on its first change. Copied page streams
