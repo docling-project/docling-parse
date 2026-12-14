@@ -1,0 +1,12 @@
+# The native install's pkg-config file; relocatable: the paths follow this file's folder.
+# The C++ SDK (docling_pdf.hpp) also needs -std=c++20 from the consumer.
+prefix=${pcfiledir}/@dpdf_pc_prefix@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: docling-pdf
+Description: PDF parsing, rendering and editing: the C ABI and the header-only C++ SDK
+URL: https://github.com/docling-project/docling-parse
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -ldocling_pdf
+Cflags: -I${includedir}

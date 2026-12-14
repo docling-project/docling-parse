@@ -334,8 +334,6 @@ if(DOCLING_PDF_BUILD_C_API)
         if(WIN32)  # docling_pdf-0.1.dll; the import library stays docling_pdf.lib
             set_target_properties(docling_pdf PROPERTIES RUNTIME_OUTPUT_NAME docling_pdf-${dpdf_soversion})
         endif()
-        install(TARGETS docling_pdf LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-                ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
         install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
         # pdf_resources in <datadir>/docling-pdf (Q164), which src/resources.h finds as ../share/docling-pdf from
         # the library's folder (bin/ for the DLL); any other layout (lib/<triplet>, another DATADIR) keeps it
@@ -359,6 +357,58 @@ if(DOCLING_PDF_BUILD_C_API)
     add_library(docling_pdf_sdk INTERFACE)
     target_link_libraries(docling_pdf_sdk INTERFACE docling_pdf)
     target_compile_features(docling_pdf_sdk INTERFACE cxx_std_20)
+
+    # The native install's consumer files: find_package(DoclingPdf) gives DoclingPdf::docling_pdf (C) and
+    # DoclingPdf::sdk (C++20), and pkg-config docling-pdf; both follow the prefix when it is moved.
+    if(NOT DOCLING_PDF_BUILD_PYTHON)
+        set_target_properties(docling_pdf_sdk PROPERTIES EXPORT_NAME sdk)
+        install(TARGETS docling_pdf docling_pdf_sdk EXPORT DoclingPdfTargets
+                LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        set(dpdf_cmake_dir ${CMAKE_INSTALL_LIBDIR}/cmake/DoclingPdf)
+        install(EXPORT DoclingPdfTargets NAMESPACE DoclingPdf:: DESTINATION ${dpdf_cmake_dir})
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/DoclingPdfConfig.cmake"
+             "include(\"\${CMAKE_CURRENT_LIST_DIR}/DoclingPdfTargets.cmake\")\n")
+        include(CMakePackageConfigHelpers)
+        # Under 0.x a minor may break the ABI (L290 (b')).
+        write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/DoclingPdfConfigVersion.cmake"
+                                         VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/DoclingPdfConfig.cmake"
+                      "${CMAKE_CURRENT_BINARY_DIR}/DoclingPdfConfigVersion.cmake" DESTINATION ${dpdf_cmake_dir})
+        file(RELATIVE_PATH dpdf_pc_prefix "${CMAKE_INSTALL_FULL_LIBDIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
+        string(REGEX REPLACE "/$" "" dpdf_pc_prefix "${dpdf_pc_prefix}")  # ../../ to ../..
+        configure_file(cmake/docling-pdf.pc.in docling-pdf.pc @ONLY)
+        install(FILES "${CMAKE_CURRENT_BINARY_DIR}/docling-pdf.pc" DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+
+        # The licences: ours, docs/licenses.md, and each bundled library's files from its source tree.
+        install(FILES LICENSE docs/licenses.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/docling-pdf)
+        # source: an ExternalProject target, or a FetchContent source folder; none when the system copy is linked.
+        function(dpdf_install_license name source)
+            if(source MATCHES "^extlib_")
+                if(NOT TARGET ${source})
+                    return()
+                endif()
+                ExternalProject_Get_Property(${source} SOURCE_DIR)
+                set(source "${SOURCE_DIR}")
+            elseif(NOT source)
+                return()
+            endif()
+            list(TRANSFORM ARGN PREPEND "${source}/")
+            install(FILES ${ARGN} DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/docling-pdf/licenses/${name})
+        endfunction()
+        dpdf_install_license(qpdf extlib_qpdf LICENSE.txt NOTICE.md)
+        dpdf_install_license(blend2d "${blend2d_SOURCE_DIR}" LICENSE.md)
+        dpdf_install_license(asmjit "${asmjit_SOURCE_DIR}" LICENSE.md)
+        dpdf_install_license(freetype extlib_freetype LICENSE.TXT docs/FTL.TXT docs/GPLv2.TXT)
+        dpdf_install_license(libjpeg-turbo extlib_jpeg LICENSE.md README.ijg)
+        dpdf_install_license(openjpeg extlib_openjpeg LICENSE)
+        dpdf_install_license(lcms2 extlib_lcms2 LICENSE)
+        dpdf_install_license(utf8proc extlib_utf8proc LICENSE.md)
+        dpdf_install_license(utfcpp extlib_utf8 LICENSE)
+        dpdf_install_license(nlohmann-json extlib_json LICENSE.MIT)
+        dpdf_install_license(loguru "${logurugitrepo_SOURCE_DIR}" LICENSE)
+        dpdf_install_license(cxxopts extlib_cxxopts LICENSE)
+    endif()
 
     # The thread-scaling benchmark on the C++ SDK: include/, cxxopts and nlohmann/json, and the one
     # internal timing header it includes by path (its key filter and tree printout; loguru for timer.h).
@@ -481,6 +531,25 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
                          text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
         set_tests_properties(cli_installed_text PROPERTIES
             TIMEOUT 60 FIXTURES_REQUIRED cli_install ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+        # DOCLING_PDF_RESOURCES still comes before the installed assets.
+        add_test(NAME cli_installed_override
+                 COMMAND "${CMAKE_BINARY_DIR}/cli_install/bin/docling-pdf${CMAKE_EXECUTABLE_SUFFIX}"
+                         text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
+        set_tests_properties(cli_installed_override PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED cli_install
+            ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_BINARY_DIR}/no-such-folder"
+            PASS_REGULAR_EXPRESSION "asset folder not found: .*no-such-folder")
+        # A C++ consumer through find_package(DoclingPdf) and a C one through pkg-config, built against the
+        # installed prefix; the library's soname or install name; the licence files.
+        add_test(NAME install_consumers
+                 COMMAND ${CMAKE_COMMAND} "-DPREFIX=${CMAKE_BINARY_DIR}/cli_install" "-DLIBDIR=${CMAKE_INSTALL_LIBDIR}"
+                         "-DDATADIR=${CMAKE_INSTALL_DATADIR}" -DVERSION=${PROJECT_VERSION} -DSOVERSION=${dpdf_soversion}
+                         "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+                         "-DC_COMPILER=${CMAKE_C_COMPILER}" "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" -DCONFIG=$<CONFIG>
+                         "-DBINARY_DIR=${CMAKE_BINARY_DIR}/install_consumers"
+                         "-DPDF=${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf"
+                         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/install/check_install.cmake")
+        set_tests_properties(install_consumers PROPERTIES
+            TIMEOUT 300 FIXTURES_REQUIRED cli_install ENVIRONMENT "DOCLING_PDF_RESOURCES=")
     endif()
     add_executable(cli_writer tests/cpp/test_cli_writer.cpp)
     set_target_properties(cli_writer PROPERTIES INCLUDE_DIRECTORIES "")
