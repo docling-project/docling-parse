@@ -218,7 +218,7 @@ You start cold. Read the ledger and the plan amendment first (above), then do th
 
 ### Packaging step: hand-over (2026-12-14) — read this first
 
-The packaging step (L327) runs on the upstream draft PR docling-project/docling-parse#513; its decisions are **L327–L344**
+The packaging step (L327) runs on the upstream draft PR docling-project/docling-parse#513; its decisions are **L327–L346**
 (newest first in the ledger), the scoping `review/packaging-scoping.md`, the parts' report
 `review/packaging-implementation-report.md` (§W1, §W2, §W1b, §W3a, §W3b), the local-route runs
 `review/packaging-local-routes.md` (runs 1–3). The sections below this one are older; where they disagree, this one and
