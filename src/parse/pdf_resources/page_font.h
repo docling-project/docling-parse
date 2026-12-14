@@ -853,7 +853,7 @@ namespace pdflib
             }
           else
             {
-              LOG_S(ERROR) << "could not decode character with value=" << c
+              LOG_S(WARNING) << "could not decode character with value=" << c
 			     << " for encoding=" << to_string(encoding)
 			     << ", fontname=" << font_name
 			     << " and subtype=" << subtype;
@@ -894,7 +894,7 @@ namespace pdflib
             }
 	  else
 	    {
-	      LOG_S(ERROR) << "could not decode character with value=" << c
+	      LOG_S(WARNING) << "could not decode character with value=" << c
 			     << " for encoding=" << to_string(encoding)
 			     << ", fontname=" << font_name
 			     << " and subtype=" << subtype;
@@ -905,7 +905,7 @@ namespace pdflib
 
       default:
         {
-          LOG_S(ERROR) << "could not decode character with value=" << c
+          LOG_S(WARNING) << "could not decode character with value=" << c
                        << " for encoding=" << to_string(encoding)
                        << ", fontname=" << font_name
                        << " and subtype=" << subtype;
@@ -1193,7 +1193,7 @@ namespace pdflib
 
             unknown_numbs[c] += 1;
 
-            LOG_S(ERROR) << "Symbol not found: " << int(c)
+            LOG_S(WARNING) << "Symbol not found: " << int(c)
                          << "; Encoding: "  << to_string(encoding)
                          << "; font-name: " << font_name;
 	    

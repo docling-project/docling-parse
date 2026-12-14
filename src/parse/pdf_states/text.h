@@ -775,6 +775,15 @@ namespace pdflib
             }
         }
 
+      // Only here is a code without Unicode known to be a visible glyph:
+      // the blank-glyph checks above have turned blank ones into spaces.
+      if(text_is_suppressed_glyph)
+        {
+          LOG_S(ERROR) << "a visible character with no Unicode is lost (code="
+                       << glyph_code << ", font=" << font.get_name()
+                       << "): emitting U+FFFD";
+        }
+
       /* // commented out for now ...
       if(glyph_code >= 0 and font.has_char_bbox(static_cast<uint32_t>(glyph_code)))
         {
