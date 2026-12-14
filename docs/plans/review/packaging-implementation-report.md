@@ -208,3 +208,84 @@ docs and this report. Builds and probes are in `/tmp/packaging/w2/`.
 - The source release must carry `docs/licenses.md`, `LICENSE`, `cmake/docling-pdf.pc.in` and `tests/install/`.
 - `install_consumers` needs pkg-config and, on Linux, readelf (binutils) on the runner.
 - The Windows install (the DLL name, `bin/../share` lookup, the consumers under MSVC) is not run anywhere yet.
+
+## W1b
+
+Two commits on `docling-pdf`: `af43dcd` (the code fixes of `review/packaging-local-routes.md` run 2, items 1–3, with
+item 1 at the cause by L340) and the commit with the L338 skips, the test-isolation fix and this report. Builds and
+probes are in `/tmp/packaging/w1b/`.
+
+### Commit 1, `af43dcd`: code fixes, no expected value changes
+
+- **Comma decimals (item 1, L340, closes B152)** `src/capi/pdf_syntax.h`: `dpdf_syntax::dictionary()` runs inside
+  `utils::numeric::c_numeric_locale_scope`, so the JSON library never sees the process's comma locale. Instead of the
+  digits-only check of the run-2 draft (not needed with the guard: the raw text keeps `.`). The guard is in
+  `dictionary()`, not in its caller `pdf_dictionary()` (`src/capi/docling_pdf.cpp`): it is the only JSON input parse
+  in `src/capi/` (`sax_parse`; no `json::parse` there), it covers both its callers (`pdf_dictionary()` for
+  `set_viewer_preferences` and `add_annotation`, and the `pdf_syntax` test, which calls it directly under
+  `de_DE`), and the writer after it formats numbers without the locale.
+- **`check_exports` (item 2)** `tests/c/check_exports.cmake`: `nm -D --defined-only --extern-only`.
+- **Hyperlink index (item 3)** `src/parse/pdf_decoders/document.h`: after `fixCopiedAnnotations`, the copy's
+  non-dictionary `/Annots` entries are erased (back to front), as qpdf 12.4 does. A no-op with the bundled qpdf.
+
+### Commit 2: the L338 skips, `test_qpdf11_exception`
+
+- One condition, the same in the three runners (`_skip_what_qpdf11_cannot` in
+  `tests/test_unit_native_conformance.py`, `qpdf11_cannot` in `tests/c/c_consumer.c` and
+  `tests/cpp/test_sdk_conformance.cpp`): with `DOCLING_PDF_TEST_SYSTEM_QPDF=11`, a row on `damaged_page.pdf`
+  without `strict=1` (no recovery without a trailer) or on `docinfo_damaged.pdf` with `strict=1` (no page-tree
+  `/Resources` repair warning). It skips exactly `slice.tsv` 94 and `editor.tsv` 18, 20, 37, 38; `editor.tsv` 19
+  (the strict open of `damaged_page.pdf`, expects `damaged`) and `docinfo.tsv` 32 still run. C and C++ print each as
+  `skip line N (file verb): qpdf 11 cannot process it (L338)` and the summary counts them (`1289 rows, 5 skipped, 0
+  failures`); Python reports them as pytest skips. Row 94 is B30's case: Python already skipped it in
+  `_contract_row`; the new check now skips it first, the old one stays.
+- `test_qpdf11_exception` (item 5): `monkeypatch.delenv("DOCLING_PDF_TEST_SYSTEM_QPDF", raising=False)` first.
+
+### Commands and results
+
+- **macOS arm64** (bundled libraries), `/tmp/packaging/w1b/build`: Release, `DOCLING_PDF_BUILD_PYTHON=ON`, C API,
+  threaded tests. The package copy `/tmp/packaging/w1b/pkg` (W1's `pkg.sh`); pytest through `.venv/bin/pytest
+  --import-mode=append` with `PYTHONPATH` on the copy.
+  - Commit 1: ctest `-j1` 17 of 17 (`c_consumer` and its comma-locale run `1289 rows, 0 failures`, `sdk_conformance`
+    `1289 rows + closed, 0 failures`, `pdf_syntax` 29 cases, `check_exports` 208 and 0 other); Rust `cargo test`
+    (stable) 30 passed; the conformance, locale-safety and editor tests 1521 passed, 26 skipped; the whole unit
+    suite with the digits-only draft, 2939 passed, 29 skipped, 3 failed (below).
+  - Commit 2, variable unset: ctest 17 of 17, each runner `0 skipped`; the Python tests above plus
+    `test_unit_groundtruth_page.py` 1613 passed, 26 skipped (the same 26). With the variable set (a check of the
+    condition): the runners skip exactly the five rows and pass; Python 5 more skips.
+- **CentOS Stream 10 arm64** (`docker run --memory 12g --cpus 4`, system `qpdf-devel-11.8.0-5.el10` and
+  `json-devel-3.11.3-2.el10_0`; the tree by `docker cp`; the container is removed). The native build of run 1 §2
+  (`CMAKE_BUILD_TYPE=Debug`, every system switch, Python off, `--parallel 2`), ctest `-j1`:
+  - Commit 1: 18 of 21 pass, among them `pdf_syntax` (29 cases under `de_DE`) and `check_exports` (208, 0 other).
+    `c_consumer`, `c_consumer_comma_locale` and `sdk_conformance` fail only rows 94, 18, 20, 37, 38 (the L338 rows);
+    rows 587 and 592 and the comma-locale row 159 (`add_annotation` with `/Rect [10 10 20.5 20]`) pass.
+  - Commit 2, `DOCLING_PDF_TEST_SYSTEM_QPDF=11`: 21 of 21; each runner `5 skipped, 0 failures`.
+  - The job's steps (run 1 §2.2) on commit 2: the wheel with `USE_SYSTEM_DEPS=ON`, the link check passes, `pytest
+    tests/test_unit_*.py` with `DOCLING_PDF_TEST_SYSTEM_QPDF=11` and the CJK font: **2734 passed, 224 skipped, 0
+    failed** (run 1: 8 failed). The new skips are the five L338 rows.
+- `uv run pre-commit run --files <changed>` passed for each commit (ruff moved one comment; `test_conformance_row`
+  calls a helper that skips, to stay under the complexity limit).
+
+### Deviations and notes
+
+- Item 1 by L340, not the run-2 draft; the guard sits in `dictionary()` (see commit 1).
+- The C and C++ runners also skip row 94 (L338's "as B30's parser skip"), or ctest would stay red on qpdf 11.
+- The three failures of the whole macOS unit suite are of the local setup, not of the change:
+  `test_unit_performance_report.py`'s two cache-compatibility launcher cases (the test cache's `Python_EXECUTABLE`)
+  and `test_assets_beside_the_native_module` (its child process starts in the repo root and imports the in-tree
+  `docling_pdf/`, whose `_native` is an older local build). The same `python -m pytest` from the repo root imports
+  that in-tree package for every test, so W1's `pytest` entry point is the one to use with a package copy.
+- A tarball made on macOS carries `._*` files; in `pdf_resources` they stop every parser on Linux (`no FontName
+  found in …/._Courier-Bold.afm`). Pack with `COPYFILE_DISABLE=1` or delete `._*` after unpacking.
+
+### Proposed backlog items (L42)
+
+- The RHEL job runs pytest only. A ctest against the system qpdf must set `DOCLING_PDF_TEST_SYSTEM_QPDF=11` itself;
+  CMake does not set it from `DOCLING_PDF_SYSTEM_QPDF`.
+- The Rust runner (`rust/docling-pdf/tests/conformance.rs`) has no L338 skip of the editor rows; it runs against no
+  system qpdf today.
+
+### Hand-over to W3
+
+- HEAD is commit 2; W1b pushed nothing. The RHEL job's pytest and a serial ctest are green on CentOS Stream 10 with
+  the system libraries.

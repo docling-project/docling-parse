@@ -510,6 +510,18 @@ def _drain(run: dp.Run, doc: int | None = None) -> list[int]:
     return sorted(pages)
 
 
+def _skip_what_qpdf11_cannot(row: Row) -> None:
+    """L338: what the system qpdf 11 cannot process is not tested against it (the C and C++ runners'
+    qpdf11_cannot): no recovery without a trailer (damaged_page.pdf, as B30), no page-tree /Resources
+    repair warning (so a strict open of docinfo_damaged.pdf passes)."""
+    strict = _flag(row, "strict", False)
+    if os.getenv("DOCLING_PDF_TEST_SYSTEM_QPDF") == "11" and (
+        (row.file == "damaged_page.pdf" and not strict)
+        or (row.file == "docinfo_damaged.pdf" and strict)
+    ):
+        pytest.skip("qpdf 11 cannot process it (L338)")
+
+
 def _contract_row(row: Row) -> None:
     """The request/run contract (4a.2). One worker and one pending result keep a run
     running until the row consumes it."""
@@ -1890,6 +1902,7 @@ def _editor_4f_row(row: Row) -> None:
 )
 def test_conformance_row(row: Row) -> None:
     v, want = row.verb, (row.exp[0] if row.exp else "")
+    _skip_what_qpdf11_cannot(row)
     path = CONFORMANCE / row.file
     if v in ("rows", "bad_field") and _other_owner(row):
         # the typed calls cannot ask for a table kind of the other owner (as C++, spec §10)

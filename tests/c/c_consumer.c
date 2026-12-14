@@ -363,6 +363,18 @@ static bool editor_flag(const row_t* r, const char* name, bool fallback)
     return value ? strcmp(value, "0") != 0 : fallback;
 }
 
+/* L338: what the system qpdf 11 cannot process is not tested against it. It recovers no file without a
+   trailer (damaged_page.pdf, as B30) and has no page-tree /Resources repair warning, so a strict open of
+   docinfo_damaged.pdf passes. The same condition as the Python and C++ runners. */
+static bool qpdf11_cannot(const row_t* r)
+{
+    const char* qpdf = getenv("DOCLING_PDF_TEST_SYSTEM_QPDF");
+    bool strict = editor_flag(r, "strict", false);
+    return qpdf != NULL && strcmp(qpdf, "11") == 0 &&
+           ((strcmp(r->file, "damaged_page.pdf") == 0 && !strict) ||
+            (strcmp(r->file, "docinfo_damaged.pdf") == 0 && strict));
+}
+
 /* The row's DPDF_EDITOR_* flags (strict=, read_only=, preserve_page_labels=). */
 static uint32_t editor_flags(const row_t* r)
 {
@@ -3819,7 +3831,7 @@ int main(int argc, char** argv)
     char fixture[2048];
     char saved_locale[256] = "";
     dpdf_error_t* err = NULL;
-    int i;
+    int i, skipped = 0;
 
     if (argc < 3) {
         fprintf(stderr, "usage: c_consumer <conformance dir> <asset dir> [locale]\n");
@@ -3865,6 +3877,12 @@ int main(int argc, char** argv)
     }
 
     for (i = 0; i < nrows; ++i) {
+        if (qpdf11_cannot(&rows[i])) {
+            printf("skip line %d (%s %s): qpdf 11 cannot process it (L338)\n", rows[i].line, rows[i].file,
+                   rows[i].verb);
+            ++skipped;
+            continue;
+        }
         run_row(&rows[i]);
     }
     typed_spec_case();
@@ -3876,6 +3894,7 @@ int main(int argc, char** argv)
         fprintf(stderr, "FAIL: the locale changed to %s\n", setlocale(LC_ALL, NULL));
         ++failures;
     }
-    printf("%d rows, %d failures%s\n", nrows, failures, saved_locale[0] ? " (comma-decimal locale)" : "");
+    printf("%d rows, %d skipped, %d failures%s\n", nrows, skipped, failures,
+           saved_locale[0] ? " (comma-decimal locale)" : "");
     return failures == 0 ? 0 : 1;
 }

@@ -341,6 +341,8 @@ def test_cell_count_mismatch_is_described(tmp_path, monkeypatch):
 
 
 def test_qpdf11_exception(monkeypatch):
+    # the RHEL job sets it for the whole run
+    monkeypatch.delenv("DOCLING_PDF_TEST_SYSTEM_QPDF", raising=False)
     true = _record()
     pred = _record()
     for f, v in pred["hyperlinks"].items():

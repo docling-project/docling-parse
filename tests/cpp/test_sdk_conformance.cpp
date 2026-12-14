@@ -18,6 +18,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -291,6 +292,16 @@ namespace
   {
     const auto value = editor_option(r, name);
     return value ? *value != "0" : fallback;
+  }
+
+  // L338: what the system qpdf 11 cannot process is not tested against it (as tests/c/c_consumer.c qpdf11_cannot):
+  // no recovery without a trailer (damaged_page.pdf, as B30), no page-tree /Resources repair warning.
+  bool qpdf11_cannot(const row_t& r)
+  {
+    const char* qpdf = std::getenv("DOCLING_PDF_TEST_SYSTEM_QPDF");
+    const bool strict = editor_flag(r, "strict", false);
+    return qpdf != nullptr and std::string(qpdf) == "11"
+           and ((r.file == "damaged_page.pdf" and not strict) or (r.file == "docinfo_damaged.pdf" and strict));
   }
 
   bool has_render_options(const row_t& r)
@@ -2296,8 +2307,15 @@ int main(int argc, char** argv)
       return 1;
     }
 
+  int skipped = 0;
   for(const auto& r : rows)
     {
+      if(qpdf11_cannot(r))
+        {
+          std::printf("skip line %d (%s %s): qpdf 11 cannot process it (L338)\n", r.line, r.file.c_str(), r.verb.c_str());
+          ++skipped;
+          continue;
+        }
       try
         {
           run_row(r);
@@ -2322,6 +2340,6 @@ int main(int argc, char** argv)
       std::fprintf(stderr, "FAIL closed: %s\n", e.what());
       ++failures;
     }
-  std::printf("%zu rows + closed, %d failures\n", rows.size(), failures);
+  std::printf("%zu rows + closed, %d skipped, %d failures\n", rows.size(), skipped, failures);
   return failures == 0 ? 0 : 1;
 }
