@@ -393,6 +393,41 @@ jobs:
           name: python-package-distributions-py${{ matrix.python-version }}-${{ matrix.os.platform_id }}
           path: dist/
 
+      # The release archives (L288 (2)): the native install with the CLI, once per platform (the 3.12 leg),
+      # each checked unpacked elsewhere with no resource override (L291 (1)).
+      - name: Build and check the release archive [linux]
+        if: matrix.python-version == '3.12' && matrix.os.platform == 'linux'
+        run: |
+          arch=$(uname -m)
+          # glibc 2.28, the wheels' floor; the check runs in a plain Ubuntu container with no network.
+          docker run --rm -v "$PWD:/w" -w /w "quay.io/pypa/manylinux_2_28_$arch" \
+            sh -c "dnf -y install zlib-devel && sh .github/scripts/build_release_archive.sh linux-$arch tar.xz"
+          CHECK_IMAGE=ubuntu:24.04 sh .github/scripts/check_release_archive.sh release-archives/docling-pdf-*-linux-$arch.tar.xz
+      - name: Build and check the release archive [macos]
+        if: matrix.python-version == '3.12' && matrix.os.platform == 'macos'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "${{ matrix.os.min_macos_version }}.0"
+          CMAKE_OSX_ARCHITECTURES: arm64
+        run: |
+          sh .github/scripts/build_release_archive.sh macos-arm64 tar.xz
+          sh .github/scripts/check_release_archive.sh release-archives/docling-pdf-*-macos-arm64.tar.xz
+      - name: Build and check the release archive [windows]
+        if: matrix.python-version == '3.12' && matrix.os.platform == 'windows'
+        # CMAKE_ARGS, CMAKE_GENERATOR and the zlib paths come from "Set up build env [windows]".
+        shell: bash
+        env:
+          ASM_NASM: "C:/nasm/nasm.exe"
+          ARCH: ${{ matrix.os.platform_id == 'win_amd64' && 'x64' || 'arm64' }}
+        run: |
+          sh .github/scripts/build_release_archive.sh "windows-$ARCH" zip
+          sh .github/scripts/check_release_archive.sh release-archives/docling-pdf-*-windows-$ARCH.zip
+      - name: Upload the release archive
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-archives-${{ matrix.os.platform_id }}
+          path: release-archives/
+
   publish-packages:
     name: >-
       Publish Python 🐍 distribution 📦 to PyPI
@@ -453,3 +488,27 @@ jobs:
         with:
           # currently not working with reusable workflows
           attestations: false
+
+  publish-release-archives:
+    name: Attach the release archives and the source release to the GitHub release
+    if: inputs.publish && startsWith(github.ref, 'refs/tags/')
+    needs:
+      - source_release
+      - build_wheels
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write  # adding the files to the GitHub release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-archives-*
+          merge-multiple: true
+          path: release-archives/
+      - name: Upload them with their SHA-256 sums
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        working-directory: release-archives
+        run: |
+          sha256sum docling-pdf-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload '${{ github.ref_name }}' docling-pdf-* SHA256SUMS --repo '${{ github.repository }}'

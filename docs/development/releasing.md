@@ -15,7 +15,9 @@ Releases are made from `main` by GitHub Actions:
    `CHANGELOG.md`, commits and pushes to `main`, and creates the GitHub release with its tag `v<version>`.
 2. **Build and publish package** (`.github/workflows/release.yml`) runs when the GitHub release is published. It
    builds the source package and the wheels for every platform (`.github/workflows/wheels.yml`), signs them, adds
-   them to the GitHub release and publishes them to PyPI.
+   them to the GitHub release and publishes them to PyPI. It also adds the release archives (the native install
+   with the command, one per platform), the offline source release `docling-pdf-<version>.tar.xz` and their
+   `SHA256SUMS`. Pull requests build and check all of them but publish nothing.
 
 The version comes from the tags only (`version_source = "tag_only"` in `pyproject.toml`). The first release,
 `v0.1.0`, is tagged by hand; the release tool counts on from there.

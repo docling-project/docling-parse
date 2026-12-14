@@ -17,6 +17,10 @@
 `pip install docling-pdf` puts `docling-pdf` on `PATH`. The package starts the binary `docling_pdf/docling-pdf`
 inside it, which can also be called directly to skip the Python start.
 
+Each GitHub release also carries the native install as an archive per platform,
+`docling-pdf-<version>-<platform>.tar.xz` (`linux-x86_64`, `linux-aarch64`, `macos-arm64`) or `.zip`
+(`windows-x64`, `windows-arm64`), with the command in `bin/`; it runs from wherever the archive is unpacked.
+
 A native build from a checkout installs it too ([installation](../getting_started/installation.md)):
 
 ```sh

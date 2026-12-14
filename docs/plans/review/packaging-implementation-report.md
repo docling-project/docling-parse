@@ -367,3 +367,103 @@ Builds in `/tmp/packaging/w3a/`.
 
 - HEAD is commit 3; W3a pushed nothing (the host pushed commits 1 and 2). The release archives and the offline source
   release are W3b's; the source release must carry `pyproject.toml`'s `[tool.cibuildwheel]` and `tests/`.
+
+## W3b
+
+Three commits: the Ninja and zlib build fixes with the RHEL job's step split (L341 (1), (2); L343 (1)(a)), the
+offline source release (scoping §3.2 (A), L288 (1)), the GitHub release archives (scoping §4, L288 (2)). Builds in
+`/tmp/packaging/w3b/`.
+
+### Commit 1, `d16b166` (pushed by the host)
+
+- Every `ExternalProject_Add` that produces a library declares it in `BUILD_BYPRODUCTS` (freetype, jpeg, openjpeg,
+  lcms2 in both branches, qpdf, utf8proc; the header-only ones produce none). `extlib_jpeg.cmake`'s library name
+  moved above the call.
+- `extlib_qpdf_v12.cmake`: `find_package(ZLIB REQUIRED)`, and qpdf's own configure gets `ZLIB_H_PATH` /
+  `ZLIB_LIB_PATH` (as `CMAKE_CACHE_ARGS`, so a `debug;optimized` list stays one value). qpdf uses them when it finds
+  no `zlib.pc` (Windows); where pkg-config finds a `zlib.pc`, that one still wins.
+- `rhel10-system-deps`: "Unit tests" and "Parse regression" are separate steps, each with its environment.
+- Checked: Ninja from scratch on macOS arm64 (ctest 21/21) and in CentOS Stream 10 arm64 (bundled libraries; ctest 20
+  passed, `page_finalization` skipped, no dataset); a second Ninja run has no work to do. CentOS needs `crb` enabled
+  for `ninja-build`.
+
+### Commit 2, `f21af89`: the offline source release
+
+- `cmake/vendor.cmake` holds the 12 pins in one place (GitHub repository, tag or commit, SHA-256 of GitHub's archive of
+  it); the pin comments moved with them. `dpdf_source(<name> <var>)` gives each `extlib_*.cmake` (ExternalProject and
+  FetchContent) `URL vendor/<name>-<ref>.tar.gz URL_HASH SHA256=… DOWNLOAD_EXTRACT_TIMESTAMP TRUE` when that file
+  exists (the archive's equal file times keep lcms2's autotools from regenerating), else the git clone as before.
+- `cmake [-DOUT_DIR=<dir>] -P cmake/source_release.cmake` (network and git): downloads the archives, checks each
+  against the recorded SHA-256, and packs `git ls-files` of `CMakeLists.txt LICENSE README.md CHANGELOG.md
+  pyproject.toml docs/licenses.md cmake include src app tests docling_pdf/pdf_resources` plus `vendor/` (the archives
+  unmodified) into `docling-pdf-<version>.tar.xz`: 1,021 entries, 48.3 MB (the archives are 45.5 MB).
+- `wheels.yml` job `source_release` (so `ci.yml` runs it on every PR push and `release.yml` on a release): builds the
+  tarball, then runs `.github/scripts/check_source_release.sh` in CentOS Stream 10 x86-64 with `--network none` and
+  Python removed: configure (Release, threaded tests), build, ctest serially, install, delete the source and build
+  folders, then the installed CLI's `--version` and `text slice.pdf` with `DOCLING_PDF_RESOURCES` unset. Artifact
+  `release-archives-source`. The PyPI job now downloads only `python-package-distributions-*`.
+- Checked: the tarball built on macOS. In CentOS Stream 10 arm64 (`--network none`, `--memory 12g`, Python
+  removed with `rpm -e --nodeps`, only `gcc-c++ make cmake zlib-devel` plus fonts and `glibc-langpack-de`): all 12
+  libraries come from `vendor/`; ctest 20 passed, `page_finalization` skipped; `install_consumers` passed (pkgconf
+  and binutils come with the toolchain); the installed CLI prints `docling-pdf 0.1.0 (ABI 0)` and the text. A fresh
+  macOS build without `vendor/` (git clones) passes ctest.
+
+### Commit 3: the release archives
+
+- In `wheels.yml`'s `build_wheels`, on the 3.12 leg of each of the five platforms, after the wheels:
+  `.github/scripts/build_release_archive.sh <platform> <format>` (configure Release with
+  `-DCMAKE_INSTALL_LIBDIR=lib` and `CMAKE_ARGS`, build, `cmake --install`, pack with `cmake -E tar`) gives
+  `docling-pdf-<v>-{linux-x86_64,linux-aarch64,macos-arm64}.tar.xz` / `-{windows-x64,windows-arm64}.zip`. Linux builds
+  in `manylinux_2_28` (glibc 2.28), macOS with `MACOSX_DEPLOYMENT_TARGET=14.0`, Windows in the wheels' environment
+  (Visual Studio, zlib-ng static, NASM). `.github/scripts/check_release_archive.sh` unpacks it elsewhere and runs
+  `--version` and `text slice.pdf` with no resource override; on Linux in a plain `ubuntu:24.04` container with
+  `--network none`. Artifacts `release-archives-<platform_id>`.
+- `CMakeLists.txt`: with MSVC, the native install also puts the Visual C++ runtime DLLs into `bin/`
+  (`InstallRequiredSystemLibraries`), as scoping §4 asks for the Windows archives.
+- New job `publish-release-archives` (only with `publish` on a tag, like the PyPI job): downloads
+  `release-archives-*`, writes `SHA256SUMS`, `gh release upload`s them. Pull requests build and check, publish nothing.
+- Docs: `getting_started/installation.md` (the source release builds with no git or network),
+  `usage/cli.md` (the per-platform archives), `development/releasing.md` (what the release adds),
+  `development/building.md` (pins in `cmake/vendor.cmake`, in commit 2).
+- Checked locally: the macOS arm64 archive (5.3 MB; `minos 14.0`, symlinks kept) passes the check script from an
+  `env -i` environment; the Linux aarch64 archive built in `manylinux_2_28_aarch64` (5.9 MB, newest symbol
+  `GLIBC_2.17`) passes `--version` and `text` in an offline `ubuntu:24.04` container (copied in with `docker cp`; the
+  script's bind mount is CI's).
+
+### Deviations and choices
+
+- "Checks or records the SHA-256": the script checks; on a mismatch (for example after a pin change) it stops and
+  prints the archive's SHA-256 to record in `cmake/vendor.cmake`. It does not edit tracked files itself.
+- The offline container also gets the system fonts and the German locale: without them 15 render rows (`slice.pdf`
+  and `content.pdf` pixels) fail in `c_consumer` and `sdk_conformance`, and the locale tests skip. The build itself
+  needs only the four packages. `xz` is not needed: `cmake -E tar` unpacks the tarball.
+- The tests need `-DDOCLING_PDF_BUILD_THREADED_TESTS=ON`; a plain configure registers none.
+- No build provenance attestations (scoping §4 names them): smallest form; backlog.
+- The archives are built in the wheel jobs (their environment is already set up), not in a separate matrix.
+
+### For CI to confirm (not run locally)
+
+- `source_release` on x86-64 (the docker `prep` image, the bind mounts, the offline build).
+- The archive steps on manylinux x86_64, Windows x64 and arm64 (the first archive builds there: the zip, Git's `sh`
+  finding `docling-pdf.exe`, the runtime DLLs in `bin/`); a machine without the Visual C++ runtime is still not
+  covered (the runners have it installed).
+- Commit 1's zlib path on Windows: qpdf now links the same `zlibstatic.lib` as the top level.
+- The `publish-release-archives` job runs only at a release.
+
+### Proposed backlog items (L42)
+
+- The font loader stops at any unreadable `.afm` in `pdf_resources/fonts`: a copy made with macOS `tar` adds
+  AppleDouble `._*.afm` files and every parser create fails (`no FontName found in …/._Courier-Bold.afm`, 8 ctests).
+  It could skip files starting with `._` or only warn. The source release has none (`cmake -E tar`).
+- `EXTERNALS_PREFIX_PATH` defaults to `<source>/externals`, so every build folder of one checkout installs the bundled
+  libraries into the same folder (concurrent builds can overwrite each other's; the editable build does too).
+- Build provenance attestations and Sigstore signatures for the archives and the source release.
+- GitHub does not formally guarantee byte-stable archives; if one changes, the release script stops (the recorded
+  SHA-256 catches it).
+
+### Hand-over to the gate
+
+- HEAD is commit 3; W3b pushed nothing (the host pushed commit 1). Commits 2 and 3 need the push and a CI run.
+- Local routes for the gate: `cmake -P cmake/source_release.cmake`, then `.github/scripts/check_source_release.sh` in
+  the offline CentOS Stream 10 container as above; the archive scripts on macOS and in `manylinux_2_28_aarch64`.
+- Windows on the VM: the source release with MSVC (low priority, L288 (1)) and the archive zip were not run.

@@ -44,7 +44,9 @@ The library, the C and C++ headers and the `docling-pdf` command build without P
 
 - CMake 3.27 or newer (4.2 or newer on Windows),
 - a C++20 compiler: Clang, GCC, or Visual Studio (MSVC) on Windows,
-- git and network access: the first configure fetches the bundled libraries at pinned versions,
+- git and network access: the first configure fetches the bundled libraries at pinned versions. The source
+  release `docling-pdf-<version>.tar.xz` of each GitHub release carries them (GitHub's archives, unmodified,
+  checked by SHA-256 in `cmake/vendor.cmake`), so a build from it needs neither git nor network,
 - zlib with its headers (on Linux, for example `zlib1g-dev` or `zlib-ng-compat-devel`; macOS has it).
 
 On Windows the build also needs the NASM assembler on `PATH`, and CMake must find zlib (for example with
