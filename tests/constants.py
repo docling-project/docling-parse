@@ -1,11 +1,8 @@
 from tests.regression_page_selection import REGRESSION_PAGE_SELECTION
 
 HF_DATASET_REPO_ID = "docling-project/regression-dataset-for-docling-parse"
-HF_DATASET_REVISION = "f6556eca7f357ef6057b33732c75287867bb500b"
-
-# the docling-pdf dataset (L138), built from the dataset above at its pin
-DOCLING_PDF_DATASET_REPO_ID = "docling-project/regression-dataset-for-docling-pdf"
-DOCLING_PDF_DATASET_REVISION = "3cd3b003a4e1e7d3385eaf5ee722e19fa068bfa7"
+# the first revision in format 2 (L347); the old format stays at f6556eca and earlier
+HF_DATASET_REVISION = "26e76467b805cfceed8d9301c250cb41030bcb11"
 
 REGRESSION_DIR = "tests/data/regression"
 

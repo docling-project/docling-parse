@@ -2,10 +2,11 @@
 """Build the local folder of the docling-pdf regression dataset (step 5a.2, L138, L142, L143).
 
 Run with:
-    uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py [--target DIR]
+    uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py --source DIR [--target DIR]
 
-From the downloaded docling-parse dataset in tests/data (at HF_DATASET_REVISION) it writes
-into a new, empty folder (default .references/docling-pdf-dataset, git-ignored):
+From a download of the docling-parse dataset at SOURCE_REVISION (`--source`, the old format;
+since L347 the tests' pin is the format-2 revision this script built) it writes into a new,
+empty folder (default .references/docling-pdf-dataset, git-ignored):
 
 - every parser reference `<doc>.page_no_<n>.py.json.gz`, converted to the format-2 record
   `<doc>.page_no_<n>.page.json.gz` (tests/groundtruth_page.py `convert_page`), all of them,
@@ -43,9 +44,11 @@ from tests import (  # noqa: E402
     groundtruth_io,
     groundtruth_page as gp,
 )
-from tests.constants import HF_DATASET_REPO_ID, HF_DATASET_REVISION  # noqa: E402
+from tests.constants import HF_DATASET_REPO_ID  # noqa: E402
 from tests.regression_page_selection import REGRESSION_PAGE_SELECTION  # noqa: E402
 
+# the last revision in the old format, which the published format-2 revision was built from
+SOURCE_REVISION = "f6556eca7f357ef6057b33732c75287867bb500b"
 MIN_FREE_BYTES = 20 * 1024**3
 OLD_SUFFIX = ".py.json.gz"
 TEXTLINE_SUFFIXES = tuple(f".py.json.{u}.txt" for u in ("char", "word", "line"))
@@ -61,7 +64,7 @@ def source_check(source: Path, relative: str, data: bytes) -> str | None:
     if not meta.is_file():
         return "no download metadata"
     commit, etag = meta.read_text().split("\n")[:2]
-    if commit != HF_DATASET_REVISION:
+    if commit != SOURCE_REVISION:
         return f"downloaded at {commit}"
     blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
     if etag not in (sha256(data), blob):
@@ -80,8 +83,8 @@ def main() -> int:
     assert groundtruth_io.COMPRESS_ON_WRITE, "run with DOCLING_PDF_GT_FORMAT=gz"
     if target.exists() and any(target.iterdir()):
         sys.exit(f"{target} is not empty")
-    if (source / ".hf_revision").read_text().strip() != HF_DATASET_REVISION:
-        sys.exit(f"{source} is not at {HF_DATASET_REVISION}")
+    if (source / ".hf_revision").read_text().strip() != SOURCE_REVISION:
+        sys.exit(f"{source} is not at {SOURCE_REVISION}")
 
     parser_dir = source / "groundtruth/parser"
     copies = sorted(
@@ -185,7 +188,7 @@ def main() -> int:
     for f in files:
         sizes[f"{f['kind']}:{f['path'].split('/')[0]}"] += f["size"]
     manifest = {
-        "source": {"repo_id": HF_DATASET_REPO_ID, "revision": HF_DATASET_REVISION},
+        "source": {"repo_id": HF_DATASET_REPO_ID, "revision": SOURCE_REVISION},
         "built_by": {"script": "scripts/tools/build_docling_pdf_dataset.py"}
         | {"commit": head, "dirty": dirty},
         "counts": {

@@ -51,28 +51,24 @@ jobs:
           activate-environment: true
       - name: Restore HF regression corpus
         id: hf-regression-cache
-        # Both dataset revisions in tests/constants.py are pinned commit hashes, so
+        # HF_DATASET_REVISION in tests/constants.py is a pinned commit hash, so
         # hashing that file gives us automatic invalidation on bumps.
         uses: actions/cache/restore@v6
         with:
-          path: |
-            tests/data
-            .references/docling-pdf-dataset
+          path: tests/data
           key: hf-regression-${{ hashFiles('tests/constants.py') }}
       - name: Sync and install with uv
         run: |
           uv sync --frozen --all-extras
           ls docling_pdf/_native*.so docling_pdf/libdocling_pdf.so
       - name: Ensure HF regression corpus is downloaded
-        run: uv run python -c "from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded; ensure_test_data_downloaded(); ensure_docling_pdf_dataset()"
+        run: uv run python -c "from tests.data_utils import ensure_test_data_downloaded; ensure_test_data_downloaded()"
       - name: Save HF regression corpus
         # Save before tests so failures cannot prevent caching the download.
         if: steps.hf-regression-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
-          path: |
-            tests/data
-            .references/docling-pdf-dataset
+          path: tests/data
           key: ${{ steps.hf-regression-cache.outputs.cache-primary-key }}
       - name: Regression tests
         env:

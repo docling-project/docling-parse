@@ -229,7 +229,7 @@ the ledger win.
   each push. CI is required only on PR #513 (L330); the owner is an upstream admin, so runs start with no approval
   (L329). Green for the step (L332 Q161): unit tests on all five Python versions, native C/C++ and Rust tests, the RHEL
   10 system build, every wheel built and tested (Windows on ARM too), the release archives, the offline source build,
-  the docs. The regression jobs read the published docling-pdf dataset since L347 (Q162's wait is over); DCO fails on the app's 250-commit
+  the docs. The regression jobs read the format-2 revision of the docling-parse dataset since L354 (Q162's wait is over); DCO fails on the app's 250-commit
   limit and is decided at merge (Q165). Auto-fix watches #513 (L333): bind the PR in the new session and turn it on.
   Upstream `main` changes are recorded with `git merge -s ours` only when every change is ported or knowingly dropped
   (L304, L344).
@@ -318,7 +318,7 @@ in doubt.
 4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 (Q54) is decided there; 4.8 the lock (no archive: #513 is applied over docling-parse, then the owner renames the repository, L353; L191, L292); the ABI baseline dump as a record (L290); the README rewrite (L209), keeping the CLI section marked
    experimental (L291 (4)); the CLI in every shipped artifact, in CI, and one leak and data-race run over a batch command
    (L291). Release prep owned by the owner (L175): the dataset publication and its pin in `tests/constants.py`
-   are done (L347). 5d inputs from 5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree
+   are done (L347, L354). 5d inputs from 5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree
    binaries into the sdist (B13).
 5. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 
@@ -451,4 +451,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L354**, question **Q174**, backlog **B154**.
+Decision **L355**, question **Q174**, backlog **B154**.

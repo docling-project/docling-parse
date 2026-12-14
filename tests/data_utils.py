@@ -6,23 +6,14 @@ from pathlib import Path
 import pytest
 from huggingface_hub import snapshot_download
 
-from tests.constants import (
-    DOCLING_PDF_DATASET_REPO_ID,
-    DOCLING_PDF_DATASET_REVISION,
-    HF_DATASET_REPO_ID,
-    HF_DATASET_REVISION,
-)
+from tests.constants import HF_DATASET_REPO_ID, HF_DATASET_REVISION
 
 TESTS_DIR = Path(__file__).resolve().parent
 TEST_DATA_DIR = TESTS_DIR / "data"
-# The docling-pdf dataset (L138, L142): the parse references in format 2, with copies of
-# the PDFs and the render references, built from TEST_DATA_DIR by
-# scripts/tools/build_docling_pdf_dataset.py and downloaded at its pin. The reference
-# tests read their PDFs and references here; the other tests still read the PDFs from
-# TEST_DATA_DIR.
-DOCLING_PDF_DATASET_DIR = TESTS_DIR.parent / ".references" / "docling-pdf-dataset"
-DATASET_REGRESSION_DIR = DOCLING_PDF_DATASET_DIR / "regression"
-TEST_DATA_GROUNDTRUTH_DIR = DOCLING_PDF_DATASET_DIR / "groundtruth"
+# The dataset at its pin holds the parse references in format 2 (L347), built by
+# scripts/tools/build_docling_pdf_dataset.py from its revision f6556eca.
+DATASET_REGRESSION_DIR = TEST_DATA_DIR / "regression"
+TEST_DATA_GROUNDTRUTH_DIR = TEST_DATA_DIR / "groundtruth"
 PARSER_GROUNDTRUTH_DELTA_DIR = TEST_DATA_DIR / "groundtruth_delta" / "parser"
 PARSER_GROUNDTRUTH_DIR = TEST_DATA_GROUNDTRUTH_DIR / "parser"
 RENDER_GROUNDTRUTH_DIR = TEST_DATA_GROUNDTRUTH_DIR / "render"
@@ -39,59 +30,47 @@ RENDER_GROUNDTRUTH_INSTRUCTIONS_DIR = RENDER_GROUNDTRUTH_DIR / "instructions"
 RENDER_GROUNDTRUTH_PAGES_DIR = RENDER_GROUNDTRUTH_DIR / "pages"
 
 
-def _download_at_pin(repo_id: str, revision: str, folder: Path, force: bool) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
+def ensure_test_data_downloaded(force: bool = False) -> Path:
+    TEST_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     # A non-empty data dir is only current if it was synced at the pinned
-    # revision; otherwise a checkout that predates a revision bump
+    # revision; otherwise a checkout that predates a HF_DATASET_REVISION bump
     # would keep testing against stale groundtruth.
-    revision_marker = folder / ".hf_revision"
+    revision_marker = TEST_DATA_DIR / ".hf_revision"
 
-    if not force and any(folder.iterdir()):
+    if not force and any(TEST_DATA_DIR.iterdir()):
         cached_revision = (
             revision_marker.read_text().strip() if revision_marker.exists() else None
         )
-        if cached_revision == revision:
-            return folder
+        if cached_revision == HF_DATASET_REVISION:
+            return TEST_DATA_DIR
 
     snapshot_download(
-        repo_id=repo_id,
+        repo_id=HF_DATASET_REPO_ID,
         repo_type="dataset",
-        revision=revision,
-        local_dir=str(folder),
+        revision=HF_DATASET_REVISION,
+        local_dir=str(TEST_DATA_DIR),
         force_download=force,
     )
-    revision_marker.write_text(revision + "\n")
-    return folder
+    revision_marker.write_text(HF_DATASET_REVISION + "\n")
+    return TEST_DATA_DIR
 
 
-def ensure_test_data_downloaded(force: bool = False) -> Path:
-    return _download_at_pin(
-        HF_DATASET_REPO_ID, HF_DATASET_REVISION, TEST_DATA_DIR, force
-    )
-
-
-def ensure_docling_pdf_dataset(force: bool = False) -> Path:
-    """The docling-pdf dataset folder, downloaded at its pin; a usage error when its
-    manifest is missing or records build errors."""
-    _download_at_pin(
-        DOCLING_PDF_DATASET_REPO_ID,
-        DOCLING_PDF_DATASET_REVISION,
-        DOCLING_PDF_DATASET_DIR,
-        force,
-    )
-    if not (DOCLING_PDF_DATASET_DIR / "manifest.json").is_file():
+def ensure_docling_pdf_dataset() -> Path:
+    """The downloaded dataset folder; a usage error when its manifest is missing or
+    records build errors."""
+    if not (TEST_DATA_DIR / "manifest.json").is_file():
         raise pytest.UsageError(
-            f"{DOCLING_PDF_DATASET_DIR} is missing or incomplete (no manifest.json). "
+            f"{TEST_DATA_DIR} is missing or incomplete (no manifest.json). "
             "Delete the folder to download it again at the pin"
         )
-    manifest = json.loads((DOCLING_PDF_DATASET_DIR / "manifest.json").read_text())
+    manifest = json.loads((TEST_DATA_DIR / "manifest.json").read_text())
     errors = {
         k: len(manifest[k]) for k in ("refused", "not_at_revision") if manifest[k]
     }
     if errors:
         raise pytest.UsageError(
-            f"{DOCLING_PDF_DATASET_DIR} was built with errors {errors} (listed in its "
+            f"{TEST_DATA_DIR} was built with errors {errors} (listed in its "
             "manifest.json); delete the folder to download it again at the pin"
         )
-    return DOCLING_PDF_DATASET_DIR
+    return TEST_DATA_DIR
