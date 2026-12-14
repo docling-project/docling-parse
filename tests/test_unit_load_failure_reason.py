@@ -59,7 +59,9 @@ def test_encrypted_document_without_password():
     exc = exc_info.value
     assert exc.category is dp.ErrorCategory.password
     assert exc.password_supplied is False
-    assert "invalid password" in str(exc)
+    assert (
+        str(exc) == "invalid password"
+    )  # B128: no internal document number or source kind
 
 
 @pytest.mark.parametrize("password", ["not-it", "wröng"])
@@ -71,7 +73,9 @@ def test_encrypted_document_with_wrong_password(password):
 
     exc = exc_info.value
     assert exc.password_supplied is True
-    assert "invalid password" in str(exc)
+    assert (
+        str(exc) == "invalid password"
+    )  # B128: no internal document number or source kind
 
 
 def test_encrypted_document_with_the_right_password_loads():

@@ -292,7 +292,8 @@ namespace
     "tree (a folder argument's name, then its sub-folders; a file argument directly in DIR). Each file's output is\n"
     "the single-file command's, byte for byte (except the measured timings values). The options apply to every\n"
     "input; --pages is resolved per file. A file that fails is reported with its path and skipped; a failure of the\n"
-    "batch itself (a run, a write) stops it, finished files stay. The exit status is the first failed file's.\n"
+    "batch itself (a run, a write) stops it, finished files stay. A sub-folder that cannot be read is reported and\n"
+    "skipped too. The exit status is the first skipped sub-folder's, else the first failed file's.\n"
     "Files are loaded in groups that close at 64 x threads selected pages or 1 GiB of files, one group at a time,\n"
     "and read in runs of at most 64 x threads pages; pages are written on up to --threads writer threads.\n";
 
@@ -695,13 +696,15 @@ namespace
               "columns their numbers, NaN is null. Positions are the page frame, origin bottom-left (spec §1.11), except\n"
               "the annotations' rect_x0 ... rect_y1 (PDF user space as stored). A kind named in --kind whose Decode switch\n"
               "is off is missing_content for every page.\n"
+              // kept with the table of docs/migration/docling-parse.md; test_page_help_names_match_migration_table
               "\nFrom docling-core's SegmentedPdfPage (7.28.0) to the page JSON:\n"
               "  dimension                  -> geometry, plus page_boundary\n"
               "  dimension.angle            -> geometry.rotation\n"
               "  dimension.boundary_type    -> page_boundary (crop_box -> crop)\n"
               "  dimension.crop_bbox {l,t,r,b,coord_origin} (media, bleed, trim, art) -> geometry.crop {x0,y0,x1,y1}\n"
               "  dimension.rect             -> none: geometry.crop\n"
-              "  textline_cells             -> line_cells (char_cells, word_cells keep their names)\n"
+              "  char_cells, word_cells     -> char_cells, word_cells\n"
+              "  textline_cells             -> line_cells\n"
               "  cell rect.r_x0 ... r_y3    -> r_x0 ... r_y3\n"
               "  cell text_direction        -> left_to_right (true/false)\n"
               "  cell index, rgba, orig, confidence, from_ocr -> none (the row's position is its index)\n"
@@ -998,7 +1001,8 @@ namespace
   // The complete input list (§2.6), checked before anything is written: files or folders, not both; a folder's .pdf
   // files in path order (sub-folders with --recursive, folder links not followed); no file reached twice, no two
   // inputs writing one output, no -o inside an input folder, no output that is an input.
-  std::vector<BatchInput> batch_inputs(const Read& read, const ReadOutput& out, const fs::path& dir)
+  // A sub-folder that cannot be read is reported and skipped, like a file (B125); `skipped` is the first one's status.
+  std::vector<BatchInput> batch_inputs(const Read& read, const ReadOutput& out, const fs::path& dir, int& skipped)
   {
     std::size_t folders = 0;
     for(const std::string& a : read.inputs) { folders += fs::is_directory(utf8_path(a)) ? 1 : 0; }
@@ -1032,7 +1036,19 @@ namespace
         std::error_code ec;
         if(read.recursive)
           {
-            for(fs::recursive_directory_iterator it(base, ec), end; not ec and it != end; it.increment(ec)) { take(*it); }
+            for(fs::recursive_directory_iterator it(base, ec), end; not ec and it != end; it.increment(ec))
+              {
+                std::error_code sub;
+                if(it->is_directory(sub) and not it->is_symlink(sub) and (fs::directory_iterator(it->path(), sub), sub))
+                  {
+                    const dp::IoError e("cannot read the folder: " + sub.message());
+                    report(e, std::nullopt, -1, path_utf8(it->path()));
+                    if(skipped == 0) { skipped = status_of(e); }
+                    it.disable_recursion_pending();
+                    continue;
+                  }
+                take(*it);
+              }
           }
         else
           {
@@ -1113,7 +1129,8 @@ namespace
   int run_batch(const Read& read, const ReadOutput& out)
   {
     if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required with several inputs or a folder"); }
-    const std::vector<BatchInput> inputs = batch_inputs(read, out, utf8_path(read.output));
+    int skipped = 0;
+    const std::vector<BatchInput> inputs = batch_inputs(read, out, utf8_path(read.output), skipped);
     InputIndex index(inputs); // render: each page file against every input, not only its own (§1.7)
     for(std::size_t i = 0; i < inputs.size(); ++i) { index.add(i); }
     const std::size_t bound = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
@@ -1294,6 +1311,7 @@ namespace
         const auto& [input, page, image] = at;
         report(e, page > 0 ? std::optional<int>(page) : std::nullopt, image, inputs[input].shown);
       }
+    if(skipped != 0) { return skipped; }
     return failures.empty() ? 0 : status_of(failures.begin()->second);
   }
 
@@ -1739,7 +1757,7 @@ namespace
       {
         for(const auto& o : options.group_help(g).options)
           {
-            if(o.is_boolean) { continue; }
+            if(o.is_boolean) { continue; } // an option with an optional value (implicit_value) would need its own rule here
             takes_value.insert(o.l.begin(), o.l.end());
             if(not o.s.empty()) { takes_value.insert(o.s); }
           }

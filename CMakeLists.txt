@@ -415,6 +415,8 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     add_test(NAME sdk_conformance
         COMMAND sdk_conformance "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
     set_tests_properties(sdk_conformance PROPERTIES TIMEOUT 120 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+    # All three write dpdf-write-row.pdf in the build folder (the write_path rows), so never at once (B124).
+    set_tests_properties(c_consumer c_consumer_comma_locale sdk_conformance PROPERTIES RESOURCE_LOCK dpdf-write-row)
 
     # 4f.3: writing to a path, src/capi/write_path.h with its test-only fault hook (the library has none), and
     # PdfEditor::write_to_path through the SDK.

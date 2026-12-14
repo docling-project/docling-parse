@@ -282,8 +282,10 @@ namespace pdflib
       }
     catch(const QPDFExc & exc)
       {
-        // qpdf says why: an invalid password, a file it could not repair, ...
-        record_load_error(load_error::category_of(exc.getErrorCode()), exc.what());
+        // qpdf says why: an invalid password, a file it could not repair, ... A password error is qpdf's message
+        // alone, without the internal description "parsing of <key> from bytesio" (B128).
+        const std::string category = load_error::category_of(exc.getErrorCode());
+        record_load_error(category, category == load_error::PASSWORD ? exc.getMessageDetail() : exc.what());
         LOG_S(ERROR) << "could not process buffer by qpdf: " << exc.what();
         return false;
       }

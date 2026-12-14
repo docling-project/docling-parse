@@ -124,8 +124,8 @@ the bytes the PDF stores ([images in a page](../concepts/rendering.md#images-in-
 
 `text`, `table`, `page`, `geometry` and `render` take several files, or folders (with `--recursive`, their
 sub-folders too). They write one output per input under `-o DIR`, which mirrors the input folders; a file
-argument lands directly in `DIR`. Each file's output is the one the single-file command writes. A file that fails
-is reported with its path and skipped.
+argument lands directly in `DIR`. Each file's output is the one the single-file command writes. A file that fails,
+or a sub-folder that cannot be read, is reported with its path and skipped.
 
 ```console
 $ docling-pdf text pdfs --recursive -o out/
@@ -168,7 +168,7 @@ password:
 
 ```console
 $ docling-pdf text locked.pdf; echo $?
-docling-pdf: password: parsing of 1 from bytesio: invalid password
+docling-pdf: password: invalid password
 1
 $ docling-pdf text locked.pdf --password secret
 P1
@@ -193,7 +193,7 @@ docling-pdf 0.1.0 (ABI 0)
 The exit status is the [status code](../concepts/threads-errors-memory.md#status-codes) of the failure: 0 for
 success, 1 password, 2 damaged, 3 unsupported, 4 input or output, 5 unknown, 6 over a limit, 10 invalid edit,
 11 stale handle, 12 write, 20 invalid argument (also a wrong option), 21 missing content, 22 closed. With several
-inputs it is the first failed file's.
+inputs it is the first skipped sub-folder's, else the first failed file's.
 
 ```console
 $ docling-pdf text missing.pdf; echo $?

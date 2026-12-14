@@ -7,6 +7,7 @@ console script); otherwise the module is skipped.
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -507,6 +508,31 @@ def test_page_failure_leaves_the_other_pages(tmp_path: Path) -> None:
     assert (
         run.stdout == b"" and run.stderr.count(b"docling-pdf: missing_content: ") == 5
     )
+
+
+def test_page_help_names_match_migration_table() -> None:
+    # B126: the old names of page --help's map and of the migration guide's table, row by row; the
+    # "new" row's fields too (the right side is otherwise the JSON's names here, the API's there)
+    def names(text: str) -> list[str]:
+        return re.findall(r"[A-Za-z_][\w.*]*", text.replace("`", "").replace("()", ""))
+
+    guide = (HERE.parents[1] / "docs/migration/docling-parse.md").read_text()
+    table = guide.split("| `SegmentedPdfPage` | docling-pdf |\n|---|---|\n")[1]
+    rows = [line.split(" | ") for line in table.split("\n\n")[0].splitlines()]
+    want = [names(r[0].lstrip("| ")) for r in rows]
+    want[-1] += names(rows[-1][1].rstrip(" |"))
+    notes = cli("page", "--help").stdout.decode().split("SegmentedPdfPage (7.28.0)")[1]
+    entries: list[str] = []
+    for line in notes.splitlines()[1:]:
+        if line.startswith("    "):
+            entries[-1] += " " + line
+        elif line.startswith("  "):
+            entries.append(line)
+        else:
+            break
+    got = [names(e.split("->")[0]) for e in entries[:-1]]
+    got.append(names(entries[-1].replace("new:", "new", 1)))
+    assert len(want) == 19 and got == want
 
 
 def test_syntax_errors() -> None:
@@ -1094,6 +1120,32 @@ def test_batch_recursive(tmp_path: Path) -> None:
     assert (out / "docs" / "sub" / "rotated.txt").read_bytes() == single(
         tmp_path, ["text"], HERE / "rotated.pdf", ".txt"
     )
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="needs an unreadable folder"
+)
+def test_batch_unreadable_sub_folder_skipped(tmp_path: Path) -> None:
+    # B125: an unreadable sub-folder is reported and skipped like a file; an unreadable folder argument stops
+    docs = folder_of(tmp_path, "docs", ["pages.pdf"])
+    locked = folder_of(docs, "locked", ["rotated.pdf"])
+    out = tmp_path / "out"
+    locked.chmod(0)
+    try:
+        run = cli("text", docs, "--recursive", "-o", out, check=4)
+        stopped = cli("text", locked, "-o", tmp_path / "out2", check=4)
+    finally:
+        locked.chmod(0o755)
+    (line,) = run.stderr.decode().splitlines()
+    assert line.startswith("docling-pdf: io: cannot read the folder: ")
+    assert line.endswith(f"({locked})")
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*.txt")) == [
+        "docs/pages.txt"
+    ]
+    assert stopped.stderr.decode().startswith(
+        "docling-pdf: io: cannot read the folder "
+    )
+    assert not (tmp_path / "out2").exists()
 
 
 def test_batch_pages_per_file(tmp_path: Path) -> None:

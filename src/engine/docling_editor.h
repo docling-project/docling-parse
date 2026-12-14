@@ -806,6 +806,9 @@ namespace docling
             // Output is unencrypted unless encryption was asked for: the
             // encryption of the source is not carried over.
             writer.setPreserveEncryption(false);
+            // The trailer /ID is a digest of the content, not of the clock, so one edit gives one file (B127,
+            // Q163); qpdf refuses this with encryption, which keeps the clock-based ID.
+            writer.setDeterministicID(true);
           }
         writer.write();
 

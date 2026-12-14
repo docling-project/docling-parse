@@ -5,6 +5,7 @@ and the "#rrggbb" colours (plan step 5c part 2, L184 (2), L219)."""
 import copy
 import io
 import json
+import time
 
 import pytest
 
@@ -279,3 +280,15 @@ def test_links_and_text_field_conveniences():
         editor.add_text_field(1, name="name", rect=(20, 250, 180, 270), value="Ada")
         editor.add_checkbox(1, name="agree", rect=(20, 200, 40, 220))
         assert editor.get_form_text_fields() == {"name": "Ada"}
+
+
+def test_unencrypted_output_is_reproducible():
+    # B127: the trailer /ID is a digest of the content, so the same edit a second later gives the same bytes
+    def edit() -> bytes:
+        with PdfEditor(THREE) as editor:
+            editor.remove_page(2)
+            return bytes(editor.to_bytes())
+
+    first = edit()
+    time.sleep(1.1)  # qpdf's clock-based /ID changes each second
+    assert edit() == first and b"/ID [" in first
