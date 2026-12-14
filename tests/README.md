@@ -13,9 +13,8 @@ Every test file declares in its name what it needs to run:
   run on a bare checkout in seconds.
 - `test_regression_*.py` — driven by the regression corpus under
   `tests/data/regression`, and mostly compared against the stored references.
-  These need the Hugging Face snapshot, which the suite downloads at session
-  start, and the local docling-pdf dataset folder built from it (see
-  "Reference data" below).
+  These need the two Hugging Face datasets, which the suite downloads at
+  session start at their pins (see "Reference data" below).
 
 A new test belongs in the first group unless it genuinely needs the corpus: a
 failure there names the operator that broke, while a corpus failure only names
@@ -109,7 +108,7 @@ uv run pytest tests/test_regression_threaded_render.py::test_rendered_pages_matc
 ```
 
 The test suite downloads regression data automatically at pytest session start.
-To force a fresh download of the pinned Hugging Face snapshot:
+To force a fresh download of both pinned Hugging Face datasets:
 
 ```bash
 DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1 uv run pytest
@@ -118,8 +117,10 @@ DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1 uv run pytest
 ## Reference data
 
 The tests that compare against stored references read the PDFs and the
-references from `.references/docling-pdf-dataset/` (git-ignored), the folder of
-the new docling-pdf dataset, laid out as `tests/data`:
+references from `.references/docling-pdf-dataset/` (git-ignored), the
+[docling-pdf dataset](https://huggingface.co/datasets/docling-project/regression-dataset-for-docling-pdf)
+downloaded at `DOCLING_PDF_DATASET_REVISION` (`tests/constants.py`), laid out as
+`tests/data`:
 
 ```text
 .references/docling-pdf-dataset/
@@ -136,19 +137,19 @@ and `test_regression_threaded_render.py` (`test_render_reference_documents_from_
 reads its PDFs there too.
 The other regression tests read their PDFs from `tests/data/regression`.
 
-Until the dataset is published, the folder is built locally, once, from the
-downloaded snapshot (about a minute, ~2 GB):
+The published dataset is built from the docling-parse dataset in `tests/data`
+(at `HF_DATASET_REVISION`) by this script (about a minute, ~2 GB):
 
 ```bash
-uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py
+uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py --target <new folder>
 ```
 
 It converts every parse reference of the pinned docling-parse dataset to
 format 2 and copies the PDFs, the textline exports and the render references
 byte for byte, each checked against the pinned revision. A session that needs
-the corpus stops at start when the folder or its `manifest.json` is missing
-(with a message naming this script), and when the manifest records refused
-files or files not at the revision (the script then exits 1).
+the corpus stops at start when the downloaded folder has no `manifest.json`, and
+when the manifest records refused files or files not at the revision (the
+script then exits 1).
 
 **Parse reference format 2** (`tests/groundtruth_page.py`, which documents it in
 full) needs no docling-core: one gzipped JSON record per page, columnar, the
@@ -617,7 +618,7 @@ The per-page bitmap JSON stores metadata and hashes for every bitmap; the
 ## Working With Dataset Changes
 
 The references live in `.references/docling-pdf-dataset/` (see "Reference
-data"); like `tests/data`, the downloaded snapshot it is built from, it is not a
+data"); like `tests/data`, the docling-parse dataset it is built from, it is not a
 nested Git checkout -- it is gitignored and has no `.git` of its own, so `git status` and
 `git diff` cannot tell you what a refresh changed. Inspect it explicitly before
 publishing a new dataset revision.
@@ -653,11 +654,9 @@ A run that changes far more files than the fix you made would explain is the
 signal to stop and look, not to publish.
 
 There is no local undo -- the manifest says what changed but restores nothing.
-Recovery is a rebuild of the folder from the still-pinned snapshot: delete
-`.references/docling-pdf-dataset/` and run
-`scripts/tools/build_docling_pdf_dataset.py` (re-download the snapshot first
-with `DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1` if it was changed), which is
-cheaper than keeping a copy of a multi-gigabyte tree. Alternatively, use a managed local checkout of
+Recovery is a fresh download at the pin: delete `.references/docling-pdf-dataset/`
+(or run with `DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1`), which is cheaper than
+keeping a copy of a multi-gigabyte tree. Alternatively, use a managed local checkout of
 the Hugging Face dataset when doing larger dataset updates.
 
 Do not commit Hugging Face credentials, authenticated remotes, or tokens into

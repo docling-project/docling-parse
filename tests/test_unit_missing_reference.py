@@ -46,6 +46,7 @@ def test_dataset_built_with_errors_is_refused(tmp_path, monkeypatch):
     """A dataset folder whose build refused files or found sources off the pinned
     revision stops the session (L153), as a missing manifest does."""
     monkeypatch.setattr(du, "DOCLING_PDF_DATASET_DIR", tmp_path)
+    monkeypatch.setattr(du, "_download_at_pin", lambda *args: None)  # no network
     with pytest.raises(pytest.UsageError, match="no manifest"):
         du.ensure_docling_pdf_dataset()
 

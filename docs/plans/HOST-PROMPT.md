@@ -229,7 +229,7 @@ the ledger win.
   each push. CI is required only on PR #513 (L330); the owner is an upstream admin, so runs start with no approval
   (L329). Green for the step (L332 Q161): unit tests on all five Python versions, native C/C++ and Rust tests, the RHEL
   10 system build, every wheel built and tested (Windows on ARM too), the release archives, the offline source build,
-  the docs. The regression jobs stay failing until the dataset is published (Q162); DCO fails on the app's 250-commit
+  the docs. The regression jobs read the published docling-pdf dataset since L347 (Q162's wait is over); DCO fails on the app's 250-commit
   limit and is decided at merge (Q165). Auto-fix watches #513 (L333): bind the PR in the new session and turn it on.
   Upstream `main` changes are recorded with `git merge -s ours` only when every change is ported or knowingly dropped
   (L304, L344).
@@ -268,7 +268,7 @@ the ledger win.
   GitHub releases, distribution packages later, wheels self-contained and within PyPI's limits; the CLI in every system
   package (L285 (2)); 5d also checks the CLI (L291).
 - **Open owner questions:** Q150 (distribution beyond PyPI, in part answered by L288), Q152 (how many wheels per release),
-  Q54 (the rest of D10: CI on the fork, x86-64), Q44 and Q45 (at the dataset's publication), Q16 (CI part, in D10).
+  Q54 (the rest of D10: CI on the fork, x86-64), Q16 (CI part, in D10).
 - The upstream draft PR docling-project/docling-parse#513 will be merged into upstream `main` (L305); upstream takes no new PRs until then. After the last port's approval, a `-s ours` merge commit records `upstream/main` as merged (L304). The fork's `main` stays.
 - **Build and test set-up:** the latest is in `review/cli-implementation-report.md` (the hand-overs and the Gate section;
   folders under `/tmp/cli/`, gone after a reboot: rebuild as described). Python runs need
@@ -318,8 +318,8 @@ in doubt.
 4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 (Q54) is decided there; 4.8 the lock and the archive
    (L191, L292); the ABI baseline dump as a record (L290); the README rewrite (L209), keeping the CLI section marked
    experimental (L291 (4)); the CLI in every shipped artifact, in CI, and one leak and data-race run over a batch command
-   (L291). Release prep owned by the owner (L175): the dataset publication (Q44, Q45, B53), then the pin in
-   `tests/constants.py`. 5d inputs from 5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree
+   (L291). Release prep owned by the owner (L175): the dataset publication and its pin in `tests/constants.py`
+   are done (L347). 5d inputs from 5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree
    binaries into the sdist (B13).
 5. **The Docling integration is a separate effort** (L192). Its task list is the master report's §5, phase 5.
 

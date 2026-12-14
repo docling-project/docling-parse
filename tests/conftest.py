@@ -74,4 +74,4 @@ def pytest_sessionstart(session) -> None:
     from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded
 
     ensure_test_data_downloaded(force=force)
-    ensure_docling_pdf_dataset()
+    ensure_docling_pdf_dataset(force=force)
