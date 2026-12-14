@@ -49,7 +49,8 @@ cargo run
 
     Without it, the program stops at start with a message that `libdocling_pdf` was not found.
 
-The library finds its `pdf_resources` folder beside itself, so keep the two together.
+The library finds its `pdf_resources` folder from its own folder (in `share/docling-pdf` of the same prefix), so
+keep the installed tree together.
 
 The examples on this page are `src/main.rs` of such a crate, built with `cargo run` on macOS and run in a folder
 that holds `report.pdf`, a three-page paper.

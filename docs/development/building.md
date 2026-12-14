@@ -54,17 +54,15 @@ cmake --build build-native --config Release --parallel
 
 This builds `libdocling_pdf`, the `docling-pdf` command and the thread-scaling benchmark `run_scaling.exe`.
 
-<!-- not-final: packaging | what the native install holds; recheck with the packaging step (Q150) -->
-
 `cmake --install build-native --config Release --prefix <prefix>` installs the library, the headers, its
-`pdf_resources` and the command, as described in
+`pdf_resources`, the command, the CMake package, the pkg-config file and the licence files, as described in
 [Installation](../getting_started/installation.md#native-build-with-cmake). The benchmark stays in the build folder.
 
 ### Options
 
 | Option | Default | Effect |
 |---|---|---|
-| `DOCLING_PDF_BUILD_PYTHON` | `ON` | build the Python module (needs Python and nanobind) |
+| `DOCLING_PDF_BUILD_PYTHON` | `OFF` | build the Python module (needs Python and nanobind); `local_build.py`, which the wheel and `uv sync` run, passes `ON` |
 | `DOCLING_PDF_BUILD_C_API` | `ON` | build the library, the C++ SDK target and the command line |
 | `DOCLING_PDF_BUILD_THREADED_TESTS` | `OFF` | build the native tests that `ctest` runs (see [Testing](testing.md#native-tests)) |
 | `DOCLING_PDF_BUILD_BLEND2D_TESTS` | `OFF` | build the tests of the patched renderer library |

@@ -19,10 +19,8 @@ docling-pdf is released as `0.x` versions until `1.0.0`. The first release is `0
 The ABI number is `0` in every 0.x release (`dpdf_abi_version()`, `docling_pdf.abi_version()`), so it cannot tell
 one 0.x minor from another. The C++ SDK and the Rust crate check that number when they start.
 
-<!-- not-final: packaging | the per-minor library file name comes with the packaging step (L290 (b), L312); recheck when the install tree has it -->
-
-A native install will guard against a library of another minor version by its file name, one per minor version
-(for example `libdocling_pdf.so.0.1`). The Python wheels bundle their own library, so this does not affect them.
+A native install guards against a library of another minor version by its file name, one per minor version
+(`libdocling_pdf.so.0.1`, `libdocling_pdf.0.1.dylib`, `docling_pdf-0.1.dll`). The Python wheels bundle their own library, so this does not affect them.
 
 ## In Rust
 

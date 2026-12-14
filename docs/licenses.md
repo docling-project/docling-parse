@@ -39,9 +39,13 @@ The one Python dependency, [Pillow](https://python-pillow.github.io), is install
 
 Portions of this software are copyright © The FreeType Project (https://freetype.org). All rights reserved.
 
+The native install puts the license files in `share/doc/docling-pdf/`: `LICENSE`, this page as `licenses.md`, and
+each bundled library's own files from its source tree in `licenses/<library>/` (the vendored PDFium JBIG2 decoder
+has no license file in the tree yet).
+
 ## Bundled data
 
-The library ships an asset folder, `pdf_resources`, beside it:
+The library ships an asset folder, `pdf_resources`, beside it (in the native install, in `share/docling-pdf/`):
 
 | Data | Source | License |
 |---|---|---|

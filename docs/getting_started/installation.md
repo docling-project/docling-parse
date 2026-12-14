@@ -62,8 +62,6 @@ cmake --install build-native --config Release --prefix <prefix>
 without the option CMake asks Visual Studio for Debug. Single-configuration generators, such as Unix Makefiles and
 Ninja, ignore it.
 
-<!-- not-final: packaging | the install tree gets a per-minor library file name, a CMake package file and a pkg-config file with the packaging step (L285 (3), L290 (b), Q150); recheck this tree then -->
-
 The install puts these files under `<prefix>`:
 
 | Path | What it is |
@@ -71,12 +69,18 @@ The install puts these files under `<prefix>`:
 | `bin/docling-pdf` | the command-line tool (experimental) |
 | `include/docling_pdf.h` | the C header |
 | `include/docling_pdf.hpp` | the C++ SDK, header-only |
-| `lib/libdocling_pdf.so` (Linux), `lib/libdocling_pdf.dylib` (macOS) | the library |
-| `lib/pdf_resources/` | the library's assets: font metrics, character maps, encodings |
+| `lib/libdocling_pdf.so.0.1.0` (Linux), `lib/libdocling_pdf.0.1.0.dylib` (macOS) | the library, with the links `libdocling_pdf.so.0.1` and `libdocling_pdf.so` (macOS: `libdocling_pdf.0.1.dylib`, `libdocling_pdf.dylib`) |
+| `lib/cmake/DoclingPdf/` | the CMake package: `find_package(DoclingPdf)` gives `DoclingPdf::docling_pdf` (C) and `DoclingPdf::sdk` (C++20) |
+| `lib/pkgconfig/docling-pdf.pc` | the pkg-config file (`pkg-config --cflags --libs docling-pdf`) |
+| `share/docling-pdf/pdf_resources/` | the library's assets: font metrics, character maps, encodings |
+| `share/doc/docling-pdf/` | `LICENSE`, `licenses.md` and the bundled libraries' licence files |
 
-On Windows, `docling_pdf.dll` and `pdf_resources` are in `bin` instead.
+`lib` is the system's library folder, for example `lib64` on RHEL and Fedora; `-DCMAKE_INSTALL_LIBDIR=lib` picks
+`lib` everywhere. On Windows, the library is `bin/docling_pdf-0.1.dll` with the import library `lib/docling_pdf.lib`.
 
-The library finds `pdf_resources` beside itself. To keep it elsewhere, set `DOCLING_PDF_RESOURCES` to its folder.
+The library file is named per minor version, so a program built against 0.1 does not load a library of 0.2
+([stability](../stability.md)). The library finds `share/docling-pdf/pdf_resources` from its own folder, also after
+the prefix is moved. To keep the assets elsewhere, set `DOCLING_PDF_RESOURCES` to their folder.
 
 To check the install, build a small C++ program against it:
 
@@ -171,7 +175,7 @@ fn main() {
     docling-pdf 0.1.0
     ```
 
-On Windows, put the folder that holds `docling_pdf.dll` on `PATH` instead.
+On Windows, put the folder that holds `docling_pdf-0.1.dll` on `PATH` instead.
 
 ## System fonts
 

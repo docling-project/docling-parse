@@ -337,7 +337,8 @@ Before 4f the Python editor kept the NUL.
   `pdf_parsers` module did too, and its records reached a callback set through `_native`).
 - The asset folder (`cmap-resources`, `encodings`, `fonts`, `glyphs`) is found in this order:
   `dpdf_set_resources_dir`, the `DOCLING_PDF_RESOURCES` environment variable, `pdf_resources` beside the loaded
-  library. It is read once, when the first parser is created.
+  library, then `../share/docling-pdf/pdf_resources` from the library's folder (the native install). It is read
+  once, when the first parser is created.
 
 ### 1.8 C++ SDK
 

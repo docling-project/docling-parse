@@ -16,7 +16,7 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "$PREFIX"
 ```
 
-`$PREFIX/include` then holds both headers, and `$PREFIX/lib` the library with its `pdf_resources` folder.
+`$PREFIX/include` then holds both headers, and `$PREFIX/lib` the library.
 Compile with any C++20 compiler and link the library:
 
 ```sh
@@ -24,8 +24,9 @@ c++ -std=c++20 -o example example.cpp -I"$PREFIX/include" -L"$PREFIX/lib" -ldocl
 ./example
 ```
 
-Inside the docling-pdf CMake project itself, the target `docling_pdf_sdk` carries the include path, the library
-and the C++20 requirement.
+In a CMake project, `find_package(DoclingPdf CONFIG REQUIRED)` with `CMAKE_PREFIX_PATH=$PREFIX` and
+`target_link_libraries(example PRIVATE DoclingPdf::sdk)` carry the include path, the library and the C++20
+requirement. Inside the docling-pdf CMake project itself, the target `docling_pdf_sdk` does the same.
 
 The examples on this page were compiled with exactly this line (Apple clang, macOS) and run in a folder that
 holds `report.pdf`, a three-page paper. The first call that creates a source or a parser checks that the header

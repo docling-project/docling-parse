@@ -16,9 +16,10 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "$PREFIX"
 ```
 
-`$PREFIX` then holds `include/docling_pdf.h`, `lib/libdocling_pdf` (`.so` on Linux, `.dylib` on macOS) and
-`lib/pdf_resources`, the fonts and encodings the library reads at start-up. On Windows the DLL and
-`pdf_resources` are in `bin`.
+`$PREFIX` then holds `include/docling_pdf.h`, `lib/libdocling_pdf` (`.so` on Linux, `.dylib` on macOS; `lib64` on
+some Linux systems) and `share/docling-pdf/pdf_resources`, the fonts and encodings the library reads at start-up. On
+Windows the DLL is in `bin`. The [installation](../getting_started/installation.md#native-build-with-cmake) lists
+the whole tree.
 
 Compile and link a program against it. The `rpath` lets the program find the library when it runs:
 
@@ -27,8 +28,11 @@ cc -std=c99 -o example example.c -I"$PREFIX/include" -L"$PREFIX/lib" -ldocling_p
 ./example
 ```
 
-The library finds `pdf_resources` beside itself. To keep it elsewhere, set the `DOCLING_PDF_RESOURCES`
-environment variable or call `dpdf_set_resources_dir` before the first parser.
+`pkg-config --cflags --libs docling-pdf`, with `PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig`, gives the `-I`, `-L` and
+`-l` flags (not the rpath).
+
+The library finds `share/docling-pdf/pdf_resources` from its own folder. To keep it elsewhere, set the
+`DOCLING_PDF_RESOURCES` environment variable or call `dpdf_set_resources_dir` before the first parser.
 
 The examples on this page were compiled with exactly this line on macOS and run in a folder that holds
 `report.pdf`, a three-page paper.

@@ -96,3 +96,115 @@ white pixel passes whether or not the word is drawn, so the row would then prove
 - `build-native` is a ready no-Python configure for the install-tree work (`cmake --install` runs in ctest's
   `cli_install`).
 - Build tests at macOS 14.0 only without `sdk_conformance` until the backlog item is fixed.
+
+## W2
+
+Three commits on `docling-pdf`: `4bf8f98` (the library name, GNUInstallDirs, the run path, the resource path),
+`384ef36` (the CMake package, pkg-config, licences, consumer tests) and the commit with the Python default flip, the
+docs and this report. Builds and probes are in `/tmp/packaging/w2/`.
+
+### Commit 1, `4bf8f98`
+
+- `CMakeLists.txt`: `include(GNUInstallDirs)`; the native install (Python OFF) uses `BINDIR`, `LIBDIR`,
+  `INCLUDEDIR`, `DATADIR`. `VERSION 0.1.0`, `SOVERSION 0.1` (major only from 1.0.0, in a comment); on Windows
+  `RUNTIME_OUTPUT_NAME docling_pdf-0.1`, the import library stays `docling_pdf.lib`. The CLI's run path is
+  `file(RELATIVE_PATH)` from `BINDIR` to `LIBDIR` (`$ORIGIN/../lib64` on CentOS Stream 10). The wheels are
+  unchanged: unversioned library, `pdf_resources` beside it.
+- **`pdf_resources` (Q164)** goes to `<datadir>/docling-pdf/pdf_resources`. `src/resources.h` adds one last lookup:
+  after the setter, `DOCLING_PDF_RESOURCES` and the folder beside the library, it tries
+  `<library folder>/../share/docling-pdf/pdf_resources` when the folder beside it is missing. Nothing comes from
+  CMake at run time. `lib`, `lib64` and Windows' `bin` are one level below the prefix, so the one relative path
+  works for all three. **A two-level `LIBDIR`** (`lib/<triplet>`) or another `DATADIR`: CMake computes the relative
+  path from the library's install folder to `<datadir>/docling-pdf` at configure time. If that path is not
+  `../share/docling-pdf`, it installs `pdf_resources` beside the library, the earlier lookup, and prints a status
+  line. `exists` uses its `error_code` form, so an unreadable folder counts as missing and nothing throws. When no
+  folder is found, the error still names the folder beside the library (unchanged).
+- The CLI's Windows comment names both DLL names. **libm for `c_consumer` on Linux** (the host's extra item): it
+  calls `fmin` and `fmax`, and the unoptimised CI build did not link.
+
+### Commit 2, `384ef36`
+
+- **CMake package** `<libdir>/cmake/DoclingPdf`: `DoclingPdf::docling_pdf` and `DoclingPdf::sdk` (`EXPORT_NAME sdk`,
+  `cxx_std_20`), a one-line config file and `SameMinorVersion`. The shared library's private links are not
+  exported.
+- **pkg-config** `cmake/docling-pdf.pc.in` becomes `<libdir>/pkgconfig/docling-pdf.pc`. It is relocatable:
+  `prefix=${pcfiledir}/<relative path>`, computed at configure time, so a two-level `LIBDIR` works too. It has
+  `-L${libdir} -ldocling_pdf`, `-I${includedir}`, and a comment that the SDK needs `-std=c++20`.
+- **Licences** in `<datadir>/doc/docling-pdf/`: `LICENSE`, `licenses.md`, and in `licenses/<library>/` the licence
+  files of qpdf (with `NOTICE.md`), Blend2D, AsmJit, FreeType (`LICENSE.TXT`, `FTL.TXT`, `GPLv2.TXT`),
+  libjpeg-turbo (with `README.ijg`), OpenJPEG, Little CMS, utf8proc, UTF8-CPP, nlohmann/json, loguru and cxxopts.
+  A library linked from the system installs none (`if(TARGET extlib_*)`, or an empty FetchContent folder).
+- **Tests** on the `cli_install` fixture. `cli_installed_override`: a missing `DOCLING_PDF_RESOURCES` folder is the
+  one reported. `install_consumers` runs `tests/install/check_install.cmake`, which checks the licence files and the
+  assets. It builds `tests/install/` against the prefix: a C++ consumer through `find_package(DoclingPdf 0.1)` and a
+  C99 consumer through `pkg_check_modules(IMPORTED_TARGET docling-pdf)` (skipped with a message if there is no
+  pkg-config). Both run with `DOCLING_PDF_RESOURCES` unset and must print `0.1.0 5` for `pages.pdf`. The script
+  then checks the name each consumer records: `otool -L` on macOS, `readelf -d` NEEDED and the library's SONAME on
+  Linux (readelf is required), and `docling_pdf-0.1.dll` in `bin/` on Windows.
+
+### Commit 3
+
+- `DOCLING_PDF_BUILD_PYTHON` defaults to `OFF`; `local_build.py` passes `ON`. Every wheel and editable build goes
+  through it: `setup.py`'s `build_py`, so `uv sync`, `uv build`, `pip wheel`, cibuildwheel in `wheels.yml`, and
+  `checks.yml`, `regression.yml` and the benchmark script. `pyproject.toml` has no CMake settings (setuptools). The
+  only direct configures (`checks.yml`'s native step and the docs) already pass `OFF`. `tests/README.md`'s Blend2D
+  configure now skips Python, which it does not need.
+- Docs: `getting_started/installation.md` (the tree, lib64, the per-minor name; its packaging marker removed),
+  `development/building.md` (the option's default; marker removed), `usage/c.md` (pkg-config), `usage/cpp.md`
+  (`find_package`), `usage/cli.md`, `usage/rust.md`, `stability.md` ("guards"; marker removed), `licenses.md` (where
+  the licence files go), `api/spec.md` §1.7 (the lookup order). The README has no native-install lines, so it is
+  unchanged.
+
+### Checks
+
+- **macOS arm64**, `/tmp/packaging/w2/native` (Release, Python OFF, threaded tests): `ctest` serially, 21 of 21 at
+  each commit's tree. Install names: `@rpath/libdocling_pdf.0.1.dylib`, the CLI's `LC_RPATH` is
+  `@loader_path/../lib`. Installed into `/tmp/packaging/w2/prefix`, then moved:
+  - the moved CLI's `text` with `DOCLING_PDF_RESOURCES` unset gives the same bytes;
+  - `check_install.cmake` run against the moved prefix passes, so `find_package` and pkg-config are relocatable;
+  - `DOCLING_PDF_RESOURCES=/nope` gives exit 4 naming `/nope`;
+  - with `share/docling-pdf` renamed away, exit 4 naming `<prefix>/lib/pdf_resources`.
+- A fresh configure with no options gives `DOCLING_PDF_BUILD_PYTHON=OFF` and does not look for Python.
+- **Wheel** (`uv build --wheel` on a copy of the tree, CPython 3.15): `_native`, an unversioned
+  `libdocling_pdf.dylib` (install name `@rpath/libdocling_pdf.dylib`), `docling-pdf` and `pdf_resources` in
+  `docling_pdf/`. In a fresh venv `import docling_pdf._native` works, and so does the console script's `text`.
+- **Editable** (`uv pip install -e` of the copy, CPython 3.12): it builds `_native.cpython-312-darwin.so` in the
+  copy, which imports.
+- **CentOS Stream 10 arm64** (`docker run --memory 12g`, container removed), Release with
+  `-DDOCLING_PDF_BUILD_PYTHON=OFF` at commit 2:
+  - `CMAKE_INSTALL_LIBDIR=lib64`; ctest 21 of 21 (`page_finalization` skipped, no dataset), including
+    `c_consumer` and `c_consumer_comma_locale`;
+  - `SONAME libdocling_pdf.so.0.1`, the CLI's `NEEDED libdocling_pdf.so.0.1` and `RPATH $ORIGIN/../lib64`, the
+    `.pc`'s `libdir=${prefix}/lib64`;
+  - the moved prefix: the same `text` bytes, the consumers pass, and the override is reported.
+  - The final tree, configured with only `-DDOCLING_PDF_BUILD_THREADED_TESTS=ON` and no build type (like CI's
+    native step): `DOCLING_PDF_BUILD_PYTHON=OFF` by default, no Python lookup, ctest 21 of 21, `c_consumer` links
+    (`NEEDED libm.so.6`) and passes, and so does `c_consumer_comma_locale`.
+- `uv run pre-commit run --files <changed>` passed for each commit.
+
+### Deviations and choices
+
+- `install(TARGETS docling_pdf …)` moved below the SDK target, so one export set holds both.
+- The pkg-config consumer is built by CMake's `pkg_check_modules`, not by a hand-written `cc` line, so it also works
+  with MSVC. It uses the `.pc`'s `-L`/`-l` the same way.
+- Item 5 follows Q164, not the scoping's "beside the library".
+
+### Proposed backlog items (L42)
+
+- The vendored PDFium JBIG2 decoder (`src/third_party/pdfium_jbig2`) says "found in the LICENSE file", but the tree
+  has no such file, so the install cannot ship it. Add PDFium's `LICENSE` to the folder (`docs/licenses.md` says
+  so for now).
+- When no asset folder is found, the message names only the folder beside the library (`<prefix>/lib/pdf_resources`
+  in a native install, where it belongs in `share/`). It could name both places.
+- `docs/licenses.md` is not in the sdist (`MANIFEST.in`), so a native install from an sdist would fail at its
+  `install(FILES)`. The source release (W3) packs its own file list.
+
+### Hand-over to W3
+
+- HEAD is commit 3; W2 pushed nothing.
+- Archives: pass `-DCMAKE_INSTALL_LIBDIR=lib` for one layout. The tree is then
+  `bin/ include/ lib/{libdocling_pdf*, cmake/DoclingPdf, pkgconfig} share/{docling-pdf/pdf_resources,
+  doc/docling-pdf}`, and on Windows `bin/docling_pdf-0.1.dll`.
+- The source release must carry `docs/licenses.md`, `LICENSE`, `cmake/docling-pdf.pc.in` and `tests/install/`.
+- `install_consumers` needs pkg-config and, on Linux, readelf (binutils) on the runner.
+- The Windows install (the DLL name, `bin/../share` lookup, the consumers under MSVC) is not run anywhere yet.

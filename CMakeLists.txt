@@ -295,9 +295,9 @@ endif()
 # ***  C ABI              ***
 # ***************************
 
-# OFF configures the core and the C++ tests without looking for Python.
-# Declared before the C ABI section, whose install rules read it.
-option(DOCLING_PDF_BUILD_PYTHON "Build the Python module docling_pdf._native (needs Python and nanobind)" ON)
+# OFF (the default) is the native build and install, without looking for Python; local_build.py (the wheel and the
+# editable install) passes ON. Declared before the C ABI section, whose install rules read it.
+option(DOCLING_PDF_BUILD_PYTHON "Build the Python module docling_pdf._native (needs Python and nanobind)" OFF)
 
 # libdocling_pdf: the C ABI (include/docling_pdf.h). ON since 3c: the Python
 # module docling_pdf._native links it. Its tests build with the threaded tests.

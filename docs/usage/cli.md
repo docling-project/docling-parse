@@ -25,8 +25,8 @@ cmake --build build --config Release
 cmake --install build --config Release --prefix "$PREFIX"
 ```
 
-This gives `$PREFIX/bin/docling-pdf`, with the library and its `pdf_resources` folder in `$PREFIX/lib` (on Windows
-all of it is in `bin`).
+This gives `$PREFIX/bin/docling-pdf`, with the library in `$PREFIX/lib` (on Windows in `bin`) and its
+`pdf_resources` folder in `$PREFIX/share/docling-pdf`.
 
 The examples below run on a three-page paper copied to `report.pdf`, and on a few small files in a folder `pdfs/`.
 Pages are numbered from 1 everywhere: `--pages 1,3-5,9-` selects pages 1, 3 to 5, and 9 to the end.
