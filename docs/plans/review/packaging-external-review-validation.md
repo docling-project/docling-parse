@@ -7,20 +7,20 @@ off, threaded tests), never in the checkout. Scratch folder: `/tmp/packaging/val
 
 | # | Finding | Class | Introduced | Disposition |
 |---|---|---|---|---|
-| 1 | pkg-config breaks for a prefix with a space | **WRONG** | (W2) | no change; the proposed fix would break the file |
+| 1 | pkg-config breaks for a prefix with a space | **WRONG** for pkgconf; **LEGITIMATE-MINOR** for freedesktop pkg-config (second check) | yes, W2 | no template change (quotes would break pkgconf); one doc sentence |
 | 2 | `install_consumers` rejects the beside-the-library resource layout | **LEGITIMATE-MINOR** | yes, W2 | fixed now |
 | 3 | the PyPI sdist lacks `docs/licenses.md`, so its native install fails | **LEGITIMATE-MINOR** | yes, W2 | fixed now |
 | 4 | the missing-resources message names only the beside-the-library folder | **LEGITIMATE-MINOR** | yes, W2 (not pre-existing) | backlog (B153) |
 
 Findings 2 and 3 are fixed in `2062475`.
 
-## 1. pkg-config and a prefix with a space: WRONG
+## 1. pkg-config and a prefix with a space: WRONG for pkgconf, LEGITIMATE-MINOR for freedesktop pkg-config
 
-The shipped file never holds a literal path: `prefix=${pcfiledir}/../..` (`cmake/docling-pdf.pc.in:3`). pkgconf
-escapes the spaces in `${pcfiledir}` itself. Codex's probe replaced `prefix` with a literal `/tmp/a b`, which no
-generated file contains.
+The shipped file never holds a literal path: `prefix=${pcfiledir}/../..` (`cmake/docling-pdf.pc.in:3`). Codex's
+probe replaced `prefix` with a literal `/tmp/a b`, which no generated file contains.
 
-Reproduced with pkgconf 3.0.10 (Homebrew's `pkg-config`; Ubuntu 24.04, RHEL 10 and MSYS2 also ship pkgconf):
+**pkgconf** (Homebrew's `pkg-config`, Ubuntu 24.04, RHEL 10, MSYS2) escapes the spaces in `${pcfiledir}` itself.
+Reproduced with pkgconf 3.0.10:
 - the real install, `cmake --install` into `/tmp/packaging/validate/inst x`: `pkg-config --cflags --libs` gives
   `-I/…/inst\ x/lib/pkgconfig/../../include -L/…/inst\ x/lib/pkgconfig/../../lib -ldocling_pdf`, one word each;
   `check_install.cmake` against that prefix passes: both consumers build (the C one through `pkg_check_modules`,
@@ -29,8 +29,12 @@ Reproduced with pkgconf 3.0.10 (Homebrew's `pkg-config`; Ubuntu 24.04, RHEL 10 a
 - with Codex's fix (`-I"${includedir}"`, `-L"${libdir}"`) pkgconf escapes twice, `q\\\ b`; the same compile fails
   (`docling_pdf.h` file not found). CMake's `pkg_check_modules` tolerates both forms.
 
-Only `--define-variable=prefix=<path with a space>`, a caller's own override, gives split words; that holds for any
-`.pc` file. Not checked: freedesktop pkg-config 0.29 (not installed here). No change.
+**Freedesktop pkg-config 0.29.2** (read from its source, not run): `parse.c:1114,1126` stores `pcfiledir` as
+`g_dirname(path)`, unescaped, and `parse.c:727` splits the expanded `Libs` with `g_shell_parse_argv`, so a space in
+the install path splits `-I`/`-L`. Its `--define-prefix` (`parse.c:998-1046`, the default only in Windows builds,
+`configure.ac:182-186`) replaces `prefix` with the escaped grandparent of the `.pc` folder, which is right when the
+file is in `<prefix>/<libdir>/pkgconfig` with a one-level `<libdir>`. So the template stays (quotes would break
+pkgconf); `docs/usage/c.md` says that freedesktop pkg-config 0.29 needs `--define-prefix` for a prefix with a space.
 
 ## 2. `install_consumers` and the beside-the-library layout: LEGITIMATE-MINOR, introduced (W2), fixed
 
@@ -79,3 +83,16 @@ Nothing important found while checking these points.
   `<prefix>/share/docling-pdf/pdf_resources`, which the library also searched (introduced by W2's second lookup,
   `src/resources.h:105-114`; message at `src/capi/docling_pdf.cpp:161`). Name both when neither exists; keep the one
   path when `DOCLING_PDF_RESOURCES` or `dpdf_set_resources_dir` set it. Diagnostic only. |
+
+## Second check
+
+Codex checked `2062475` (`review/packaging-fixup-check-codex.md`, APPROVE WITH CHANGES, 2 MINOR).
+- Its finding 1, LEGITIMATE-MINOR (introduced by W2): freedesktop pkg-config does not escape `${pcfiledir}`;
+  confirmed from its source and §1 corrected. The template stays; `docs/usage/c.md` names `--define-prefix`.
+- Its finding 2, LEGITIMATE-MINOR (introduced by W2's `check_install.cmake`, not by `2062475`): the script put
+  `${PREFIX}/` before absolute folders too. Reproduced with `-DCMAKE_INSTALL_DATADIR=/tmp/packaging/validate/absdata`:
+  `not installed: …/cli_install//tmp/packaging/validate/absdata/doc/docling-pdf/LICENSE`. Fixed: the script
+  prepends the prefix only to a relative `LIBDIR`, `DATADIR` or `RESOURCESDIR`. Checked: ctest `cli_install`,
+  `cli_installed_text`, `cli_installed_override`, `install_consumers` 4 of 4 with the absolute data folder and with
+  the default layout; with `share/docling-pdf/pdf_resources` moved away (`ctest -FA cli_install`) the check fails
+  with `not installed: …/share/docling-pdf/pdf_resources/glyphs`.

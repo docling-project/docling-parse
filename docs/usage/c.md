@@ -29,7 +29,8 @@ cc -std=c99 -o example example.c -I"$PREFIX/include" -L"$PREFIX/lib" -ldocling_p
 ```
 
 `pkg-config --cflags --libs docling-pdf`, with `PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig`, gives the `-I`, `-L` and
-`-l` flags (not the rpath).
+`-l` flags (not the rpath). If `$PREFIX` contains a space, freedesktop pkg-config 0.29 also needs
+`--define-prefix`; pkgconf needs nothing.
 
 The library finds `share/docling-pdf/pdf_resources` from its own folder. To keep it elsewhere, set the
 `DOCLING_PDF_RESOURCES` environment variable or call `dpdf_set_resources_dir` before the first parser.

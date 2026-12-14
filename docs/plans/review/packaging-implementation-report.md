@@ -556,3 +556,8 @@ Checks (macOS arm64, scratch copies of the tree): ctest `cli_install`, `cli_inst
 `install_consumers` 4 of 4 with `-DCMAKE_INSTALL_DATADIR=data` (assets beside `lib/`; failed before the fix) and with
 the default layout; `uv build --sdist` now also holds `docs/licenses.md` and nothing else new; `uv run pre-commit run
 --all-files` passed.
+
+Second check (`review/packaging-fixup-check-codex.md`, APPROVE WITH CHANGES): `tests/install/check_install.cmake`
+prepends the prefix only to relative folders, so an absolute `CMAKE_INSTALL_DATADIR` passes (it failed before);
+the default layout still passes and missing assets still fail. Freedesktop pkg-config 0.29 does not escape a space
+in the `.pc` file's folder (pkgconf does): the template stays, and `docs/usage/c.md` names `--define-prefix`.

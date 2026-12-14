@@ -11,16 +11,23 @@ function(run)
     set(out "${out}" PARENT_SCOPE)
 endfunction()
 
+# GNUInstallDirs allows absolute folders; only the relative ones are below the prefix.
+foreach(dir LIBDIR DATADIR RESOURCESDIR)
+    if(NOT IS_ABSOLUTE "${${dir}}")
+        set(${dir} "${PREFIX}/${${dir}}")
+    endif()
+endforeach()
+
 foreach(path ${DATADIR}/doc/docling-pdf/LICENSE ${DATADIR}/doc/docling-pdf/licenses.md
              ${RESOURCESDIR}/pdf_resources/glyphs)
-    if(NOT EXISTS "${PREFIX}/${path}")
-        message(FATAL_ERROR "not installed: ${PREFIX}/${path}")
+    if(NOT EXISTS "${path}")
+        message(FATAL_ERROR "not installed: ${path}")
     endif()
 endforeach()
 
 # Both consumers, against the prefix only.
 file(REMOVE_RECURSE "${BINARY_DIR}")
-set(ENV{PKG_CONFIG_PATH} "${PREFIX}/${LIBDIR}/pkgconfig")
+set(ENV{PKG_CONFIG_PATH} "${LIBDIR}/pkgconfig")
 set(configure -G "${GENERATOR}" "-DCMAKE_PREFIX_PATH=${PREFIX}" "-DCMAKE_C_COMPILER=${C_COMPILER}"
               "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}" "-DCMAKE_BUILD_TYPE=${CONFIG}")
 if(PLATFORM)
@@ -70,7 +77,7 @@ else()
     if(NOT READELF)
         message(FATAL_ERROR "readelf not found (binutils)")
     endif()
-    run("${READELF}" -d "${PREFIX}/${LIBDIR}/libdocling_pdf.so")
+    run("${READELF}" -d "${LIBDIR}/libdocling_pdf.so")
     if(NOT out MATCHES "\\(SONAME\\)[^\n]*\\[libdocling_pdf\\.so\\.${so}\\]")
         message(FATAL_ERROR "soname is not libdocling_pdf.so.${SOVERSION}:\n${out}")
     endif()
