@@ -137,3 +137,71 @@ each, all item 4 (rows 94, editor 18, 20, 37, 38; before: 11, 12 and 11). Row 39
 Also: CI's ubuntu native step at `9a26f48` (job 151556707804) stops at the `c_consumer` link error `undefined reference
 to symbol 'fmax@@GLIBC_2.2.5'` (run 1 §2.3; W2 fixes it). Not checked: the Python runner after fixes 1 and 3; an
 x86-64 or bundled Linux `check_exports` run; the mechanism behind item 2's local entries.
+
+## Run 3: W2 on Windows: the first native build and install (arm64, MSVC), at `45057bf`
+
+Route: `utmctl` as the system account (user-account behaviour not covered) on windows-vm, 4 CPUs, VS 2022 Build Tools,
+MSVC 19.44.35230 (`Hostarm64/arm64`), CMake 4.4.4, zlib-ng 2.3.3 arm64 compat (`zlibstatic.lib`); source a slim `git
+archive 45057bf` (7.6 MB). The guest agent runs as an x64 process, so the scripts set `PROCESSOR_ARCHITECTURE=ARM64`
+before `vcvarsall arm64` (configure reports `cmake system: ARM64`). About 25 minutes of VM time; the build 7.5 minutes.
+
+### 1. Configure and build
+
+| Run | Command | Result |
+|---|---|---|
+| a | `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DDOCLING_PDF_BUILD_THREADED_TESTS=ON -DZLIB_ROOT=… -DZLIB_LIBRARY=…/zlibstatic.lib -DZLIB_INCLUDE_DIR=…`, `cmake --build` | configure 0; **build fails at once**: `ninja: error: '…/externals/lib/qpdf.lib', needed by 'threaded_cancellation.exe', missing and no known rule to make it` |
+| b | the same flags, `-G "Visual Studio 17 2022" -A ARM64` | **fails** in `extlib_qpdf`: `libqpdf/CMakeLists.txt:168: zlib not found` (MSB8066) |
+| c | as b, plus the environment `wheels.yml` sets (`ZLIB_ROOT`, `CMAKE_PREFIX_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_INCLUDE_PATH`) | configure 0; `cmake --build --config Release --parallel 4` returns **0** |
+
+- `DOCLING_PDF_BUILD_PYTHON` is `OFF` by default. No `error C` or `LNK` line; warnings C4244, C4267, C4996, C4005; none
+  in `cells.h`: `src/` and `app/` compile on MSVC, so L294's `near` rename holds.
+- **W2-win-1 (Ninja):** no `ExternalProject_Add` in `cmake/extlib_*.cmake` declares `BUILD_BYPRODUCTS`, so Ninja has no
+  rule for `qpdf.lib` and the other imported libraries; `docs/getting_started/installation.md:63` presents Ninja as a
+  usable generator. Likely every platform (not checked outside Windows).
+- **W2-win-2 (zlib):** `docs/development/index.md:70-73` documents exactly run b's flags; they do not reach the bundled
+  qpdf's own configure, only the environment variables do. CI works because `wheels.yml` sets both.
+
+### 2. ctest (serial, `-C Release`): exit 0, 19 passed, 2 skipped
+
+Passed: `threaded_cancellation`, `worker_containment`, `locale_numeric`, `resource_lookup_env`,
+`resource_lookup_library`, `c_consumer`, `pdf_syntax`, `check_exports`, `sdk_conformance`, `write_path`,
+`run_lifecycle`, `font_init_concurrency`, `cli_version`, `cli_text`, `cli_install`, `cli_installed_text`,
+`cli_installed_override`, `install_consumers`, `cli_writer`. Skipped: `page_finalization` (no `tests/data` in the
+copy), `c_consumer_comma_locale` (UCRT ignores `LC_ALL`, as in every Windows pass). `c_consumer` and `sdk_conformance`
+no longer overflow the stack (W5c3-1). `install_consumers`: no pkg-config on the VM, so only the C++ `find_package`
+consumer and the `docling_pdf-0.1.dll` check ran.
+
+### 3. Install
+
+`cmake --install --config Release --prefix <prefix>` returns 0: `bin\docling-pdf.exe`, `bin\docling_pdf-0.1.dll`,
+`include\docling_pdf.h`, `include\docling_pdf.hpp`, `lib\docling_pdf.lib`, `lib\cmake\DoclingPdf\` (Config,
+ConfigVersion, Targets, Targets-release), `lib\pkgconfig\docling-pdf.pc`, `share\docling-pdf\pdf_resources\` (498
+files), `share\doc\docling-pdf\` (`LICENSE`, `licenses.md`, `licenses\` for asmjit, blend2d, cxxopts, freetype,
+lcms2, libjpeg-turbo, loguru, nlohmann-json, openjpeg, qpdf, utf8proc, utfcpp). `dumpbin /headers`: ARM64 for both;
+the executable delay-loads `docling_pdf-0.1.dll`; both depend only on KERNEL32, MSVCP140, VCRUNTIME140, the UCRT (the
+DLL also ADVAPI32); no `zlib1.dll`. The Visual C++ runtime is installed system-wide on the VM, so the no-runtime check
+(Q166) cannot run there.
+
+From a clean `cmd /d` (`PATH=C:\Windows\System32;C:\Windows`, no `DOCLING_PDF_RESOURCES`), in `tests\conformance`:
+`--version` → `docling-pdf 0.1.0 (ABI 0)` and `text slice.pdf` (19 B, the build tree's bytes), both in place and after
+moving the prefix.
+
+### 4. CLI checks (moved prefix, clean environment)
+
+- **Non-ASCII paths** (a folder with ü, two CJK characters and a space; a file name with ä, € and an emoji): `text`
+  gives the ASCII path's bytes; `-o` to a non-ASCII name writes it; `info` on a missing non-ASCII file exits 4 and names
+  the path right.
+- **Passwords:** `password_rc4.pdf` opens with `é`, refused with `e`; `password_aes256.pdf` opens with `ﬁx`, refused
+  with `ﬁ`, and also opens with ASCII `fix` (SASLprep, required for AES-256); `remove-encryption … --password ﬁx -o
+  <non-ASCII>.pdf` exits 0 and the output is unencrypted.
+- **Binary stdout** (`> out.txt`): no CR in any output; `\n` and form feeds kept; for `content`, `rotated`,
+  `visibility`, `slice`, `pages`, plain and layout, the redirected bytes equal the `-o` file and every sha256 equals the
+  macOS W2 build's.
+- **`-o NUL` / `-o nul` (L299):** `append`, `remove-page`, `remove-encryption` exit **12** (`write: stat failed:
+  Incorrect function.: \\.\NUL`), as L299 predicted; **also** `info` and `text` exit **12** (`write: cannot create a
+  file in \\.\`), where `tests/test_unit_cli.py:1063` expects 20 for `info -o os.devnull`. Every case is refused; no data
+  at risk.
+
+Left on the VM: the warm build folder `C:\Windows\Temp\dw` (1.58 GB: sources with the bundled libraries built in place,
+the VS build, `ninja.exe`, zlib, `build.log`); 6.24 GB free. Not checked: Ninja on other platforms, the pkg-config
+consumer on Windows, x64, a normal user account.
