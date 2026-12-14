@@ -216,6 +216,43 @@ git ignores; never commit it.
 
 You start cold. Read the ledger and the plan amendment first (above), then do the next action below.
 
+### Packaging step: hand-over (2026-12-14) — read this first
+
+The packaging step (L327) runs on the upstream draft PR docling-project/docling-parse#513; its decisions are **L327–L344**
+(newest first in the ledger), the scoping `review/packaging-scoping.md`, the parts' report
+`review/packaging-implementation-report.md` (§W1, §W2, §W1b, §W3a, §W3b), the local-route runs
+`review/packaging-local-routes.md` (runs 1–3). The sections below this one are older; where they disagree, this one and
+the ledger win.
+
+- **Owner's standing rules for this step:** pushes have a standing go (L328): `git push origin docling-pdf` only,
+  fast-forward, after the privacy scan of `git log -p origin/docling-pdf..HEAD`, never upstream; tell the owner after
+  each push. CI is required only on PR #513 (L330); the owner is an upstream admin, so runs start with no approval
+  (L329). Green for the step (L332 Q161): unit tests on all five Python versions, native C/C++ and Rust tests, the RHEL
+  10 system build, every wheel built and tested (Windows on ARM too), the release archives, the offline source build,
+  the docs. The regression jobs stay failing until the dataset is published (Q162); DCO fails on the app's 250-commit
+  limit and is decided at merge (Q165). Auto-fix watches #513 (L333): bind the PR in the new session and turn it on.
+  Upstream `main` changes are recorded with `git merge -s ours` only when every change is ported or knowingly dropped
+  (L304, L344).
+- **Done:** W1 (CI fixes, B124–B128, L335–L336), W2 (the install tree, L339), W1b (the RHEL system build, L342; B152
+  closed), W3a (stable-ABI wheels, the wheel test step, `-o NUL`, L343–L344). Windows native build and install checked
+  on windows-vm (L341). Pushed through `a375436`.
+- **In flight at hand-over:** W3b (L341 (1)(2): Ninja `BUILD_BYPRODUCTS`, zlib into the bundled qpdf; L343 (1)(a): the
+  RHEL regression in its own step; the offline source release, scoping §3.2 (A); the GitHub release archives, §4).
+  Check `git log` and the report's §W3b for how far it got.
+- **Next:** (1) finish W3b if not done, push, watch CI until green as defined above (fix through one writing agent);
+  (2) **the gate** (one agent): the full pytest suite once on macOS, ctest serially, `uv run pre-commit run
+  --all-files`, the local routes (macOS wheel at 14.0; RHEL 10 container system build **with the parse regression
+  against the locally built reference dataset**, L343 (1)(b); manylinux aarch64; the source tarball offline;
+  windows-vm through `utmctl`), CI green; (3) the Codex review (`/external-review`), its validation, the fix-up and its
+  check; (4) the owner's approval. Then 5d.
+- **Not covered, recorded:** a Windows machine without the Visual C++ runtime and a normal Windows user account (L341,
+  Q166); the corpus regression on x86-64 until publication (L343).
+- **Open backlog from this step:** B151 (skip by the linked qpdf version), and the items proposed in each report
+  section.
+- **Lessons:** subagents cannot write report files outside the repo; the host saves read-only agents' reports into
+  `review/packaging-local-routes.md`. A merge commit must wait until no agent has staged files. Plain words in owner
+  questions: no test-file terms such as "row" (L338).
+
 ### Where things stand (2026-12-11)
 
 - **Approved:** steps 0–5b (5a except the dataset publication, L156), the post-5b audit (L184–L202), **5c** (all three
