@@ -1,7 +1,7 @@
 # The installed prefix as a consumer sees it (ctest install_consumers, after the cli_install fixture):
-# cmake -DPREFIX=<prefix> -DLIBDIR=<lib> -DDATADIR=<share> -DVERSION=<x.y.z> -DSOVERSION=<x.y> -DGENERATOR=<generator>
-#       -DPLATFORM=<-A value> -DC_COMPILER=<cc> -DCXX_COMPILER=<c++> -DCONFIG=<config> -DBINARY_DIR=<folder>
-#       -DPDF=<pages.pdf> -P check_install.cmake
+# cmake -DPREFIX=<prefix> -DLIBDIR=<lib> -DDATADIR=<share> -DRESOURCESDIR=<the folder holding pdf_resources>
+#       -DVERSION=<x.y.z> -DSOVERSION=<x.y> -DGENERATOR=<generator> -DPLATFORM=<-A value> -DC_COMPILER=<cc>
+#       -DCXX_COMPILER=<c++> -DCONFIG=<config> -DBINARY_DIR=<folder> -DPDF=<pages.pdf> -P check_install.cmake
 
 function(run)
     execute_process(COMMAND ${ARGN} RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE out)
@@ -11,9 +11,10 @@ function(run)
     set(out "${out}" PARENT_SCOPE)
 endfunction()
 
-foreach(path doc/docling-pdf/LICENSE doc/docling-pdf/licenses.md docling-pdf/pdf_resources/glyphs)
-    if(NOT EXISTS "${PREFIX}/${DATADIR}/${path}")
-        message(FATAL_ERROR "not installed: ${PREFIX}/${DATADIR}/${path}")
+foreach(path ${DATADIR}/doc/docling-pdf/LICENSE ${DATADIR}/doc/docling-pdf/licenses.md
+             ${RESOURCESDIR}/pdf_resources/glyphs)
+    if(NOT EXISTS "${PREFIX}/${path}")
+        message(FATAL_ERROR "not installed: ${PREFIX}/${path}")
     endif()
 endforeach()
 

@@ -347,11 +347,12 @@ if(DOCLING_PDF_BUILD_C_API)
         file(RELATIVE_PATH dpdf_resources_path "${CMAKE_INSTALL_FULL_${dpdf_library_dir}}"
              "${CMAKE_INSTALL_FULL_DATADIR}/docling-pdf")
         if(dpdf_resources_path STREQUAL "../share/docling-pdf")
-            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION ${CMAKE_INSTALL_DATADIR}/docling-pdf)
+            set(dpdf_resources_destination ${CMAKE_INSTALL_DATADIR}/docling-pdf)
         else()
             message(STATUS "pdf_resources installs beside the library (not one level below the prefix)")
-            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION ${CMAKE_INSTALL_${dpdf_library_dir}})
+            set(dpdf_resources_destination ${CMAKE_INSTALL_${dpdf_library_dir}})
         endif()
+        install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION ${dpdf_resources_destination})
     endif()
 
     # The header-only C++ SDK (include/docling_pdf.hpp), written only against the C ABI.
@@ -548,7 +549,8 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         # installed prefix; the library's soname or install name; the licence files.
         add_test(NAME install_consumers
                  COMMAND ${CMAKE_COMMAND} "-DPREFIX=${CMAKE_BINARY_DIR}/cli_install" "-DLIBDIR=${CMAKE_INSTALL_LIBDIR}"
-                         "-DDATADIR=${CMAKE_INSTALL_DATADIR}" -DVERSION=${PROJECT_VERSION} -DSOVERSION=${dpdf_soversion}
+                         "-DDATADIR=${CMAKE_INSTALL_DATADIR}" "-DRESOURCESDIR=${dpdf_resources_destination}"
+                         -DVERSION=${PROJECT_VERSION} -DSOVERSION=${dpdf_soversion}
                          "-DGENERATOR=${CMAKE_GENERATOR}" "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
                          "-DC_COMPILER=${CMAKE_C_COMPILER}" "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}" -DCONFIG=$<CONFIG>
                          "-DBINARY_DIR=${CMAKE_BINARY_DIR}/install_consumers"
