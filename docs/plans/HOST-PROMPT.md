@@ -315,8 +315,7 @@ in doubt.
    Visual C++ runtime; a normal user account, not only the system account; an edit to `-o NUL` refused with 20, not 12
    (L299: `filesystem::exists()` is false for `NUL` on MSVC), and the test's `os.devnull` asserts outside its FIFO skip.
    Also compile the library itself on MSVC first: the `near` rename (`a1d93f9`, L294) is unproven there.
-4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 (Q54) is decided there; 4.8 the lock and the archive
-   (L191, L292); the ABI baseline dump as a record (L290); the README rewrite (L209), keeping the CLI section marked
+4. **5d — Release**, with its own scoping. Plan: "5d — Release". D10 (Q54) is decided there; 4.8 the lock (no archive: #513 is applied over docling-parse, then the owner renames the repository, L353; L191, L292); the ABI baseline dump as a record (L290); the README rewrite (L209), keeping the CLI section marked
    experimental (L291 (4)); the CLI in every shipped artifact, in CI, and one leak and data-race run over a batch command
    (L291). Release prep owned by the owner (L175): the dataset publication and its pin in `tests/constants.py`
    are done (L347). 5d inputs from 5b: one Windows VM session and one RHEL replay (L62); `MANIFEST.in` packs in-tree
@@ -452,4 +451,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L353**, question **Q174**, backlog **B154**.
+Decision **L354**, question **Q174**, backlog **B154**.
