@@ -289,3 +289,81 @@ probes are in `/tmp/packaging/w1b/`.
 
 - HEAD is commit 2; W1b pushed nothing. The RHEL job's pytest and a serial ctest are green on CentOS Stream 10 with
   the system libraries.
+
+## W3a
+
+Three commits: the stable-ABI wheels (Q160), the wheel test step (Q161), `-o NUL` on Windows (L299, L341 (3)).
+Builds in `/tmp/packaging/w3a/`.
+
+### Commit 1, `3f79cb2`: one `cp312-abi3` wheel and one 3.11 wheel per platform
+
+- `CMakeLists.txt`: with CPython 3.12 or newer, `_native` is nanobind's stable-ABI module (`STABLE_ABI`, linked
+  mode, not split mode): `_native.abi3.so`, `_native.pyd` on Windows. `Development.SABIModule` is required then, so no
+  build falls back silently to a per-version module under an abi3 tag. `setup.py` tags such a wheel `cp312-abi3`
+  (`bdist_wheel` `py_limited_api`); 3.11 and free-threaded builds keep their own tag. `local_build.py` removes an
+  installed `_native.*` of another version or ABI first (it would win the import).
+- **Bug found and fixed (introduced by the 3c limited-API branch, never shipped):** the limited-API `is_finalizing()`
+  (Python before 3.13, so the abi3 module on every version) called `sys.is_finalizing()` with an exception pending and
+  then cleared the error. An object freed while an exception propagated (`PdfEditor(...).update_form_field_values(...)`
+  on a temporary) gave `SystemError: error return without exception set`: 4 conformance rows (`editor330`,
+  `editor4f` 359–361) and `test_fill_form_rejects_what_it_cannot_set`, abi3 only. Now the pending exception is kept
+  across the call (`PyErr_Fetch`/`PyErr_Restore`). The scoping's probe saw these rows fail as `SystemError` and put it
+  down to its layout; this was the cause.
+- `wheels.yml`: the matrix is {3.11, 3.12} × 5 platforms = 10 wheels; each job checks the wheel's tag and the
+  module's suffix. cibuildwheel 4.3 runs `abi3audit --strict` on abi3 wheels by default.
+- macOS arm64 (`uv build --wheel`, `MACOSX_DEPLOYMENT_TARGET=14.0`, Homebrew CPython): the abi3 wheel imports on 3.12
+  and 3.15, the 3.11 wheel on 3.11. `test_unit_native_conformance.py`, `test_unit_pdf_editor.py`, `test_unit_cli.py`,
+  `test_unit_cli_entry_point.py`: 1556 passed, 62 skipped on each, as HEAD's per-version 3.15 wheel. `abi3audit
+  --strict --assume-minimum-abi3 3.12`: no violation. The stub from the abi3 module under 3.15 equals the committed one.
+- Sizes: `_native.abi3.so` 616,336 bytes, `_native.cpython-315-darwin.so` 616,160, `_native.cpython-311-darwin.so`
+  632,336; the wheels about 11.28 MB each. Speed on 3.15: the conformance file 13.0–13.3 s with either module; a
+  binding-heavy loop (three regression PDFs, char and word cells and page text, best of 5) 0.336 and 0.339 s (abi3)
+  against 0.331 and 0.327 s (per version), about 2–3 % slower.
+
+### Commit 2, `889189e`: the wheel test step
+
+- `pyproject.toml` `[tool.cibuildwheel]`: after the repair each wheel is installed in a clean venv; from a copy of
+  `tests/` and `docs/migration/docling-parse.md` (`test-sources`, so the installed package is imported, not the
+  checkout's), with no `DOCLING_PDF_RESOURCES`: `docling-pdf --version`, `docling-pdf text tests/conformance/slice.pdf`,
+  then `test_unit_cli.py`, `test_unit_cli_entry_point.py`, `test_unit_native_conformance.py` (scoping §5.3) with
+  `pytest` and `pypdf`. The abi3 job builds once and tests on 3.12 and 3.15 (cibuildwheel reuses the abi3 wheel).
+- macOS now uses cibuildwheel's own `delocate-wheel` repair, so its tests see the repaired wheel; the re-tag is gone
+  (cibuildwheel already wrote `macosx_14_0`).
+- Windows (§6.1, smallest form, in scope because the tested wheel should carry the right runtime): delvewheel gets
+  `--add-path` to the newest Visual Studio's `VC\Redist\MSVC\14.*\<arch>\Microsoft.VC*.CRT` (found with `vswhere`), so it
+  vendors the toolset's own `MSVCP140.dll`, not the runner's older system copy (14.40 against toolset 14.52).
+- `tests/conftest.py` imports the dataset helpers (huggingface_hub) only when the selection needs the dataset.
+- Emulated on macOS (clean venvs, the copied tests, the exact command): 1435 passed, 62 skipped on the 3.11 wheel and
+  on the abi3 wheel under 3.12 and 3.15; no CLI test skipped (the 62: numpy not installed, and the C/C++-only rows).
+- **Deviation:** `DOCLING_PDF_CLI` is the bare name `docling-pdf` (`test-environment`), which resolves to the venv's
+  console script, first on PATH; a full path cannot be computed before the wheel is installed, the same on every
+  platform.
+
+### Commit 3: `-o NUL` on Windows
+
+- `app/cli/output.h` `is_special_output()`: an existing output that is not a regular file, and on Windows a final
+  component `NUL` in any case (`fs::exists()` is false for it, L299). Used by the reads' `FileSink` and the edits'
+  `get_edit_output()`, so both refuse with status 20 before any file is created.
+- `tests/test_unit_cli.py::test_output_not_a_regular_file`: the `os.devnull` asserts (and `NUL` upper case on
+  Windows) for `info`, `text` and the three edits run before and outside the FIFO part, which still needs `mkfifo`.
+- macOS: `test_unit_cli.py` 178 passed with the rebuilt CLI. The Windows path runs first in CI's wheel test step.
+
+### For CI to confirm (not run locally)
+
+- Every wheel job's test step, on `win_amd64`, `win_arm64` (the first Windows test run of the CLI and the bindings),
+  both manylinux and macOS arm64; abi3audit on the abi3 wheels; the macOS delocate inside cibuildwheel.
+- The delvewheel log: the vendored `msvcp140` version and whether the "newer platform toolset" warning is gone (the
+  redistributable folder's version may still be below the toolset's minor).
+- That the test requirements install on `win_arm64` for 3.11 and 3.15 without a source build.
+
+### Proposed backlog items (L42)
+
+- numpy is not in the test requirements, so 62 conformance checks skip in the wheel test step (also in a venv without
+  the dev group).
+- `wheels.yml`'s dead macOS x86_64 step still re-tags and uses `CIBW_PROJECT_REQUIRES_PYTHON`.
+- A free-threaded local build on 3.12+ asks for `Development.SABIModule` though nanobind then drops `STABLE_ABI`.
+
+### Hand-over to W3b
+
+- HEAD is commit 3; W3a pushed nothing (the host pushed commits 1 and 2). The release archives and the offline source
+  release are W3b's; the source release must carry `pyproject.toml`'s `[tool.cibuildwheel]` and `tests/`.

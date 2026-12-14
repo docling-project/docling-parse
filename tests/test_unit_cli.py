@@ -1052,15 +1052,20 @@ def test_batch_one_output_path_refused(tmp_path: Path) -> None:
 
 
 def test_output_not_a_regular_file(tmp_path: Path) -> None:
-    # a FIFO or a device is refused, not replaced by the rename (review, README finding (a))
-    if not hasattr(os, "mkfifo"):
-        pytest.skip("no FIFOs here")
-    fifo = tmp_path / "fifo"
-    os.mkfifo(fifo)
-    run = cli("text", HERE / "pages.pdf", "-o", fifo, check=20)
-    assert b"not a regular file (-o - writes to stdout)" in run.stderr
-    assert fifo.is_fifo()
-    cli("info", HERE / "pages.pdf", "-o", os.devnull, check=20)
+    # a FIFO or a device is refused, not replaced by the rename (review, README finding (a));
+    # on Windows the device NUL in any case (L299)
+    devices = [os.devnull, os.devnull.upper()] if os.name == "nt" else [os.devnull]
+    for device in devices:
+        cli("info", HERE / "pages.pdf", "-o", device, check=20)
+        cli("text", HERE / "pages.pdf", "-o", device, check=20)
+    targets: list[Any] = list(devices)
+    if hasattr(os, "mkfifo"):
+        fifo = tmp_path / "fifo"
+        os.mkfifo(fifo)
+        run = cli("text", HERE / "pages.pdf", "-o", fifo, check=20)
+        assert b"not a regular file (-o - writes to stdout)" in run.stderr
+        assert fifo.is_fifo()
+        targets.append(fifo)
     # the edits too: 20, not the library's write refusal 12, and no -o - offered (fix-up check finding 3)
     pdf = HERE / "pages.pdf"
     for edit in [
@@ -1068,12 +1073,12 @@ def test_output_not_a_regular_file(tmp_path: Path) -> None:
         ["remove-page", pdf, "--pages", "1"],
         ["remove-encryption", pdf],
     ]:
-        for target in [fifo, os.devnull]:
+        for target in targets:
             run = cli(*edit, "-o", target, check=20)
             assert run.stderr.decode().endswith(
                 f"the output {target} is not a regular file\n"
             )
-    assert fifo.is_fifo()
+    assert all(Path(t).is_fifo() for t in targets[len(devices) :])
 
 
 def test_batch_failed_files_skipped(tmp_path: Path) -> None:

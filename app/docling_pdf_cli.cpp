@@ -1643,8 +1643,8 @@ namespace
     if(in_place) { return input; }
     const std::string output = r["output"].as<std::string>();
     if(output == "-") { throw dp::InvalidArgumentError("an edit writes a file: -o - (stdout) is not one"); }
-    std::error_code ec; // as the reads' FileSink (status 20), not the library's write refusal (12)
-    if(fs::exists(utf8_path(output), ec) and not fs::is_regular_file(utf8_path(output), ec))
+    // as the reads' FileSink (status 20), not the library's write refusal (12)
+    if(is_special_output(utf8_path(output)))
       {
         throw dp::InvalidArgumentError("the output " + output + " is not a regular file");
       }

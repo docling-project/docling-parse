@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cwchar>
 #include <deque>
 #include <exception>
 #include <filesystem>
@@ -41,6 +42,17 @@ namespace docling_pdf_cli
   {
     const std::u8string s = p.u8string();
     return std::string(s.begin(), s.end());
+  }
+
+  // An existing output that is not a regular file (a FIFO, a device): refused with status 20 before anything is
+  // written. Windows' device NUL (any case, in any folder) does not exist for fs::exists(), so it is named (L299).
+  inline bool is_special_output(const fs::path& p)
+  {
+#if defined(_WIN32)
+    if(_wcsicmp(p.filename().c_str(), L"NUL") == 0) { return true; }
+#endif
+    std::error_code ec;
+    return fs::exists(p, ec) and not fs::is_regular_file(p, ec);
   }
 
   // The same file: by file identity (device and inode; Windows volume and file index) or by real path (links followed).
@@ -106,7 +118,7 @@ namespace docling_pdf_cli
       if(ec) { target_ = fs::absolute(target); }
       if(fs::is_directory(target_, ec)) { throw dp::WriteError("cannot write " + path_utf8(target) + ": it is a folder"); }
       // The rename would replace a FIFO or a device (/dev/null as root), not write to it.
-      if(fs::exists(target_, ec) and not fs::is_regular_file(target_, ec))
+      if(is_special_output(target) or is_special_output(target_))
         {
           throw dp::InvalidArgumentError("the output " + path_utf8(target) + " is not a regular file (-o - writes to stdout)");
         }
