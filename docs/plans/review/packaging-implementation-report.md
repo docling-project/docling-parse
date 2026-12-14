@@ -467,3 +467,50 @@ offline source release (scoping §3.2 (A), L288 (1)), the GitHub release archive
 - Local routes for the gate: `cmake -P cmake/source_release.cmake`, then `.github/scripts/check_source_release.sh` in
   the offline CentOS Stream 10 container as above; the archive scripts on macOS and in `manylinux_2_28_aarch64`.
 - Windows on the VM: the source release with MSVC (low priority, L288 (1)) and the archive zip were not run.
+
+## W4
+
+Part 1: the three environment fixes of L348 (1)–(3), commit `e75294f`. No test, expected value or skip changes.
+Causes and reproduction: `review/packaging-w4-investigation.md`.
+
+### Changes
+
+- **manylinux fonts** (`pyproject.toml`): a new `[tool.cibuildwheel.linux] before-test` runs `dnf -y install` of the
+  `source_release` job's font and locale packages (`glibc-langpack-de`, DejaVu Sans/Serif/Sans Mono, Liberation
+  Sans/Serif/Mono, `urw-base35-fonts`, `google-noto-sans-fonts`) in the wheel test container. It applies to the Linux
+  wheel jobs only; the build itself is unchanged.
+- **`.gitattributes`** (new): `*.pdf binary`, `*.bin binary`. Under `tests/`, `git ls-files --eol` shows text
+  detection (`i/lf`) only for 21 conformance PDFs and `tests/conformance/not_a_pdf.bin` among the non-source
+  files; the rest are `.py`, `.md`, `.tsv`, `.c`, `.cpp`, `.cmake`, `.txt`, which the tests read correctly with
+  either line end. No blob was renormalised: after the change `git ls-files --eol` still shows the same `i/lf` /
+  `i/-text` index state for all 33 PDF and `.bin` files, now with `attr/-text`, and `git status` shows no content
+  change.
+- **CLI stderr** (`app/docling_pdf_cli.cpp`, `wmain`): `_setmode(_fileno(stderr), _O_BINARY);` beside the stdout one,
+  so an error message ends in `\n` on Windows too (Q168).
+
+### Checks
+
+- manylinux_2_28 aarch64 container, the W1 CI wheel (cp312), the tests at `1893d64` (the conformance test file and
+  fixtures are unchanged since), the `before-test` command read from `pyproject.toml`:
+  `test_conformance_row[364-pixel]`, `[369-pixel]`, `[396-pixel]`, `[397-pixel]` all **pass** (4 passed). Without the
+  install they fail with 33, 33, 45, 45 (investigation). Container removed (`--rm`).
+- CRLF: a clone with `core.autocrlf=true` of this repo checked out at `e75294f` gives all 33 `tests/**/*.pdf` and
+  `*.bin` byte-identical to the index; the same at `e75294f~1` (no `.gitattributes`) changes 22 of them (the 21
+  text-detected PDFs and `not_a_pdf.bin`), as on the Windows runners.
+- macOS: the package rebuilt from the tree (`uv run`), `tests/test_unit_cli.py` and
+  `tests/test_unit_cli_entry_point.py`: 179 passed. The `_setmode` line is inside `#ifdef _WIN32`, so it is not
+  compiled here.
+- `pre-commit run --files pyproject.toml .gitattributes app/docling_pdf_cli.cpp`: passed.
+
+### For CI to confirm (not run locally)
+
+- The manylinux x86_64 and aarch64 wheel tests with the new `before-test` (`dnf` inside the cibuildwheel container);
+  `glibc-langpack-de` now lets the comma-locale checks run there instead of skipping.
+- Windows x64 and arm64: the 20 CRLF failures and the 2 CLI stderr failures gone. The two remaining Windows/macOS
+  items of L348 ((4) the GIL timing check, (5) the heap measurement) are untouched; they move out of CI after the
+  owner has seen the inventory (Q169, Q170; `review/packaging-w4-inventory.md`, untracked).
+
+### Observed, not changed
+
+- The checked-out `build/` folder's CMake cache points at a removed uv build environment, so `cmake --build build`
+  fails; the editable install rebuilt by `uv run` was used instead. Local state only.
