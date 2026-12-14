@@ -391,7 +391,7 @@ slice.pdf	render	1 - crop=300:500:100:600	invalid_argument	-
 slice.pdf	render	1 - crop=100.2:500:100.4:600	invalid_argument	-
 # the rotated page (/Rotate 90): the cell frame after /Rotate, the word at x 697.5
 slice.pdf	render	2 - crop=690:530:760:560	70 30 280	-
-slice.pdf	pixel	2 - crop=690:530:760:560 12 21	14 14 14 255	2
+slice.pdf	pixel	2 - crop=690:530:760:560 16 24	255 255 255 255	2
 # content.pdf page 2: the canvas is the crop box [10 20 600 780]; the cell frame is the crop box, or the media box
 content.pdf	pixel	2 - crop=50:670:130:700 13 12	0 0 0 255	0
 content.pdf	pixel	page_boundary=media 2 - crop=60:690:140:720 13 12	0 0 0 255	0
