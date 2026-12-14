@@ -2520,6 +2520,7 @@ def test_error() -> None:
 
 # ---- GIL (scoping b5) ---------------------------------------------------------
 
+
 def test_live_run_at_interpreter_exit() -> None:
     """Destruction during finalization keeps the GIL and joins the workers."""
     code = f"""
