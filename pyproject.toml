@@ -117,6 +117,15 @@ include = ["docling_pdf*"]
 [tool.setuptools.exclude-package-data]
 "docling_pdf" = ["*.pyc", "__pycache__"]
 
+# The wheel test step (Q161): cibuildwheel installs each repaired wheel in a clean venv and runs, from a copy of
+# tests/ (not the checkout, so the installed package is the one imported) and with no DOCLING_PDF_RESOURCES, the
+# unit tests that need no dataset; the CLI tests through the wheel's console script, found on the venv's PATH.
+[tool.cibuildwheel]
+test-requires = ["pytest>=9.0.3,<10.0.0", "pypdf==6.21.4"]
+test-sources = ["tests", "docs/migration/docling-parse.md"]
+test-environment = { DOCLING_PDF_CLI = "docling-pdf" }
+test-command = "docling-pdf --version && docling-pdf text tests/conformance/slice.pdf && python -m pytest -p no:cacheprovider -ra tests/test_unit_cli.py tests/test_unit_cli_entry_point.py tests/test_unit_native_conformance.py"
+
 [tool.ruff]
 target-version = "py310"
 line-length = 88

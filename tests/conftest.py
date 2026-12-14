@@ -3,8 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded
-
 
 def pytest_addoption(parser) -> None:
     parser.addoption(
@@ -72,5 +70,8 @@ def pytest_sessionstart(session) -> None:
         "true",
         "yes",
     }
+    # here, not at the top: the unit tests run without huggingface_hub (the wheel test step, Q161)
+    from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded
+
     ensure_test_data_downloaded(force=force)
     ensure_docling_pdf_dataset()

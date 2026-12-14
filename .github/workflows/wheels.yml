@@ -93,6 +93,10 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "python_cp_version=$cp_version"
           $wheel_tag = if ($version -eq "3.11") { "cp311-cp311" } else { "$cp_version-abi3" }
           Add-Content -Path $env:GITHUB_ENV -Value "wheel_tag=$wheel_tag"
+          # the abi3 wheel is built once and tested on 3.12 and on the newest Python, 3.15 (Q161)
+          $platform_id = "${{ matrix.os.platform_id }}"
+          $cibw_build = if ($version -eq "3.11") { "cp311-$platform_id" } else { "cp312-$platform_id cp315-$platform_id" }
+          Add-Content -Path $env:GITHUB_ENV -Value "cibw_build=$cibw_build"
 
       - name: Convert python version to cpXYZ
         if: ${{ matrix.os.platform != 'windows' }}
@@ -101,12 +105,16 @@ jobs:
           cp_version="cp${version//.}"
           echo "python_cp_version=$cp_version" >> $GITHUB_ENV
           # the wheel's tag and the module's suffix (_native.abi3.so from 3.12, Q160)
+          # the abi3 wheel is built once and tested on 3.12 and on the newest Python, 3.15 (Q161)
+          platform_id=${{ matrix.os.platform_id }}
           if [ "$version" = "3.11" ]; then
             echo "wheel_tag=cp311-cp311" >> $GITHUB_ENV
             echo "module_tag=cpython-311" >> $GITHUB_ENV
+            echo "cibw_build=cp311-$platform_id" >> $GITHUB_ENV
           else
             echo "wheel_tag=$cp_version-abi3" >> $GITHUB_ENV
             echo "module_tag=abi3" >> $GITHUB_ENV
+            echo "cibw_build=cp312-$platform_id cp315-$platform_id" >> $GITHUB_ENV
           fi
 
       - name: Build wheels [macos-x86_64]
@@ -166,15 +174,15 @@ jobs:
       - name: Build wheels [macos-arm64]
         if: ${{matrix.os.platform_id == 'macosx_arm64'}}
         env:
-          CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
+          CIBW_BUILD: ${{ env.cibw_build }}
           CIBW_ARCHS: arm64
           CIBW_ARCHS_MACOS: arm64
           CIBW_PLATFORM: macos
           CIBW_SKIP: "*-musllinux_* *_i686* *x86_64* *_s390*"
-          CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
           CIBW_BUILD_VERBOSITY: 3
           CMAKE_OSX_ARCHITECTURES: arm64
-          CIBW_REPAIR_WHEEL_COMMAND_MACOS: ""  # do not run delocate-wheel before the re-tag
+          # cibuildwheel's own delocate-wheel repair, so the test step (pyproject.toml) gets the repaired wheel;
+          # the wheel is already tagged macosx_14_0 (MACOSX_DEPLOYMENT_TARGET), no re-tag needed.
           CIBW_ENVIRONMENT: "MACOSX_DEPLOYMENT_TARGET=${{ matrix.os.min_macos_version }}.0"
           ARCHFLAGS: -arch arm64
           BUILD_THREADS: "4"
@@ -193,14 +201,6 @@ jobs:
           uv pip install --group build
           rm -rf ./build || true
           python -m cibuildwheel --output-dir ./wheelhouse
-          echo "step 1"
-          ls -l wheelhouse
-          uv run wheel tags --remove --platform-tag macosx_${{ matrix.os.min_macos_version }}_0_arm64 ./wheelhouse/*.whl
-          rm -f ./wheelhouse/*x86_64.whl
-          echo "step 2"
-          ls -l wheelhouse
-          uv run delocate-wheel --require-archs arm64 -v ./wheelhouse/*.whl
-          echo "step 3"
           ls -l wheelhouse
           for file in ./wheelhouse/*.whl; do
             echo "Inspecting $file"
@@ -225,11 +225,10 @@ jobs:
       - name: Build wheels [linux]
         if: startsWith(matrix.os.name, 'ubuntu')
         env:
-          CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
+          CIBW_BUILD: ${{ env.cibw_build }}
           CIBW_ARCHS: auto x86_64 aarch64
           CIBW_PLATFORM: linux
           CIBW_SKIP: "*musllinux_* *_i686* *_s390*"
-          CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
           CIBW_BUILD_VERBOSITY: 3
           # Multi-threading: pass BUILD_THREADS into the cibuildwheel Docker container.
           # Comment out the next line to disable parallel builds.
@@ -290,11 +289,13 @@ jobs:
         run: |
           # MSVC with the release CRT (/MD) on both architectures (Release build, see CMakeLists.txt).
           if ("${{ matrix.os.platform_id }}" -eq "win_amd64") {
+              $crt_arch = "x64"
               Add-Content -Path $env:GITHUB_ENV -Value "CIBW_ARCHS=AMD64"
               # No CMAKE_GENERATOR: CMake picks the newest Visual Studio on the runner.
               $cmake_args = "-A x64"
           }
           else {
+              $crt_arch = "arm64"
               Add-Content -Path $env:GITHUB_ENV -Value "CIBW_ARCHS=ARM64"
               Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_GENERATOR=Visual Studio 18 2026"
               $cmake_args = "-A ARM64"
@@ -306,20 +307,27 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "PATH=C:/windows-libs/zlib-ng/bin;$env:PATH"
           Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_ARGS=$cmake_args -DZLIB_ROOT=C:/windows-libs/zlib-ng -DZLIB_LIBRARY=C:/windows-libs/zlib-ng/lib/zlibstatic.lib -DZLIB_INCLUDE_DIR=C:/windows-libs/zlib-ng/include"
           Add-Content -Path $env:GITHUB_ENV -Value 'PYTHON_MODULE_EXTENSION=${SETUPTOOLS_EXT_SUFFIX}'
+          # The redistributable CRT of the newest Visual Studio (the one CMake picks): delvewheel vendors its
+          # MSVCP140.dll, as new as the toolset, instead of the older system copy it finds on PATH (scoping §6.1).
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem -Directory "$vs\VC\Redist\MSVC\14.*\$crt_arch\Microsoft.VC*.CRT" | Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "no redistributable CRT folder under $vs\VC\Redist\MSVC" }
+          Get-Item "$($crt.FullName)\msvcp140.dll" | Format-List FullName, VersionInfo
+          Add-Content -Path $env:GITHUB_ENV -Value "VC_CRT_DIR=$($crt.FullName)"
 
       - name: Build wheels [windows]
         if: ${{ matrix.os.platform == 'windows' }}
         env:
           CIBW_PLATFORM: windows
           CIBW_BUILD_VERBOSITY: 3
-          CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
+          CIBW_BUILD: ${{ env.cibw_build }}
           # /MD links MSVCP140.dll, which CPython does not ship: delvewheel copies it into
           # docling_pdf.libs/ (vcruntime140*.dll come with CPython and stay out).
           # docling_pdf.dll stays beside its assets (--ignore-existing: _native finds it in
           # the wheel, unmoved); --with-mangle still rewrites its MSVCP140 import.
           CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel==1.13.3"
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair --ignore-existing --with-mangle -w {dest_dir} {wheel}"
-          CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
+          # --add-path: the build toolset's own MSVCP140.dll (VC_CRT_DIR), not the runner's older system copy.
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair --ignore-existing --with-mangle --add-path \"${{ env.VC_CRT_DIR }}\" -w {dest_dir} {wheel}"
           BUILD_THREADS: 4
           ASM_NASM: "C:/nasm/nasm.exe"
           # Prevent `uv run` from performing an implicit sync, which would honor
