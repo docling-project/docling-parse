@@ -514,3 +514,29 @@ Causes and reproduction: `review/packaging-w4-investigation.md`.
 
 - The checked-out `build/` folder's CMake cache points at a removed uv build environment, so `cmake --build build`
   fails; the editable install rebuilt by `uv run` was used instead. Local state only.
+
+### W4 part 2: the measuring tests leave CI (L349, Q169–Q173)
+
+- Moved unchanged (verbatim blocks, helpers moved or imported as `test_unit_native_editor.py` already imports
+  `_slow_pdf`) into files that CI's selection does not match: CI runs `tests/test_unit_*.py` (`checks.yml` code-checks
+  and the RHEL job), `tests/test_regression_*.py` (`regression.yml`), named files (`checks.yml`'s
+  `test_regression_parse.py`, cibuildwheel's `test-command` in `pyproject.toml`); `ci.yml` only calls these.
+  - `tests/test_measured_native_conformance.py`: `test_closed_cell_table_releases_its_page` with `_heap_in_use`,
+    `test_native_work_releases_the_gil` with `_GIL_CHILD`, `test_log_queue_drops_newest_and_counts` with
+    `_many_pages_pdf` and its two constants;
+  - `tests/test_measured_native_editor.py`: `test_close_waits_for_a_call_on_another_thread` with `_CLOSE_CHILD`;
+  - `tests/test_measured_off_page_content.py`: `test_many_cells_outside_the_page_parse_in_linear_time`;
+  - `tests/test_measured_performance_memory.py`: the three memory reader tests on real children;
+  - renamed whole: `tests/test_measured_shared_resource_images.py`, `tests/test_measured_text_visibility_cost.py`.
+- `test_cancel_and_close_wake_next` stays in the unit suite without its 0.8 s budget: the child still asserts that
+  `next()` returns `None` (woken, not the slow page); the subprocess `timeout=60` guards against a hang. The child's
+  timing print and the test's `capture_output` went with the budget.
+- The C++ 2–5 s deadlines stay (hang guards). No expected value changes.
+- `docs/development/testing.md` names the new files and the command to run them. `tests/README.md`'s naming section
+  (being edited by another session) could get one line later.
+- No pytest configuration restricts `python_files`, so a plain `uv run pytest` (or `pytest tests/`) still collects
+  the measured files; only the CI commands, which name their files, leave them out.
+
+Checks (macOS): `uv run pytest tests/test_measured_*.py`: 13 passed, 1 skipped (the `/proc` RSS test is Linux
+only); the four shortened unit files: 1324 passed, 26 skipped; `ruff check tests/` clean; pre-commit on the touched
+files passed.

@@ -61,20 +61,6 @@ def test_cells_outside_the_page_are_dropped_and_the_rest_are_unchanged():
         assert _cells(noisy, kind) == _cells(clean, kind)
 
 
-def test_many_cells_outside_the_page_parse_in_linear_time():
-    # About 100,000 character cells above the page. Erasing them one at a time
-    # moved about 5 billion cells and took about a minute; one pass takes well
-    # under a second.
-    pdf = _page(40, 1_800)
-
-    started = time.monotonic()
-    page = parse_page(pdf)
-    elapsed = time.monotonic() - started
-
-    assert len(page.cells(dp.CellKind.line_cells)) == 40
-    assert elapsed < 10.0, f"parsing took {elapsed:.1f} s"
-
-
 def test_images_outside_the_page_are_dropped_and_the_rest_are_unchanged():
     image = stream_object(
         "/Type /XObject /Subtype /Image /Width 1 /Height 1 "

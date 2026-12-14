@@ -12,6 +12,13 @@ The self-contained tests need no downloaded data and run in a few minutes at mos
 uv run pytest tests/test_unit_*.py -q
 ```
 
+The tests that measure process memory or depend on a time window are in `tests/test_measured_*.py`. The automated
+checks do not run them; run them when you want them, on a quiet machine:
+
+```sh
+uv run pytest tests/test_measured_*.py -q
+```
+
 The full suite also runs the regression tests. They download a pinned snapshot of the regression documents from
 Hugging Face at the start of the session:
 
