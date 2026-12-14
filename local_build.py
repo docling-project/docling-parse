@@ -113,6 +113,14 @@ def build_local(num_threads: int):
         config_cmd.extend(shlex.split(cmake_args_env))
 
     config_cmd.extend(get_cross_python_cmake_args())
+
+    # A module of another Python version or ABI (_native.cpython-315-darwin.so beside a new
+    # _native.abi3.so, Q160) would win the import over the one this build installs.
+    import glob
+    for stale in glob.glob(os.path.join(ROOT_DIR, "docling_pdf", "_native.*")):
+        if not stale.endswith(".pyi"):
+            os.remove(stale)
+
     success = run(config_cmd, cwd=ROOT_DIR)
     if not success:
         raise RuntimeError("Error building.")

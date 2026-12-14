@@ -203,7 +203,7 @@ namespace
   // ---- GIL -------------------------------------------------------------------
 
 #if defined(Py_LIMITED_API)
-  // Split mode (DOCLING_PDF_NANOBIND_SPLIT): PyGILState_Check is not in the limited API,
+  // The abi3 module (Q160) and split mode: PyGILState_Check is not in the limited API,
   // Py_IsFinalizing only from 3.13. Called with the GIL held.
   bool holds_gil() { return NB_CALL(gil_check)(); }
   bool is_finalizing()
@@ -211,11 +211,15 @@ namespace
 #if Py_LIMITED_API + 0 >= 0x030D0000
     return Py_IsFinalizing();
 #else
+    // An exception may be pending (an object freed while it propagates): kept across the call, whose own error
+    // is dropped, else the caller sees "error return without exception set".
+    PyObject *type, *value, *trace;
+    PyErr_Fetch(&type, &value, &trace);
     PyObject* f = PySys_GetObject("is_finalizing"); // borrowed; gone late in finalization
     PyObject* r = f != nullptr ? PyObject_CallNoArgs(f) : nullptr;
     const bool finalizing = r == nullptr or PyObject_IsTrue(r) != 0;
     Py_XDECREF(r);
-    if(r == nullptr) { PyErr_Clear(); }
+    PyErr_Restore(type, value, trace);
     return finalizing;
 #endif
   }

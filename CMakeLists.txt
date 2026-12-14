@@ -580,7 +580,14 @@ if(DOCLING_PDF_BUILD_PYTHON)
             # Split mode puts the Python and nanobind headers on the module itself.
             set(native_include_dirs ${Python_INCLUDE_DIRS} ${NB_DIR}/include)
         else()
-            nanobind_add_module(_native "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
+            # Q160: one stable-ABI module (_native.abi3) for CPython 3.12 and newer, setup.py tags the wheel
+            # cp312-abi3; 3.11 (and free-threaded builds, where nanobind drops STABLE_ABI) stay per version.
+            set(native_abi "")
+            if(Python_VERSION VERSION_GREATER_EQUAL 3.12)
+                find_package(Python 3.12 COMPONENTS Interpreter Development.Module Development.SABIModule REQUIRED)
+                set(native_abi STABLE_ABI)
+            endif()
+            nanobind_add_module(_native ${native_abi} "${TOPLEVEL_PREFIX_PATH}/src/python/native.cpp")
             set(native_include_dirs "")
         endif()
         # include/ and the library only (L7): drop the directory-wide core include paths.

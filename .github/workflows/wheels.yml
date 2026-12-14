@@ -45,7 +45,8 @@ jobs:
       # list of github vm: https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#standard-github-hosted-runners-for-public-repositories
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Q160: one stable-ABI wheel (cp312-abi3) for CPython 3.12 and newer, one per-version wheel for 3.11.
+        python-version: ["3.11", "3.12"]
 
         os:
           - name: "ubuntu-24.04"
@@ -90,6 +91,8 @@ jobs:
           $version = "${{ matrix.python-version }}"
           $cp_version = "cp$($version -replace '\.', '')"
           Add-Content -Path $env:GITHUB_ENV -Value "python_cp_version=$cp_version"
+          $wheel_tag = if ($version -eq "3.11") { "cp311-cp311" } else { "$cp_version-abi3" }
+          Add-Content -Path $env:GITHUB_ENV -Value "wheel_tag=$wheel_tag"
 
       - name: Convert python version to cpXYZ
         if: ${{ matrix.os.platform != 'windows' }}
@@ -97,6 +100,14 @@ jobs:
           version=${{ matrix.python-version }}
           cp_version="cp${version//.}"
           echo "python_cp_version=$cp_version" >> $GITHUB_ENV
+          # the wheel's tag and the module's suffix (_native.abi3.so from 3.12, Q160)
+          if [ "$version" = "3.11" ]; then
+            echo "wheel_tag=cp311-cp311" >> $GITHUB_ENV
+            echo "module_tag=cpython-311" >> $GITHUB_ENV
+          else
+            echo "wheel_tag=$cp_version-abi3" >> $GITHUB_ENV
+            echo "module_tag=abi3" >> $GITHUB_ENV
+          fi
 
       - name: Build wheels [macos-x86_64]
         if: ${{matrix.os.platform_id == 'macosx_x86_64'}}
@@ -196,8 +207,9 @@ jobs:
             uv run python -m zipfile --list "$file"
             echo "Checking if .so is contained in the wheel"
             uv run python -m zipfile --list "$file" | grep \\.so
-            echo "Checking if the correct python version is contained in the wheel"
-            uv run python -m zipfile --list "$file" | grep ${PY_CACHE_TAG}
+            echo "Checking the wheel's tag and the module's ABI"
+            case "$file" in *-${{ env.wheel_tag }}-*) ;; *) echo "not a ${{ env.wheel_tag }} wheel"; exit 1 ;; esac
+            uv run python -m zipfile --list "$file" | grep "_native\.${{ env.module_tag }}"
             echo "Checking that Blend2D debug assertions are not present"
             uv run python scripts/check_no_blend2d_assertions.py "$file"
           done
@@ -241,8 +253,9 @@ jobs:
             uv run python -m zipfile --list "$file"
             echo "Checking if .so is contained in the wheel"
             uv run python -m zipfile --list "$file" | grep \\.so
-            echo "Checking if the correct python version is contained in the wheel"
-            uv run python -m zipfile --list "$file" | grep ${PY_CACHE_TAG}
+            echo "Checking the wheel's tag and the module's ABI"
+            case "$file" in *-${{ env.wheel_tag }}-*) ;; *) echo "not a ${{ env.wheel_tag }} wheel"; exit 1 ;; esac
+            uv run python -m zipfile --list "$file" | grep "_native\.${{ env.module_tag }}"
             echo "Checking that Blend2D debug assertions are not present"
             uv run python scripts/check_no_blend2d_assertions.py "$file"
           done
@@ -332,6 +345,7 @@ jobs:
               $file = $_.FullName
               Write-Output "Inspecting $file"
               uv run python -m zipfile --list "$file"
+              if ($file -notlike "*-$env:wheel_tag-*") { throw "not a $env:wheel_tag wheel" }
               Write-Output "Checking that Blend2D debug assertions are not present"
               uv run python scripts/check_no_blend2d_assertions.py "$file"
           }
