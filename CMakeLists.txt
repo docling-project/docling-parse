@@ -303,15 +303,15 @@ option(DOCLING_PDF_BUILD_PYTHON "Build the Python module docling_pdf._native (ne
 # module docling_pdf._native links it. Its tests build with the threaded tests.
 option(DOCLING_PDF_BUILD_C_API "Build libdocling_pdf (the C ABI) and the C++ SDK target" ON)
 if(DOCLING_PDF_BUILD_C_API)
+    include(GNUInstallDirs)
     # One translation unit: the header-only core defines symbols out of line.
     add_library(docling_pdf SHARED src/capi/docling_pdf.cpp)
     target_link_libraries(docling_pdf PRIVATE docling_pdf_core utf8proc)
     target_include_directories(docling_pdf PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     target_compile_definitions(docling_pdf PRIVATE DPDF_BUILDING DPDF_VERSION="${PROJECT_VERSION}")
     set_target_properties(docling_pdf PROPERTIES
         C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-    # No VERSION/SOVERSION until the system install (5c): a wheel cannot hold the symlinks.
     # Hidden visibility does not cover the bundled static libraries: only dpdf_* is exported.
     if(APPLE)
         target_link_options(docling_pdf PRIVATE
@@ -327,13 +327,31 @@ if(DOCLING_PDF_BUILD_C_API)
     # The Python build installs the library into the package instead (below);
     # its `install` target must not write to CMAKE_INSTALL_PREFIX (/usr/local by default).
     if(NOT DOCLING_PDF_BUILD_PYTHON)
-        install(TARGETS docling_pdf LIBRARY DESTINATION lib ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
-        install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION include)
-        # pdf_resources beside the installed library, where src/resources.h looks (the DLL is in bin/ on Windows).
+        # One file name per 0.x minor, the guard against a library of another minor (L290 (b), L312); the major
+        # alone from 1.0.0. Native install only: a wheel cannot hold the symlinks.
+        set(dpdf_soversion ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
+        set_target_properties(docling_pdf PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${dpdf_soversion})
+        if(WIN32)  # docling_pdf-0.1.dll; the import library stays docling_pdf.lib
+            set_target_properties(docling_pdf PROPERTIES RUNTIME_OUTPUT_NAME docling_pdf-${dpdf_soversion})
+        endif()
+        install(TARGETS docling_pdf LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+                ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        install(FILES include/docling_pdf.h include/docling_pdf.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+        # pdf_resources in <datadir>/docling-pdf (Q164), which src/resources.h finds as ../share/docling-pdf from
+        # the library's folder (bin/ for the DLL); any other layout (lib/<triplet>, another DATADIR) keeps it
+        # beside the library, the lookup before that.
         if(WIN32)
-            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION bin)
+            set(dpdf_library_dir BINDIR)
         else()
-            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION lib)
+            set(dpdf_library_dir LIBDIR)
+        endif()
+        file(RELATIVE_PATH dpdf_resources_path "${CMAKE_INSTALL_FULL_${dpdf_library_dir}}"
+             "${CMAKE_INSTALL_FULL_DATADIR}/docling-pdf")
+        if(dpdf_resources_path STREQUAL "../share/docling-pdf")
+            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION ${CMAKE_INSTALL_DATADIR}/docling-pdf)
+        else()
+            message(STATUS "pdf_resources installs beside the library (not one level below the prefix)")
+            install(DIRECTORY "${CMAKE_PDF_DATA_DIR}" DESTINATION ${CMAKE_INSTALL_${dpdf_library_dir}})
         endif()
     endif()
 
@@ -362,13 +380,14 @@ if(DOCLING_PDF_BUILD_C_API)
         target_link_libraries(docling-pdf PRIVATE delayimp)
     endif()
     # The wheel: beside the library in the package (started by the console script docling_pdf._cli). The native
-    # install: bin/, with the library in lib/ (Windows: both in bin/).
+    # install: BINDIR, with the library in LIBDIR (Windows: both in BINDIR).
     if(DOCLING_PDF_BUILD_PYTHON)
         set(cli_rpath "")
         install(TARGETS docling-pdf RUNTIME DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
     else()
-        set(cli_rpath "/../lib")
-        install(TARGETS docling-pdf RUNTIME DESTINATION bin)
+        file(RELATIVE_PATH cli_rpath "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+        set(cli_rpath "/${cli_rpath}")
+        install(TARGETS docling-pdf RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     endif()
     if(APPLE)
         set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "@loader_path${cli_rpath}")
@@ -388,6 +407,9 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         target_compile_options(c_consumer PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     target_link_libraries(c_consumer PRIVATE docling_pdf)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(c_consumer PRIVATE m)  # fmin, fmax: glibc keeps them in libm
+    endif()
     enable_testing()
     # The assets come only through dpdf_set_resources_dir.
     add_test(NAME c_consumer

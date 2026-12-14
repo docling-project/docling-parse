@@ -23,7 +23,8 @@
 
 // The asset folder (cmap-resources, encodings, fonts, glyphs). Looked up once
 // per process on first use: set_resources_dir, else DOCLING_PDF_RESOURCES,
-// else resources_relative_path beside the loaded binary holding this code.
+// else resources_relative_path beside the loaded binary holding this code,
+// else ../share/docling-pdf/resources_relative_path from that binary's folder.
 class resource_utils
 {
 public:
@@ -101,7 +102,16 @@ private:
       {
         return *path;
       }
-    return loaded_binary_dir() / resources_relative_path;
+    const std::filesystem::path dir = loaded_binary_dir();
+    const std::filesystem::path beside = dir / resources_relative_path;
+    // The native install keeps the assets in <prefix>/share/docling-pdf, the library in lib/, lib64/ or bin/ (Q164).
+    const std::filesystem::path shared = dir / ".." / "share" / "docling-pdf" / resources_relative_path;
+    std::error_code ec; // an unreadable folder counts as missing, as before
+    if(not dir.empty() and not std::filesystem::exists(beside, ec) and std::filesystem::exists(shared, ec))
+      {
+        return shared;
+      }
+    return beside;
   }
 };
 
