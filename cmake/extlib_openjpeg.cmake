@@ -61,6 +61,7 @@ else()
 
         BUILD_IN_SOURCE ON
         LOG_DOWNLOAD ON
+        BUILD_BYPRODUCTS ${OPENJPEG_IMPORTED_LIB}
     )
 
     add_library(${ext_name} STATIC IMPORTED)

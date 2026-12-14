@@ -62,6 +62,7 @@ else()
         -DCMAKE_INSTALL_PREFIX=${EXTERNALS_PREFIX_PATH}
 
         LOG_DOWNLOAD ON
+        BUILD_BYPRODUCTS ${UTF8PROC_IMPORTED_LIB}
     )
 
     add_library(${ext_name} STATIC IMPORTED)

@@ -54,6 +54,10 @@ else()
       set(BUILD_SHARED_LIBS ON)
   endif()
 
+  # The zlib the top-level configure finds (ZLIB_ROOT / ZLIB_LIBRARY / ZLIB_INCLUDE_DIR) is the one
+  # qpdf's own configure uses when it finds no zlib.pc (its find_library misses zlibstatic.lib).
+  find_package(ZLIB REQUIRED)
+
   ExternalProject_Add(extlib_qpdf
 
       PREFIX extlib_qpdf-${QPDF_TAG}
@@ -95,7 +99,11 @@ else()
       -DCMAKE_INSTALL_LIBDIR=${EXTERNALS_PREFIX_PATH}/lib \\ 
       -DCMAKE_INSTALL_PREFIX=${EXTERNALS_PREFIX_PATH}
       
+      # A cache argument, so a debug;optimized list stays one value.
+      CMAKE_CACHE_ARGS -DZLIB_H_PATH:PATH=${ZLIB_INCLUDE_DIR} -DZLIB_LIB_PATH:FILEPATH=${ZLIB_LIBRARY}
+
       LOG_DOWNLOAD ON
+      BUILD_BYPRODUCTS ${QPDF_LIB}
   )
 
   add_library(${ext_name} STATIC IMPORTED)

@@ -54,6 +54,7 @@ else()
             -DCMAKE_INSTALL_PREFIX=${EXTERNALS_PREFIX_PATH}
 
             LOG_DOWNLOAD ON
+            BUILD_BYPRODUCTS ${LCMS2_IMPORTED_LIB}
         )
     else()
         # Unix (macOS/Linux) build via autotools. Produces liblcms2.a.
@@ -80,6 +81,7 @@ else()
             INSTALL_COMMAND make install
 
             LOG_DOWNLOAD ON
+            BUILD_BYPRODUCTS ${LCMS2_IMPORTED_LIB}
         )
     endif()
 

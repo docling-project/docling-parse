@@ -72,6 +72,7 @@ else()
         # extlibs) build in ExternalProject's separate binary directory.
         BUILD_IN_SOURCE OFF
         LOG_DOWNLOAD ON
+        BUILD_BYPRODUCTS ${FREETYPE_IMPORTED_LIB}
     )
 
     add_library(${ext_name} STATIC IMPORTED)

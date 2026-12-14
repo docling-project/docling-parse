@@ -156,11 +156,15 @@ jobs:
           done
           # utf8proc: libdocling_pdf only (password preparation, 4f.1).
           ldd "$pkg"/libdocling_pdf.so | grep -q 'libutf8proc\.so' || { echo "libutf8proc is not linked into libdocling_pdf.so"; exit 1; }
-      - name: Unit tests and parse regression
+      - name: Unit tests
+        env:
+          DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
+          DOCLING_PDF_TEST_SYSTEM_QPDF: "11"
+        run: /tmp/venv/bin/python -m pytest -v tests/test_unit_*.py
+      # Its own step, so the unit-test step's colour is the unit tests' (L343); fails until the dataset is published (Q162).
+      - name: Parse regression
         env:
           DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc
           # RHEL 10 ships qpdf 11.8: the parse regression expects its one known difference (L38).
           DOCLING_PDF_TEST_SYSTEM_QPDF: "11"
-        run: |
-          /tmp/venv/bin/python -m pytest -v tests/test_unit_*.py
-          /tmp/venv/bin/python -m pytest -v tests/test_regression_parse.py
+        run: /tmp/venv/bin/python -m pytest -v tests/test_regression_parse.py
