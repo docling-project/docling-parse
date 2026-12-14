@@ -1,5 +1,10 @@
 # Docling Parse
 
+> [!NOTE]
+> **We are not accepting external pull requests for a short while.** [#513](https://github.com/docling-project/docling-parse/pull/513) (docling-pdf) reorganizes the code base from the ground up, so pull requests opened now would most likely have to be redone once it is merged. We will open up again as soon as #513 is merged.
+>
+> Until then, please keep opening and following [issues](https://github.com/docling-project/docling-parse/issues). Bug reports, feature requests and discussion are very welcome and will help us decide what to work on next.
+
 [![PyPI version](https://img.shields.io/pypi/v/docling-parse)](https://pypi.org/project/docling-parse/)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-parse)](https://pypi.org/project/docling-parse/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
