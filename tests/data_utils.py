@@ -10,8 +10,8 @@ from tests.constants import HF_DATASET_REPO_ID, HF_DATASET_REVISION
 
 TESTS_DIR = Path(__file__).resolve().parent
 TEST_DATA_DIR = TESTS_DIR / "data"
-# The dataset at its pin holds the parse references in format 2 (L347), built by
-# scripts/tools/build_docling_pdf_dataset.py from its revision f6556eca.
+# The dataset at its pin holds the parse references in format 2 (L354), converted once
+# from its revision f6556eca.
 DATASET_REGRESSION_DIR = TEST_DATA_DIR / "regression"
 TEST_DATA_GROUNDTRUTH_DIR = TEST_DATA_DIR / "groundtruth"
 PARSER_GROUNDTRUTH_DELTA_DIR = TEST_DATA_DIR / "groundtruth_delta" / "parser"

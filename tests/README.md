@@ -135,18 +135,10 @@ tests/data/
   groundtruth/render/{pages,instructions,bitmaps,bitmap_data}/...     # render references
 ```
 
-The format-2 revision was built by this script from a download of the dataset
-at `f6556eca` (its `SOURCE_REVISION`; about a minute, ~2 GB):
-
-```bash
-uv run --no-sync python scripts/tools/build_docling_pdf_dataset.py --source <download at f6556eca> --target <new folder>
-```
-
-It converts every parse reference of that revision to format 2 and copies the
-PDFs, the textline exports and the render references byte for byte, each
-checked against the revision. A session that needs the corpus stops at start
-when `tests/data` has no `manifest.json`, and when the manifest records refused
-files or files not at the revision (the script then exits 1).
+The format-2 revision was converted once from the dataset at `f6556eca` (see
+the dataset card). A session that needs the corpus stops at start when
+`tests/data` has no `manifest.json`, and when the manifest records refused
+files or files not at the revision.
 
 **Parse reference format 2** (`tests/groundtruth_page.py`, which documents it in
 full) needs no docling-core: one gzipped JSON record per page, columnar, the
@@ -154,7 +146,8 @@ columns named as the public `docling_pdf` API names them, holding exactly what
 the comparison reads -- the crop box (the tolerance basis), the char, word and
 line cells (with each cell's rendering mode and text direction, compared exactly,
 L231), shapes, visible images, widgets and hyperlinks. Floats are rounded
-to 3 digits and link uris are stored normalised, as before. `record_from_page`
+to 3 digits and link uris are stored normalised, as before (`normalize_uri`,
+the form pydantic's URL type gave). `record_from_page`
 builds a record from a public `docling_pdf` page, and `verify_page` compares
 two records with the tolerances of the old comparator.
 

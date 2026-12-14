@@ -1,8 +1,6 @@
 """The format-2 parser groundtruth record (tests/groundtruth_page.py, step 5a.1) on small
 synthetic records."""
 
-import copy
-
 import pytest
 
 import tests.groundtruth_page as gp
@@ -12,176 +10,63 @@ EPS = 8.0
 FILE = "doc.pdf.page_no_1.page.json"
 
 
-def _rect(x0, y0, x1, y1):
-    return dict(
-        r_x0=x0, r_y0=y0, r_x1=x1, r_y1=y0, r_x2=x1, r_y2=y1, r_x3=x0, r_y3=y1,
-        coord_origin="BOTTOMLEFT",
-    )  # fmt: skip
-
-
-def _cell(i, text, x):
+def _cells(text, x0, x1):
+    n = len(text)
     return {
-        "index": i, "rgba": {"r": 0, "g": 0, "b": 0, "a": 255},
-        "rect": _rect(x, 700.0, x + 20.5, 712.25), "text": text, "orig": text,
-        "text_direction": "left_to_right", "confidence": 1.0, "from_ocr": False,
-        "rendering_mode": 0, "widget": False, "font_key": "/F1", "font_name": "/Helv",
-    }  # fmt: skip
-
-
-def _old_page():
-    """An old SegmentedPdfPage dict, as today's .py.json.gz files hold it."""
-    box = {"l": 0.0, "t": 800.0, "r": 600.0, "b": 0.0, "coord_origin": "BOTTOMLEFT"}
-    cells = [_cell(0, "Hello", 10.0), _cell(1, "world", 40.0)]
-    cells[1].update(text_direction="right_to_left", rendering_mode=-1)
-    return {
-        "dimension": {
-            "angle": 0.0, "rect": _rect(0.0, 0.0, 600.0, 800.0),
-            "boundary_type": "crop_box",
-            **{f"{b}_bbox": dict(box) for b in ("art", "bleed", "crop", "media", "trim")},
-        },
-        "bitmap_resources": [
-            {"index": 0, "rect": _rect(100.0, 100.0, 200.0, 150.0), "mode": "placeholder"},
-            {"index": 1, "rect": _rect(300.0, 100.0, 400.0, 150.0), "mode": "embedded",
-             "image": {"mimetype": "image/png", "dpi": 72, "size": {"width": 1.0,
-                       "height": 1.0}, "uri": "data:image/png;base64,iVBORw0KGgo="}},
-        ],
-        "char_cells": cells, "word_cells": copy.deepcopy(cells),
-        "textline_cells": [_cell(0, "Hello world", 10.0)],
-        "has_chars": True, "has_words": True, "has_lines": True,
-        "widgets": [
-            {"index": 0, "rect": _rect(50.0, 50.0, 150.0, 70.0),
-             "widget_field_name": "name", "widget_field_type": "/Tx",
-             "widget_field_flags": 2, "widget_text": "value"},
-        ],
-        "hyperlinks": [
-            {"index": 0, "rect": _rect(10.0, 10.0, 90.0, 20.0),
-             "uri": "https://example.com/"},
-            {"index": 1, "rect": _rect(10.0, 30.0, 90.0, 40.0)},
-        ],
-        "lines": [],
-        "shapes": [
-            {"index": 0, "parent_id": 0, "points": [[0.0, 0.0], [100.0, 0.0], [100.0, 50.0]],
-             "coord_origin": "BOTTOMLEFT", "has_graphics_state": True, "line_width": 1.0,
-             "miter_limit": 10.0, "line_cap": 0, "line_join": 1, "dash_phase": 0.0,
-             "dash_array": [3.0, 1.5], "flatness": 1.0,
-             "rgb_stroking": {"r": 0, "g": 0, "b": 0, "a": 255},
-             "rgb_filling": {"r": 255, "g": 128, "b": 0, "a": 255}},
-        ],
+        "r_x0": list(x0), "r_y0": [700.0] * n, "r_x1": list(x1), "r_y1": [700.0] * n,
+        "r_x2": list(x1), "r_y2": [712.25] * n, "r_x3": list(x0), "r_y3": [712.25] * n,
+        "text": text, "font_key": ["/F1"] * n, "font_name": ["/Helv"] * n,
+        "widget": [False] * n, "rendering_mode": [0, -1][:n],
+        "left_to_right": [True, False][:n],
     }  # fmt: skip
 
 
 def _record():
-    return gp.convert_page(_old_page())[0]
-
-
-# --- converter ---------------------------------------------------------------------
-
-
-def test_convert_round_trip(tmp_path):
-    old = _old_page()
-    record, mapped = gp.convert_page(copy.deepcopy(old))
-    assert record["format"] == 2 and record["crop"] == CROP
-    assert record["line_cells"]["text"] == ["Hello world"]
-    assert record["char_cells"]["r_x2"] == [30.5, 60.5]
-    assert record["char_cells"]["rendering_mode"] == [0, -1]
-    assert record["char_cells"]["left_to_right"] == [True, False]
-    assert record["shapes"]["x"] == [[0.0, 100.0, 100.0]]
-    assert record["shapes"]["dash_array"] == [[3.0, 1.5]]
-    assert record["shapes"]["rgb_filling_g"] == [128]
-    assert record["images"]["x1"] == [200.0, 400.0]
-    # the bitmap data is dropped (L147)
-    assert sorted(record["images"]) == sorted(gp.BOX)
-    assert record["widgets"]["description"] == [""]
-    assert record["widgets"]["field_flags"] == [2]
-    assert record["hyperlinks"]["uri"] == ["https://example.com/", ""]
-    # absent strings -> "" is counted (L143 (3))
-    assert mapped == {
-        "widgets.description": 1, "widgets.appearance_state": 1, "hyperlinks.uri": 1,
+    """A small format-2 record: two chars and words, one line, one shape, two images,
+    a widget and two links (one without a uri)."""
+    return {
+        "format": 2,
+        "crop": list(CROP),
+        "char_cells": _cells(["Hello", "world"], [10.0, 40.0], [30.5, 60.5]),
+        "word_cells": _cells(["Hello", "world"], [10.0, 40.0], [30.5, 60.5]),
+        "line_cells": _cells(["Hello world"], [10.0], [30.5]),
+        "shapes": {
+            "x": [[0.0, 100.0, 100.0]], "y": [[0.0, 0.0, 50.0]],
+            "has_graphics_state": [True], "line_width": [1.0], "miter_limit": [10.0],
+            "line_cap": [0], "line_join": [1], "dash_phase": [0.0], "flatness": [1.0],
+            "dash_array": [[3.0, 1.5]],
+            "rgb_stroking_r": [0], "rgb_stroking_g": [0], "rgb_stroking_b": [0],
+            "rgb_filling_r": [255], "rgb_filling_g": [128], "rgb_filling_b": [0],
+        },
+        "images": {
+            "x0": [100.0, 300.0], "y0": [100.0, 100.0],
+            "x1": [200.0, 400.0], "y1": [150.0, 150.0],
+        },
+        "widgets": {
+            "x0": [50.0], "y0": [50.0], "x1": [150.0], "y1": [70.0],
+            "text": ["value"], "description": [""], "field_name": ["name"],
+            "field_type": ["/Tx"], "appearance_state": [""], "field_flags": [2],
+        },
+        "hyperlinks": {
+            "x0": [10.0, 10.0], "y0": [10.0, 30.0], "x1": [90.0, 90.0], "y1": [20.0, 40.0],
+            "uri": ["https://example.com/", ""],
+        },
     }  # fmt: skip
 
+
+def test_write_load_round_trip(tmp_path):
+    record = _record()
+    record["char_cells"]["r_x0"][0] = 10.00049  # rounded to 3 digits on write
+    record["hyperlinks"]["uri"][0] = "https://example.com"  # normalised on write
     gp.write_page_record(tmp_path / FILE, record)
-    assert gp.load_page_record(tmp_path / FILE) == record
-    assert gp.verify_page(record, record, FILE) == []
+    assert gp.load_page_record(tmp_path / FILE) == _record()
+    assert gp.verify_page(_record(), _record(), FILE) == []
 
 
 def test_load_refuses_another_format(tmp_path):
     gp.dump_groundtruth_json(tmp_path / FILE, {"format": 1})
     with pytest.raises(ValueError, match="format 1"):
         gp.load_page_record(tmp_path / FILE)
-
-
-def _set(path, value):
-    def mutate(old):
-        *parents, last = path
-        target = old
-        for key in parents:
-            target = target[key]
-        target[last] = value
-
-    return mutate
-
-
-REFUSALS = {
-    "cell rgba": (
-        _set(("word_cells", 1, "rgba"), {"r": 1, "g": 0, "b": 0, "a": 255}),
-        "word_cells[1].rgba",
-    ),
-    "cell orig": (_set(("char_cells", 0, "orig"), "Hallo"), "char_cells[0].orig"),
-    "cell index": (_set(("textline_cells", 0, "index"), 3), "line_cells[0].index"),
-    "shape index": (_set(("shapes", 0, "index"), 1), "shapes[0].index"),
-    "shape parent_id": (_set(("shapes", 0, "parent_id"), 2), "shapes[0].parent_id"),
-    "bitmap index": (_set(("bitmap_resources", 1, "index"), 0), "images[1].index"),
-    "bitmap polygon": (
-        _set(("bitmap_resources", 0, "rect", "r_x1"), 201.0),
-        "images[0].rect is not an axis rectangle",
-    ),
-    "widget polygon": (
-        _set(("widgets", 0, "rect", "r_y3"), 71.0),
-        "widgets[0].rect is not an axis rectangle",
-    ),
-    "link polygon": (
-        _set(("hyperlinks", 1, "rect", "r_y1"), 31.0),
-        "hyperlinks[1].rect is not an axis rectangle",
-    ),
-    "widget index": (_set(("widgets", 0, "index"), 1), "widgets[0].index"),
-    "link index": (_set(("hyperlinks", 1, "index"), 0), "hyperlinks[1].index"),
-    "empty uri": (_set(("hyperlinks", 0, "uri"), ""), "hyperlinks.uri holds"),
-    "empty widget text": (_set(("widgets", 0, "widget_text"), ""), "widgets.text"),
-    "unknown key": (
-        _set(("shapes", 0, "rgba"), {"r": 0}),
-        "shapes[0]: unknown keys ['rgba']",
-    ),
-    "page image": (_set(("image",), {"uri": "data:"}), "page: unknown keys ['image']"),
-    "bitmap uri": (
-        _set(("bitmap_resources", 0, "uri"), "data:image/png;base64,"),
-        "images[0]: unknown keys ['uri']",
-    ),
-    "lines": (_set(("lines",), [{"x": 1}]), "page: non-empty lines"),
-    "text direction": (
-        _set(("word_cells", 0, "text_direction"), "unspecified"),
-        "word_cells[0].text_direction is 'unspecified'",
-    ),
-    "missing key": (lambda old: old["char_cells"][0].pop("font_key"), "font_key"),
-}
-
-
-@pytest.mark.parametrize("name", REFUSALS)
-def test_convert_refuses(name):
-    mutate, expected = REFUSALS[name]
-    old = _old_page()
-    mutate(old)
-    with pytest.raises(gp.ConversionError) as info:
-        gp.convert_page(old)
-    assert any(expected in p for p in info.value.problems), info.value.problems
-
-
-def test_convert_lists_every_problem():
-    old = _old_page()
-    old["char_cells"][1]["orig"] = "x"
-    old["hyperlinks"][0]["rect"]["r_x3"] = 11.0
-    with pytest.raises(gp.ConversionError) as info:
-        gp.convert_page(old)
-    assert len(info.value.problems) == 2, info.value.problems
 
 
 def test_export_textlines():
@@ -308,6 +193,10 @@ def test_comparator_normalises_whitespace_only():
         ("", "", True),  # no uri on either side
         ("https://example.com/", "", False),
         ("https://example.com/", "https://example.org", False),
+        # seen in the dataset: the "/" before a query, a space in the path, a NUL at the end
+        ("http://a.com/?q=%2F", "http://a.com?q=%2F", True),
+        ("http://a.com/x.aspx%20(", "http://a.com/x.aspx (", True),
+        ("mailto:a@b.edu", "mailto:a@b.edu\x00", True),
     ],
 )
 def test_comparator_normalises_the_predicted_uri(truth, raw, ok):
@@ -315,6 +204,50 @@ def test_comparator_normalises_the_predicted_uri(truth, raw, ok):
     true["hyperlinks"]["uri"][0] = truth
     pred["hyperlinks"]["uri"][0] = raw
     assert (gp.verify_page(true, pred, FILE) == []) is ok
+
+
+# pydantic's str(AnyUrl(raw)) for each (Q174: normalize_uri replaces it)
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("HTTPS://Example.COM/Path?Q=1#F", "https://example.com/Path?Q=1#F"),
+        ("  http://a.com  ", "http://a.com/"),
+        ("HTTP://a.com/x\tY\n", "http://a.com/xY"),
+        ("http:a.com", "http://a.com/"),
+        ("http:\\\\a.com\\b", "http://a.com/b"),
+        ("http://a.com#", "http://a.com/#"),
+        ("http://a.com:080/x", "http://a.com/x"),
+        ("https://a.com:443", "https://a.com/"),
+        ("http://a.com:8080", "http://a.com:8080/"),
+        ("http://a.com:/", "http://a.com/"),
+        ("http://a.com/./b/../c/%2e/%2E%2e/d", "http://a.com/d"),
+        ("http://a.com/b/.", "http://a.com/b/"),
+        ("http://a.com/a^b`c{d}e|f", "http://a.com/a^b%60c%7Bd%7De|f"),
+        ("http://a.com/?a`{}'\"<>", "http://a.com/?a`{}%27%22%3C%3E"),
+        ("http://a.com/#a`{}'\"<> j", "http://a.com/#a%60{}'%22%3C%3E%20j"),
+        ("http://a.com/ä?ä#ä", "http://a.com/%C3%A4?%C3%A4#%C3%A4"),
+        ("http://a.com/%zz%41", "http://a.com/%zz%41"),
+        ("http://1.2.3.4/", "http://1.2.3.4/"),
+        ("mailto:a b?x y#z w", "mailto:a b?x%20y#z%20w"),
+        ("mailto:ä", "mailto:%C3%A4"),
+        ("javascript:alert(1)", "javascript:alert(1)"),
+        # pydantic refuses these, so they stay as they are
+        ("http://a.com:99999/", "http://a.com:99999/"),
+        ("http://", "http://"),
+        ("http://a b.com/", "http://a b.com/"),
+        ("1a:b", "1a:b"),
+    ],
+)
+def test_normalize_uri(raw, expected):
+    assert gp.normalize_uri(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw", ["http://u:p@a.com/", "http://ä.com/", "http://01.2.3.4/", "file:///x"]
+)
+def test_normalize_uri_refuses_what_it_does_not_model(raw):
+    with pytest.raises(ValueError, match="does not model"):
+        gp.normalize_uri(raw)
 
 
 def test_cell_count_mismatch_is_described(tmp_path, monkeypatch):
@@ -353,29 +286,3 @@ def test_qpdf11_exception(monkeypatch):
     assert gp.verify_page(true, pred, name) == []
     assert [p for p, _ in gp.verify_page(true, _record(), name)] == ["tables"]
     assert [p for p, _ in gp.verify_page(true, pred, FILE)] == ["tables"]
-
-
-def test_order_annotation_boxes():
-    """The dataset build orders reversed widget and link boxes and lists each (L272)."""
-    record = {
-        "widgets": {"x0": [449.441, 1.0], "y0": [77.0959, 2.0],
-                    "x1": [559.899, 3.0], "y1": [63.058, 4.0], "text": ["a", "b"]},
-        "hyperlinks": {"x0": [9.0], "y0": [572.405], "x1": [5.0], "y1": [559.04],
-                       "uri": ["u"]},
-    }  # fmt: skip
-    changes = gp.order_annotation_boxes(record)
-    assert record["widgets"] == {
-        "x0": [449.441, 1.0], "y0": [63.058, 2.0],
-        "x1": [559.899, 3.0], "y1": [77.0959, 4.0], "text": ["a", "b"],
-    }  # fmt: skip
-    assert record["hyperlinks"] == {
-        "x0": [5.0], "y0": [559.04], "x1": [9.0], "y1": [572.405], "uri": ["u"],
-    }  # fmt: skip
-    assert changes == [
-        {"table": "widgets", "index": 0,
-         "before": [449.441, 77.0959, 559.899, 63.058],
-         "after": [449.441, 63.058, 559.899, 77.0959]},
-        {"table": "hyperlinks", "index": 0,
-         "before": [9.0, 572.405, 5.0, 559.04], "after": [5.0, 559.04, 9.0, 572.405]},
-    ]  # fmt: skip
-    assert gp.order_annotation_boxes(record) == []

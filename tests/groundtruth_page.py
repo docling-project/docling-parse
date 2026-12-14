@@ -18,33 +18,22 @@ text direction (format 2, step 5c part 3, L231 (4)), nothing else:
                  "field_flags", "appearance_state"},
      "hyperlinks": {"x0" ... "y1", "uri"}}
 
-Absent strings are "" (the old files omit them, L143 (3)). Dropped from the old files after
-a check that they hold the placeholder the legacy builder writes (L140): cell `rgba`,
-`orig`, every `index`, shape `parent_id`. Cell `rendering_mode` is copied as is and
-`text_direction` becomes `left_to_right` ("left_to_right" true, "right_to_left" false, any
-other value refused). Dropped unchecked because nothing compares them: the other
-`dimension` boxes, `has_*`, the empty `lines`, cell `confidence`, `from_ocr`, shape
-`coord_origin` and colour alpha; and
-the embedded bitmap data, bitmap `mode` and `image` (L147, superseding L144: the public API
-cannot reproduce it and nothing compares it). A page-level `image` or a bitmap `uri` is
-still refused (unseen keys).
+Absent strings are "" (L143 (3)). The records were converted once from the old
+`SegmentedPdfPage` files (5a.2, L140, L147) into the dataset revision of L354;
+`record_from_page` writes new ones.
 
-File names (5a.2): a record is `<doc>.page_no_<n>.page.json` (`.gz` on disk, as
-`groundtruth_io` writes it) beside the old `.py.json`; the textline exports keep their
-names, `<doc>.page_no_<n>.py.json.{char,word,line}.txt`.
-
-5a.2 ran the converter and the equivalence check; since 5a.3 the parse regressions compare
-through this module only.
+File names: a record is `<doc>.page_no_<n>.page.json` (`.gz` on disk, as `groundtruth_io`
+writes it); the textline exports keep their old names,
+`<doc>.page_no_<n>.py.json.{char,word,line}.txt`.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 from collections import Counter
 from typing import Any
-
-from pydantic import AnyUrl
 
 from tests.data_utils import PARSER_GROUNDTRUTH_DELTA_DIR
 from tests.groundtruth_io import (
@@ -60,9 +49,6 @@ TEXTLINE_SEPARATOR = "\t<|special_separator|>\n"
 CELL_KINDS = ("char_cells", "word_cells", "line_cells")
 RECT = ["r_x0", "r_y0", "r_x1", "r_y1", "r_x2", "r_y2", "r_x3", "r_y3"]
 BOX = ["x0", "y0", "x1", "y1"]
-CELL_FIELDS = ["text", "font_key", "font_name", "widget", "rendering_mode"]
-# the old files' text_direction values; the public API has the left_to_right flag
-TEXT_DIRECTION = {"left_to_right": True, "right_to_left": False}
 SHAPE_SCALARS = [
     *("has_graphics_state", "line_width", "miter_limit", "line_cap", "line_join"),
     *("dash_phase", "flatness"),
@@ -70,52 +56,109 @@ SHAPE_SCALARS = [
 RGB = [f"rgb_{side}_{c}" for side in ("stroking", "filling") for c in "rgb"]
 WIDGET_TEXT = ["text", "description", "field_name", "field_type", "appearance_state"]
 
-# docling-core's ColorMixin.rgba default, which the legacy builder gives every cell
-RGBA_DEFAULT = {"r": 0, "g": 0, "b": 0, "a": 255}
-
-# Every key of the old files (all 1,021 of them, and the legacy pages); anything else
-# refuses the file, so the conversion drops only what the module docstring lists.
-OLD_KEYS = {
-    "page": {
-        *("dimension", "bitmap_resources", "char_cells", "word_cells"),
-        *("textline_cells", "has_chars", "has_words", "has_lines", "widgets"),
-        *("hyperlinks", "lines", "shapes"),
-    },
-    "cell": {
-        *("index", "rgba", "rect", "text", "orig", "text_direction", "confidence"),
-        *("from_ocr", "rendering_mode", "widget", "font_key", "font_name"),
-    },
-    "shape": {
-        *("index", "parent_id", "points", "coord_origin", "has_graphics_state"),
-        *("line_width", "miter_limit", "line_cap", "line_join", "dash_phase"),
-        *("dash_array", "flatness", "rgb_stroking", "rgb_filling"),
-    },
-    "bitmap": {"index", "rect", "mode", "image"},
-    "widget": {"index", "rect", *(f"widget_{f}" for f in WIDGET_TEXT)}
-    | {"widget_field_flags"},
-    "link": {"index", "rect", "uri"},
-}
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+_DEFAULT_PORTS = {"http": "80", "https": "443", "ws": "80", "wss": "443", "ftp": "21"}
+# WHATWG percent-encode sets, beyond the C0 controls, space and non-ASCII
+_PATH_SET = frozenset(' "#<>?`{}')
+_QUERY_SET = frozenset(" \"#<>'")  # special schemes; the others leave "'"
+_FRAGMENT_SET = frozenset(' "<>`')
 
 
-class ConversionError(ValueError):
-    """An old file that does not fit the record; `problems` lists every reason."""
+def _encode(text: str, extra: frozenset | str) -> str:
+    return "".join(
+        "".join(f"%{b:02X}" for b in ch.encode())
+        if ch < " " or ch > "~" or ch in extra
+        else ch
+        for ch in text
+    )
 
-    def __init__(self, problems: list[str]):
-        super().__init__("\n".join(problems))
-        self.problems = problems
+
+def _split_tail(rest: str, extra: frozenset | str, query_set: frozenset | str) -> str:
+    """rest = path?query#fragment, each part encoded with its set."""
+    rest, hash_, fragment = rest.partition("#")
+    path, question, query = rest.partition("?")
+    return (
+        _encode(path, extra)
+        + question
+        + _encode(query, query_set)
+        + hash_
+        + _encode(fragment, _FRAGMENT_SET)
+    )
+
+
+def _dot_segments(path: str) -> str:
+    out: list[str] = []
+    segments = path.split("/")[1:]
+    for k, seg in enumerate(segments):
+        last = k == len(segments) - 1
+        low = seg.lower()
+        if low in ("..", ".%2e", "%2e.", "%2e%2e"):
+            if out:
+                out.pop()
+            if last:
+                out.append("")
+        elif low in (".", "%2e"):
+            if last:
+                out.append("")
+        else:
+            out.append(seg)
+    return "/" + "/".join(out)
 
 
 def normalize_uri(uri: str) -> str:
-    """The link uri as the old comparator saw it (L141).
+    """The link uri as the old comparator saw it (L141, Q174): what pydantic's
+    `str(AnyUrl(uri))` gives (the WHATWG URL rules), and the string unchanged where
+    pydantic refuses it. docling-core's `PdfHyperlink.uri` ran that as its "before"
+    validator, so the stored references hold this form. `""` and addresses with no
+    scheme (`#page=2`) stay as they are.
 
-    docling-core's `PdfHyperlink.uri` (`AnyUrl | str | None`) runs this as its "before"
-    validator: pydantic's `AnyUrl(v)`, and the string unchanged where that fails. `""`
-    fails, so it stays `""` (the old model held None there, on both sides).
+    shortcut: user names, IP-v6, non-ASCII or percent-encoded hosts, numeric hosts that
+    are not a plain dotted quad, `file:` and non-special `scheme://` addresses raise
+    ValueError (none in the dataset); model them when a reference needs one.
     """
-    try:
-        return str(AnyUrl(uri))
-    except Exception:
+    stripped = uri.strip("".join(map(chr, range(0x21))))
+    text = stripped.replace("\t", "").replace("\n", "").replace("\r", "")
+    scheme, colon, rest = text.partition(":")
+    if not colon or not _SCHEME.fullmatch(scheme):
         return uri
+    scheme = scheme.lower()
+
+    if scheme == "file" or (scheme not in _DEFAULT_PORTS and rest.startswith("/")):
+        raise ValueError(f"normalize_uri does not model this address: {uri!r}")
+    if scheme not in _DEFAULT_PORTS:  # an opaque path, as mailto:
+        return f"{scheme}:" + _split_tail(rest, "", ' "#<>')
+
+    rest = rest.lstrip("/\\")
+    end = min((i for i, ch in enumerate(rest) if ch in "/\\?#"), default=len(rest))
+    authority, tail = rest[:end], rest[end:]
+    host, _, port = authority.partition(":")
+    host = host.lower()
+    if not host or re.search(r"[\x00-\x20<>^|\x7f]", host):
+        return uri  # pydantic: an empty host or a forbidden host character
+    if "@" in authority or not re.fullmatch(r"[a-z0-9._-]+", host):
+        raise ValueError(f"normalize_uri does not model this host: {uri!r}")
+    last_label = host.rstrip(".").rsplit(".", 1)[-1]
+    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", last_label):
+        try:
+            ipaddress.IPv4Address(host)  # a plain dotted quad stays as it is
+        except ValueError:
+            raise ValueError(
+                f"normalize_uri does not model this host: {uri!r}"
+            ) from None
+    if port:
+        if not port.isdigit() or int(port) > 65535:
+            return uri  # pydantic: invalid port
+        port = str(int(port))
+    if port and port != _DEFAULT_PORTS[scheme]:
+        host += f":{port}"
+
+    if not tail or tail[0] in "?#":
+        tail = "/" + tail
+    path_end = min((i for i, ch in enumerate(tail) if ch in "?#"), default=len(tail))
+    path = _dot_segments(tail[:path_end].replace("\\", "/"))
+    return f"{scheme}://{host}" + _split_tail(
+        path + tail[path_end:], _PATH_SET, _QUERY_SET
+    )
 
 
 def _rows(table: dict[str, list]) -> int:
@@ -207,161 +250,6 @@ def load_page_record(path: StrPath) -> dict[str, Any]:
     if record.get("format") != FORMAT:
         raise ValueError(f"{path}: format {record.get('format')!r}, expected {FORMAT}")
     return record
-
-
-# --- converter and legacy adapter ---------------------------------------------------
-
-
-def _axis_box(rect: dict, where: str, problems: list[str]) -> list[float]:
-    """x0, y0, x1, y1 of the axis rectangle the legacy builder writes for bitmaps,
-    widgets and links ((x0,y0), (x1,y0), (x1,y1), (x0,y1)); the old comparator's
-    four-point check sees each coordinate twice, so the box gives the same verdict."""
-    if not (
-        rect["r_x1"] == rect["r_x2"]
-        and rect["r_x3"] == rect["r_x0"]
-        and rect["r_y1"] == rect["r_y0"]
-        and rect["r_y3"] == rect["r_y2"]
-    ):
-        problems.append(f"{where}.rect is not an axis rectangle: {rect}")
-    return [rect["r_x0"], rect["r_y0"], rect["r_x2"], rect["r_y2"]]
-
-
-def order_annotation_boxes(record: dict[str, Any]) -> list[dict[str, Any]]:
-    """Orders each widget and link box of a converted record (`x0 <= x1`, `y0 <= y1`),
-    in place, as docling-pdf reports them (L211, L212, L272); the old files store the
-    PDF's `/Rect` corners as given. Only the order of a box's numbers changes.
-    Returns one entry per changed box: table, index, box before and after."""
-    changes = []
-    for table in ("widgets", "hyperlinks"):
-        columns = record[table]
-        for i, box in enumerate(zip(*(columns[f] for f in BOX))):
-            x0, y0, x1, y1 = box
-            after = [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
-            if after != list(box):
-                for f, v in zip(BOX, after):
-                    columns[f][i] = v
-                changes.append(
-                    {"table": table, "index": i, "before": list(box), "after": after}
-                )
-    return changes
-
-
-def _absent_string(row: dict, key: str, where: str, problems: list[str], mapped):
-    value = row.get(key)
-    if value is None:
-        mapped[where] += 1
-        return ""
-    if value == "":  # would merge with the absent value
-        problems.append(f"{where} holds an explicit empty string")
-    return str(value)
-
-
-def convert_page(old: dict[str, Any]) -> tuple[dict[str, Any], Counter]:
-    """An old `SegmentedPdfPage` dict (a `.py.json.gz` file) as a record.
-
-    Pure: every carried value is unchanged; the dropped fields are the module docstring's.
-    Returns the record and the count of absent strings mapped to "" per table field.
-    Raises ConversionError listing every placeholder (L140), polygon, key or empty
-    string that does not fit.
-    """
-    problems: list[str] = []
-    mapped: Counter = Counter()
-
-    def check(ok: bool, what: str) -> None:
-        if not ok:
-            problems.append(what)
-
-    def keys(row: dict, kind: str, where: str) -> None:
-        extra = sorted(set(row) - OLD_KEYS[kind])
-        check(not extra, f"{where}: unknown keys {extra}")
-
-    record: dict[str, Any] = {"format": FORMAT}
-    try:
-        keys(old, "page", "page")
-        check(not old["lines"], "page: non-empty lines")
-        crop = old["dimension"]["crop_bbox"]
-        record["crop"] = [crop["l"], crop["b"], crop["r"], crop["t"]]
-
-        for kind, old_kind in zip(
-            CELL_KINDS, ("char_cells", "word_cells", "textline_cells")
-        ):
-            rows = old[old_kind]
-            for i, c in enumerate(rows):
-                keys(c, "cell", f"{kind}[{i}]")
-                check(c["index"] == i, f"{kind}[{i}].index is {c['index']}")
-                check(c["rgba"] == RGBA_DEFAULT, f"{kind}[{i}].rgba is {c['rgba']}")
-                check(c["orig"] == c["text"], f"{kind}[{i}].orig differs from text")
-                check(
-                    c["text_direction"] in TEXT_DIRECTION,
-                    f"{kind}[{i}].text_direction is {c['text_direction']!r}",
-                )
-            record[kind] = {
-                **{f: [c["rect"][f] for c in rows] for f in RECT},
-                **{f: [c[f] for c in rows] for f in CELL_FIELDS},
-                "left_to_right": [
-                    TEXT_DIRECTION.get(c["text_direction"]) for c in rows
-                ],
-            }
-
-        rows = old["shapes"]
-        for i, s in enumerate(rows):
-            keys(s, "shape", f"shapes[{i}]")
-            check(s["index"] == i, f"shapes[{i}].index is {s['index']}")
-            check(s["parent_id"] == 0, f"shapes[{i}].parent_id is {s['parent_id']}")
-        record["shapes"] = {
-            "x": [[p[0] for p in s["points"]] for s in rows],
-            "y": [[p[1] for p in s["points"]] for s in rows],
-            **{f: [s[f] for s in rows] for f in SHAPE_SCALARS},
-            "dash_array": [list(s["dash_array"]) for s in rows],
-            **{
-                f"rgb_{side}_{c}": [s[f"rgb_{side}"][c] for s in rows]
-                for side in ("stroking", "filling")
-                for c in "rgb"
-            },
-        }
-
-        rows = old["bitmap_resources"]
-        boxes: list[list[float]] = []
-        for i, b in enumerate(rows):
-            keys(b, "bitmap", f"images[{i}]")
-            check(b["index"] == i, f"images[{i}].index is {b['index']}")
-            boxes.append(_axis_box(b["rect"], f"images[{i}]", problems))
-        record["images"] = {f: [box[k] for box in boxes] for k, f in enumerate(BOX)}
-
-        rows = old["widgets"]
-        boxes = []
-        text: dict[str, list[str]] = {f: [] for f in WIDGET_TEXT}
-        for i, w in enumerate(rows):
-            keys(w, "widget", f"widgets[{i}]")
-            check(w["index"] == i, f"widgets[{i}].index is {w['index']}")
-            boxes.append(_axis_box(w["rect"], f"widgets[{i}]", problems))
-            for f in WIDGET_TEXT:
-                text[f].append(
-                    _absent_string(w, f"widget_{f}", f"widgets.{f}", problems, mapped)
-                )
-        record["widgets"] = {
-            **{f: [box[k] for box in boxes] for k, f in enumerate(BOX)},
-            **text,
-            "field_flags": [w["widget_field_flags"] for w in rows],
-        }
-
-        rows = old["hyperlinks"]
-        boxes, uris = [], []
-        for i, h in enumerate(rows):
-            keys(h, "link", f"hyperlinks[{i}]")
-            check(h["index"] == i, f"hyperlinks[{i}].index is {h['index']}")
-            boxes.append(_axis_box(h["rect"], f"hyperlinks[{i}]", problems))
-            uris.append(_absent_string(h, "uri", "hyperlinks.uri", problems, mapped))
-        record["hyperlinks"] = {
-            **{f: [box[k] for box in boxes] for k, f in enumerate(BOX)},
-            "uri": uris,
-        }
-    except (KeyError, TypeError, IndexError) as exc:
-        problems.append(f"unexpected shape: {exc!r}")
-
-    if problems:
-        raise ConversionError(problems)
-    return record, mapped
 
 
 def export_textlines(cells: dict[str, list]) -> str:
