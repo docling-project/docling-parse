@@ -540,3 +540,19 @@ Causes and reproduction: `review/packaging-w4-investigation.md`.
 Checks (macOS): `uv run pytest tests/test_measured_*.py`: 13 passed, 1 skipped (the `/proc` RSS test is Linux
 only); the four shortened unit files: 1324 passed, 26 skipped; `ruff check tests/` clean; pre-commit on the touched
 files passed.
+
+## Fix-up after the Codex review
+
+Review `review/packaging-external-review-codex.md`, validation `review/packaging-external-review-validation.md`; commit `2062475`.
+- Finding 1 (pkg-config and a prefix with a space): wrong for the shipped file; pkgconf escapes `${pcfiledir}`
+  itself, and the proposed quotes would break it. No change.
+- Finding 2: `install_consumers` checks `pdf_resources` where the install put it. `CMakeLists.txt` keeps the
+  destination in `dpdf_resources_destination` and passes it as `-DRESOURCESDIR` to
+  `tests/install/check_install.cmake`, which still checks the licences under `DATADIR`.
+- Finding 3: `MANIFEST.in` includes `docs/licenses.md`, which the native install needs.
+- Finding 4 (the missing-resources message names one folder): proposed backlog.
+
+Checks (macOS arm64, scratch copies of the tree): ctest `cli_install`, `cli_installed_text`, `cli_installed_override`,
+`install_consumers` 4 of 4 with `-DCMAKE_INSTALL_DATADIR=data` (assets beside `lib/`; failed before the fix) and with
+the default layout; `uv build --sdist` now also holds `docs/licenses.md` and nothing else new; `uv run pre-commit run
+--all-files` passed.
