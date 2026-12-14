@@ -203,7 +203,7 @@ git ignores; never commit it.
   - **A commit went in after a failed hook** (5a.2 `0b45f77`): briefs say each commit passes its tests and pre-commit.
   - The full suite now takes ~33–38 min; B55's editor logging test can time out under its load.
 - **Open items to keep in mind:**
-  - CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated; 2e's CI exit parts are
+  - _(L329: CI has run on PR #513 at every push since; it fails, and the packaging step fixes it, L327.)_ CI has **never run** (nothing is pushed). Exits that say "CI green" are only locally approximated; 2e's CI exit parts are
     recorded as pending Q16.
   - **Post-v1 backlog** in the ledger (B1–B4): add new non-critical findings there (L42).
   - Deferred into the plan because a step needs them: L29's font-table initialisation race → 3b; L31's thread-start failure →
@@ -412,4 +412,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L328**, question **Q160**, backlog **B151**.
+Decision **L330**, question **Q160**, backlog **B151**.
