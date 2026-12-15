@@ -240,29 +240,38 @@ namespace
   class release_gil
   {
   public:
-    release_gil()
-    {
-      if(Py_IsInitialized() and holds_gil() and not is_finalizing()) { release_.emplace(); }
-    }
+    release_gil();
     release_gil(const release_gil&) = delete;
-    ~release_gil()
-    {
-      if(release_)
-        {
-          release_.reset();
-          drain_logs();
-        }
-    }
+    ~release_gil();
 
   private:
     std::optional<nb::gil_scoped_release> release_;
   };
 
+  release_gil::release_gil()
+  {
+    if(Py_IsInitialized() and holds_gil() and not is_finalizing()) { release_.emplace(); }
+  }
+
+  release_gil::~release_gil()
+  {
+    if(release_)
+      {
+        release_.reset();
+        drain_logs();
+      }
+  }
+
   // The C handle of an SDK page, for the private entry (L158); handle::get() is protected.
   struct private_page_access : dp::Page
   {
-    static const dpdf_page_t* of(const dp::Page& page) { return (page.*&private_page_access::get)(); }
+    static const dpdf_page_t* of(const dp::Page& page);
   };
+
+  const dpdf_page_t* private_page_access::of(const dp::Page& page)
+  {
+    return (page.*&private_page_access::get)();
+  }
 
   // ---- Parser and Run --------------------------------------------------------
 
@@ -272,30 +281,54 @@ namespace
   template<typename T>
   struct guarded
   {
-    explicit guarded(T o): obj(std::move(o)) {}
+    explicit guarded(T o);
     guarded(const guarded&) = delete;
-    ~guarded() { close(); }
+    ~guarded();
 
     template<typename F>
-    auto call(F&& f)
-    {
-      release_gil r;
-      std::lock_guard<std::mutex> g(*m);
-      return f(obj);
-    }
+    auto call(F&& f);
 
-    void close()
-    {
-      release_gil r; // the last release may join the workers
-      std::lock_guard<std::mutex> g(*m);
-      obj.close();
-    }
+    void close();
 
-    bool is_closed() { return call([](T& o) { return o.is_closed(); }); }
+    bool is_closed();
 
     std::shared_ptr<std::mutex> m = std::make_shared<std::mutex>();
     T obj;
   };
+
+  template<typename T>
+  guarded<T>::guarded(T o) : obj(std::move(o))
+  {
+  }
+
+  template<typename T>
+  guarded<T>::~guarded()
+  {
+    close();
+  }
+
+  template<typename T>
+  template<typename F>
+  auto guarded<T>::call(F&& f)
+  {
+    release_gil r;
+    std::lock_guard<std::mutex> g(*m);
+    return f(obj);
+  }
+
+  template<typename T>
+  void guarded<T>::close()
+  {
+    release_gil r; // the last release may join the workers
+    std::lock_guard<std::mutex> g(*m);
+    obj.close();
+  }
+
+  template<typename T>
+  bool guarded<T>::is_closed()
+  {
+    return call([](T& o) { return o.is_closed(); });
+  }
 
   using py_parser = guarded<dp::Parser>;
 
@@ -303,74 +336,94 @@ namespace
   // under a short lock and call the thread-safe C functions, so close() can wake a next().
   struct py_run
   {
-    py_run(dp::Run r, std::shared_ptr<std::mutex> parser_m)
-      : call_m(std::move(parser_m)), run(std::make_shared<dp::Run>(std::move(r)))
-    {
-    }
+    py_run(dp::Run r, std::shared_ptr<std::mutex> parser_m);
     py_run(const py_run&) = delete;
-    ~py_run() { close(); }
+    ~py_run();
 
-    std::shared_ptr<dp::Run> get()
-    {
-      std::lock_guard<std::mutex> g(ptr_m);
-      if(not run) { throw dp::ClosedError("the object is closed"); }
-      return run;
-    }
+    std::shared_ptr<dp::Run> get();
 
-    std::optional<dp::PageResult> next()
-    {
-      release_gil r; // released first, retaken last: the copy's release may join the workers
-      std::lock_guard<std::mutex> g(*call_m);
-      return get()->next();
-    }
+    std::optional<dp::PageResult> next();
 
     template<typename F>
-    void cancel(F&& f)
-    {
-      release_gil r;
-      f(*get());
-    }
+    void cancel(F&& f);
 
     // Cancel, then release (§3.5): a next() on another thread returns, then the call mutex is free.
-    void close() noexcept
-    {
-      release_gil r;
-      std::shared_ptr<dp::Run> mine;
-      {
-        std::lock_guard<std::mutex> g(ptr_m);
-        mine = run;
-      }
-      if(not mine) { return; }
-      try
-        {
-          mine->cancel();
-        }
-      catch(const dp::Error&)
-        {
-          // only for a NULL handle
-        }
-      std::lock_guard<std::mutex> g(*call_m);
-      std::lock_guard<std::mutex> p(ptr_m);
-      run.reset();
-    } // `mine` goes first: the last release of the run, without the GIL
+    void close() noexcept; // `mine` goes first: the last release of the run, without the GIL
 
-    bool is_closed()
-    {
-      std::lock_guard<std::mutex> g(ptr_m);
-      return not run;
-    }
+    bool is_closed();
 
-    std::int64_t total() // under the short lock: a copy dropped here could be the last, with the GIL
-    {
-      std::lock_guard<std::mutex> g(ptr_m);
-      if(not run) { throw dp::ClosedError("the object is closed"); }
-      return run->total();
-    }
+    std::int64_t total(); // under the short lock: a copy dropped here could be the last, with the GIL
 
     std::shared_ptr<std::mutex> call_m; // next() and close(), shared with the parser's calls
     std::mutex ptr_m;  // `run` itself; held only to copy or reset it
     std::shared_ptr<dp::Run> run;
   };
+
+  py_run::py_run(dp::Run r, std::shared_ptr<std::mutex> parser_m) :
+    call_m(std::move(parser_m)), run(std::make_shared<dp::Run>(std::move(r)))
+  {
+  }
+
+  py_run::~py_run()
+  {
+    close();
+  }
+
+  std::shared_ptr<dp::Run> py_run::get()
+  {
+    std::lock_guard<std::mutex> g(ptr_m);
+    if(not run) { throw dp::ClosedError("the object is closed"); }
+    return run;
+  }
+
+  std::optional<dp::PageResult> py_run::next()
+  {
+    release_gil r; // released first, retaken last: the copy's release may join the workers
+    std::lock_guard<std::mutex> g(*call_m);
+    return get()->next();
+  }
+
+  template<typename F>
+  void py_run::cancel(F&& f)
+  {
+    release_gil r;
+    f(*get());
+  }
+
+  void py_run::close() noexcept
+  {
+    release_gil r;
+    std::shared_ptr<dp::Run> mine;
+    {
+      std::lock_guard<std::mutex> g(ptr_m);
+      mine = run;
+    }
+    if(not mine) { return; }
+    try
+      {
+        mine->cancel();
+      }
+    catch(const dp::Error&)
+      {
+        // only for a NULL handle
+      }
+    std::lock_guard<std::mutex> g(*call_m);
+    std::lock_guard<std::mutex> p(ptr_m);
+    run.reset();
+  }
+
+  bool py_run::is_closed()
+  {
+    std::lock_guard<std::mutex> g(ptr_m);
+    return not run;
+  }
+
+  std::int64_t py_run::total()
+  {
+    std::lock_guard<std::mutex> g(ptr_m);
+    if(not run) { throw dp::ClosedError("the object is closed"); }
+    return run->total();
+  }
 
   // ---- columns ---------------------------------------------------------------
 
@@ -429,19 +482,26 @@ namespace
   // (scoping §3.2). Used with the GIL held.
   struct row_columns
   {
-    row_columns(dp::Table t, std::size_t fields): table(std::move(t)), slots(fields) {}
+    row_columns(dp::Table t, std::size_t fields);
 
     template<typename T>
-    const dp::Column<T>& get(std::size_t slot, const char* name)
-    {
-      auto& s = slots[slot];
-      if(not s) { s = std::make_shared<const dp::Column<T>>(table.column<T>(name)); }
-      return *static_cast<const dp::Column<T>*>(s.get());
-    }
+    const dp::Column<T>& get(std::size_t slot, const char* name);
 
     dp::Table table; // retains the C table: a row view outlives its wrapper
     std::vector<std::shared_ptr<const void>> slots;
   };
+
+  row_columns::row_columns(dp::Table t, std::size_t fields) : table(std::move(t)), slots(fields)
+  {
+  }
+
+  template<typename T>
+  const dp::Column<T>& row_columns::get(std::size_t slot, const char* name)
+  {
+    auto& s = slots[slot];
+    if(not s) { s = std::make_shared<const dp::Column<T>>(table.column<T>(name)); }
+    return *static_cast<const dp::Column<T>*>(s.get());
+  }
 
   // A row view of a table of kind Tag: one row, read from the shared columns.
   template<typename Tag>
@@ -455,40 +515,66 @@ namespace
   template<typename Base, typename Tag>
   struct row_table : Base
   {
-    explicit row_table(Base t): Base(std::move(t)) {}
+    explicit row_table(Base t);
 
-    row_view<Tag> row(std::int64_t i) const
-    {
-      const auto n = std::int64_t(this->size()); // throws closed
-      if(i < 0) { i += n; }
-      if(i < 0 or i >= n) { throw nb::index_error("row index out of range"); }
-      if(not columns) { columns = std::make_shared<row_columns>(dp::Table(*this), Tag::fields); }
-      return {columns, i};
-    }
+    row_view<Tag> row(std::int64_t i) const;
 
     // Hides the base close(): the cached columns co-own the page; rows taken keep their own share.
-    void close() noexcept
-    {
-      Base::close();
-      columns.reset();
-    }
+    void close() noexcept;
 
     mutable std::shared_ptr<row_columns> columns;
   };
+
+  template<typename Base, typename Tag>
+  row_table<Base, Tag>::row_table(Base t) : Base(std::move(t))
+  {
+  }
+
+  template<typename Base, typename Tag>
+  row_view<Tag> row_table<Base, Tag>::row(std::int64_t i) const
+  {
+    const auto n = std::int64_t(this->size()); // throws closed
+    if(i < 0) { i += n; }
+    if(i < 0 or i >= n) { throw nb::index_error("row index out of range"); }
+    if(not columns) { columns = std::make_shared<row_columns>(dp::Table(*this), Tag::fields); }
+    return {columns, i};
+  }
+
+  template<typename Base, typename Tag>
+  void row_table<Base, Tag>::close() noexcept
+  {
+    Base::close();
+    columns.reset();
+  }
 
   template<typename Table>
   struct row_iterator
   {
     const Table* table;
     std::int64_t i;
-    auto operator*() const { return table->row(i); }
-    row_iterator& operator++()
-    {
-      ++i;
-      return *this;
-    }
-    bool operator==(const row_iterator& o) const { return i == o.i; }
+    auto operator*() const;
+    row_iterator& operator++();
+    bool operator==(const row_iterator& o) const;
   };
+
+  template<typename Table>
+  auto row_iterator<Table>::operator*() const
+  {
+    return table->row(i);
+  }
+
+  template<typename Table>
+  auto row_iterator<Table>::operator++() -> row_iterator&
+  {
+    ++i;
+    return *this;
+  }
+
+  template<typename Table>
+  bool row_iterator<Table>::operator==(const row_iterator& o) const
+  {
+    return i == o.i;
+  }
 
   struct cell_tag { static inline std::size_t fields = 0; };
   struct shape_tag { static inline std::size_t fields = 0; };
@@ -555,94 +641,110 @@ namespace
 
     // `Row` is the row view's type: T, or an enum class over T (the column stays T).
     template<typename T, typename Row = T>
-    field_binder& scalar(const char* name)
-    {
-      const scalar_kind kind = std::is_same_v<T, double>         ? scalar_kind::f64
-                               : std::is_same_v<T, std::int32_t> ? scalar_kind::i32
-                               : std::is_same_v<T, std::int64_t> ? scalar_kind::i64
-                                                                 : scalar_kind::u8;
-      if(not scalar_kinds().emplace(name, kind).second and scalar_kinds().at(name) != kind)
-        {
-          throw std::logic_error(std::string("field ") + name + " has two dtypes");
-        }
-      table.def_prop_ro(name, [name](const Table& t) { return column_view(t.template column<T>(name)); },
-                        nb::rv_policy::automatic);
-      if(rows)
-        {
-          const std::size_t slot = Tag::fields++;
-          if constexpr(std::is_enum_v<Row>) // an output value set: a newer value keeps its number (Q94)
-            {
-              const std::string sig = std::string("def ") + name + "(self) -> " +
-                                      nb::cast<std::string>(nb::type<Row>().attr("__name__"));
-              rows->def_prop_ro(
-                name,
-                [name, slot](const row_t& r) {
-                  return output_enum(static_cast<Row>(r.c->template get<T>(slot, name)[r.i]));
-                },
-                nb::sig(sig.c_str()));
-            }
-          else
-            {
-              rows->def_prop_ro(name, [name, slot](const row_t& r) {
-                const T v = r.c->template get<T>(slot, name)[r.i];
-                if constexpr(std::is_same_v<T, std::uint8_t>) { return v != 0; }
-                else { return v; }
-              });
-            }
-        }
-      return *this;
-    }
+    field_binder& scalar(const char* name);
 
-    field_binder& text(const char* name)
-    {
-      table.def(name, [name](const Table& t) { return text_list(t.template column<std::string_view>(name)); },
-                "Every row's value, copied into str.");
-      if(rows)
-        {
-          const std::size_t slot = Tag::fields++;
-          rows->def_prop_ro(name, [name, slot](const row_t& r) {
-            const std::string_view s = r.c->template get<std::string_view>(slot, name)[r.i];
-            return nb::str(s.data(), s.size());
-          });
-        }
-      return *this;
-    }
+    field_binder& text(const char* name);
 
-    field_binder& spans(const char* name)
-    {
-      table.def(name, [name](const Table& t) { return span_views(t.template column<std::span<const double>>(name)); },
-                "One read-only memoryview per row, sharing one owner.");
-      if(rows)
-        {
-          const std::size_t slot = Tag::fields++;
-          rows->def_prop_ro(
-            name,
-            [name, slot](const row_t& r) {
-              const auto& column = r.c->template get<std::span<const double>>(slot, name);
-              static const double empty = 0;
-              const std::span<const double> s = column[r.i];
-              const std::size_t shape[1] = {s.size()};
-              return view<double>(s.empty() ? &empty : s.data(), 1, shape, own(dp::SpanColumn<double>(column)));
-            },
-            nb::rv_policy::automatic);
-        }
-      return *this;
-    }
+    field_binder& spans(const char* name);
 
-    field_binder& box()
-    {
-      for(const char* name : {"x0", "y0", "x1", "y1"}) { scalar<double>(name); }
-      return *this;
-    }
+    field_binder& box();
 
     // The destination record of the DocumentInfo tables (spec §8.7, b6).
-    field_binder& destination()
-    {
-      return scalar<std::uint8_t>("has_page").template scalar<std::int32_t>("page").template scalar<std::int32_t>("kind")
-        .template scalar<std::uint8_t>("has_point").template scalar<double>("x").template scalar<double>("y")
-        .template scalar<double>("page_width").template scalar<double>("page_height").spans("arguments");
-    }
+    field_binder& destination();
   };
+
+  template<typename Table, typename Tag>
+  template<typename T, typename Row>
+  auto field_binder<Table, Tag>::scalar(const char* name) -> field_binder&
+  {
+    const scalar_kind kind = std::is_same_v<T, double>         ? scalar_kind::f64
+                             : std::is_same_v<T, std::int32_t> ? scalar_kind::i32
+                             : std::is_same_v<T, std::int64_t> ? scalar_kind::i64
+                                                               : scalar_kind::u8;
+    if(not scalar_kinds().emplace(name, kind).second and scalar_kinds().at(name) != kind)
+      {
+        throw std::logic_error(std::string("field ") + name + " has two dtypes");
+      }
+    table.def_prop_ro(name, [name](const Table& t) { return column_view(t.template column<T>(name)); },
+                      nb::rv_policy::automatic);
+    if(rows)
+      {
+        const std::size_t slot = Tag::fields++;
+        if constexpr(std::is_enum_v<Row>) // an output value set: a newer value keeps its number (Q94)
+          {
+            const std::string sig = std::string("def ") + name + "(self) -> " +
+                                    nb::cast<std::string>(nb::type<Row>().attr("__name__"));
+            rows->def_prop_ro(
+              name,
+              [name, slot](const row_t& r) {
+                return output_enum(static_cast<Row>(r.c->template get<T>(slot, name)[r.i]));
+              },
+              nb::sig(sig.c_str()));
+          }
+        else
+          {
+            rows->def_prop_ro(name, [name, slot](const row_t& r) {
+              const T v = r.c->template get<T>(slot, name)[r.i];
+              if constexpr(std::is_same_v<T, std::uint8_t>) { return v != 0; }
+              else { return v; }
+            });
+          }
+      }
+    return *this;
+  }
+
+  template<typename Table, typename Tag>
+  auto field_binder<Table, Tag>::text(const char* name) -> field_binder&
+  {
+    table.def(name, [name](const Table& t) { return text_list(t.template column<std::string_view>(name)); },
+              "Every row's value, copied into str.");
+    if(rows)
+      {
+        const std::size_t slot = Tag::fields++;
+        rows->def_prop_ro(name, [name, slot](const row_t& r) {
+          const std::string_view s = r.c->template get<std::string_view>(slot, name)[r.i];
+          return nb::str(s.data(), s.size());
+        });
+      }
+    return *this;
+  }
+
+  template<typename Table, typename Tag>
+  auto field_binder<Table, Tag>::spans(const char* name) -> field_binder&
+  {
+    table.def(name, [name](const Table& t) { return span_views(t.template column<std::span<const double>>(name)); },
+              "One read-only memoryview per row, sharing one owner.");
+    if(rows)
+      {
+        const std::size_t slot = Tag::fields++;
+        rows->def_prop_ro(
+          name,
+          [name, slot](const row_t& r) {
+            const auto& column = r.c->template get<std::span<const double>>(slot, name);
+            static const double empty = 0;
+            const std::span<const double> s = column[r.i];
+            const std::size_t shape[1] = {s.size()};
+            return view<double>(s.empty() ? &empty : s.data(), 1, shape, own(dp::SpanColumn<double>(column)));
+          },
+          nb::rv_policy::automatic);
+      }
+    return *this;
+  }
+
+  template<typename Table, typename Tag>
+  auto field_binder<Table, Tag>::box() -> field_binder&
+  {
+    for(const char* name : {"x0", "y0", "x1", "y1"}) { scalar<double>(name); }
+    return *this;
+  }
+
+  template<typename Table, typename Tag>
+  auto field_binder<Table, Tag>::destination() -> field_binder&
+  {
+    return scalar<std::uint8_t>("has_page").template scalar<std::int32_t>("page").template scalar<std::int32_t>("kind")
+      .template scalar<std::uint8_t>("has_point").template scalar<double>("x").template scalar<double>("y")
+      .template scalar<double>("page_width").template scalar<double>("page_height").spans("arguments");
+  }
 
   // A table class whose copies keep their kind.
   template<typename Table, typename Tag>

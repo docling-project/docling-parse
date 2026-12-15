@@ -47,10 +47,14 @@ namespace
   // A failure with its category; everything else becomes DPDF_ERR_INTERNAL.
   struct dpdf_failure : std::runtime_error
   {
-    dpdf_failure(dpdf_status status, const std::string& message):
-      std::runtime_error(message), status(status) {}
+    dpdf_failure(dpdf_status status, const std::string& message);
     dpdf_status status;
   };
+
+  dpdf_failure::dpdf_failure(dpdf_status status, const std::string& message):
+    std::runtime_error(message), status(status)
+  {
+  }
 
   [[noreturn]] void fail(dpdf_status status, const std::string& message)
   {
@@ -185,21 +189,21 @@ struct dpdf_run;
 
 struct dpdf_editor : refcounted
 {
-  explicit dpdf_editor(bool preserve_page_labels): engine("fatal", preserve_page_labels) {}
+  explicit dpdf_editor(bool preserve_page_labels);
 
   mutable docling::docling_editor engine; // every call takes the engine's lock (b3)
   bool read_only = false;                 // F7: set at open, immutable after
 };
 
+dpdf_editor::dpdf_editor(bool preserve_page_labels) : engine("fatal", preserve_page_labels)
+{
+}
+
 // Python's PdfEditorPage (4e.2b): a page of an editor by its index when taken and the page-list generation
 // of then; the engine's generation check makes every read of it STALE_HANDLE once the page list changed.
 struct dpdf_page_view : refcounted
 {
-  dpdf_page_view(dpdf_editor_t* editor, int index, std::int64_t generation):
-    editor(editor), index(index), generation(generation)
-  {
-    editor->refs.fetch_add(1, std::memory_order_relaxed); // retains its editor, as Python's view its owner
-  }
+  dpdf_page_view(dpdf_editor_t* editor, int index, std::int64_t generation);
   ~dpdf_page_view();
 
   dpdf_editor_t* const editor;
@@ -207,18 +211,17 @@ struct dpdf_page_view : refcounted
   const std::int64_t generation;
 };
 
+dpdf_page_view::dpdf_page_view(dpdf_editor_t* editor, int index, std::int64_t generation):
+  editor(editor), index(index), generation(generation)
+{
+  editor->refs.fetch_add(1, std::memory_order_relaxed); // retains its editor, as Python's view its owner
+}
+
 struct dpdf_parser : refcounted
 {
-  dpdf_parser(int threads, int max_pending_results, int release_every_n):
-    engine(std::nullopt, threads, max_pending_results, engine_config(release_every_n))
-  {}
+  dpdf_parser(int threads, int max_pending_results, int release_every_n);
 
-  static pdflib::decode_config engine_config(int release_every_n)
-  {
-    pdflib::decode_config config;
-    config.release_native_memory_every_n_pages = release_every_n;
-    return config;
-  }
+  static pdflib::decode_config engine_config(int release_every_n);
 
   docling::docling_threaded_parser engine;
 
@@ -228,6 +231,18 @@ struct dpdf_parser : refcounted
   std::vector<std::uint64_t> docs;
   dpdf_run* active = nullptr; // the attached run (not retained); NULL once it is detached or gone
 };
+
+dpdf_parser::dpdf_parser(int threads, int max_pending_results, int release_every_n):
+  engine(std::nullopt, threads, max_pending_results, engine_config(release_every_n))
+{
+}
+
+pdflib::decode_config dpdf_parser::engine_config(int release_every_n)
+{
+  pdflib::decode_config config;
+  config.release_native_memory_every_n_pages = release_every_n;
+  return config;
+}
 
 struct dpdf_request
 {
@@ -260,25 +275,27 @@ struct dpdf_run : refcounted
   docling::run_state final_state = docling::run_state::done;
   std::string fatal_message;
 
-  ~dpdf_run()
-  {
-    if(parser == nullptr) { return; }
-    try
-      {
-        std::lock_guard<std::mutex> guard(parser->mutex);
-        if(parser->active == this)
-          {
-            parser->active = nullptr;
-            parser->engine.end_run(); // cancel, wake, join: the parser takes a new run
-          }
-      }
-    catch(...)
-      {
-        // end_run throws only while an unload joins, which an attached run rules out
-      }
-    release(parser);
-  }
+  ~dpdf_run();
 };
+
+dpdf_run::~dpdf_run()
+{
+  if(parser == nullptr) { return; }
+  try
+    {
+      std::lock_guard<std::mutex> guard(parser->mutex);
+      if(parser->active == this)
+        {
+          parser->active = nullptr;
+          parser->engine.end_run(); // cancel, wake, join: the parser takes a new run
+        }
+    }
+  catch(...)
+    {
+      // end_run throws only while an unload joins, which an attached run rules out
+    }
+  release(parser);
+}
 
 struct dpdf_page : refcounted
 {
