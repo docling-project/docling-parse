@@ -5,17 +5,16 @@
 //! `PdfEditor` (its pages by `page(n)`, its info by `info()`), as
 //! tests/cpp/test_sdk_conformance.cpp does.
 //!
-//! Rows that do not apply to Rust: `log_level 9`, `page_text … bad` and `page_boundary=trim` (a
-//! `LogLevel`, `TextMode` or `PageBoundary` cannot hold the value: the C error cannot be reached).
 //! `format=2` runs as `PixelFormat::Unrecognized(2)` (Q94).
-//! C++'s `closed` check (no row) does not apply either: ownership makes a closed handle
-//! unrepresentable. A table kind of the other owner (a page's `outline`, the document's `char`)
-//! cannot be asked for through the typed calls either; such a row must expect `invalid_argument`.
-//! editor4f.tsv inputs that Rust's types refuse, a `t+` token that is not UTF-8 as a `&str` and an
-//! algorithm outside `EncryptionAlgorithm`, are refused here as `invalid_argument` and counted
-//! (`inexpressible`); the row must expect `invalid_argument`. A row with a value-set token that
-//! names no member of its enum (an unknown name, or `#n`, a number outside the set) runs in the C
-//! and C++ runners only (L247 (1)): here it is counted and its result not compared (`member`).
+//! C++'s `closed` check (no row) does not apply: ownership makes a closed handle unrepresentable.
+//! A row whose input Rust's types refuse cannot reach the library from Rust: `log_level 9`,
+//! `page_text … bad`, `page_boundary=trim` and a negative cap (a `LogLevel`, `TextMode`,
+//! `PageBoundary` or `Option<u32>` cannot hold the value), a box other than the five, a table kind
+//! of the other owner (a page's `outline`, the document's `char`), a `t+` token that is not UTF-8
+//! as a `&str`, an algorithm outside `EncryptionAlgorithm`, or a value-set token that names no
+//! member of its enum (an unknown name, or `#n`, a number outside the set). Such a row runs in the
+//! C and C++ runners only; here it is counted as not run and its result is not compared
+//! (`not_run`, `inexpressible`, `member`).
 
 use docling_pdf::{
     page_count, set_log_callback, set_log_level, set_resources_dir, AnnotationTable,
@@ -897,8 +896,9 @@ fn contract_row(row: &Row) -> Check {
 
 /// The editor options (4e.1): name=value args of editor.tsv for the editor, not the request.
 /// edited=1: set_output_options after the open (edit mode); do=op:arg:… an edit after the open;
-/// then=op:arg:… the `view` verb's edit after get_page.
-const EDITOR_OPTIONS: [&str; 7] = [
+/// then=op:arg:… the `view` verb's edit after get_page; saved=1: after the do= edits, to_bytes
+/// opened by a new editor with the same options, so the row reads the written document.
+const EDITOR_OPTIONS: [&str; 8] = [
     "strict",
     "read_only",
     "preserve_page_labels",
@@ -906,6 +906,7 @@ const EDITOR_OPTIONS: [&str; 7] = [
     "password",
     "do",
     "then",
+    "saved",
 ];
 
 fn editor_option<'a>(row: &'a Row, name: &str) -> Option<&'a str> {
@@ -947,6 +948,9 @@ fn open_editor(row: &Row, source: Option<&Source>) -> Result<PdfEditor, Error> {
         if name == "do" {
             apply_edit(&editor, &tokens(value))?;
         }
+    }
+    if editor_flag(row, "saved", false) {
+        return PdfEditor::open(&Source::from_bytes(&editor.to_bytes()?, None)?, options);
     }
     Ok(editor)
 }
@@ -1136,12 +1140,18 @@ fn password_token(t: &str) -> Option<Token> {
     Some(Token { text, bytes })
 }
 
-/// Row inputs that Rust's types refuse (a `&str` that is not UTF-8, an algorithm outside the
-/// enum): such a row must expect `invalid_argument`, as C's (Python's `TypeError`, 4f.4).
-static INEXPRESSIBLE: AtomicUsize = AtomicUsize::new(0);
+/// Set by `inexpressible` and `not_run` for a row input that Rust's types refuse: the library is
+/// never asked, so the row is not run here.
+static INEXPRESSIBLE: AtomicBool = AtomicBool::new(false);
+
+/// The check of a row whose input Rust's types refuse: counted as not run, not as a pass.
+fn not_run() -> Check {
+    INEXPRESSIBLE.store(true, Ordering::Relaxed);
+    Ok(())
+}
 
 fn inexpressible(what: &str) -> Error {
-    INEXPRESSIBLE.fetch_add(1, Ordering::Relaxed);
+    INEXPRESSIBLE.store(true, Ordering::Relaxed);
     Error {
         kind: ErrorKind::InvalidArgument,
         message: format!("{what}: Rust's types cannot hold it"),
@@ -1606,7 +1616,6 @@ fn editor_row(row: &Row) -> Option<Check> {
         "annotate" => annotate_row(row),
         "reopen" => reopen_row(row),
         "write_path" => write_path_row(row),
-        "digest" => digest_row(row),
         _ => return None,
     };
     Some(check)
@@ -1760,11 +1769,7 @@ fn view_row(row: &Row) -> Check {
             "bleed" => view.bleedbox().map(rect),
             "trim" => view.trimbox().map(rect),
             "art" => view.artbox().map(rect),
-            _ => {
-                // does not apply: the typed calls cannot ask for another box (C's invalid_argument)
-                ensure!(row.want() == "invalid_argument", "expected {}", row.want());
-                return Ok(());
-            }
+            _ => return not_run(), // the typed calls cannot ask for another box
         },
     };
     if is_status_name(row.want()) {
@@ -1917,23 +1922,6 @@ fn without_id(data: &[u8]) -> Vec<u8> {
     [&data[..id], &data[end..]].concat()
 }
 
-/// `digest`: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array, written
-/// uncompressed (zlib builds deflate differently, W2) (4f.2)
-fn digest_row(row: &Row) -> Check {
-    let editor = open_editor(row, editor_source(row)?.as_ref())?;
-    editor.set_output_options(false, ObjectStreams::Disable, false)?;
-    let written = editor.to_bytes()?;
-    let h = without_id(&written)
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-        });
-    let pages = page_count(&Source::from_bytes(&written, None)?)?;
-    let got = format!("{pages} {h:016x}");
-    ensure!(got == row.exp_raw, "{got}");
-    Ok(())
-}
-
 /// raw objects as JSON text: a substring, or the status
 fn raw_row(row: &Row) -> Check {
     let editor = open_editor(row, editor_source(row)?.as_ref())?;
@@ -1992,9 +1980,7 @@ fn run_row(row: &Row) -> Check {
         || render_config(row, 1).is_none()
         || (v == "page_text" && !matches!(row.args[1].as_str(), "plain" | "layout"));
     if unrepresentable {
-        // does not apply: the Rust type cannot hold the value, so the C error cannot be reached
-        ensure!(row.want() == "invalid_argument", "expected {}", row.want());
-        return Ok(());
+        return not_run(); // the Rust type cannot hold the value, so the C error cannot be reached
     }
     if row.editor {
         if let Some(check) = editor_row(row) {
@@ -2021,11 +2007,7 @@ fn run_row(row: &Row) -> Check {
             );
             return Ok(());
         }
-        "log_level" => {
-            // does not apply: a LogLevel cannot hold an unknown level
-            ensure!(row.want() == "invalid_argument", "expected {}", row.want());
-            return Ok(());
-        }
+        "log_level" => return not_run(), // a LogLevel cannot hold an unknown level
         "resources_dir" => {
             let target = if row.args[0] == "late" {
                 Parser::new(one_thread())?; // after a parser, even the right folder is refused
@@ -2155,10 +2137,8 @@ fn run_row(row: &Row) -> Check {
             order.sort_unstable(); // no order is promised (L62)
             expect_pages(row, &order, 0)?;
         }
-        "rows" if is_status_name(row.want()) && other_owner(row) => {
-            // does not apply: not expressible through the typed calls
-            ensure!(row.want() == "invalid_argument", "expected {}", row.want());
-        }
+        // not expressible through the typed calls
+        "rows" if is_status_name(row.want()) && other_owner(row) => return not_run(),
         "rows" if is_status_name(row.want()) => expect_status(row, &table_of(row, &d)?)?,
         "rows" => near(table(row, &d)?.len() as f64, row.expn(0), 0.0)?,
         "text" => {
@@ -2777,21 +2757,28 @@ fn render_row(row: &Row) -> Check {
 fn conformance_rows() {
     setup();
     let rows = rows();
-    let (mut failures, mut c_only) = (Vec::new(), 0);
+    let (mut failures, mut refused, mut c_only) = (Vec::new(), 0, 0);
     for row in &rows {
         let result = run_row(row);
-        if OUTSIDE_ENUM.swap(false, Ordering::Relaxed) {
+        // both flags are read every row, so neither leaks into the next one
+        let (inexpressible, outside_enum) = (
+            INEXPRESSIBLE.swap(false, Ordering::Relaxed),
+            OUTSIDE_ENUM.swap(false, Ordering::Relaxed),
+        );
+        if inexpressible {
+            refused += 1; // an input Rust's types refuse: not run, C and C++ only
+        } else if outside_enum {
             c_only += 1; // a value-set token outside its enum: C and C++ only
         } else if let Err(Fail(why)) = result {
             failures.push(format!("{} ({} {}): {why}", row.line, row.file, row.verb));
         }
     }
+    let run = rows.len() - refused - c_only;
     println!(
-        "{} rows, {} failures; {} inputs Rust's types refuse; {} rows C and C++ only",
+        "{} rows: {run} run, {} failures; not run (C and C++ only): {refused} with inputs \
+         Rust's types refuse, {c_only} with a value-set token outside its enum",
         rows.len(),
         failures.len(),
-        INEXPRESSIBLE.load(Ordering::Relaxed),
-        c_only
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

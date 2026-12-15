@@ -403,34 +403,52 @@ class TestNumericEdgeCases:
 
     @requires_comma_locale
     def test_widgets_and_hyperlinks_under_comma_locale(self):
-        """Widget and hyperlink bounding boxes must be locale-independent."""
-        pdfs = _get_regression_pdfs()
+        """Widgets and hyperlinks must parse the same as under the C locale.
 
-        # Find PDFs with widgets or hyperlinks
-        for pdf_path in pdfs:
-            page = _first_page(pdf_path)
+        Compares page 1 of the first regression PDF with a widget and of the
+        first with a hyperlink: same annotation count, the same box to 1e-6
+        and the same text fields.
+        """
+        pending = {
+            "widgets": ("field_name", "field_type", "field_flags", "text"),
+            "hyperlinks": ("uri",),
+        }
 
-            if len(page.widgets()) > 0 or len(page.hyperlinks()) > 0:
-                # Re-parse under hostile locale
-                with hostile_locale():
-                    page2 = _first_page(pdf_path)
+        for pdf_path in _get_regression_pdfs():
+            locale.setlocale(locale.LC_NUMERIC, "C")
+            baseline_page = _first_page(pdf_path)
+            kinds = [k for k in pending if len(getattr(baseline_page, k)()) > 0]
+            if not kinds:
+                continue
 
-                    for w in page2.widgets():
-                        poly = _box_polygon(w)
-                        for v in range(4):
-                            # Coordinates should be finite and reasonable
-                            assert -10000 < poly[v][0] < 10000
-                            assert -10000 < poly[v][1] < 10000
+            with hostile_locale():
+                hostile_page = _first_page(pdf_path)
 
-                    for h in page2.hyperlinks():
-                        poly = _box_polygon(h)
-                        for v in range(4):
-                            assert -10000 < poly[v][0] < 10000
-                            assert -10000 < poly[v][1] < 10000
+            name = os.path.basename(pdf_path)
+            for kind in kinds:
+                baseline = list(getattr(baseline_page, kind)())
+                hostile = list(getattr(hostile_page, kind)())
+                assert len(hostile) == len(baseline), (
+                    f"{name}: {len(hostile)} {kind} under {COMMA_LOCALE}, "
+                    f"{len(baseline)} under C"
+                )
+                for i, (b, h) in enumerate(zip(baseline, hostile)):
+                    for attr in ("x0", "y0", "x1", "y1"):
+                        assert abs(getattr(b, attr) - getattr(h, attr)) < 1e-6, (
+                            f"{name} {kind}[{i}].{attr}: "
+                            f"C={getattr(b, attr)} hostile={getattr(h, attr)}"
+                        )
+                    for attr in pending[kind]:
+                        assert getattr(h, attr) == getattr(b, attr), (
+                            f"{name} {kind}[{i}].{attr}: "
+                            f"C={getattr(b, attr)!r} hostile={getattr(h, attr)!r}"
+                        )
+                del pending[kind]
 
-                return  # Found and tested at least one
+            if not pending:
+                return
 
-        pytest.skip("No regression PDF with widgets/hyperlinks found")
+        pytest.skip(f"No regression PDF with {' or '.join(pending)} found")
 
 
 # ---------------------------------------------------------------------------

@@ -4,9 +4,10 @@
 // page must render and answer every query from its own storage once
 // everything else is gone: the page decoder with its resources and QPDF
 // handles, the one-page QPDF and its buffer, the document, the engine and the
-// source bytes. Run under ASan/UBSan, a read of any of those is a
-// use-after-free; in a plain build it shows as a difference from a reference
-// taken with everything alive (values and logged warnings). Each page is checked on two routes:
+// source bytes. A plain run checks that the values and logged warnings equal
+// a reference taken with everything alive; a read of freed memory can go
+// unnoticed there. Proving there is none needs an ASan/UBSan build, which CI
+// does not run. Each page is checked on two routes:
 //   direct: decode, finalize, destroy the decoder and document (weak_ptrs
 //           expire), then the first render and query;
 //   engine: the threaded parser decodes, finalizes and renders eagerly in its

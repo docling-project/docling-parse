@@ -29,7 +29,8 @@ def pytest_configure(config) -> None:
     )
     config.addinivalue_line(
         "markers",
-        "pypdfium: tests that compare rendering against pypdfium2 without failing",
+        "pypdfium: tests that report pixel differences against pypdfium2;"
+        " a docling-pdf render error fails them",
     )
 
 

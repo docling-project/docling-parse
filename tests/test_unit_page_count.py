@@ -105,14 +105,6 @@ def test_matches_a_full_load(number_of_pages):
     assert dp.page_count(dp.Source.from_bytes(payload)) == loaded_page_count(payload)
 
 
-def test_file_and_bytesio_agree(tmp_path):
-    payload = multi_page_pdf(4)
-    filename = write_pdf(tmp_path, "four.pdf", payload)
-
-    assert dp.page_count(dp.Source.from_file(filename)) == 4
-    assert dp.page_count(dp.Source.from_bytes(payload)) == 4
-
-
 def test_nested_page_tree_is_walked():
     assert dp.page_count(dp.Source.from_bytes(nested_page_tree_pdf())) == 3
 

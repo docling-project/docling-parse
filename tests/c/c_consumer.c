@@ -327,9 +327,10 @@ static int has_render_options(const row_t* r)
 }
 
 /* The editor options (4e.1): name=value args of editor.tsv that go to the editor's open, not to the
-   request. edited=1: set_output_options(1, preserve, 0) after the open, which makes it edit mode. */
+   request. edited=1: set_output_options(1, preserve, 0) after the open, which makes it edit mode. saved=1: after
+   the do= edits, to_bytes() opened by a new editor with the same flags, so the row reads the written document. */
 static const char* const editor_options[] = {"strict", "read_only", "preserve_page_labels", "edited", "password",
-                                             "do"};
+                                             "do", "saved"};
 
 static int is_editor_option(const char* opt)
 {
@@ -1134,6 +1135,16 @@ static dpdf_status open_editor(const row_t* r, const char* password, dpdf_source
     for (i = 0; i < r->nedits && s == DPDF_OK; ++i) {
         int32_t page_no = 0;
         s = apply_edit(*editor, &r->edits[i], &page_no, err);
+    }
+    if (s == DPDF_OK && editor_flag(r, "saved", false)) {
+        dpdf_source_t* written = NULL;
+        s = dpdf_editor_to_bytes(*editor, &written, err);
+        dpdf_editor_release(*editor);
+        dpdf_source_release(*source);
+        *editor = NULL, *source = written;
+        if (s == DPDF_OK) {
+            s = dpdf_editor_open(*source, editor_flags(r), editor, err);
+        }
     }
     return s;
 }
@@ -2433,37 +2444,6 @@ static int editor_row(const row_t* r)
                     (shared != data || shared_size != size)) {
                     row_fail(r, "source() copies the bytes");
                 }
-            }
-        }
-    } else if (strcmp(v, "digest") == 0) {
-        /* 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array (random per write);
-           written uncompressed and without object streams, as the zlib build's deflate output differs (W2) */
-        const uint8_t* data = NULL;
-        size_t size = 0, i, id = 0, id_end = 0;
-        int32_t pages = -1;
-        if (ok(r, open_editor(r, NULL, &source, &editor, &err), &err, "editor_open") &&
-            ok(r, dpdf_editor_set_output_options(editor, false, DPDF_OBJECT_STREAMS_DISABLE, false, &err), &err,
-               "set_output_options") &&
-            ok(r, dpdf_editor_to_bytes(editor, &out, &err), &err, "to_bytes") &&
-            ok(r, dpdf_source_bytes(out, &data, &size), NULL, "source_bytes") &&
-            ok(r, dpdf_page_count(out, &pages, &err), &err, "page_count")) {
-            char got[TOKEN_LEN];
-            unsigned long long h = 0xcbf29ce484222325ULL;
-            for (i = 0; i + 5 <= size; ++i) {
-                if (memcmp(data + i, "/ID [", 5) == 0) {
-                    id = i;
-                }
-            }
-            for (id_end = id; id && id_end < size && data[id_end] != ']'; ++id_end) {
-            }
-            for (i = 0; i < size; ++i) {
-                if (!id || i < id || i > id_end) {
-                    h = (h ^ data[i]) * 0x100000001b3ULL;
-                }
-            }
-            snprintf(got, sizeof got, "%d %016llx", (int)pages, h);
-            if (strcmp(got, r->exp_raw) != 0) {
-                row_fail(r, got);
             }
         }
     } else if (strcmp(v, "raw") == 0) {

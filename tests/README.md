@@ -288,12 +288,13 @@ commits made after the change.
 - `test_regression_parse.py`: parse reference writer and regression, on the
   public `docling_pdf.Parser`. Compares the format-2 page records and the
   text-line export counts against the references in
-  `tests/data/`, and reads each document's outline, info
-  and XMP through `Parser.document_info()` as a smoke test.
+  `tests/data/`, and compares the outline, info and XMP that
+  `Parser.document_info()` reads with what pypdf reads from three documents.
 - `test_regression_threaded_render.py`: parse-and-render through renderable
   `docling_pdf.Parser` requests, against the renderer groundtruth.
-- `test_regression_pypdfium_render.py`: non-failing comparison of the render
-  output against pypdfium2, with three-panel visualizations.
+- `test_regression_pypdfium_render.py`: reports pixel differences of the render
+  output against pypdfium2, with three-panel visualizations; it fails only when
+  docling-pdf cannot render a page.
 - `test_regression_embedded_fonts.py`: embedded-font and font-resolution
   behavior, on a corpus document that carries both kinds of font program.
 - `test_regression_locale_safety.py`: locale-sensitive parsing and rendering,
@@ -433,7 +434,7 @@ The generated files include actual, expected, and amplified diff PNGs.
 
 ## Cross-Renderer Comparison Against pypdfium2
 
-`test_regression_pypdfium_render.py::test_rendered_pages_match_pypdfium` is structured like
+`test_regression_pypdfium_render.py::test_report_pixel_differences_against_pypdfium` is structured like
 `test_rendered_pages_match_groundtruth`: same regression PDF set, same
 `PARSER_PAGE_RESTRICTIONS`, same threaded parser at scale 2.0. The difference is
 where the reference image comes from: pypdfium2 renders it on the spot instead
@@ -451,8 +452,8 @@ an opaque page, while the Blend2D path can leave the background transparent.
 
 pypdfium2 is an independent implementation, so the per-page numbers are a
 report, not a contract. The test prints the metric table and the list of pages
-above `PYPDFIUM_IMAGE_TOLERANCE` (reported, not enforced), and only fails when
-no page could be compared at all. It is skipped when pypdfium2 is not installed.
+above `PYPDFIUM_IMAGE_TOLERANCE` (reported, not enforced). It fails only when
+docling-pdf fails to render a page or no page could be compared at all. It is skipped when pypdfium2 is not installed.
 
 Consequently `PYPDFIUM_IMAGE_TOLERANCE` is not a regression limit. It is only
 the cut-off that decides which pages are called out in the report and, by

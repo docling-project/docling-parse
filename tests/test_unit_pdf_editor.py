@@ -9,6 +9,7 @@ in test_unit_pdf_compat.py.
 from __future__ import annotations
 
 import json
+import operator
 import re
 import subprocess
 import sys
@@ -122,11 +123,6 @@ def written_rotations(data: bytes) -> list[int]:
         pages = pypdf.PdfReader(BytesIO(data)).pages
         assert [page.rotation for page in pages] == result
     return result
-
-
-def test_pypdf_is_available_as_second_reader():
-    """Skipped, visibly, when the written files are checked by one reader only."""
-    pytest.importorskip("pypdf")
 
 
 THREE = make_pdf(["alpha", "beta", "gamma"])
@@ -332,13 +328,11 @@ def test_reader_reports_load_failure(tmp_path):
         PdfReader(tmp_path / "missing.pdf")
 
 
-def test_reader_has_no_editing_surface():
+def test_reader_pages_cannot_be_deleted():
     with PdfReader(THREE) as reader:
-        for name in ("append", "write", "remove_page", "add_blank_page"):
-            assert not hasattr(reader, name)
-        assert not hasattr(reader.pages[0], "rotate")
         with pytest.raises(TypeError):
             del reader.pages[0]
+        assert len(reader.pages) == 3
 
 
 # ---------------------------------------------------------------- images
@@ -1172,9 +1166,9 @@ def test_add_read_and_remove_annotations():
 def test_add_annotation_validates_its_input():
     document = PdfEditor(source=THREE)
 
-    with pytest.raises(dp.Error):
+    with pytest.raises(dp.InvalidEditError):
         document.add_annotation(page_no=1, annotation={"/Rect": [0, 0, 10, 10]})
-    with pytest.raises(dp.Error):
+    with pytest.raises(dp.InvalidEditError):
         document.add_annotation(page_no=1, annotation={"/Subtype": "/Text"})
     with pytest.raises(dp.InvalidArgumentError):
         document.add_annotation(
@@ -1185,6 +1179,11 @@ def test_add_annotation_validates_its_input():
         document.add_annotation(
             page_no=1,
             annotation={"/Subtype": "/Text", "/Rect": object()},
+        )
+    with pytest.raises(dp.InvalidArgumentError):
+        document.add_annotation(
+            page_no=1,
+            annotation={"/Subtype": "/Text", "/Rect": [0, 0, 1, float("nan")]},
         )
 
     assert er.annotations(document.get_page(page_no=1)) == []
@@ -1406,23 +1405,6 @@ def test_output_options():
 
     with pytest.raises(TypeError):
         document.set_output_options(object_streams="sometimes")
-
-
-def test_reader_has_no_document_level_editing():
-    with PdfReader(FORM) as reader:
-        for name in (
-            "add_metadata",
-            "set_page_label",
-            "add_outline_item",
-            "update_form_field_values",
-            "flatten_annotations",
-            "add_annotation",
-            "add_attachment",
-            "add_js",
-            "encrypt",
-            "set_output_options",
-        ):
-            assert not hasattr(reader, name)
 
 
 # ---------------------------------------------------------------- rendering
@@ -2205,74 +2187,54 @@ def test_image_errors():
     assert writer.page_count() == 0
 
 
-def test_reader_cannot_create_content():
-    with PdfReader(THREE) as reader:
-        for name in (
-            "add_text_field",
-            "add_checkbox",
-            "update_form_field",
-            "remove_form_field",
-            "update_outline_item",
-            "remove_outline_item",
-            "add_table_of_contents",
-            "add_image",
-            "from_images",
-        ):
-            assert not hasattr(reader, name)
-        assert not hasattr(reader.pages[0], "draw_text")
-
-
 # ---------------------------------------------------------------- editor only
 
 
-def test_editor_plan_additions():
-    """4f.6a: page(n), info(), source(), the open options, detach_references,
-    outline_item, crop/expand and add_annotation's result (L99 Q22)."""
+def test_a_page_outside_the_document_is_refused():
     with PdfEditor(source=THREE) as editor:
-        with editor.page(page_no=2) as page:
-            assert page.text() == "beta"
+        with editor.page(page_no=3) as page:
+            assert page.text() == "gamma"
         with pytest.raises(dp.InvalidArgumentError):
             editor.page(page_no=4)
-        with editor.info() as info:
-            assert info.page_label(3) == "3"
-        assert bytes(editor.source().bytes) == THREE
 
-        editor.remove_page(page_no=2, detach_references=False)
-        assert editor.page_count() == 2
 
-        editor.append(source=TWO, page_nos=[1], outline_item="Appendix")
-        assert er.outline(editor)[-1]["title"] == "Appendix"
-        assert er.outline(editor)[-1]["page"] == 3
-
-        with PdfEditor(source=STAMP) as stamp:
-            editor.overlay_page(
-                page_no=1, source_page=stamp.get_page(page_no=1), crop=True, expand=True
-            )
-        assert "STAMP" in er.text(editor, 1)
-
-        note = editor.add_annotation(
-            page_no=1,
-            annotation={"/Subtype": "/Text", "/Rect": [1, 1, 9, 9], "/Contents": "n"},
-        )
-        note = json.loads(note)
-        assert note["/Contents"] == "n"
-        assert note == er.annotations(editor.get_page(page_no=1))[-1]
-
+def test_read_only_refuses_edits_also_after_open():
     with PdfEditor(source=THREE, read_only=True) as editor:
-        with pytest.raises(dp.Error):
+        with pytest.raises(dp.InvalidEditError):
             editor.rotate_page(page_no=1, angle=90)
         editor.open(source=TWO)
-        with pytest.raises(dp.Error):
+        with pytest.raises(dp.InvalidEditError):
             editor.rotate_page(page_no=1, angle=90)
-    with PdfEditor(source=THREE, preserve_page_labels=False) as editor:
-        assert editor.page_count() == 3
+        assert [editor.get_page(n).rotation for n in (1, 2)] == [0, 0]
     with pytest.raises(dp.InvalidArgumentError):
-        PdfEditor(read_only=True)
+        PdfEditor(read_only=True)  # nothing to read
+
+
+def test_strict_refuses_a_file_that_needs_repair():
     damaged = THREE.replace(b"startxref", b"startxrfe")
-    PdfEditor(source=damaged).close()
+    with PdfEditor(source=damaged) as editor:
+        assert editor.page_count() == 3
     with pytest.raises(dp.Error) as excinfo:
         PdfEditor(source=damaged, strict=True)
     assert excinfo.value.category is dp.ErrorCategory.damaged
+
+
+def test_page_labels_follow_a_removed_page_unless_told_not_to():
+    with PdfEditor(source=THREE) as editor:
+        editor.set_page_label(1, 3, style=dp.PageLabelStyle.roman_lower)
+        labelled = bytes(editor.to_bytes())
+
+    with PdfEditor(source=labelled) as editor:
+        editor.remove_page(page_no=1)
+        assert er.page_labels(editor) == ["ii", "iii"]
+        with PdfEditor(source=bytes(editor.to_bytes())) as written:
+            assert er.page_labels(written) == ["ii", "iii"]
+
+    # without preserve_page_labels, /PageLabels stays as it was, also after open()
+    with PdfEditor(source=THREE, preserve_page_labels=False) as editor:
+        editor.open(source=labelled)
+        editor.remove_page(page_no=1)
+        assert er.page_labels(editor) == ["i", "ii"]
 
 
 def test_editor_write_refuses_an_empty_path():
@@ -2504,19 +2466,60 @@ def test_page_lookups():
             reader.get_page_number(PdfReader(THREE).pages[0])
 
 
-def test_writer_does_not_expose_editor_only_operations():
-    writer = PdfWriter(THREE)
-    for name in (
-        "annotations",
-        "add_text_field",
-        "add_table_of_contents",
-        "add_image",
-        "from_images",
-        "set_output_options",
-        "to_bytes",
-    ):
-        assert not hasattr(writer, name)
-    assert not hasattr(writer.pages[0], "draw_text")
+# Operations of PdfEditor that the pypdf-shaped classes must not grow
+EDITOR_ONLY = {
+    "add_checkbox",
+    "add_image",
+    "add_table_of_contents",
+    "add_text_field",
+    "annotations",
+    "from_images",
+    "remove_form_field",
+    "remove_outline_item",
+    "set_output_options",
+    "to_bytes",
+    "update_form_field",
+    "update_outline_item",
+}
+# pypdf's writer has these, its reader does not
+WRITER_ONLY = {
+    "add_annotation",
+    "add_attachment",
+    "add_blank_page",
+    "add_js",
+    "add_metadata",
+    "add_outline_item",
+    "append",
+    "encrypt",
+    "flatten_annotations",
+    "remove_page",
+    "set_page_label",
+    "update_form_field_values",
+    "write",
+}
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        *(("reader", name) for name in sorted(EDITOR_ONLY | WRITER_ONLY)),
+        ("reader page", "draw_text"),
+        ("reader page", "rotate"),
+        *(("writer", name) for name in sorted(EDITOR_ONLY)),
+        ("writer page", "draw_text"),
+    ],
+)
+def test_compat_classes_expose_no_editor_only_operations(owner, name):
+    with PdfReader(THREE) as reader:
+        writer = PdfWriter(THREE)
+        target = {
+            "reader": reader,
+            "reader page": reader.pages[0],
+            "writer": writer,
+            "writer page": writer.pages[0],
+        }[owner]
+        with pytest.raises(AttributeError):
+            operator.attrgetter(name)(target)
 
 
 # ---------------------------------------------------------------- threading

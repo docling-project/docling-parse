@@ -4,8 +4,9 @@
 This mirrors `test_rendered_pages_match_groundtruth`, but the reference image is
 produced by pypdfium2 instead of being read from the regression dataset. The
 two renderers are independent implementations, so the per-page numbers are a
-report and not a contract: this test never fails on pixel differences. It only
-fails when there is nothing to compare at all.
+report and not a contract: this is not a pixel correctness gate and never fails
+on pixel differences. It fails when docling-pdf cannot render a page, or when
+there is nothing to compare at all.
 
 Three-panel visualizations (pypdfium2 | docling-pdf | amplified difference)
 are written to `tests/data/visualizations`; `--render-visualizations` selects
@@ -81,8 +82,12 @@ def _write_metric_histograms(comparisons: list[ImageComparison]) -> list[Path]:
 
 
 @pytest.mark.pypdfium
-def test_rendered_pages_match_pypdfium(render_visualizations: str) -> None:
-    """Report how far the Blend2D render output is from pypdfium2, without failing."""
+def test_report_pixel_differences_against_pypdfium(render_visualizations: str) -> None:
+    """Report how far the Blend2D render output is from pypdfium2.
+
+    Pixel differences are only reported; a page docling-pdf fails to render
+    fails the test.
+    """
     pytest.importorskip(
         "pypdfium2",
         reason="pypdfium2 is required for the cross-renderer comparison",
@@ -102,6 +107,7 @@ def test_rendered_pages_match_pypdfium(render_visualizations: str) -> None:
     visualizations: list[Path] = []
     above_tolerance: list[str] = []
     skipped: list[str] = []
+    render_errors: list[str] = []
 
     for pdf_doc_path in pdf_docs:
         rname = os.path.basename(pdf_doc_path)
@@ -121,6 +127,7 @@ def test_rendered_pages_match_pypdfium(render_visualizations: str) -> None:
                 visualizations,
                 above_tolerance,
                 skipped,
+                render_errors,
             )
         parser.unload(doc)
 
@@ -148,6 +155,10 @@ def test_rendered_pages_match_pypdfium(render_visualizations: str) -> None:
         print()
         print(f"{len(skipped)} page(s) could not be compared: " + ", ".join(skipped))
 
+    assert not render_errors, (
+        f"docling-pdf failed to render {len(render_errors)} page(s): "
+        + ", ".join(render_errors)
+    )
     assert len(comparisons) > 0, "no page could be compared against pypdfium2"
 
 
@@ -159,12 +170,13 @@ def _compare_page(
     visualizations: list[Path],
     above_tolerance: list[str],
     skipped: list[str],
+    render_errors: list[str],
 ) -> None:
     """One rendered page against pypdfium2 (the test's loop body)."""
     rname = os.path.basename(pdf_doc_path)
     page_no = page_result.page_number
     if not page_result:
-        skipped.append(f"{rname}@{page_no}[render: {page_result.error}]")
+        render_errors.append(f"{rname}@{page_no}[{page_result.error}]")
         return
 
     try:

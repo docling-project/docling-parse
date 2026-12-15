@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
+use std::time::{Duration, Instant};
 
 #[test]
 fn trampoline_takes_no_lock_and_catches_panics() {
@@ -33,7 +34,10 @@ fn trampoline_takes_no_lock_and_catches_panics() {
         "the callback was not called"
     );
 
-    // setters on this thread while four threads log through the callback
+    // setters on this thread while four threads log through the callback; the trampoline swallows
+    // a panic, so the callback records what it saw and the asserts run after the threads join
+    static TOGGLED_CALLS: AtomicUsize = AtomicUsize::new(0);
+    static EMPTY_MESSAGES: AtomicUsize = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
     thread::scope(|s| {
         for _ in 0..4 {
@@ -43,12 +47,35 @@ fn trampoline_takes_no_lock_and_catches_panics() {
                 }
             });
         }
-        for _ in 0..500 {
-            set_log_callback(Some(Box::new(|_, message| assert!(!message.is_empty())))).unwrap();
+        // at least 500 toggles, then on until a callback has run (bounded)
+        let start = Instant::now();
+        for i in 0.. {
+            if i >= 500
+                && (TOGGLED_CALLS.load(Ordering::Relaxed) > 0
+                    || start.elapsed() > Duration::from_secs(30))
+            {
+                break;
+            }
+            set_log_callback(Some(Box::new(|_, message| {
+                TOGGLED_CALLS.fetch_add(1, Ordering::Relaxed);
+                if message.is_empty() {
+                    EMPTY_MESSAGES.fetch_add(1, Ordering::Relaxed);
+                }
+            })))
+            .unwrap();
             set_log_callback(None).unwrap();
         }
         stop.store(true, Ordering::Relaxed);
     });
+    assert!(
+        TOGGLED_CALLS.load(Ordering::Relaxed) > 0,
+        "no callback ran while the setters toggled"
+    );
+    assert_eq!(
+        EMPTY_MESSAGES.load(Ordering::Relaxed),
+        0,
+        "an empty message"
+    );
 
     // L67 (1): from inside the callback, the setters are refused instead of freeing the running
     // closure or editing the logger's callback list. Statics only, so the bite fails cleanly.

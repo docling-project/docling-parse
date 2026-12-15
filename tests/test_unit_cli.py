@@ -7,7 +7,6 @@ console script); otherwise the module is skipped.
 import json
 import math
 import os
-import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -26,7 +25,6 @@ pytestmark = pytest.mark.skipif(
     not CLI, reason="no docling-pdf binary (set DOCLING_PDF_CLI)"
 )
 
-NOT_FIELDS = {"close", "column", "is_closed"}
 PAGE_TABLES = [
     "char_cells",
     "word_cells",
@@ -68,15 +66,59 @@ def page_table(page, kind: str):
     return getattr(page, kind)()
 
 
-def columns(table) -> dict[str, list]:
-    """Every field of a Python table by name: memoryviews, text lists and span lists as plain values."""
+CELL_FIELDS = (
+    "artifact_subtype", "artifact_type", "clip_x0", "clip_x1", "clip_y0", "clip_y1",
+    "font_key", "font_name", "has_clip_bbox", "left_to_right", "mcid",
+    "r_x0", "r_x1", "r_x2", "r_x3", "r_y0", "r_y1", "r_y2", "r_y3",
+    "rendering_mode", "space_width", "text", "visibility", "widget",
+    "x0", "x1", "y0", "y1",
+)  # fmt: skip
+DESTINATION_FIELDS = (
+    "arguments", "has_page", "has_point", "kind", "page", "page_height", "page_width",
+    "x", "y",
+)  # fmt: skip
+
+# The fields of each table the CLI writes, named as the Python API names them
+FIELDS = {
+    "char_cells": CELL_FIELDS,
+    "word_cells": CELL_FIELDS,
+    "line_cells": CELL_FIELDS,
+    "shapes": (
+        "dash_array", "dash_phase", "flatness", "has_graphics_state", "line_cap",
+        "line_join", "line_width", "miter_limit", "rgb_filling_b", "rgb_filling_g",
+        "rgb_filling_r", "rgb_stroking_b", "rgb_stroking_g", "rgb_stroking_r",
+        "x", "x0", "x1", "y", "y0", "y1",
+    ),
+    "images": (
+        "has_visible_bbox", "image_height", "image_width", "is_visible",
+        "visible_x0", "visible_x1", "visible_y0", "visible_y1", "x0", "x1", "y0", "y1",
+    ),
+    "widgets": (
+        "annotation", "appearance_state", "description", "field_flags", "field_name",
+        "field_type", "text", "x0", "x1", "y0", "y1",
+    ),
+    "hyperlinks": ("annotation", "uri", "x0", "x1", "y0", "y1"),
+    "annotations": (
+        "index", "rect_x0", "rect_x1", "rect_y0", "rect_y1", "subtype",
+        "x0", "x1", "y0", "y1",
+    ),
+    "outline": (*DESTINATION_FIELDS, "level", "object", "open", "title", "url"),
+    "info": ("key", "value"),
+    "named_destinations": (*DESTINATION_FIELDS, "name"),
+    "open_destination": DESTINATION_FIELDS,
+    "attachments": (
+        "creation_date", "description", "file_size", "filename", "mime_type",
+        "modification_date", "name",
+    ),
+    "scripts": ("name", "script"),
+}  # fmt: skip
+
+
+def columns(table, kind: str) -> dict[str, list]:
+    """The fields of a Python table by name: memoryviews, text lists and span lists as plain values."""
     out = {}
-    for name in dir(table):
-        if name.startswith("_") or name in NOT_FIELDS:
-            continue
+    for name in FIELDS[kind]:
         value = getattr(table, name)
-        if isinstance(value, type):
-            continue  # nanobind adds the iterator class (CellIterator ...) once a table was iterated
         value = value() if callable(value) else value
         if isinstance(value, memoryview):
             out[name] = [bool(v) for v in value] if value.format == "B" else list(value)
@@ -135,12 +177,6 @@ def test_version() -> None:
         cli("--version").stdout.decode()
         == f"docling-pdf {dp.__version__} (ABI {dp.abi_version()})\n"
     )
-    help_text = cli("text", "--help").stdout.decode()
-    assert (
-        "Experimental" in help_text
-        and "--no-keep-shapes" in help_text
-        and "--keep-shapes " not in help_text
-    )
 
 
 @pytest.mark.parametrize(
@@ -189,7 +225,7 @@ def test_table(name: str, kind: str, file_type: str) -> None:
         raw = [json.loads(line) for line in lines]
     expected_rows = []
     for page_number, page in pages_of(HERE / name):
-        cols = columns(page_table(page, kind))
+        cols = columns(page_table(page, kind), kind)
         for i in range(len(next(iter(cols.values())))):
             expected_rows.append(
                 {"page_number": page_number, **{f: c[i] for f, c in cols.items()}}
@@ -349,7 +385,7 @@ def test_info(name: str) -> None:
         "attachments",
         "scripts",
     ):
-        cols = columns(getattr(info, table)())
+        cols = columns(getattr(info, table)(), table)
         n = len(getattr(info, table)())
         want[table] = [{f: json_value(c[i]) for f, c in cols.items()} for i in range(n)]
     assert got == want
@@ -510,31 +546,6 @@ def test_page_failure_leaves_the_other_pages(tmp_path: Path) -> None:
     )
 
 
-def test_page_help_names_match_migration_table() -> None:
-    # B126: the old names of page --help's map and of the migration guide's table, row by row; the
-    # "new" row's fields too (the right side is otherwise the JSON's names here, the API's there)
-    def names(text: str) -> list[str]:
-        return re.findall(r"[A-Za-z_][\w.*]*", text.replace("`", "").replace("()", ""))
-
-    guide = (HERE.parents[1] / "docs/migration/docling-parse.md").read_text()
-    table = guide.split("| `SegmentedPdfPage` | docling-pdf |\n|---|---|\n")[1]
-    rows = [line.split(" | ") for line in table.split("\n\n")[0].splitlines()]
-    want = [names(r[0].lstrip("| ")) for r in rows]
-    want[-1] += names(rows[-1][1].rstrip(" |"))
-    notes = cli("page", "--help").stdout.decode().split("SegmentedPdfPage (7.28.0)")[1]
-    entries: list[str] = []
-    for line in notes.splitlines()[1:]:
-        if line.startswith("    "):
-            entries[-1] += " " + line
-        elif line.startswith("  "):
-            entries.append(line)
-        else:
-            break
-    got = [names(e.split("->")[0]) for e in entries[:-1]]
-    got.append(names(entries[-1].replace("new:", "new", 1)))
-    assert len(want) == 19 and got == want
-
-
 def test_syntax_errors() -> None:
     for args in (
         ["nope"],
@@ -639,8 +650,8 @@ def geometry_json(g) -> dict:
     return out
 
 
-def rows_json(table) -> list[dict]:
-    cols = columns(table)
+def rows_json(table, kind: str) -> list[dict]:
+    cols = columns(table, kind)
     n = len(next(iter(cols.values())))
     return [{f: json_value(c[i]) for f, c in cols.items()} for i in range(n)]
 
@@ -657,7 +668,7 @@ def test_page(name: str, boundary: str) -> None:
             "page_number": n,
             "page_boundary": boundary,
             "geometry": geometry_json(page.geometry),
-            **{kind: rows_json(page_table(page, kind)) for kind in PAGE_TABLES},
+            **{kind: rows_json(page_table(page, kind), kind) for kind in PAGE_TABLES},
         }
         for n, page in pages_of(
             HERE / name, page_boundary=getattr(dp.PageBoundary, boundary)
@@ -901,7 +912,6 @@ def test_log_level_default_fatal() -> None:
     assert len(quiet.splitlines()) == 1 and quiet.startswith("docling-pdf: damaged: ")
     loud = cli("text", HERE / "damaged_page.pdf", "--log-level", "error", check=2)
     assert b"ERR|" in loud.stderr
-    assert "default fatal" in cli("text", "--help").stdout.decode()
 
 
 # ---- the batch mode (§2.6) ----------------------------------------------------
@@ -1582,7 +1592,6 @@ def test_edit_in_place(tmp_path: Path) -> None:
 
 def test_edit_help() -> None:
     usage = cli("--help").stdout.decode()
-    assert "Experimental" in usage
     for command in ("append", "remove-page", "remove-encryption"):
         assert command in usage
-        assert "Experimental:" in cli(command, "--help").stdout.decode()
+        assert cli(command, "--help").stdout

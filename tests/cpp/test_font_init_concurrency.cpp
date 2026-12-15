@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-// L29: the first parsers of a process, created concurrently through the C ABI,
+// The first parsers of a process, created concurrently through the C ABI,
 // initialise the process-wide font tables once (pdf_resource<PAGE_FONT>::initialise
-// runs under its mutex). The claim is proven under TSan (step 3b.2 report); without
-// TSan this is a smoke test. The tables load once per process, so this test must
+// runs under its mutex). A plain run checks that every parser is created and works;
+// proving there is no data race needs a TSan build, which CI does not run.
+// The tables load once per process, so this test must
 // be the first thing in its process to create a parser.
 //
 //   font_init_concurrency        (assets from DOCLING_PDF_RESOURCES)

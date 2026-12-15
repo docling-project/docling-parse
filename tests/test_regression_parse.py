@@ -148,11 +148,6 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
             except Exception as exc:
                 results.append((rname, str(page_no), "page", False, str(exc)))
 
-        # the outline, the info dictionary and the XMP packet are read as a smoke test;
-        # they have no reference here (L139: replaces docling-core's XMP read)
-        info = parser.document_info(doc)
-        len(info.outline()), len(info.info()), info.xmp_text
-
         parser.unload(doc)
 
     # --- results table ---
@@ -183,6 +178,47 @@ def test_reference_documents_from_filenames(update_groundtruth: bool):
     assert num_failed == 0, f"{num_failed} page(s) failed: " + ", ".join(
         f"{doc}@{page}[{mode}]" for doc, page, mode, _ in failed
     )
+
+
+def _pypdf_outline(items: list, level: int = 0) -> list[tuple[int, str]]:
+    """pypdf's nested outline, flattened depth first to (level, title)."""
+    rows = []
+    for item in items:
+        if isinstance(item, list):
+            rows += _pypdf_outline(item, level + 1)
+        else:
+            rows.append((level, item.title))
+    return rows
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "1019970077588-3.pdf",  # nested outline, Korean titles, no XMP
+        "1020000079773-1.pdf",  # outline and an XMP packet
+        "10003567098752154021-14.pdf",  # info dictionary only
+    ],
+)
+def test_document_info_matches_pypdf(name: str):
+    """The outline, the info dictionary and the XMP packet equal what pypdf
+    reads from the same file."""
+    import pypdf
+
+    path = DATASET_REGRESSION_DIR / name
+    reader = pypdf.PdfReader(path)
+    parser = docling_pdf.Parser(threads=1)
+    doc = parser.load(docling_pdf.Source.from_file(os.fspath(path)))
+    info = parser.document_info(doc)
+
+    assert [(item.level, item.title) for item in info.outline()] == _pypdf_outline(
+        reader.outline
+    )
+    expected_info = {key[1:]: str(value) for key, value in reader.metadata.items()}
+    assert expected_info  # every chosen document has an info dictionary
+    assert {entry.key: entry.value for entry in info.info()} == expected_info
+    xmp = reader.xmp_metadata
+    expected_xmp = None if xmp is None else xmp.stream.get_data()
+    assert (None if info.xmp is None else bytes(info.xmp)) == expected_xmp
 
 
 def test_fillable_form_widget_field_identity():

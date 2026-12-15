@@ -2,8 +2,9 @@
 
 Every row of tests/conformance/slice.tsv, docinfo.tsv, editor.tsv and editor4f.tsv runs through the nanobind
 binding, as tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them
-through C and C++ (docs/api/spec.md §10). test_view_after_release is plan §14 3c's exit
-proof: a column read after its page is closed and every other wrapper is gone.
+through C and C++ (docs/api/spec.md §10). test_view_after_release reads a column after its page is closed and
+every other wrapper is gone: a plain run checks that the values are unchanged; proving that no freed memory is
+read needs an ASan build, which CI does not run.
 """
 
 import copy
@@ -391,6 +392,11 @@ AnyDoc = Union[Doc, EditorDoc]
 # The parser option of a run row (5c part 1): it goes to dp.Parser, not to the request.
 RELEASE_OPTION = "release_native_memory_every_n_pages"
 
+# The rows' page_boundary and page_text mode tokens the binding supports; any other token is passed on as a str,
+# which the binding refuses.
+PAGE_BOUNDARIES = {"media": dp.PageBoundary.media, "crop": dp.PageBoundary.crop}
+TEXT_MODES = {"plain": dp.TextMode.plain, "layout": dp.TextMode.layout}
+
 
 def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
     """The PageRequest keyword arguments of a row's name=value args, over `renderable`."""
@@ -399,9 +405,7 @@ def _options(opts: dict[str, str], renderable: bool = False) -> dict[str, Any]:
         if name in RENDER_OPTIONS or name in EDITOR_OPTIONS or name == RELEASE_OPTION:
             continue  # a RenderConfig's (_render_config), an editor's (_open_editor), the parser's (_doc)
         if name == "page_boundary":
-            kw[name] = getattr(
-                dp.PageBoundary, value, value
-            )  # a box outside the enum stays a str
+            kw[name] = PAGE_BOUNDARIES.get(value, value)
         elif name == "min_visible_clip_extent":
             kw[name] = float(value)
         elif name in ("max_num_lines", "max_num_bitmaps"):
@@ -497,7 +501,7 @@ def _requests(
 def _unbindable_boundary(row: Row) -> bool:
     """A page_boundary outside PageBoundary (trim): the binding refuses it before the library."""
     value = row.opts.get("page_boundary")
-    return value is not None and not hasattr(dp.PageBoundary, value)
+    return value is not None and value not in PAGE_BOUNDARIES
 
 
 def _drain(run: dp.Run, doc: int | None = None) -> list[int]:
@@ -715,7 +719,6 @@ def _annotations_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
     table = page.annotations()
     editor = d.editor if isinstance(d, EditorDoc) else _open_editor(row)
     view = editor.get_page(int(row.args[0])).annotation_table()
-    assert not hasattr(view, "x0")  # the editor's rows have no page frame
     raw = ("rect_x0", "rect_y0", "rect_x1", "rect_y1")
     rows = list(table)
     assert [(r.index, r.subtype) for r in view] == [(r.index, r.subtype) for r in rows]
@@ -875,7 +878,7 @@ def _content_row(row: Row, d: AnyDoc, page: dp.Page | None) -> None:
         d.release()
         d.pages.clear()
         gc.collect()
-        mode = getattr(dp.TextMode, row.args[1], None)
+        mode = TEXT_MODES.get(row.args[1])
         if mode is None:
             # as log_level 9: a mode outside the enum cannot reach the library (TypeError)
             assert want == "invalid_argument"
@@ -1045,6 +1048,7 @@ EDITOR_OPTIONS = {
     "password",
     "do",
     "then",
+    "saved",
 }
 
 
@@ -1080,18 +1084,22 @@ def _editor_source(row: Row) -> dp.Source | None:
 
 
 def _open_editor(row: Row, source: dp.Source | None = None) -> dp.PdfEditor:
-    """The row's editor with its options; edited=1 puts it in edit mode, then each do= edit, in order."""
+    """The row's editor with its options; edited=1 puts it in edit mode, then each do= edit, in order;
+    saved=1: then to_bytes() opened by a new editor with the same options, so the row reads the written document."""
     source = source if source is not None else _editor_source(row)
-    editor = dp.PdfEditor(
-        source=source,
-        strict=_flag(row, "strict", False),
-        read_only=_flag(row, "read_only", False),
-        preserve_page_labels=_flag(row, "preserve_page_labels", True),
-    )
+    options = {
+        "strict": _flag(row, "strict", False),
+        "read_only": _flag(row, "read_only", False),
+        "preserve_page_labels": _flag(row, "preserve_page_labels", True),
+    }
+    editor = dp.PdfEditor(source=source, **options)
     if _flag(row, "edited", False):
         editor.set_output_options()
     for edit in row.dos:
         _apply_edit(editor, edit.split(":"))
+    if _flag(row, "saved", False):
+        written = dp.Source.from_bytes(editor.to_bytes().tobytes())
+        return dp.PdfEditor(source=written, **options)
     return editor
 
 
@@ -1595,7 +1603,6 @@ def _checksum(image: dp.Image) -> str:
 EDITOR_VERBS = {
     "reopen",
     "write_path",
-    "digest",
     "annotate",
     "editor_open",
     "editor_empty",
@@ -1653,7 +1660,7 @@ def _editor_row(row: Row) -> None:
         assert int(_open_editor(row).is_modified) == int(row.exp[0])
     elif v in ("output", "raw"):
         _editor_output_row(row)
-    elif v in ("reopen", "write_path", "digest", "annotate"):
+    elif v in ("reopen", "write_path", "annotate"):
         _editor_4f_row(row)
     elif v == "editor_lifetime":
         # the page, its table, a render, info() and source() outlive the editor and everything else (b5)
@@ -1809,7 +1816,7 @@ def _fnv1a64(data: bytes) -> str:
 
 
 def _editor_4f_row(row: Row) -> None:
-    """reopen, write_path, digest and annotate (4f.1-4f.3; the C++ runner says what the tokens are)."""
+    """reopen, write_path and annotate (the C++ runner says what the tokens are)."""
     v = row.verb
     if v == "reopen":
         # to_bytes() as a new source with the password token ("-": none), opened by an editor (ok, pages,
@@ -1862,20 +1869,6 @@ def _editor_4f_row(row: Row) -> None:
             "a temporary file was left"
         )
         shutil.rmtree(folder)
-    elif v == "digest":
-        # the page count and FNV-1a 64 of to_bytes, uncompressed (W2), without the trailer's /ID array
-        editor = _open_editor(row)
-        editor.set_output_options(
-            compress_streams=False, object_streams=dp.ObjectStreams.disable
-        )
-        data = editor.to_bytes().tobytes()
-        at = data.rfind(b"/ID [")
-        if at >= 0:
-            data = data[:at] + data[data.index(b"]", at) + 1 :]
-        assert (
-            f"{dp.page_count(dp.Source.from_bytes(data))} {_fnv1a64(data)}"
-            == row.exp_raw
-        )
     else:
         # annotate: add_annotation's created annotation (JSON text), a substring, or a status
         editor = _open_editor(row)
@@ -2168,22 +2161,19 @@ def test_a_newer_visibility_in_a_row_keeps_its_number() -> None:
 
 
 def test_a_newer_status_code_keeps_its_error() -> None:
-    """Q98 (F3, L255): a status code newer than the module is an ErrorCategory member that carries the number, and
-    the error that carries it (the base Error, with the library's message) reads it back through `category`."""
+    """A status code newer than the module is an ErrorCategory member that carries the number. The library
+    returns no such status, so the conversion of a library error to it cannot be reached from here."""
     newer = dp.ErrorCategory(99)
     assert (
         newer.value == 99
         and newer.name == "unrecognized_99"
         and newer not in list(dp.ErrorCategory)
     )
-    error = dp.Error("the library's message")
-    # what the conversion of a status 99 sets (native.cpp make_error)
-    setattr(error, "_category", newer)
-    assert error.category is newer and str(error) == "the library's message"
 
 
 def test_view_after_release() -> None:
-    """Plan §14 3c exit: `a = page.cells(WORD).x0; page.close()`, then read `a`."""
+    """`a = page.cells(WORD).x0; page.close()`, then read `a`. A plain run checks the values; an ASan build is
+    needed to prove that no freed memory is read."""
     np = pytest.importorskip("numpy")
     d = _doc(CONFORMANCE / "slice.pdf")
     page = d.pages[1]
@@ -2191,8 +2181,8 @@ def test_view_after_release() -> None:
     text = page.cells(dp.CellKind.word_cells).text()
     px = page.render(1.0).pixels
     xs = page.shapes().x()
-    # ASan sees tobytes()/bytes(): they copy through memcpy, which it intercepts; the
-    # loads of tolist() and NumPy are in uninstrumented code (3c.3 bite).
+    # Under ASan, tobytes()/bytes() are the checked reads: they copy through memcpy, which it intercepts;
+    # the loads of tolist() and NumPy are in uninstrumented code.
     before = (
         a.tolist(),
         bytes(px),
@@ -2234,10 +2224,10 @@ def test_columns_are_zero_copy() -> None:
     def address(view: memoryview) -> int:
         return int(np.asarray(view).__array_interface__["data"][0])
 
-    # two views of one column read the same storage; neighbouring fields of one stored cell are adjacent
-    assert address(cells.r_x0) == address(cells.r_x0)
-    assert address(cells.r_y0) - address(cells.r_x0) == 8
-    assert np.asarray(cells.r_x0).strides == cells.r_x0.strides
+    # two views of one column, both alive, read the same storage: no view holds a copy
+    first, second = cells.r_x0, cells.r_x0
+    assert address(first) == address(second)
+    assert np.asarray(first).strides == first.strides
 
 
 def test_version_is_the_package_version() -> None:

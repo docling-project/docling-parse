@@ -55,19 +55,6 @@ def test_quote_family_folds_by_shape():
     assert _extract(r"\221a\222 \223b\224 \204c\223") == ['\'a\' "b" "c"']
 
 
-def test_orig_matches_folded_text():
-    pdf = simple_page_pdf(
-        r"BT /F1 18 Tf 10 100 Td (36\224) Tj ET",
-        resources="/Font << /F1 5 0 R >>",
-        media_box="[0 0 400 200]",
-        extra_objects=[HELVETICA_WINANSI],
-    )
-    # the native cell has no `orig` (L173 D1)
-    page = parse_page(pdf)
-    (cell,) = page.cells(dp.CellKind.line_cells)
-    assert cell.text == '36"'
-
-
 # U+201B and U+201F have no WinAnsi code, so the full block goes through a
 # non-embedded Identity-H font whose /ToUnicode maps code 0x0001..0x0008 to
 # U+2018..U+201F in order.

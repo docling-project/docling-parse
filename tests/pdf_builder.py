@@ -15,6 +15,7 @@ carry a real JPEG or a packed sub-byte raster.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from io import BytesIO
 from typing import NamedTuple
 
 Object = str | bytes
@@ -189,7 +190,7 @@ def render_page(pdf_bytes: bytes, *, scale: float = 2.0, page_no: int = 1):
 def as_source(source, password: str | None = None):
     import docling_pdf as dp
 
-    if hasattr(source, "getvalue"):  # a BytesIO
+    if isinstance(source, BytesIO):
         source = source.getvalue()
     if isinstance(source, bytes):
         return dp.Source.from_bytes(source, password)

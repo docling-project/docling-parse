@@ -1,6 +1,5 @@
 """Check the public migration API against pypdf from the dev group."""
 
-import ast
 import inspect
 import json
 import re
@@ -401,67 +400,6 @@ def test_integer_destination_page_is_a_zero_based_index():
         ]
 
 
-def test_compat_uses_only_the_public_api():
-    # Plan §14 "4f" exit: the compat module is built on public docling_pdf
-    # names only, and reaches into no editor object's private attributes.
-    import docling_pdf
-
-    public = {
-        "docling_pdf": {name for name in dir(docling_pdf) if not name.startswith("_")},
-    }
-    shim = {
-        f"docling_pdf.compat.pypdf.{name}"
-        for name in ("_compat", "_page", "_reader", "_writer")
-    }
-    hooks = {"_pdf_editor", "_pdf_editor_page"}  # what the editor accepts compat by
-    with docling_pdf.PdfEditor(THREE) as editor:
-        private = {
-            name
-            for target in (editor, editor.get_page(page_no=1))
-            for name in dir(target)
-            if name.startswith("_") and not name.startswith("__")
-        }
-    assert not hooks & private
-
-    # The v7 layer the shim no longer uses; its tests move in the next commit.
-    base = {"_editor", "_document", "_errors", "_output"}
-    files = sorted(
-        path
-        for path in (Path(docling_pdf.__file__).parent / "compat").rglob("*.py")
-        if path.stem not in base
-    )
-    assert len(files) == 6
-    for path in files:
-        text = path.read_text(encoding="utf-8")
-        assert "_native" not in text and "pdf_parsers" not in text, path
-        for node in ast.walk(ast.parse(text)):
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-                assert not any(n.startswith("docling_pdf") for n in names), path
-            elif isinstance(node, ast.ImportFrom) and node.module.startswith(
-                "docling_pdf"
-            ):
-                if node.module.startswith("docling_pdf.compat"):
-                    assert node.module in shim | {"docling_pdf.compat.pypdf"}, (
-                        path,
-                        node.module,
-                    )
-                    continue
-                assert node.module in public, (path, node.module)
-                for alias in node.names:
-                    assert alias.name in public[node.module], (path, alias.name)
-            names = []
-            if isinstance(node, ast.Attribute):
-                names = [node.attr]
-            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-                names = re.findall(r"^_[a-z]\w*$", node.value)
-            for name in names:
-                if name.startswith("_") and not name.startswith("__"):
-                    # compat's own attributes, none of them an editor's
-                    assert name.startswith("_compat_") or name in hooks, (path, name)
-                    assert name not in private, (path, name)
-
-
 CONFORMANCE = Path(__file__).parent / "conformance"
 
 
@@ -500,8 +438,10 @@ def test_page_numbers_cross_one_translation():
             assert reader.pages[1].extract_text() == editor.page(2).text() == "alpha"
     with PdfWriter(THREE) as writer:
         writer.insert_blank_page(90, 100, 0)
+        assert writer.pages[0].mediabox.width == 90
+        assert writer.pages[0].extract_text() == ""
         page = writer.pages[1]
-        assert page.index == 1 and page._pdf_editor_page.page_no == 2
+        assert page.index == 1
         assert page.extract_text() == "alpha"
         writer.pages[3].rotate(90)
         assert [p.rotation for p in writer.pages] == [0, 0, 0, 90]

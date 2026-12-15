@@ -9,7 +9,8 @@
 // L85) building its encoded images; and (4d.2, b16) document_info from three other threads while the owner
 // consumes a run of the same documents; and (4e.1, b5) editor pages read after their editor is gone, and
 // an editor's detached page used while three other threads edit, decode, write and query the editor. Each
-// case loops at random cancel points; the TSan proof runs it with about 200 iterations (L40).
+// case loops at random cancel points. A plain run checks the results and that nothing crashes or hangs;
+// proving there are no data races needs a TSan build (about 200 iterations), which CI does not run.
 //
 //   run_lifecycle <conformance dir> <asset dir> [iterations] [case]
 //

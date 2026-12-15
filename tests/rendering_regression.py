@@ -1,6 +1,8 @@
 import hashlib
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any, cast
 
@@ -355,23 +357,78 @@ def compare_render_instructions(doc_name: str, page_no: int, result) -> None:
     if actual == expected:
         return
 
-    assert actual.get("size_instruction") == expected.get("size_instruction"), (
-        f"render size instruction mismatch: {path}"
+    # report a few differences rather than letting pytest inline both full
+    # instruction lists into the failure report
+    differences = list(islice(render_instruction_differences(actual, expected), 5))
+    assert not differences, (
+        f"render instructions differ from {path}; first differences:\n  "
+        + "\n  ".join(differences)
     )
-    actual_instructions = actual.get("instructions", [])
-    expected_instructions = expected.get("instructions", [])
-    len_actual_instructions = len(actual_instructions)
-    len_expected_instructions = len(expected_instructions)
-    assert len_actual_instructions == len_expected_instructions, (
-        f"render instruction count mismatch: {len_actual_instructions} != "
-        f"{len_expected_instructions} in {path}"
-    )
-    actual_types = [instruction.get("type") for instruction in actual_instructions]
-    expected_types = [instruction.get("type") for instruction in expected_instructions]
-    # compare through a local flag: pytest would otherwise inline both full
-    # instruction-type lists into the assertion failure report
-    types_match = actual_types == expected_types
-    assert types_match, f"render instruction type mismatch: {path}"
+
+
+# Floats are stored rounded to 3 decimals (normalized_render_instructions), so
+# a value that sits on a rounding boundary can come out one unit of the last
+# digit apart on another machine. The 1e-9 absorbs the binary representation
+# of that unit.
+RENDER_INSTRUCTION_FLOAT_TOLERANCE = 1e-3 + 1e-9
+
+# Colour channels are 0-255 levels converted from floating-point colour
+# arithmetic; a channel on a .5 boundary can round either way, as for
+# RAW_PROFILE_TOLERANCE. Every other integer (enums, character codes, path
+# operators, shapes) is compared exactly.
+RENDER_INSTRUCTION_COLOR_TOLERANCE = 1
+RENDER_INSTRUCTION_COLOR_KEYS = {"rgb", "rgb_stroking", "rgb_filling"}
+
+
+def render_instruction_differences(
+    actual: Any, expected: Any, path: str = "", color: bool = False
+) -> Iterator[str]:
+    """Every leaf where two instruction exports disagree, as "path: a != e".
+
+    Dicts must have the same keys and lists the same length; floats are held to
+    RENDER_INSTRUCTION_FLOAT_TOLERANCE, colour channels to
+    RENDER_INSTRUCTION_COLOR_TOLERANCE, everything else must be equal.
+    """
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        if actual.keys() != expected.keys():
+            yield f"{path}: keys {sorted(actual)} != {sorted(expected)}"
+            return
+        for key, value in expected.items():
+            yield from render_instruction_differences(
+                actual[key],
+                value,
+                f"{path}.{key}",
+                key in RENDER_INSTRUCTION_COLOR_KEYS,
+            )
+        return
+
+    if isinstance(actual, list) and isinstance(expected, list):
+        if len(actual) != len(expected):
+            yield f"{path}: length {len(actual)} != {len(expected)}"
+            return
+        for index, (a, e) in enumerate(zip(actual, expected)):
+            yield from render_instruction_differences(a, e, f"{path}[{index}]", color)
+        return
+
+    numbers = (int, float)
+    if (
+        isinstance(actual, numbers)
+        and isinstance(expected, numbers)
+        and not isinstance(actual, bool)
+        and not isinstance(expected, bool)
+        and (color or isinstance(actual, float) or isinstance(expected, float))
+    ):
+        tolerance = (
+            RENDER_INSTRUCTION_COLOR_TOLERANCE
+            if color
+            else RENDER_INSTRUCTION_FLOAT_TOLERANCE
+        )
+        if abs(actual - expected) <= tolerance:
+            return
+    elif type(actual) is type(expected) and actual == expected:
+        return
+
+    yield f"{path}: {actual!r} != {expected!r}"
 
 
 def _diff_artifact_path(doc_name: str, page_no: int, suffix: str) -> Path:

@@ -1,5 +1,7 @@
 """Single-page rendering uses the current editor state and one-based page numbers."""
 
+import gc
+
 import pytest
 
 import docling_pdf as dp
@@ -23,16 +25,29 @@ def test_render_page_uses_one_based_page_numbers():
             er.rendered_page(editor, 4)
 
 
+def _native_pixel(image: dp.Image, x: int, y: int) -> tuple[int, ...]:
+    start = (y * image.width + x) * 4
+    return tuple(image.pixels.tobytes()[start : start + 4])
+
+
 def test_render_page_includes_unsaved_changes_and_owns_its_pixels():
     source = simple_page_pdf("1 0 0 rg 20 20 40 40 re f")
     with PdfEditor(source=source) as editor:
-        before = er.rendered_page(editor, 1)
-        assert before.getpixel((30, 170)) == (255, 0, 0, 255)
+        page = editor.page(1, True)
+        before = page.render(1.0)  # the native image, read again after the close
+        assert _native_pixel(before, 30, 170) == (255, 0, 0, 255)
+        pixels = before.pixels  # a view of the native buffer
         editor.rotate_page(page_no=1, angle=90)
         after = er.rendered_page(editor, 1)
         assert after.getpixel((30, 30)) == (255, 0, 0, 255)
         assert after.getpixel((30, 170)) == (255, 255, 255, 255)
-    assert before.getpixel((30, 170)) == (255, 0, 0, 255)
+    assert editor.is_closed
+    del editor, page
+    gc.collect()
+    assert (before.width, before.height) == (200, 200)
+    assert _native_pixel(before, 30, 170) == (255, 0, 0, 255)
+    assert _native_pixel(before, 30, 30) == (255, 255, 255, 255)
+    assert pixels.tobytes() == before.pixels.tobytes()
 
 
 def test_render_form_clips_to_bbox_in_transformed_form_space():

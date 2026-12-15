@@ -467,9 +467,13 @@ def test_threaded_workflows_honor_duplicate_setting(remove_duplicates, render):
     results = list(parser.run([request]))
     assert len(results) == 1
     page = results[0].page  # raises the page's error
-    for kind in ("char_cells", "word_cells", "line_cells"):
-        assert [c.text for c in page.cells(getattr(dp.CellKind, kind))] == [
-            c.text for c in expected.cells(getattr(dp.CellKind, kind))
+    for kind in (
+        dp.CellKind.char_cells,
+        dp.CellKind.word_cells,
+        dp.CellKind.line_cells,
+    ):
+        assert [c.text for c in page.cells(kind)] == [
+            c.text for c in expected.cells(kind)
         ]
     if render:
         image = page.render(dp.RenderConfig())

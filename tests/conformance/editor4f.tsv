@@ -283,25 +283,152 @@ editor.pdf	edit	update_form_field name - - - - - a	invalid_edit 0 unchanged	-
 editor.pdf	edit	update_form_field nosuch - - - 1	invalid_edit 0 unchanged	-
 editor.pdf	edit	update_form_field agree name	invalid_edit 0 unchanged	-
 editor.pdf	edit	read_only=1 add_signature_field 1 sig 20 140 120 160	invalid_edit 0 unchanged	-
-# 4f.2 (c) contents pages (b11): add_table_of_contents before title font size max_depth page_size ("-": Python's
-# default; the edit's result is the first new page's number). The layout is a line-for-line port of
-# _add_table_of_contents: each digest (the page count and FNV-1a 64 of to_bytes without the
-# trailer's /ID, which is random per write; written with set_output_options(0, disable, 0), so no stream is deflated
-# and the hash does not depend on the zlib build, W2) is the one today's
-# PdfEditor.add_table_of_contents gives on the same file with the same arguments and output options, so every line,
-# position, label and link matches it.
+# Contents pages: add_table_of_contents before title font size max_depth page_size ("-": the default; the edit's
+# result is the first new page's number). Each case checks the written page count, then, with saved=1, on the
+# written document opened again: the page size, the title's text, font and box, the first entry's page label and
+# its column, each page's text (lines, labels, cut titles), its annotations and each link's /Rect and target page.
+# The geometry follows by hand from the layout rules (size s, default 11; page width W, height H, the first page's
+# unless given): margins 72; the title at 1.6 s on the baseline H - 72 - s; the first entry's baseline 3 s lower,
+# then one every 1.6 s; indent 1.5 s per outline level; page numbers at x = W - 72 - 4 s; a link's /Rect is
+# [indent, baseline - 0.3 s, W - 72, baseline + s]. A Helvetica word box spans the baseline - 0.207 to + 0.718 em
+# (the AFM descender and ascender: 705.36 to 721.64 for the 17.6 pt title at baseline 709). The Courier title's
+# box (- 0.140 to + 0.562 em) is the parser's Courier metrics, read from its output, not derived.
 docinfo.pdf	edit	add_table_of_contents	ok 1 1	-
-docinfo.pdf	digest	do=add_table_of_contents	3 406439b6ffb6bb99	-
-docinfo.pdf	digest	do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER	3 f961b5178e6f4e64	-
+docinfo.pdf	output	do=add_table_of_contents to_bytes	3 0 rewritten	-
+docinfo.pdf	geometry	saved=1 do=add_table_of_contents 1 size	612 792	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents 1 word 0 text	Contents	-
+docinfo.pdf	text	saved=1 do=add_table_of_contents 1 word 0 font_name	/Helvetica	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents 1 word 0 x0	72	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents 1 word 0 y0	705.36	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents 1 word 0 y1	721.64	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents 1 word 2 text	p-1	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents 1 word 2 x0	496	0.01
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents 1 plain	Contents\nRotated\np-1\nFit child\ni\nLink\nClosed\nNamed\ni\nIndex\np-1\nLegacy\ni\nMissing	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents 1	0:/Link 1:/Link 2:/Link 3:/Link 4:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents 1 annotations	{"/Border":[0,0,0],"/Rect":[72,672.7,540,687],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":3}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents 1 annotations	{"/Border":[0,0,0],"/Rect":[88.5,655.1,540,669.4],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":2}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents 1 annotations	{"/Border":[0,0,0],"/Rect":[88.5,602.3,540,616.6],"/Subtype":"/Link","/Type":"/Annot","index":2,"page":2}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents 1 annotations	{"/Border":[0,0,0],"/Rect":[72,584.7,540,599],"/Subtype":"/Link","/Type":"/Annot","index":3,"page":3}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents 1 annotations	{"/Border":[0,0,0],"/Rect":[72,567.1,540,581.4],"/Subtype":"/Link","/Type":"/Annot","index":4,"page":2}	-
+docinfo.pdf	output	do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER to_bytes	3 0 rewritten	-
+docinfo.pdf	geometry	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 size	612 792	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 0 text	Inhalt	-
+docinfo.pdf	text	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 0 font_name	/Courier	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 0 x0	72	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 0 y0	702.86	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 0 y1	718.59	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 3 text	p-1	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 word 3 x0	484	0.01
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 plain	Inhalt €?\nRotated\np-1\nLink\nClosed\nIndex\np-1\nLegacy\ni\nMissing	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3	0:/Link 1:/Link 2:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 annotations	{"/Border":[0,0,0],"/Rect":[72,659.8,540,678],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":2}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 annotations	{"/Border":[0,0,0],"/Rect":[72,592.6,540,610.8],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":2}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:3:Inhalt_€✓:Courier:14:0:LETTER 3 annotations	{"/Border":[0,0,0],"/Rect":[72,570.2,540,588.4],"/Subtype":"/Link","/Type":"/Annot","index":2,"page":1}	-
 docinfo.pdf	edit	add_table_of_contents 3 Inhalt_€✓ Courier 14 0 LETTER	ok 1 3	-
-docinfo.pdf	digest	do=add_table_of_contents:-:-:-:100	6 ca5dd6cb29baa196	-
-docinfo.pdf	digest	do=add_table_of_contents:2:-:-:-:-:300/400	3 68cbdff389673c33	-
-docinfo.pdf	digest	do=add_table_of_contents:-:Ä€😀x	3 fbde640abe716a71	-
-slice.pdf	digest	do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30	3 7c1d0dd1fe2e131f	-
-slice.pdf	digest	do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20	3 cf94d8b9aef7d591	-
--	digest	do=add_outline_item:Head do=add_table_of_contents	1 91928b0e360285bc	-
+docinfo.pdf	output	do=add_table_of_contents:-:-:-:100 to_bytes	6 0 rewritten	-
+docinfo.pdf	geometry	saved=1 do=add_table_of_contents:-:-:-:100 1 size	612 792	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:-:-:-:100 1 word 0 text	Conten	-
+docinfo.pdf	text	saved=1 do=add_table_of_contents:-:-:-:100 1 word 0 font_name	/Helvetica	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:-:-:100 1 word 0 x0	72	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:-:-:100 1 word 0 y0	586.88	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:-:-:100 1 word 0 y1	734.88	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:-:-:-:100 1 word 2 text	p-1	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:-:-:100 1 word 2 x0	140	0.01
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:-:-:-:100 1 plain	Conten\nR…\np-1\nF…\ni	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:-:-:-:100 1	0:/Link 1:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:-:-:100 1 annotations	{"/Border":[0,0,0],"/Rect":[72,290,540,420],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":6}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:-:-:100 1 annotations	{"/Border":[0,0,0],"/Rect":[222,130,540,260],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":5}	-
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:-:-:-:100 2 plain	L…\nC…	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:-:-:-:100 2	-	-
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:-:-:-:100 3 plain	N…\ni\nI…p-1	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:-:-:-:100 3	0:/Link 1:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:-:-:100 3 annotations	{"/Border":[0,0,0],"/Rect":[222,290,540,420],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":5}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:-:-:100 3 annotations	{"/Border":[0,0,0],"/Rect":[72,130,540,260],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":6}	-
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:-:-:-:100 4 plain	L…i\nM…	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:-:-:-:100 4	0:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:-:-:100 4 annotations	{"/Border":[0,0,0],"/Rect":[72,290,540,420],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":5}	-
+docinfo.pdf	output	do=add_table_of_contents:2:-:-:-:-:300/400 to_bytes	3 0 rewritten	-
+docinfo.pdf	geometry	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 size	300 400	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 0 text	Contents	-
+docinfo.pdf	text	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 0 font_name	/Helvetica	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 0 x0	72	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 0 y0	313.36	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 0 y1	329.64	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 2 text	p-1	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 word 2 x0	184	0.01
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 plain	Contents\nRotated\np-1\nFit child\ni\nLink\nClosed\nNamed\ni\nIndex\np-1\nLegacy\ni\nMissing	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2	0:/Link 1:/Link 2:/Link 3:/Link 4:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 annotations	{"/Border":[0,0,0],"/Rect":[72,280.7,228,295],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":3}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 annotations	{"/Border":[0,0,0],"/Rect":[88.5,263.1,228,277.4],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":1}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 annotations	{"/Border":[0,0,0],"/Rect":[88.5,210.3,228,224.6],"/Subtype":"/Link","/Type":"/Annot","index":2,"page":1}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 annotations	{"/Border":[0,0,0],"/Rect":[72,192.7,228,207],"/Subtype":"/Link","/Type":"/Annot","index":3,"page":3}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:2:-:-:-:-:300/400 2 annotations	{"/Border":[0,0,0],"/Rect":[72,175.1,228,189.4],"/Subtype":"/Link","/Type":"/Annot","index":4,"page":1}	-
+docinfo.pdf	output	do=add_table_of_contents:-:Ä€😀x to_bytes	3 0 rewritten	-
+docinfo.pdf	geometry	saved=1 do=add_table_of_contents:-:Ä€😀x 1 size	612 792	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 0 text	Ä€??x	-
+docinfo.pdf	text	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 0 font_name	/Helvetica	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 0 x0	72	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 0 y0	705.36	0.01
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 0 y1	721.64	0.01
+docinfo.pdf	text	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 2 text	p-1	-
+docinfo.pdf	f64	saved=1 do=add_table_of_contents:-:Ä€😀x 1 word 2 x0	496	0.01
+docinfo.pdf	page_text	saved=1 do=add_table_of_contents:-:Ä€😀x 1 plain	Ä€??x\nRotated\np-1\nFit child\ni\nLink\nClosed\nNamed\ni\nIndex\np-1\nLegacy\ni\nMissing	-
+docinfo.pdf	annotations	saved=1 do=add_table_of_contents:-:Ä€😀x 1	0:/Link 1:/Link 2:/Link 3:/Link 4:/Link	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:Ä€😀x 1 annotations	{"/Border":[0,0,0],"/Rect":[72,672.7,540,687],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":3}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:Ä€😀x 1 annotations	{"/Border":[0,0,0],"/Rect":[88.5,655.1,540,669.4],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":2}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:Ä€😀x 1 annotations	{"/Border":[0,0,0],"/Rect":[88.5,602.3,540,616.6],"/Subtype":"/Link","/Type":"/Annot","index":2,"page":2}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:Ä€😀x 1 annotations	{"/Border":[0,0,0],"/Rect":[72,584.7,540,599],"/Subtype":"/Link","/Type":"/Annot","index":3,"page":3}	-
+docinfo.pdf	view	saved=1 do=add_table_of_contents:-:Ä€😀x 1 annotations	{"/Border":[0,0,0],"/Rect":[72,567.1,540,581.4],"/Subtype":"/Link","/Type":"/Annot","index":4,"page":2}	-
+slice.pdf	output	do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 size	612 792	0.01
+slice.pdf	text	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 0 text	Contents	-
+slice.pdf	text	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 0 font_name	/Helvetica	-
+slice.pdf	f64	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 0 x0	72	0.01
+slice.pdf	f64	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 0 y0	680.06	0.01
+slice.pdf	f64	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 0 y1	724.46	0.01
+slice.pdf	text	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 5 text	3	-
+slice.pdf	f64	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 word 5 x0	420	0.01
+slice.pdf	page_text	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 plain	Contents\nA very long bookmark… 3	-
+slice.pdf	annotations	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1	0:/Link	-
+slice.pdf	view	saved=1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2 do=add_table_of_contents:-:-:-:30 1 annotations	{"/Border":[0,0,0],"/Rect":[72,591,540,630],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":3}	-
+slice.pdf	output	do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 size	612 792	0.01
+slice.pdf	text	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 0 text	Contents	-
+slice.pdf	text	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 0 font_name	/Helvetica	-
+slice.pdf	f64	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 0 x0	72	0.01
+slice.pdf	f64	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 0 y0	693.38	0.01
+slice.pdf	f64	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 0 y1	722.98	0.01
+slice.pdf	text	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 2 text	2	-
+slice.pdf	f64	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 word 2 x0	460	0.01
+slice.pdf	page_text	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 plain	Contents\nTop\n2\nA very long bookmark title that … 3	-
+slice.pdf	annotations	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1	0:/Link 1:/Link	-
+slice.pdf	view	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 annotations	{"/Border":[0,0,0],"/Rect":[72,634,540,660],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":2}	-
+slice.pdf	view	saved=1 do=add_outline_item:Top:1 do=add_outline_item:A_very_long_bookmark_title_that_will_not_fit_on_the_line_at_all:2:-:-:-:-:-:-:-:-:8 do=add_table_of_contents:-:-:-:20 1 annotations	{"/Border":[0,0,0],"/Rect":[102,602,540,628],"/Subtype":"/Link","/Type":"/Annot","index":1,"page":3}	-
+-	output	do=add_outline_item:Head do=add_table_of_contents to_bytes	1 0 rewritten	-
+-	geometry	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 size	595.28 841.89	0.01
+-	text	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 word 0 text	Contents	-
+-	text	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 word 0 font_name	/Helvetica	-
+-	f64	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 word 0 x0	72	0.01
+-	f64	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 word 0 y0	755.25	0.01
+-	f64	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 word 0 y1	771.53	0.01
+-	page_text	saved=1 do=add_outline_item:Head do=add_table_of_contents 1 plain	Contents\nHead	-
+-	annotations	saved=1 do=add_outline_item:Head do=add_table_of_contents 1	-	-
 # L114: destinations.pdf's integer targets get their page's label and link (one line per page at this size)
-destinations.pdf	digest	do=add_table_of_contents	6 34d2f1b36f5c7451	-
+destinations.pdf	output	do=add_table_of_contents to_bytes	6 0 rewritten	-
+destinations.pdf	geometry	saved=1 do=add_table_of_contents 1 size	200 200	0.01
+destinations.pdf	text	saved=1 do=add_table_of_contents 1 word 0 text	Contents	-
+destinations.pdf	text	saved=1 do=add_table_of_contents 1 word 0 font_name	/Helvetica	-
+destinations.pdf	f64	saved=1 do=add_table_of_contents 1 word 0 x0	72	0.01
+destinations.pdf	f64	saved=1 do=add_table_of_contents 1 word 0 y0	113.36	0.01
+destinations.pdf	f64	saved=1 do=add_table_of_contents 1 word 0 y1	129.64	0.01
+destinations.pdf	page_text	saved=1 do=add_table_of_contents 1 plain	Contents\nI…5	-
+destinations.pdf	annotations	saved=1 do=add_table_of_contents 1	0:/Link	-
+destinations.pdf	view	saved=1 do=add_table_of_contents 1 annotations	{"/Border":[0,0,0],"/Rect":[72,80.7,128,95],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":5}	-
+destinations.pdf	page_text	saved=1 do=add_table_of_contents 2 plain	A…6	-
+destinations.pdf	annotations	saved=1 do=add_table_of_contents 2	0:/Link	-
+destinations.pdf	view	saved=1 do=add_table_of_contents 2 annotations	{"/Border":[0,0,0],"/Rect":[72,80.7,128,95],"/Subtype":"/Link","/Type":"/Annot","index":0,"page":6}	-
+destinations.pdf	page_text	saved=1 do=add_table_of_contents 3 plain	N…	-
+destinations.pdf	annotations	saved=1 do=add_table_of_contents 3	-	-
 destinations.pdf	edit	add_table_of_contents	ok 1 1	-
 # no outline (or none left by max_depth): no pages, before the size and page size are checked (F6, as Python)
 slice.pdf	edit	add_table_of_contents - - - -1	ok 0 0	-
@@ -318,19 +445,106 @@ docinfo.pdf	edit	add_table_of_contents - - - - - #6	invalid_argument 0 unchanged
 docinfo.pdf	edit	add_table_of_contents - - Nope	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	add_table_of_contents - - #13	invalid_argument 0 unchanged	-
 docinfo.pdf	edit	read_only=1 add_table_of_contents	invalid_edit 0 unchanged	-
-# 4f.2 (c) images (b12): add_images before page_size margin dpi picture ..., a picture w/h/colorspace/fill/jpeg/
-# invert/alpha/dpix/dpiy/rotate (each sample one repeated byte; a "JPEG" 16 such bytes, stored as they are). The
-# layout is a port of _pdf_images.layout; each digest is today's PdfEditor.add_image on the same Picture values.
+# Images: add_images before page_size margin dpi picture ..., a picture w/h/colorspace/fill/jpeg/invert/alpha/dpix/
+# dpiy/rotate (each sample one repeated byte; a "JPEG" 16 such bytes, stored as they are). Each case checks the
+# written page count, then, with saved=1, on each new page of the written document opened again: the media box,
+# /Rotate, the placement box, the stored image (format, colour model, size, bits, byte count, first bytes) and,
+# unless it is the "JPEG", its decoded pixels. An uncompressed picture's stored samples are read before the write:
+# written, they are Flate-compressed, and a Flate image's encoded bytes are its samples re-encoded as JPEG; its
+# decoded pixels after the write show the samples came through unchanged. The geometry follows by hand: a picture
+# is w x 72/dpi by h x 72/dpi points (dpi: add_images's, else the picture's, else 72), turned by its rotation;
+# without a page size the page is that plus the margin on each side, else the picture is scaled to fit inside the
+# margins and centred (a4 with margin 10: 575.28 x 287.64 at y 277.12). The decoded pixels' hash is that of the
+# authored sample repeated with alpha 255: c8c8c8ff for rgb 200, 0a0a0aff for gray 10.
 slice.pdf	edit	add_images - - - - 4/2/rgb/200/0/0/-/-/-/0	ok 1 3	-
-slice.pdf	digest	do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0	3 1ce160256cf50e71	-
-slice.pdf	digest	do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0	3 525bbf01855bb84b	-
-slice.pdf	digest	do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0	3 6448be07fcfb9257	-
-slice.pdf	digest	do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0	3 cf7ce12fcf2184a4	-
-slice.pdf	digest	do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90	3 16bd62a7ac9ce5de	-
-slice.pdf	digest	do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270	3 683322b3221a557c	-
-slice.pdf	digest	do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180	4 49ced106e16685de	-
+slice.pdf	output	do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 media	0 0 4 2	0.01
+slice.pdf	geometry	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 rotation	0	-
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 images 0 x0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 images 0 y0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 images 0 x1	4	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 images 0 y1	2	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 0	raw rgb 4 2 8 24 c8c8c8c8	-
+slice.pdf	decoded_image	saved=1 do=add_images:-:-:-:-:4/2/rgb/200/0/0/-/-/-/0 3 0	4 2 4a95ba5756d732e5	-
+slice.pdf	output	do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 media	0 0 2 4	0.01
+slice.pdf	geometry	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 rotation	0	-
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 images 0 x0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 images 0 y0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 images 0 x1	2	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 images 0 y1	4	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 0	raw gray 4 2 8 8 0a0a0a0a	-
+slice.pdf	decoded_image	saved=1 do=add_images:-:-:-:-:4/2/gray/10/0/0/-/144/36/0 3 0	4 2 1cb51a72a8128885	-
+slice.pdf	output	do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 media	0 0 10.96 10.48	0.01
+slice.pdf	geometry	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 rotation	0	-
+slice.pdf	f64	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 images 0 x0	5	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 images 0 y0	5	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 images 0 x1	5.96	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 images 0 y1	5.48	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 0	raw gray 4 2 8 8 0a0a0a0a	-
+slice.pdf	decoded_image	saved=1 do=add_images:-:-:5:300:4/2/gray/10/0/0/-/144/36/0 3 0	4 2 1cb51a72a8128885	-
+slice.pdf	output	do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 media	0 0 595.28 841.89	0.01
+slice.pdf	geometry	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 rotation	0	-
+slice.pdf	f64	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 images 0 x0	10	0.01
+slice.pdf	f64	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 images 0 y0	277.12	0.01
+slice.pdf	f64	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 images 0 x1	585.28	0.01
+slice.pdf	f64	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 images 0 y1	564.76	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 0	raw rgb 4 2 8 24 c8c8c8c8	-
+slice.pdf	decoded_image	saved=1 do=add_images:1:a4:10:-:4/2/rgb/200/0/0/-/-/-/0 1 0	4 2 4a95ba5756d732e5	-
+slice.pdf	output	do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 media	0 0 300 200	0.01
+slice.pdf	geometry	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 rotation	90	-
+slice.pdf	f64	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 images 0 x0	105	0.01
+slice.pdf	f64	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 images 0 y0	10	0.01
+slice.pdf	f64	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 images 0 x1	195	0.01
+slice.pdf	f64	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 images 0 y1	190	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 0	raw rgb 4 2 8 24 c8c8c8c8	-
+slice.pdf	decoded_image	saved=1 do=add_images:-:300/200:10:-:4/2/rgb/200/0/0/-/-/-/90 3 0	4 2 4a95ba5756d732e5	-
+slice.pdf	output	do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 to_bytes	3 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 media	0 0 4 6	0.01
+slice.pdf	geometry	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 rotation	270	-
+slice.pdf	f64	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 images 0 x0	1	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 images 0 y0	1	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 images 0 x1	3	0.01
+slice.pdf	f64	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 images 0 y1	5	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 0	raw cmyk 4 2 8 32 07070707	-
+# The CMYK picture inverts its samples and has a soft mask of 9s: written as /Decode [1 0 1 0 1 0 1 0] and an 8-bit
+# gray /SMask, the samples stay 07. Decoded, each of C, M, Y, K is 1 - 7/255 = 0.973, a near-black colour (the
+# simple (1 - C)(1 - K) gives 0 per channel); alpha is 9/255. Over the white page a channel v gives
+# 255 - (255 - v) x 9/255 = 246 + 9v/255, so a pixel inside the image renders 246 for any v below 14; the margin
+# stays white. The decoded pixels' colour is the conversion's, so only their size is compared.
+slice.pdf	raw	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 get_object 10 2	"/ColorSpace":"/DeviceCMYK","/Decode":[1,0,1,0,1,0,1,0]	-
+slice.pdf	raw	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 get_object 10 2	"/SMask":{"/BitsPerComponent":8,"/ColorSpace":"/DeviceGray"	-
+slice.pdf	decoded_image	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 0	4 2 -	-
+slice.pdf	pixel	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 1.0 2 3	246 246 246 255	0
+slice.pdf	pixel	saved=1 do=add_images:-:-:1:-:4/2/cmyk/7/0/1/9/-/-/270 3 1.0 0 0	255 255 255 255	0
+slice.pdf	output	do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 to_bytes	4 0 rewritten	-
+slice.pdf	geometry	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 media	0 0 4 2	0.01
+slice.pdf	geometry	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 rotation	0	-
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 images 0 x0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 images 0 y0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 images 0 x1	4	0.01
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 images 0 y1	2	0.01
+slice.pdf	encoded	keep_image_bytes=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 0	raw rgb 4 2 8 24 c8c8c8c8	-
+slice.pdf	decoded_image	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 2 0	4 2 4a95ba5756d732e5	-
+slice.pdf	geometry	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 media	0 0 3 3	0.01
+slice.pdf	geometry	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 rotation	180	-
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 images 0 x0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 images 0 y0	0	0.01
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 images 0 x1	3	0.01
+slice.pdf	f64	saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 images 0 y1	3	0.01
+slice.pdf	encoded	keep_image_bytes=1 saved=1 do=add_images:2:-:-:-:4/2/rgb/200/0/0/-/-/-/0:3/3/gray/1/1/0/-/-/-/180 3 0	jpeg gray 3 3 8 16 01010101	-
 slice.pdf	edit	add_images 2 - - - 4/2/rgb/200/0/0/-/-/-/0 3/3/gray/1/1/0/-/-/-/180	ok 1 2	-
--	digest	do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0	1 c63a5ec1f3062d36	-
+-	output	do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 to_bytes	1 0 rewritten	-
+-	geometry	saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 media	0 0 8 8	0.01
+-	geometry	saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 rotation	0	-
+-	f64	saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 images 0 x0	0	0.01
+-	f64	saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 images 0 y0	0	0.01
+-	f64	saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 images 0 x1	8	0.01
+-	f64	saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 images 0 y1	8	0.01
+-	encoded	keep_image_bytes=1 saved=1 do=add_images:-:-:-:-:8/8/rgb/255/1/0/-/72/72/0 1 0	jpeg rgb 8 8 8 16 ffffffff	-
 # no pictures: no pages, before the margin is checked (as Python); the page size is checked first
 slice.pdf	edit	add_images - - -1	ok 0 0	-
 slice.pdf	edit	add_images - b5	invalid_argument 0 unchanged	-

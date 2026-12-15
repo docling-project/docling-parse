@@ -284,6 +284,12 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
     # One process per case: the asset folder is looked up once per process.
     add_executable(resource_lookup tests/cpp/test_resource_lookup.cpp)
     target_link_libraries(resource_lookup PRIVATE docling_pdf_core)
+    # Its own folder with pdf_resources/glyphs beside it, for the "library" case to find. Not named
+    # "resource_lookup": older build trees hold the executable at that path, and a folder cannot replace it.
+    set_target_properties(resource_lookup PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/resource_lookup_test")
+    add_custom_command(TARGET resource_lookup POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_PDF_DATA_DIR}/glyphs"
+                "$<TARGET_FILE_DIR:resource_lookup>/pdf_resources/glyphs")
     add_test(NAME resource_lookup_env COMMAND resource_lookup env "${CMAKE_PDF_DATA_DIR}")
     set_tests_properties(resource_lookup_env PROPERTIES
         TIMEOUT 30 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")

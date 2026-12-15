@@ -1,10 +1,11 @@
-"""docling_pdf._native: checks moved out of test_unit_native_conformance.py because they measure (L349):
-the C heap a closed cell table still holds, and the time windows of the GIL and log-queue checks.
+"""docling_pdf._native: checks moved out of test_unit_native_conformance.py because they measure: the C heap a
+closed cell table still holds and the time window of the GIL check; and the log queue's overflow.
 
 CI does not run them (it picks tests/test_unit_*.py); run them with `uv run pytest tests/test_measured_*.py`.
 """
 
 import gc
+import re
 import subprocess
 import sys
 import time
@@ -152,58 +153,73 @@ def test_native_work_releases_the_gil(mode: str) -> None:
 
 
 def _many_pages_pdf(pages: int) -> bytes:
-    kids = " ".join(f"{4 + i} 0 R" for i in range(pages))
+    # each page has its own width and text, so its log records name it
+    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(pages))
     objects: list[str | bytes] = [
         "<< /Type /Catalog /Pages 2 0 R >>",
         f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>",
-        content_stream("BT /F1 12 Tf 72 700 Td (Hello) Tj ET"),
     ]
-    font = 4 + pages
-    for _ in range(pages):
+    font = 3 + 2 * pages
+    for i in range(pages):
         objects.append(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]"
-            f" /Resources << /Font << /F1 {font} 0 R >> >> /Contents 3 0 R >>"
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {600 + i} 792]"
+            f" /Resources << /Font << /F1 {font} 0 R >> >> /Contents {4 + 2 * i} 0 R >>"
         )
+        objects.append(content_stream(f"BT /F1 12 Tf 72 700 Td (Page {i}) Tj ET"))
     objects.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     return build_pdf(objects)
 
 
 def test_log_queue_drops_newest_and_counts() -> None:
-    """The queue keeps the oldest records and delivers one "N log records dropped"."""
+    """The queue keeps the oldest records and delivers one "N log records dropped" for the rest."""
     pdf = _many_pages_pdf(LOG_DROP_PAGES)
     messages: list[str] = []
+    held: list[dp.Run] = []  # a run the callback reads to its end
+    read_in_callback: list[int] = []
 
-    def workload(wait: bool) -> int:
-        # the reference keeps one page ahead, so every drain finds a few records
-        ahead = LOG_DROP_PAGES if wait else 1
-        parser = dp.Parser(threads=4 if wait else 1, max_pending_results=ahead)
+    def on_log(level: Any, message: str) -> None:
+        messages.append(message)
+        if held:
+            # docling-pdf calls from the callback do not drain the queue: the worker's records pile up in it
+            read_in_callback.append(sum(1 for _ in held.pop()))
+
+    def workload(hold: bool) -> int:
+        # one worker, one page ahead: the records queue in one order on both runs
+        parser = dp.Parser(threads=1, max_pending_results=1)
         doc = parser.load(dp.Source.from_bytes(pdf))
         run = parser.run([dp.PageRequest.all(doc)])
-        messages.clear()  # what the workers log from here on
-        if wait:
-            time.sleep(
-                1.0
-            )  # no docling-pdf call returns: the workers' records queue up
-        return sum(1 for _ in run)
+        messages.clear()  # what the worker logs from here on
+        read_in_callback.clear()
+        if hold:
+            held.append(run)
+        return sum(1 for _ in run) + sum(read_in_callback)
 
     dp.set_log_level(dp.LogLevel.info)
-    dp.set_log_callback(lambda level, message: messages.append(message))
+    dp.set_log_callback(on_log)
     try:
-        workload(
-            wait=False
-        )  # warm-up: the first use of a base font logs it once per process
-        assert workload(wait=False) == LOG_DROP_PAGES  # drained at every next()
-        total = len(messages)
-        assert workload(wait=True) == LOG_DROP_PAGES
+        # warm-up: the first use of a base font logs it once per process
+        workload(hold=False)
+        assert workload(hold=False) == LOG_DROP_PAGES  # drained at every next()
+        reference = list(messages)
+        assert workload(hold=True) == LOG_DROP_PAGES
+        assert read_in_callback, "no record was delivered while the run was read"
     finally:
+        held.clear()
         dp.set_log_callback(None)
         dp.set_log_level(dp.LogLevel.fatal)
-    assert total > LOG_QUEUE_CAPACITY, f"{total} records do not overflow the queue"
     drops = [i for i, m in enumerate(messages) if m.endswith(" log records dropped")]
-    assert drops == [LOG_QUEUE_CAPACITY], drops  # the oldest kept, then one record
-    dropped = int(messages[drops[0]].split()[0])
-    assert len(messages) - 1 + dropped == total
+    assert len(drops) == 1, f"{len(reference)} records, drops at {drops}: more pages?"
+    kept = drops[0]
+
+    def untimed(lines: list[str]) -> list[str]:
+        # only timings differ between the runs
+        return [re.sub(r" in [\d.e+-]+ \[sec\]", " in # [sec]", m) for m in lines]
+
+    assert kept > 0
+    # the first page's records, then the next pages', with no later page's in between
+    assert untimed(messages[:kept]) == untimed(reference[:kept])
+    dropped = int(messages[kept].split()[0])
+    assert dropped > 0 and len(messages) - 1 + dropped == len(reference)
 
 
-LOG_QUEUE_CAPACITY = 1024  # src/python/native.cpp log_queue::capacity
 LOG_DROP_PAGES = 400

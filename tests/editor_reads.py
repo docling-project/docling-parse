@@ -10,8 +10,21 @@ import json
 import math
 from typing import Any
 
-from docling_pdf import PdfEditor, TextMode
-from docling_pdf.compat.pypdf._compat import _DESTINATION_KINDS as _KINDS
+from docling_pdf import DestinationKind, PdfEditor, TextMode
+
+# The PDF name of each destination kind (ISO 32000-1, 12.3.2.2)
+_KINDS = {
+    DestinationKind.none: None,
+    DestinationKind.xyz: "/XYZ",
+    DestinationKind.fit: "/Fit",
+    DestinationKind.fit_h: "/FitH",
+    DestinationKind.fit_v: "/FitV",
+    DestinationKind.fit_r: "/FitR",
+    DestinationKind.fit_b: "/FitB",
+    DestinationKind.fit_bh: "/FitBH",
+    DestinationKind.fit_bv: "/FitBV",
+    DestinationKind.unknown: None,
+}
 
 
 def text(editor: PdfEditor, page_no: int, *, layout: bool = False) -> str:
@@ -23,7 +36,7 @@ def text(editor: PdfEditor, page_no: int, *, layout: bool = False) -> str:
 
 
 def rendered_page(editor: PdfEditor, page_no: int, scale: float = 1.0) -> Any:
-    """The page rendered as a PIL RGBA image."""
+    """The page rendered as a PIL RGBA image: a copy, independent of the native image."""
     from PIL import Image
 
     with editor.page(page_no, True) as page, page.render(scale) as image:
@@ -74,7 +87,7 @@ def outline(editor: PdfEditor) -> list[dict[str, Any]]:
 def _destination(row: Any) -> dict[str, Any]:
     return {
         "page": row.page if row.has_page else None,
-        "kind": _KINDS.get(row.kind),
+        "kind": _KINDS[DestinationKind(row.kind)],
         "arguments": [None if math.isnan(v) else v for v in row.arguments],
     }
 

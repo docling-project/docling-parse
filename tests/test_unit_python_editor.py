@@ -5,6 +5,7 @@ and the "#rrggbb" colours (plan step 5c part 2, L184 (2), L219)."""
 import copy
 import io
 import json
+import pickle
 import time
 
 import pytest
@@ -82,12 +83,20 @@ def test_append_takes_every_source_form(tmp_path):
 
 
 def test_editor_refuses_copies():
-    # Live bug 2: copy.copy(editor).close() closed the original.
+    # copy.copy(editor).close() used to close the original
     with PdfEditor(THREE) as editor:
-        for copier in (copy.copy, copy.deepcopy):
+        for copier in (copy.copy, copy.deepcopy, pickle.dumps):
             with pytest.raises(TypeError):
                 copier(editor)
         assert not editor.is_closed and editor.page_count() == 3
+        view = editor.get_page(page_no=1)
+        other = copy.copy(view)
+        view.close()
+        assert view.is_closed and not other.is_closed and other.page_no == 1
+        with pytest.raises(dp.ClosedError):
+            view.page_no
+    # a copied view keeps its editor's document after the editor closed
+    assert editor.is_closed and other.page_no == 1
 
 
 def test_page_numbers_are_positional_and_one_based():
@@ -143,14 +152,6 @@ def test_the_obvious_arguments_are_positional(tmp_path):
         editor.write_to_path(path)
     with PdfEditor(path, password="pw") as editor:
         assert editor.page_count() == 4
-
-
-def test_rect_prints_its_values():
-    """B134 (L324): a Rect prints its four values."""
-    assert (
-        repr(dp.Rect(10, 20.5, 150, 250))
-        == "Rect(x0=10.0, y0=20.5, x1=150.0, y1=250.0)"
-    )
 
 
 def test_rect_inputs_take_a_rect():

@@ -55,8 +55,8 @@ int main(int argc, char** argv)
               "DOCLING_PDF_RESOURCES must be unset for this case");
       require(same(resource_utils::loaded_binary_dir(), expected),
               "loaded_binary_dir is not the executable's folder: " + resource_utils::loaded_binary_dir().string());
-      require(found == resource_utils::loaded_binary_dir() / resource_utils::resources_relative_path,
-              "not the folder beside the binary: " + found.string());
+      require(same(found, expected / "pdf_resources"), "not the folder beside the binary: " + found.string());
+      require(fs::is_directory(found / "glyphs"), "no assets in " + found.string());
     }
   else
     {

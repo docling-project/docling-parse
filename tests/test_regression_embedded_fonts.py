@@ -12,6 +12,9 @@ font programs:
   the embedded face is used for drawing directly.
 """
 
+from typing import Any
+
+import pytest
 from PIL import Image as PILImage
 
 import docling_pdf as dp
@@ -133,61 +136,120 @@ def test_extraction_attaches_embedded_font_metadata():
     assert formats == {"TYPE1"}
 
 
-def test_embedded_font_blob_is_shared_per_font():
-    """All instructions of one PDF font reference the same blob.
+def _differences_and_shown_codes(
+    page_number: int,
+) -> tuple[dict[str, dict[int, str]], list[tuple[str, int]]]:
+    """The page's /Differences maps and the codes its text operators show.
 
-    The content-hash cache key is the observable identity of the shared
-    blob: one font resource must yield exactly one cache key.
+    Read with pypdf, independently of the parser: per font resource the
+    code-to-glyph-name map of its /Encoding /Differences array, and the
+    (font resource, code) of every byte the page's Tj/TJ/'/" operators show,
+    in content-stream order. Every font on the test page is a simple font and
+    its text sits directly in the page content, so one byte is one code.
     """
-    rows = _export_text_instructions(TYPE1_ONLY_PAGE)
+    from pypdf import PdfReader
+    from pypdf.generic import (
+        ByteStringObject,
+        ContentStream,
+        DictionaryObject,
+        TextStringObject,
+    )
 
-    keys_per_font: dict[str, set[str]] = {}
-    for row in rows:
-        if not row["has_embedded_font"]:
+    page = PdfReader(ARXIV_PDF).pages[page_number - 1]
+    fonts: Any = page["/Resources"]["/Font"]  # type: ignore[index]
+
+    differences: dict[str, dict[int, str]] = {}
+    for font_key, font in fonts.items():
+        encoding: Any = font.get_object().get("/Encoding")
+        encoding = encoding.get_object() if encoding is not None else None
+        # a named encoding has no /Differences
+        if not isinstance(encoding, DictionaryObject) or "/Differences" not in encoding:
             continue
-        keys_per_font.setdefault(row["font_key"], set()).add(
-            row["embedded_font"]["cache_key"]
-        )
+        names: dict[int, str] = {}
+        code = 0
+        for item in encoding["/Differences"]:
+            if isinstance(item, int):
+                code = item
+            else:
+                names[code] = str(item)[1:]
+                code += 1
+        differences[font_key] = names
 
-    assert len(keys_per_font) > 0
-    for font_key, cache_keys in keys_per_font.items():
-        assert len(cache_keys) == 1, (
-            f"font {font_key} produced multiple blobs: {cache_keys}"
-        )
+    shown: list[tuple[str, int]] = []
+    font_key = ""
+    for operands, operator in ContentStream(page.get_contents(), None).operations:
+        if operator == b"Tf":
+            font_key = str(operands[0])
+        elif operator in (b"Tj", b"'", b'"'):
+            shown += [(font_key, code) for code in operands[-1].original_bytes]
+        elif operator == b"TJ":
+            for item in operands[0]:
+                if isinstance(item, (TextStringObject, ByteStringObject)):
+                    shown += [(font_key, code) for code in item.original_bytes]
+
+    return differences, shown
 
 
-def test_char_code_is_exported_for_single_char_cells():
-    """Single-character cells expose their decoded PDF character code."""
-    rows = _export_text_instructions(TYPE1_ONLY_PAGE)
+def test_char_codes_match_the_content_stream():
+    """Every text instruction carries the code the content stream shows.
 
-    coded = [row for row in rows if row["char_code"] >= 0]
-    assert len(coded) > 0, "no instruction carries a character code"
-
-
-def test_glyph_names_are_exported_for_differences_encodings():
-    """Cells of fonts with /Encoding /Differences expose their glyph name.
-
-    The page-1 NimbusRomNo9L fonts carry a /Differences array, so at least
-    some single-character cells must expose the glyph name that identifies
-    the glyph inside the embedded font program.
+    The exported (font, character code) sequence must equal the bytes of the
+    page's text operators read independently, so a dropped, duplicated,
+    reordered or mis-decoded code fails.
     """
+    pytest.importorskip("pypdf", reason="reading the page independently needs pypdf")
     rows = _export_text_instructions(TYPE1_ONLY_PAGE)
+    _, shown = _differences_and_shown_codes(TYPE1_ONLY_PAGE)
 
-    named = [row for row in rows if row["glyph_name"] != ""]
-    assert len(named) > 0, "no instruction carries a glyph name"
+    exported = [(row["font_key"], row["char_code"]) for row in rows]
+    assert len(shown) > 0
+    first = next((i for i, (a, b) in enumerate(zip(exported, shown)) if a != b), None)
+    assert first is None, (
+        f"instruction {first}: exported {exported[first]}, content stream {shown[first]}"
+    )
+    assert len(exported) == len(shown), (
+        f"{len(exported)} instructions, {len(shown)} codes in the content stream"
+    )
 
-    for row in named:
-        assert row["char_code"] >= 0
-        assert not row["glyph_name"].startswith("/")
+
+def test_glyph_names_match_the_differences_encodings():
+    """Cells of fonts with /Encoding /Differences carry the array's glyph name.
+
+    The page-1 NimbusRomNo9L fonts carry a /Differences array; each of their
+    cells must expose the name that array assigns to its code, read
+    independently from the PDF. The page is known to use the fi ligature and
+    the lslash, emdash and dagger glyphs, which must come through by name.
+    """
+    pytest.importorskip("pypdf", reason="reading the page independently needs pypdf")
+    rows = _export_text_instructions(TYPE1_ONLY_PAGE)
+    differences, _ = _differences_and_shown_codes(TYPE1_ONLY_PAGE)
+    assert {"/F107", "/F116", "/F134"} <= set(differences)
+
+    checked = 0
+    for row in rows:
+        names = differences.get(row["font_key"], {})
+        if row["char_code"] not in names:
+            continue
+        assert row["glyph_name"] == names[row["char_code"]], (
+            f"{row['font_key']} code {row['char_code']}: glyph_name "
+            f"{row['glyph_name']!r}, /Differences {names[row['char_code']]!r}"
+        )
+        checked += 1
+    assert checked > 0, "no instruction of a /Differences font was checked"
+
+    text_by_glyph = {row["glyph_name"]: row["text"] for row in rows}
+    assert text_by_glyph.get("fi") == "fi"
+    assert text_by_glyph.get("lslash") == "ł"
+    assert text_by_glyph.get("emdash") == "—"
+    assert text_by_glyph.get("dagger") == "†"
 
 
-def test_embedded_face_cache_is_shared_across_documents():
-    """Two documents with identical fonts share one embedded-face cache.
+def test_path_and_bytes_sources_render_identically():
+    """The same PDF loaded from a path and from bytes renders identically.
 
-    The cache inside one parser is shared by all workers and documents and is
-    keyed by a content hash of the font bytes, so loading the same PDF twice
-    makes the second document hit cached faces (and cached Type 1 failures)
-    instead of re-loading — and both must render identically.
+    Both documents are loaded into one parser and render the embedded
+    TrueType page; the source route must not change the pixels. This does
+    not observe whether the second document reuses cached font faces.
     """
     parser = dp.Parser(threads=1, max_pending_results=32)
     path_key = parser.load(dp.Source.from_file(ARXIV_PDF))

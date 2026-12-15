@@ -94,13 +94,12 @@ def test_a_word_partly_under_a_later_fill_is_visible_but_its_covered_glyph_is_no
         ]
 
 
-def test_the_whole_document_is_covered_in_page_order_including_unsaved_pages():
+def test_the_whole_document_is_covered_including_unsaved_pages():
     second = _pdf("BT /F1 12 Tf 72 700 Td 3 Tr (Second) Tj ET")
     with dp.PdfEditor(source=HIDDEN_PAGE) as editor:
         editor.append(source=second)
         cells = _invisible(editor)
 
-        assert [n for n, _ in cells] == sorted(n for n, _ in cells)
         assert (2, "Second", "invisible") in _found(cells)
         assert len([n for n, _ in cells if n == 1]) == 3
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""The /AcroForm export of a signed, tagged document stays inside the form.
+"""A signed, tagged document whose signature references the catalog.
 
 A certification signature carries /Reference[0]/Data, which Acrobat and iText
 point back at the catalog. Serialising the form used to follow that reference
@@ -7,8 +7,8 @@ into the whole document, and from the structure tree back into every page
 once per element that named it, so loading a 90-page signed file took minutes
 and gigabytes (docling-parse#399). The fixture is the smallest document with
 that shape: one signature field, one structure element per page, pages with a
-font. The form export itself is gone (L161); the tests check what the page
-widgets, the editor's fields and the document information still show (L165).
+font. There is no form export any more; the tests check what the page widgets,
+the editor's fields, the page text and the document information show.
 """
 
 import json
@@ -84,15 +84,15 @@ def _signed_tagged_pdf(number_of_pages: int = 1) -> bytes:
 
 
 def _assert_signature_field(page, fields: dict) -> None:
-    # the form is no longer dumped (L161): the page widgets and the editor's
-    # fields still show the signature field, and nothing else (L165)
+    # the page widgets and the editor's fields show the signature field, and
+    # nothing else
     assert [(w.field_name, w.field_type) for w in page.widgets()] == [
         ("Signature1", "/Sig")
     ]
     assert {name: f["type"] for name, f in fields.items()} == {"Signature1": "/Sig"}
 
 
-def test_signature_reference_does_not_expand_the_document():
+def test_a_signed_document_shows_its_signature_field_and_page_text():
     pdf = _signed_tagged_pdf()
     with PdfEditor(source=pdf) as editor:
         fields = er.fields(editor)
@@ -103,9 +103,9 @@ def test_signature_reference_does_not_expand_the_document():
     assert [cell.text for cell in page.cells(dp.CellKind.line_cells)] == ["signed"]
 
 
-def test_annotations_are_served_while_the_workers_copy_pages():
-    """The document information is requested while several workers copy pages out
-    of the document.
+def test_document_info_is_served_while_the_workers_copy_pages():
+    """The structure tree in the document information is requested while several
+    workers copy pages out of the document.
 
     Once from the main thread for every result, and continuously from a second
     thread: the first request contends with a page write, the later ones must

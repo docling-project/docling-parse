@@ -306,10 +306,47 @@ def test_parser_opens_a_unicode_path(tmp_path):
     assert loaded_page_count(path) == 3
 
 
-def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
+def _run_logging_program(program: str, path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(program), str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=8,
+    )
+
+
+def test_editor_construction_and_import_keep_the_log_callback(tmp_path):
     path = tmp_path / "source.pdf"
     path.write_bytes(THREE)
-    program = textwrap.dedent(
+    # the callback is installed before the editor exists, so nothing after the
+    # editor work reconfigures the logger
+    result = _run_logging_program(
+        """
+        import sys
+        import docling_pdf as dp
+        from docling_pdf import PdfEditor
+
+        dp.set_log_level(dp.LogLevel.info)
+        levels = []
+        dp.set_log_callback(lambda level, message: levels.append(level))
+        with PdfEditor() as editor:
+            editor.append(source=sys.argv[1], page_nos=[1])
+        levels.clear()
+        dp.Parser(threads=1).load(dp.Source.from_file(sys.argv[1]))
+        print(sorted({level.name for level in levels}))
+        dp.set_log_callback(None)
+        """,
+        path,
+    )
+    # the parser's load still reports at the INFO level set before the editor
+    assert "'info'" in result.stdout, result.stdout
+
+
+def test_editor_construction_and_import_keep_stderr_logging(tmp_path):
+    path = tmp_path / "source.pdf"
+    path.write_bytes(THREE)
+    result = _run_logging_program(
         """
         import sys
         import docling_pdf as dp
@@ -318,17 +355,14 @@ def test_editor_construction_and_import_preserve_parser_logging(tmp_path):
         dp.set_log_level(dp.LogLevel.info)
         with PdfEditor() as editor:
             editor.append(source=sys.argv[1], page_nos=[1])
+        print("-- load --", file=sys.stderr, flush=True)
         dp.Parser(threads=1).load(dp.Source.from_file(sys.argv[1]))
-        """
+        """,
+        path,
     )
-    result = subprocess.run(
-        [sys.executable, "-c", program, str(path)],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=8,
-    )
-    assert "start processing buffer of size" in result.stderr
+    after_editor = result.stderr.split("-- load --\n", 1)[1]
+    # the default stderr sink still writes the load's INFO-severity records
+    assert " INFO|" in after_editor, result.stderr
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires a POSIX FIFO")

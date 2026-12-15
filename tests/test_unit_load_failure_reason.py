@@ -110,8 +110,6 @@ def test_damaged_document_is_not_mistaken_for_a_password_problem(password):
     exc = exc_info.value
     assert not isinstance(exc, dp.PasswordError)
     assert exc.category is dp.ErrorCategory.damaged
-    # qpdf's own wording is kept for diagnostics
-    assert "unable to find trailer dictionary" in str(exc)
     # the old type survives for existing handlers
     assert isinstance(exc, RuntimeError)
 

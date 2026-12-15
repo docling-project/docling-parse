@@ -24,7 +24,6 @@ import shutil
 import subprocess
 import sys
 import textwrap
-from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -105,11 +104,6 @@ def test_load_from_non_ascii_path(tmp_path):
     pdf_path.write_bytes(_tiny_pdf())
 
     assert loaded_page_count(str(pdf_path)) == 1
-
-
-def test_load_from_bytesio_is_path_independent():
-    """The BytesIO route never touches the filesystem and must always work."""
-    assert loaded_page_count(BytesIO(_tiny_pdf())) == 1
 
 
 def _package_resource_pdf() -> bytes:

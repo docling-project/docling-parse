@@ -36,10 +36,15 @@ def test_entry_point_runs_the_binary():
         ).stdout
     )
     assert text.stdout.strip()
-    missing = subprocess.run(
-        [*run, "text", "missing.pdf"],
-        capture_output=True,
-        timeout=60,
-        cwd=PACKAGE.parent,
-    )
-    assert missing.returncode > 0  # the binary's status passes through
+    # the binary's failure status passes through unchanged: two failures with different statuses
+    statuses = {}
+    for args in (["text", "missing.pdf"], ["text", PDF, "--mode", "none"]):
+        wrapped, direct = (
+            subprocess.run(
+                [*command, *args], capture_output=True, timeout=60, cwd=PACKAGE.parent
+            ).returncode
+            for command in (run, [BINARY])
+        )
+        assert wrapped == direct > 0, args
+        statuses[direct] = args
+    assert len(statuses) == 2, statuses

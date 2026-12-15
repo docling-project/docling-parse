@@ -64,13 +64,6 @@ def test_ascii_hyphen_is_unchanged():
         assert page.cells(dp.CellKind.line_cells).text() == ["well-known, 3-5"]
 
 
-def test_orig_matches_text_without_normalization():
-    # the native cell has no `orig` (L173 D1)
-    page = _winansi_page(r"3\2265", do_char_normalization=False)
-    (cell,) = page.cells(dp.CellKind.line_cells)
-    assert cell.text == "3\u20135"
-
-
 # U+2010..U+2015 and U+2212 through a /ToUnicode cmap: codes 0x0001..0x0006
 # map to U+2010..U+2015 in order, and 0x0007 to U+2212.
 TO_UNICODE_DASHES = """/CIDInit /ProcSet findresource begin

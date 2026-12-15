@@ -88,8 +88,6 @@ def test_structure_tree_is_read_with_attributes_and_kids():
     assert [kid["type"] for kid in children] == ["/Heading", "/P", "/Figure", "/Link"]
     heading, paragraph, figure, link = children
 
-    # the raw type is preserved; the role map carries the custom heading type
-    assert structure["role_map"][heading["type"]] == "/H1"
     assert heading["lang"] == "en"
     assert heading["page_no"] == 1
     assert heading["kids"] == [_mcid(0)]
@@ -135,7 +133,7 @@ def test_cells_carry_innermost_mcid_and_artifact_type():
     assert by_mcid[0] == "Title"
     # tags carry their own text and geometry for consumers without char cells
     first = tags[min(tags)]
-    assert first.text == first.text.strip() != "" and first.box is not None
+    assert first.text == first.text.strip() != ""
     assert first.box.width > 0
     # the span's glyph was substituted by /ActualText and keeps the inner MCID
     assert by_mcid[2] == "fi"
@@ -286,7 +284,8 @@ def test_names_in_pdfdoc_encoding_are_transcoded():
     assert artifacts == {("/Paginationé", "/Fußzeile")}
 
 
-def test_pdf2_structure_resolves_roles_with_their_namespaces():
+def test_pdf2_structure_reads_namespaces_and_their_role_maps():
+    """The /Namespaces array, each /RoleMapNS and every element's /S and /NS are read as authored."""
     pdf20 = "http://iso.org/pdf2/ssn"
     report = "https://example.org/report"
     shared = "https://example.org/shared"

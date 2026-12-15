@@ -269,11 +269,12 @@ namespace
   }
 
   // The editor options (4e.1): name=value args of editor.tsv for the editor's open, not the request.
-  // edited=1: set_output_options() after the open, which puts the editor in edit mode.
+  // edited=1: set_output_options() after the open, which puts the editor in edit mode. saved=1: after the do= edits,
+  // to_bytes() opened by a new editor with the same options, so the row reads the written document.
   bool is_editor_option(const std::string& name)
   {
     return name == "strict" or name == "read_only" or name == "preserve_page_labels" or name == "edited"
-           or name == "password" or name == "do" or name == "then";
+           or name == "password" or name == "do" or name == "then" or name == "saved";
   }
 
   std::optional<std::string> editor_option(const row_t& r, const std::string& name)
@@ -815,6 +816,11 @@ namespace
         std::stringstream ss(value);
         for(std::string part; std::getline(ss, part, ':');) { e.push_back(part); }
         if(name == "do") { apply_edit(editor, e); }
+      }
+    if(editor_flag(r, "saved", false))
+      {
+        const auto written = editor.to_bytes();
+        return dp::PdfEditor(dp::Source::from_bytes(std::as_bytes(written.as_span())), options);
       }
     return editor;
   }
@@ -1419,25 +1425,6 @@ namespace
             got = category_name(e.category());
           }
         std::remove(file.c_str());
-        expect(r, got == r.exp_raw, got);
-      }
-    else if(v == "digest") // 4f.2: the page count and FNV-1a 64 of to_bytes without the trailer's /ID array
-      {
-        auto editor = open_editor(r, source_of(r));
-        editor.set_output_options(false, dp::ObjectStreams::disable, false); // uncompressed: zlib builds deflate differently (W2)
-        const auto written = editor.to_bytes();
-        const auto data = bytes_of(written);
-        const std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
-        const auto id = text.rfind("/ID [");
-        const auto id_end = id == std::string_view::npos ? id : text.find(']', id);
-        std::uint64_t h = 0xcbf29ce484222325ULL;
-        for(std::size_t i = 0; i < text.size(); ++i)
-          {
-            if(id == std::string_view::npos or i < id or i > id_end) { h = (h ^ std::uint8_t(text[i])) * 0x100000001b3ULL; }
-          }
-        char hex[17];
-        std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
-        const std::string got = std::to_string(dp::page_count(dp::Source::from_bytes(std::as_bytes(data)))) + " " + hex;
         expect(r, got == r.exp_raw, got);
       }
     else if(v == "raw")

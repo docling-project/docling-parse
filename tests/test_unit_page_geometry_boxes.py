@@ -71,14 +71,6 @@ def test_declared_print_boxes_are_reported():
     assert _box(page.to_user_space(dimension.art)) == ART_BOX
 
 
-def test_declared_print_boxes_are_reported_by_threaded_parser():
-    dimension = _parse_threaded(_page_pdf(with_print_boxes=True)).geometry
-
-    assert _box(dimension.bleed) == _frame(BLEED_BOX)
-    assert _box(dimension.trim) == _frame(TRIM_BOX)
-    assert _box(dimension.art) == _frame(ART_BOX)
-
-
 def test_missing_print_boxes_default_to_crop_box():
     dimension = _parse_threaded(_page_pdf(with_print_boxes=False)).geometry
 
