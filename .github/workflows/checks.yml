@@ -97,7 +97,7 @@ jobs:
           cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF -DDOCLING_PDF_BUILD_THREADED_TESTS=ON \
             -DDOCLING_PDF_BUILD_C_API=ON \
             -DCMAKE_DISABLE_FIND_PACKAGE_Python=ON -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
-          # The default targets, so every registered test has its executable.
+          # The default targets, so every registered test has its executable (the CLI's cli_* too).
           cmake --build build-native --parallel 4
           ctest --test-dir build-native --no-tests=error --output-on-failure
       - name: Test the Rust crates against the no-Python build

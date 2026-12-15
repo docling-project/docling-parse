@@ -1,5 +1,3 @@
-> Preview for the next layer. The experimental CLI is not distributed in this library snapshot.
-
 # Command-line reference
 
 <!-- not-final: cli | the CLI is experimental; recheck its commands and this page before 1.0.0 -->

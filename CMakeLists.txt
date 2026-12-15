@@ -442,6 +442,37 @@ if(DOCLING_PDF_BUILD_C_API)
     target_link_libraries(run_scaling.exe PRIVATE docling_pdf_sdk cxxopts json loguru ${CMAKE_DL_LIBS})
     find_package(Threads REQUIRED)
 
+    # The command-line tool (docs/plans/review/cli-scoping.md), experimental: the C++ SDK, cxxopts, and zlib for
+    # its PNG files (libdocling_pdf links zlib privately, so the tool links it itself).
+    add_executable(docling-pdf app/docling_pdf_cli.cpp)
+    set_target_properties(docling-pdf PROPERTIES INCLUDE_DIRECTORIES "")
+    target_link_libraries(docling-pdf PRIVATE docling_pdf_sdk cxxopts ZLIB::ZLIB Threads::Threads)
+    # Windows: the DLL is delay-loaded, so the tool can add the wheel's docling_pdf.libs (delvewheel's renamed C++
+    # runtime) to the DLL search first (wmain).
+    if(MSVC)
+        target_link_options(docling-pdf PRIVATE "/DELAYLOAD:$<TARGET_FILE_NAME:docling_pdf>")
+        target_link_libraries(docling-pdf PRIVATE delayimp)
+    endif()
+    # The wheel: beside the library in the package (started by the console script docling_pdf._cli). The native
+    # install: BINDIR, with the library in LIBDIR (Windows: both in BINDIR).
+    if(DOCLING_PDF_BUILD_PYTHON)
+        set(cli_rpath "")
+        install(TARGETS docling-pdf RUNTIME DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_pdf")
+    else()
+        file(RELATIVE_PATH cli_rpath "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+        set(cli_rpath "/${cli_rpath}")
+        install(TARGETS docling-pdf RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+        if(MSVC)
+            # The Visual C++ runtime DLLs beside the CLI and the DLL, so an unpacked release archive runs anywhere.
+            set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+            include(InstallRequiredSystemLibraries)
+        endif()
+    endif()
+    if(APPLE)
+        set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "@loader_path${cli_rpath}")
+    elseif(UNIX)
+        set_target_properties(docling-pdf PROPERTIES INSTALL_RPATH "$ORIGIN${cli_rpath}")
+    endif()
 endif()
 
 # The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).
@@ -513,10 +544,29 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(font_init_concurrency PROPERTIES
         TIMEOUT 60 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 
+    # The CLI: a smoke run of --version and text (tests/test_unit_cli.py compares it with the Python API), and its
+    # per-file writer with synthetic pages, no engine.
+    add_test(NAME cli_version COMMAND docling-pdf --version)
+    set_tests_properties(cli_version PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "^docling-pdf [0-9]")
+    add_test(NAME cli_text COMMAND docling-pdf text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
+    set_tests_properties(cli_text PROPERTIES TIMEOUT 60 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
+    # The native install: the installed tool finds the library and pdf_resources by itself.
     if(NOT DOCLING_PDF_BUILD_PYTHON)
         add_test(NAME cli_install COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}" --config $<CONFIG>
                  --prefix "${CMAKE_BINARY_DIR}/cli_install")
         set_tests_properties(cli_install PROPERTIES TIMEOUT 120 FIXTURES_SETUP cli_install)
+        add_test(NAME cli_installed_text
+                 COMMAND "${CMAKE_BINARY_DIR}/cli_install/bin/docling-pdf${CMAKE_EXECUTABLE_SUFFIX}"
+                         text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
+        set_tests_properties(cli_installed_text PROPERTIES
+            TIMEOUT 60 FIXTURES_REQUIRED cli_install ENVIRONMENT "DOCLING_PDF_RESOURCES=")
+        # DOCLING_PDF_RESOURCES still comes before the installed assets.
+        add_test(NAME cli_installed_override
+                 COMMAND "${CMAKE_BINARY_DIR}/cli_install/bin/docling-pdf${CMAKE_EXECUTABLE_SUFFIX}"
+                         text "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/pages.pdf")
+        set_tests_properties(cli_installed_override PROPERTIES TIMEOUT 60 FIXTURES_REQUIRED cli_install
+            ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_BINARY_DIR}/no-such-folder"
+            PASS_REGULAR_EXPRESSION "asset folder not found: .*no-such-folder")
         # A C++ consumer through find_package(DoclingPdf) and a C one through pkg-config, built against the
         # installed prefix; the library's soname or install name; the licence files.
         add_test(NAME install_consumers
@@ -531,6 +581,12 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         set_tests_properties(install_consumers PROPERTIES
             TIMEOUT 300 FIXTURES_REQUIRED cli_install ENVIRONMENT "DOCLING_PDF_RESOURCES=")
     endif()
+    add_executable(cli_writer tests/cpp/test_cli_writer.cpp)
+    set_target_properties(cli_writer PROPERTIES INCLUDE_DIRECTORIES "")
+    target_include_directories(cli_writer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/app")
+    target_link_libraries(cli_writer PRIVATE docling_pdf_sdk Threads::Threads)
+    add_test(NAME cli_writer COMMAND cli_writer)
+    set_tests_properties(cli_writer PROPERTIES TIMEOUT 60)
 endif()
 
 # The libFuzzer target on the C ABI (4.6, Q175); clang only. The recipe is in docs/development/testing.md.

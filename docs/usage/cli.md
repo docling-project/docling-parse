@@ -1,5 +1,3 @@
-> Preview for the next layer. The experimental CLI is not distributed in this library snapshot.
-
 # Command line
 
 <!-- not-final: cli | the whole page: the command line is experimental; recheck every command, option, output name and message when it is declared stable (1.0) -->
