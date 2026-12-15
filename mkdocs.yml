@@ -89,6 +89,7 @@ nav:
       - Testing: development/testing.md
       - Benchmarking: development/benchmarking.md
       - Releasing: development/releasing.md
+      - Maintainers: development/maintainers.md
 
 markdown_extensions:
   - pymdownx.superfences
