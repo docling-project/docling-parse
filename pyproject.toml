@@ -71,9 +71,11 @@ dev = [
     "mypy>=1.13.0,<2.0.0",
     "tqdm>=4.67.0,<5.0.0",
     "huggingface-hub>=1.11.0",
-    "tabulate>=0.9.0,<1.0.0",    
+    "tabulate>=0.9.0,<1.0.0",
     # tests/test_unit_pdf_editor.py checks docs/api/schemas against the converter (came with docling-core before)
     "jsonschema>=4.0.0",
+    # tests/test_regression_parse.py reads the parse references (SegmentedPdfPage), as docling-parse did
+    "docling-core>=2.109.0,<3.0.0",
 ]
 perf = [
     "matplotlib>=3.10.8",

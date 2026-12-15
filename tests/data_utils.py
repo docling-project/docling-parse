@@ -1,17 +1,13 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-import pytest
 from huggingface_hub import snapshot_download
 
 from tests.constants import HF_DATASET_REPO_ID, HF_DATASET_REVISION
 
 TESTS_DIR = Path(__file__).resolve().parent
 TEST_DATA_DIR = TESTS_DIR / "data"
-# The dataset at its pin holds the parse references in format 2 (L354), converted once
-# from its revision f6556eca.
 DATASET_REGRESSION_DIR = TEST_DATA_DIR / "regression"
 TEST_DATA_GROUNDTRUTH_DIR = TEST_DATA_DIR / "groundtruth"
 PARSER_GROUNDTRUTH_DELTA_DIR = TEST_DATA_DIR / "groundtruth_delta" / "parser"
@@ -53,24 +49,4 @@ def ensure_test_data_downloaded(force: bool = False) -> Path:
         force_download=force,
     )
     revision_marker.write_text(HF_DATASET_REVISION + "\n")
-    return TEST_DATA_DIR
-
-
-def ensure_docling_pdf_dataset() -> Path:
-    """The downloaded dataset folder; a usage error when its manifest is missing or
-    records build errors."""
-    if not (TEST_DATA_DIR / "manifest.json").is_file():
-        raise pytest.UsageError(
-            f"{TEST_DATA_DIR} is missing or incomplete (no manifest.json). "
-            "Delete the folder to download it again at the pin"
-        )
-    manifest = json.loads((TEST_DATA_DIR / "manifest.json").read_text())
-    errors = {
-        k: len(manifest[k]) for k in ("refused", "not_at_revision") if manifest[k]
-    }
-    if errors:
-        raise pytest.UsageError(
-            f"{TEST_DATA_DIR} was built with errors {errors} (listed in its "
-            "manifest.json); delete the folder to download it again at the pin"
-        )
     return TEST_DATA_DIR

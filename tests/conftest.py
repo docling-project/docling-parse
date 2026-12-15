@@ -72,7 +72,6 @@ def pytest_sessionstart(session) -> None:
         "yes",
     }
     # here, not at the top: the unit tests run without huggingface_hub (the wheel test step, Q161)
-    from tests.data_utils import ensure_docling_pdf_dataset, ensure_test_data_downloaded
+    from tests.data_utils import ensure_test_data_downloaded
 
     ensure_test_data_downloaded(force=force)
-    ensure_docling_pdf_dataset()

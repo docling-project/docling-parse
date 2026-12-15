@@ -10,9 +10,12 @@ from typing import Any
 import pytest
 
 import docling_pdf as dp
-import tests.groundtruth_page as gp
 from tests.constants import PARSER_PAGE_RESTRICTIONS
-from tests.groundtruth_io import groundtruth_exists, must_write_reference
+from tests.groundtruth_io import (
+    groundtruth_exists,
+    load_segmented_page,
+    must_write_reference,
+)
 from tests.pdf_builder import RenderedPage, render_results, visible_image_boxes
 from tests.rendering_regression import (
     ImageTolerance,
@@ -25,7 +28,12 @@ from tests.rendering_regression import (
     renderer_groundtruth_exists,
     write_renderer_groundtruth,
 )
-from tests.test_regression_parse import GROUNDTRUTH_FOLDER, REGRESSION_FOLDER
+from tests.test_regression_parse import (
+    GROUNDTRUTH_FOLDER,
+    REGRESSION_FOLDER,
+    segmented_page,
+    verify_SegmentedPdfPage,
+)
 
 RENDERER_IMAGE_TOLERANCE = ImageTolerance(
     pixel_threshold=12,
@@ -231,7 +239,7 @@ def test_render_reference_documents_from_filenames():
 
         for page_no, pred_page in sorted(pages.items()):
             fname = os.path.join(
-                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}{gp.RECORD_SUFFIX}"
+                GROUNDTRUTH_FOLDER, rname + f".page_no_{page_no}.py.json"
             )
 
             if not groundtruth_exists(fname):
@@ -241,10 +249,11 @@ def test_render_reference_documents_from_filenames():
                 test_results.append((rname, str(page_no), "all", False, str(err)))
                 continue
 
+            failures = []
             try:
-                failures = gp.verify_page(
-                    gp.load_page_record(fname),
-                    gp.record_from_page(pred_page),
+                verify_SegmentedPdfPage(
+                    load_segmented_page(fname),
+                    segmented_page(pred_page),
                     filename=fname,
                 )
             except Exception as exc:

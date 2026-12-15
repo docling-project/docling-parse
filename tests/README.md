@@ -119,37 +119,29 @@ DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD=1 uv run pytest
 The regression tests read the PDFs and the references from `tests/data`
 (git-ignored), the
 [regression dataset](https://huggingface.co/datasets/docling-project/regression-dataset-for-docling-parse)
-downloaded at `HF_DATASET_REVISION` (`tests/constants.py`). Since that revision
-(L347) the parse references are in format 2; the old format stays in the
-dataset's history at `f6556eca` and earlier. A `tests/data` downloaded at an
-older revision keeps the old files beside the new ones; delete it for a clean
-copy.
+downloaded at `HF_DATASET_REVISION` (`tests/constants.py`): `f6556eca`, the
+revision docling-parse 7.29.1 pins, unmodified. A `tests/data` downloaded at
+another revision keeps that revision's extra files beside these (the download
+adds, never deletes); delete it for a clean copy.
 
 ```text
 tests/data/
-  manifest.json                                       # every file, its SHA-256 and source
   regression/<doc>.pdf                                # the PDFs
   errors/4858995.pdf                                  # a page of the C++ page-finalization test
-  groundtruth/parser/<doc>.page_no_<n>.page.json.gz   # parse references, format 2
+  groundtruth/parser/<doc>.page_no_<n>.py.json.gz     # parse references, SegmentedPdfPage
   groundtruth/parser/<doc>.page_no_<n>.py.json.{char,word,line}.txt   # textline exports
   groundtruth/render/{pages,instructions,bitmaps,bitmap_data}/...     # render references
 ```
 
-The format-2 revision was converted once from the dataset at `f6556eca` (see
-the dataset card). A session that needs the corpus stops at start when
-`tests/data` has no `manifest.json`, and when the manifest records refused
-files or files not at the revision.
-
-**Parse reference format 2** (`tests/groundtruth_page.py`, which documents it in
-full) needs no docling-core: one gzipped JSON record per page, columnar, the
-columns named as the public `docling_pdf` API names them, holding exactly what
-the comparison reads -- the crop box (the tolerance basis), the char, word and
-line cells (with each cell's rendering mode and text direction, compared exactly,
-L231), shapes, visible images, widgets and hyperlinks. Floats are rounded
-to 3 digits and link uris are stored normalised, as before (`normalize_uri`,
-the form pydantic's URL type gave). `record_from_page`
-builds a record from a public `docling_pdf` page, and `verify_page` compares
-two records with the tolerances of the old comparator.
+**Parse references** are docling-core `SegmentedPdfPage` JSON, as docling-parse
+wrote them; docling-core is a dev dependency for reading them. The parse
+regression builds the same `SegmentedPdfPage` from a `docling_pdf` page
+(`segmented_page` in `tests/test_regression_parse.py`) and compares the two with
+docling-parse 7.29.1's comparator (`verify_SegmentedPdfPage`). Its docling-pdf
+changes are marked `# docling-pdf:` in the code: each cell's rendering mode and
+text direction are compared too (L231), widget and link boxes are compared
+whatever order the file stores their corners in (L211, L212, L272), and the
+system qpdf 11 build expects one extra link on two documents (L38).
 
 ## Page Selection
 
@@ -185,9 +177,9 @@ uv run python tests/update_groundtruth.py tests/test_regression_threaded_render.
 This flag updates the references under `tests/data/`,
 not source code in the main repository. The parse writer
 (`test_reference_documents_from_filenames`) decodes with the public
-`docling_pdf.Parser` (`keep_glyphs=True`, the crop box) and writes the format-2
-record and the three textline exports. It does not update the folder's
-`manifest.json`, which describes the build.
+`docling_pdf.Parser` (`keep_glyphs=True`, the crop box) and writes the
+`SegmentedPdfPage` and the three textline exports, as docling-parse did. The
+written page has no embedded bitmap data (L147): the public API does not give it.
 
 ### Artifact encoding
 
@@ -286,7 +278,7 @@ commits made after the change.
 ### Corpus-driven (`test_regression_*.py`)
 
 - `test_regression_parse.py`: parse reference writer and regression, on the
-  public `docling_pdf.Parser`. Compares the format-2 page records and the
+  public `docling_pdf.Parser`. Compares `SegmentedPdfPage` references and the
   text-line export counts against the references in
   `tests/data/`, and compares the outline, info and XMP that
   `Parser.document_info()` reads with what pypdf reads from three documents.
