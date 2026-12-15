@@ -583,6 +583,16 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(cli_writer PROPERTIES TIMEOUT 60)
 endif()
 
+# The libFuzzer target on the C ABI (4.6, Q175); clang only. The recipe is in docs/development/testing.md.
+option(DOCLING_PDF_BUILD_FUZZERS "Build the libFuzzer target tests/fuzz/fuzz_c_api.c (clang)" OFF)
+if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_FUZZERS)
+    add_executable(fuzz_c_api tests/fuzz/fuzz_c_api.c)
+    set_target_properties(fuzz_c_api PROPERTIES INCLUDE_DIRECTORIES "")
+    target_compile_options(fuzz_c_api PRIVATE -fsanitize=fuzzer)
+    target_link_options(fuzz_c_api PRIVATE -fsanitize=fuzzer)
+    target_link_libraries(fuzz_c_api PRIVATE docling_pdf)
+endif()
+
 # ***************************
 # ***  Python-binding     ***
 # ***************************
