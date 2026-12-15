@@ -124,6 +124,8 @@ result names its page.
 
     <!-- not-final: cli | the command line is experimental; recheck the commands and output when it is declared stable (1.0) -->
 
+    The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages.
+
     ```console
     $ docling-pdf text report.pdf | head -4
     Whitesides' Group: Writing a Paper**
@@ -292,6 +294,8 @@ bottom-left corner of the page.
 
     <!-- not-final: cli | the command line is experimental; recheck the commands and output when it is declared stable (1.0) -->
 
+    The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages.
+
     ```console
     $ docling-pdf table report.pdf --pages 1 --kind word_cells --fields text,x0,y0,x1,y1 | head -4
     page_number	text	x0	y0	x1	y1
@@ -451,6 +455,8 @@ per channel, rows from top to bottom.
 === "Command line"
 
     <!-- not-final: cli | the command line is experimental; recheck the commands and output when it is declared stable (1.0) -->
+
+    The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages.
 
     ```console
     $ docling-pdf render report.pdf --pages 1 --scale 2 -o pages/

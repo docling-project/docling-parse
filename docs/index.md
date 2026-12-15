@@ -1,6 +1,6 @@
 # docling-pdf
 
-docling-pdf is a library and a command-line tool for PDF files. It parses PDFs: it gives the text, words, lines,
+docling-pdf is a library for PDF files. It parses PDFs: it gives the text, words, lines,
 shapes and images of each page, each with its coordinates. It renders pages to images. It edits PDFs: pages,
 outlines, forms, annotations, attachments and encryption.
 

@@ -90,8 +90,8 @@ ctest --test-dir build-tsan --output-on-failure
 build-tsan/run_lifecycle tests/conformance docling_pdf/pdf_resources 200
 ```
 
-In both builds (shown for the data-race one), a batch command of the command-line tool runs its writer pool and
-its threads:
+The `docling-pdf` command is not included yet; it is added later, together with the release packages. Then, in
+both builds (shown for the data-race one), a batch command of it runs its writer pool and its threads:
 
 ```sh
 DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources build-tsan/docling-pdf text tests/conformance --recursive \

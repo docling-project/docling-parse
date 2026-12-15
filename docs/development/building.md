@@ -1,7 +1,7 @@
 # Building
 
 There are two builds: the Python package, which builds the library and the Python module together, and the native
-build, which builds the library, the headers and the command line without Python. Both are driven by
+build, which builds the library and the headers without Python. Both are driven by
 `CMakeLists.txt`. The first configure of a build folder fetches the bundled libraries at the versions pinned in
 `cmake/vendor.cmake`, or takes them from `vendor/` when that folder holds their archives (the offline source
 release, made by `cmake -P cmake/source_release.cmake`).
@@ -17,7 +17,7 @@ uv pip install --force-reinstall --no-deps -e .
 
 <!-- not-final: packaging | where the Python build puts its files; recheck with the packaging step (Q150) -->
 
-The build puts the compiled module, the library and the `docling-pdf` binary into `docling_pdf/`, and its build
+The build puts the compiled module and the library into `docling_pdf/`, and its build
 files into `build/`. These environment variables change it:
 
 | Variable | Effect |
@@ -53,7 +53,7 @@ cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF
 cmake --build build-native --config Release --parallel
 ```
 
-This builds `libdocling_pdf`, the `docling-pdf` command and the thread-scaling benchmark `run_scaling.exe`.
+This builds `libdocling_pdf` and the thread-scaling benchmark `run_scaling.exe`.
 
 `cmake --install build-native --config Release --prefix <prefix>` installs the library, the headers, its
 `pdf_resources`, the command, the CMake package, the pkg-config file and the licence files, as described in
@@ -64,7 +64,7 @@ This builds `libdocling_pdf`, the `docling-pdf` command and the thread-scaling b
 | Option | Default | Effect |
 |---|---|---|
 | `DOCLING_PDF_BUILD_PYTHON` | `OFF` | build the Python module (needs Python and nanobind); `local_build.py`, which the wheel and `uv sync` run, passes `ON` |
-| `DOCLING_PDF_BUILD_C_API` | `ON` | build the library, the C++ SDK target and the command line |
+| `DOCLING_PDF_BUILD_C_API` | `ON` | build the library and the C++ SDK target |
 | `DOCLING_PDF_BUILD_THREADED_TESTS` | `OFF` | build the native tests that `ctest` runs (see [Testing](testing.md#native-tests)) |
 | `DOCLING_PDF_BUILD_BLEND2D_TESTS` | `OFF` | build the tests of the patched renderer library |
 | `DOCLING_PDF_BUILD_STRUCTURE_TESTS` | `OFF` | build the structure concurrency test |
