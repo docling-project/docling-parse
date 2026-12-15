@@ -5,7 +5,8 @@
 The font resolver cannot tell a blank glyph from a visible one, so it logs the
 code at WARNING. The error comes later, once the blank-glyph check has run: a
 blank glyph becomes a correct space and logs no error; a visible glyph becomes
-U+FFFD and logs one.
+U+FFFD and logs one. Further losses of the same font on the same page log a
+warning (Q180).
 
 The fixture is an Identity-H font with no /ToUnicode whose embedded TrueType
 program has a blank glyph (GID 1) and a filled box (GID 2), so code 1 and
@@ -52,11 +53,12 @@ def _font() -> bytes:
     return out.getvalue()
 
 
-def _page(code: int) -> bytes:
+def _page(*codes: int) -> bytes:
     program = _font()
     name = "AAAAAA+DoclingUnmapped"
+    shown = "".join(f"{code:04X}" for code in codes)
     return simple_page_pdf(
-        f"BT /F1 100 Tf 20 60 Td <{code:04X}> Tj ET\n",
+        f"BT /F1 50 Tf 20 60 Td <{shown}> Tj ET\n",
         resources="/Font << /F1 5 0 R >>",
         extra_objects=[
             f"<< /Type /Font /Subtype /Type0 /BaseFont /{name} "
@@ -72,25 +74,23 @@ def _page(code: int) -> bytes:
     )
 
 
-def _text_and_records(code: int) -> tuple[str, list[tuple[dp.LogLevel, str]]]:
+def _text_and_records(*codes: int) -> tuple[str, list[tuple[dp.LogLevel, str]]]:
     records: list[tuple[dp.LogLevel, str]] = []
     dp.set_log_level(dp.LogLevel.warning)
     dp.set_log_callback(lambda level, message: records.append((level, message)))
     try:
-        page = parse_results(_page(code), page_numbers=[1])[1].page
+        page = parse_results(_page(*codes), page_numbers=[1])[1].page
     finally:
         dp.set_log_callback(None)  # delivers what is still queued
         dp.set_log_level(dp.LogLevel.fatal)
     return "".join(page.cells(dp.CellKind.char_cells).text()), records
 
 
-def _character_errors(records: list[tuple[dp.LogLevel, str]]) -> list[str]:
+def _character_errors(
+    records: list[tuple[dp.LogLevel, str]], level: dp.LogLevel = dp.LogLevel.error
+) -> list[str]:
     # The font's "Unknown CIDSystemInfo" error for Adobe-Identity is another call (B160).
-    return [
-        m
-        for level, m in records
-        if level in (dp.LogLevel.error, dp.LogLevel.fatal) and "character" in m
-    ]
+    return [m for lv, m in records if lv == level and "character" in m]
 
 
 def test_blank_glyph_without_unicode_logs_no_error() -> None:
@@ -106,3 +106,14 @@ def test_visible_glyph_without_unicode_logs_one_error() -> None:
     errors = _character_errors(records)
     assert len(errors) == 1, errors
     assert "visible character with no Unicode is lost" in errors[0]
+
+
+def test_further_losses_of_a_font_on_a_page_log_a_warning() -> None:
+    """Q180: the first lost glyph of a font on a page logs ERROR, the next one WARNING."""
+    text, records = _text_and_records(2, 2)
+    assert text == "\ufffd\ufffd"
+    assert len(_character_errors(records)) == 1
+    lost = [
+        m for m in _character_errors(records, dp.LogLevel.warning) if "is lost" in m
+    ]
+    assert len(lost) == 1, lost

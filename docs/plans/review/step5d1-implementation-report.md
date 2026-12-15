@@ -219,6 +219,8 @@ Q159 with the owner's answer "yes, now" (L356 (8)) and 4.9's ABI record (L290), 
    (new).
 2. `docs(api): the ABI record of 0.1, and how to compare a later build with it (L290)`: `docs/api/abi/` (new),
    `docs/api/spec.md`, `docs/development/releasing.md`, this report.
+3. `fix(log): only the first lost glyph of a font on a page logs an error (Q180)`: `src/parse/pdf_states/text.h`,
+   `src/parse/page_items/page_cells.h`, `tests/test_unit_unmapped_glyph_log.py`, this section.
 
 ### The log calls
 
@@ -228,10 +230,15 @@ Q159 with the owner's answer "yes, now" (L356 (8)) and 4.9's ABI record (L290), 
 | `page_font.h:897` (CMap encoding, no mapping) | ERROR | WARNING | same |
 | `page_font.h:908` (unknown encoding) | ERROR | WARNING | same |
 | `page_font.h:1196` (code not in the encoding) | ERROR | WARNING | "Symbol not found: …" |
-| `text.h:782` (new, in `add_cell`, after the Type 3 and embedded-glyph blank checks) | — | ERROR | "a visible character with no Unicode is lost (code=…, font=…): emitting U+FFFD" |
+| `text.h:782` (new, in `add_cell`, after the Type 3 and embedded-glyph blank checks; `:786` after commit 3) | — | ERROR for the first loss of a font on a page, WARNING for the rest (Q180, commit 3) | "a visible character with no Unicode is lost (code=…, font=…): emitting U+FFFD" (the ERROR adds "; further losses of this font on this page log a warning") |
 
 The new call fires when `text_is_suppressed_glyph` is still true after the blank checks, i.e. exactly where the
-default output keeps U+FFFD. Nothing else changes: the text of every case below is byte-identical before and after.
+default output keeps U+FFFD. Commit 3 (the owner's answer Q180, L361) splits it: the page's cell container
+(`page_item<PAGE_CELLS>`, owned by the page's own decoder) gets a set of the fonts (key and name) that have logged a
+lost glyph; the first insert logs ERROR, later ones WARNING. Each page has its own decoder and container
+(`make_thread_safe_page_decoder`), so no state is shared across pages or threads; the form XObjects of a page
+decode into the same container, while an annotation's appearance stream and a soft mask decode into temporary
+containers of their own, so each of those can log its own first ERROR. Nothing else changes: the text of every case below is byte-identical before and after.
 
 **`case_14.pdf`** (`.references/tests-data.f6556eca/cases/case_14.pdf`; the CLI's `text --log-level error`, HEAD
 `436434b` against `b58476f`, both built in `/tmp/step5d1-c1/`):
@@ -241,6 +248,10 @@ default output keeps U+FFFD. Nothing else changes: the text of every case below 
 | ERROR lines | 10: 9 × `page_font.h:856` (code 1, JansonText, blank glyphs that become spaces), 1 × `page_font.h:3021` "Unknown CIDSystemInfo … Identity" | **230**: 1 × `page_font.h:3021`, **229** × `text.h:782` (codes 2–35 of `HelveticaNeueLTCom-Roman`) |
 | U+FFFD in the text | 228 | 228 |
 | lines at `--log-level warning` | 1,478 | 1,707 |
+
+After commit 3: **2 ERROR lines** (`page_font.h:3021` and the first `text.h:786` loss); at `--log-level warning`
+1,707 lines, of them 228 "is lost" warnings and the same 2 errors. The text is still byte-identical with HEAD
+`436434b`'s, and so is the text of the other 17 cases.
 
 So the nine blank-glyph lines are gone as intended, but the file also has **228 visible characters that were
 already lost, silently**: `HelveticaNeueLTCom-Roman` names its glyphs `/g12`-style in `/Differences` with no
@@ -273,6 +284,16 @@ not reach the text output; not looked into). The other 17 cases print no error l
 
 ### Checks
 
+After commit 3: `tests/test_unit_unmapped_glyph_log.py` 3 passed (the new test: two losses of one font on one page
+give one ERROR and one WARNING); `tests/test_regression_parse.py` 12 passed (9 before the test audit's commit
+`51495b1`); pytest `-k log` 6 passed; ctest `c_consumer`, `sdk_conformance`, `check_exports`,
+`threaded_cancellation` 4 of 4; pre-commit on the three files: ruff passed, MyPy fails on two files this commit does
+not touch (`tests/test_regression_embedded_fonts.py:170`, `tests/test_regression_parse.py:216`, from the test
+audit's work). All against the scratch build; the module in `docling_pdf/` is older than `b58476f` and fails the
+new tests until it is rebuilt.
+
+Before commit 3:
+
 - `tests/test_unit_unmapped_glyph_log.py`: 2 passed. Its two PDFs through the HEAD CLI: each prints a
   `page_font.h:856` ERROR (so the blank-glyph test fails before the change); after: the blank one prints no
   character error, the visible one prints the `text.h:782` line.
@@ -300,7 +321,7 @@ not reach the text output; not looked into). The other 17 cases print no error l
 
 ### Open points
 
-- **For the owner: the new ERROR fires once per lost glyph.** Rule-conformant (a visible character is lost) and
+- _(answered: Q180, commit 3)_ **For the owner: the new ERROR fires once per lost glyph.** Rule-conformant (a visible character is lost) and
   the text is unchanged, but `case_14` goes from 10 to 230 error lines at the default level, and any PDF whose
   glyph names carry no Unicode now prints one error line per character where it printed nothing. Options: keep it
   (an error per loss, as `page_font.h:856` already did per code); or log the first loss per font and page at ERROR

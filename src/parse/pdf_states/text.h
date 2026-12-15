@@ -779,9 +779,20 @@ namespace pdflib
       // the blank-glyph checks above have turned blank ones into spaces.
       if(text_is_suppressed_glyph)
         {
-          LOG_S(ERROR) << "a visible character with no Unicode is lost (code="
-                       << glyph_code << ", font=" << font.get_name()
-                       << "): emitting U+FFFD";
+          const bool first_of_font =
+            page_cells.fonts_with_lost_glyph.insert(font.get_key() + " " + font.get_name()).second;
+          if(first_of_font)
+            {
+              LOG_S(ERROR) << "a visible character with no Unicode is lost (code="
+                           << glyph_code << ", font=" << font.get_name()
+                           << "): emitting U+FFFD; further losses of this font on this page log a warning";
+            }
+          else
+            {
+              LOG_S(WARNING) << "a visible character with no Unicode is lost (code="
+                             << glyph_code << ", font=" << font.get_name()
+                             << "): emitting U+FFFD";
+            }
         }
 
       /* // commented out for now ...
