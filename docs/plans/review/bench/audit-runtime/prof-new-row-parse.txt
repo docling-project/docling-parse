@@ -1,0 +1,57 @@
+total profiled time: 0.78 s
+Tue Dec  8 07:00:22 2026    /tmp/audit-runtime/prof-new-row-parse.pstats
+
+         748421 function calls in 0.783 seconds
+
+   Ordered by: internal time
+   List reduced from 53 to 18 due to restriction <18>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        8    0.484    0.061    0.735    0.092 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:227(drain)
+     1486    0.187    0.000    0.222    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:47(acc_new_cells_row)
+        1    0.048    0.048    0.783    0.783 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:214(run_new)
+   702926    0.035    0.000    0.035    0.000 {built-in method builtins.len}
+      743    0.008    0.000    0.248    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:60(consume_new)
+     5944    0.005    0.000    0.005    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+     7430    0.004    0.000    0.016    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:57(<genexpr>)
+     5956    0.002    0.000    0.002    0.000 {built-in method builtins.getattr}
+     5944    0.002    0.000    0.002    0.000 {built-in method numpy.asarray}
+      743    0.001    0.000    0.250    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:221(<lambda>)
+     5944    0.001    0.000    0.008    0.000 {method 'sum' of 'numpy.ndarray' objects}
+     1486    0.001    0.000    0.017    0.000 {built-in method builtins.sum}
+     5944    0.001    0.000    0.006    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/numpy/_core/_methods.py:47(_sum)
+     1486    0.001    0.000    0.018    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:56(acc_box_cols)
+     1502    0.000    0.000    0.000    0.000 {built-in method time.perf_counter}
+      743    0.000    0.000    0.000    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:157(add)
+       11    0.000    0.000    0.000    0.000 {built-in method posix.lstat}
+        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
+
+
+Tue Dec  8 07:00:22 2026    /tmp/audit-runtime/prof-new-row-parse.pstats
+
+         748421 function calls in 0.783 seconds
+
+   Ordered by: cumulative time
+   List reduced from 53 to 18 due to restriction <18>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.048    0.048    0.783    0.783 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:214(run_new)
+        8    0.484    0.061    0.735    0.092 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:227(drain)
+      743    0.001    0.000    0.250    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:221(<lambda>)
+      743    0.008    0.000    0.248    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:60(consume_new)
+     1486    0.187    0.000    0.222    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:47(acc_new_cells_row)
+   702926    0.035    0.000    0.035    0.000 {built-in method builtins.len}
+     1486    0.001    0.000    0.018    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:56(acc_box_cols)
+     1486    0.001    0.000    0.017    0.000 {built-in method builtins.sum}
+     7430    0.004    0.000    0.016    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:57(<genexpr>)
+     5944    0.001    0.000    0.008    0.000 {method 'sum' of 'numpy.ndarray' objects}
+     5944    0.001    0.000    0.006    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/numpy/_core/_methods.py:47(_sum)
+     5944    0.005    0.000    0.005    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+     5956    0.002    0.000    0.002    0.000 {built-in method builtins.getattr}
+     5944    0.002    0.000    0.002    0.000 {built-in method numpy.asarray}
+     1502    0.000    0.000    0.000    0.000 {built-in method time.perf_counter}
+      743    0.000    0.000    0.000    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:157(add)
+        1    0.000    0.000    0.000    0.000 /opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/pathlib/__init__.py:1131(resolve)
+        1    0.000    0.000    0.000    0.000 <frozen posixpath>:389(realpath)
+
+

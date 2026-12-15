@@ -1,0 +1,57 @@
+total profiled time: 1.23 s
+Tue Dec  8 07:00:24 2026    /tmp/audit-runtime/prof-new-row-render.pstats
+
+         795454 function calls in 1.232 seconds
+
+   Ordered by: internal time
+   List reduced from 168 to 18 due to restriction <18>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        8    0.806    0.101    1.177    0.147 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:227(drain)
+     1486    0.211    0.000    0.249    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:47(acc_new_cells_row)
+      743    0.059    0.000    0.059    0.000 {method 'convert' of 'ImagingCore' objects}
+        1    0.055    0.055    1.232    1.232 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:214(run_new)
+   705163    0.039    0.000    0.039    0.000 {built-in method builtins.len}
+      743    0.015    0.000    0.366    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:60(consume_new)
+     5944    0.007    0.000    0.007    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+     7430    0.005    0.000    0.021    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:57(<genexpr>)
+      743    0.004    0.000    0.370    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:221(<lambda>)
+     6687    0.003    0.000    0.003    0.000 {built-in method numpy.asarray}
+     5970    0.003    0.000    0.003    0.000 {built-in method builtins.getattr}
+     2229    0.003    0.000    0.005    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:681(_new)
+     5944    0.002    0.000    0.011    0.000 {method 'sum' of 'numpy.ndarray' objects}
+      743    0.002    0.000    0.064    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:1016(convert)
+      743    0.002    0.000    0.011    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:3303(frombuffer)
+     1486    0.001    0.000    0.023    0.000 {built-in method builtins.sum}
+      743    0.001    0.000    0.006    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:3209(new)
+     2972    0.001    0.000    0.002    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:633(__init__)
+
+
+Tue Dec  8 07:00:24 2026    /tmp/audit-runtime/prof-new-row-render.pstats
+
+         795454 function calls in 1.232 seconds
+
+   Ordered by: cumulative time
+   List reduced from 168 to 18 due to restriction <18>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.055    0.055    1.232    1.232 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:214(run_new)
+        8    0.806    0.101    1.177    0.147 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:227(drain)
+      743    0.004    0.000    0.370    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:221(<lambda>)
+      743    0.015    0.000    0.366    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:60(consume_new)
+     1486    0.211    0.000    0.249    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:47(acc_new_cells_row)
+      743    0.002    0.000    0.064    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:1016(convert)
+      743    0.059    0.000    0.059    0.000 {method 'convert' of 'ImagingCore' objects}
+   705163    0.039    0.000    0.039    0.000 {built-in method builtins.len}
+     1486    0.001    0.000    0.024    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:56(acc_box_cols)
+     1486    0.001    0.000    0.023    0.000 {built-in method builtins.sum}
+     7430    0.005    0.000    0.021    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:57(<genexpr>)
+      743    0.002    0.000    0.011    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:3303(frombuffer)
+     5944    0.002    0.000    0.011    0.000 {method 'sum' of 'numpy.ndarray' objects}
+     5944    0.001    0.000    0.009    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/numpy/_core/_methods.py:47(_sum)
+     5944    0.007    0.000    0.007    0.000 {method 'reduce' of 'numpy.ufunc' objects}
+      743    0.001    0.000    0.006    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:3209(new)
+     2229    0.003    0.000    0.005    0.000 /tmp/audit-runtime/venv-new/lib/python3.15/site-packages/PIL/Image.py:681(_new)
+     6687    0.003    0.000    0.003    0.000 {built-in method numpy.asarray}
+
+

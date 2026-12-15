@@ -1,0 +1,628 @@
+old	new	subject
+bb96c1d2acd8e8061217a2404933db9b619e3568	8691f1864b7c275a9f32299dd4e86791e5655646	docs: add Step 0 plan scrutiny, ledger and external review prompt
+7af3cf7f6f44c28d39258eb714bab45d6c1417a3	9cf45b86b5b4af106cd14f913dd15ff9990d390e	docs: add Step 0 external review and its validation
+89e2ae4ac2f0e8a9df9967d72f6e51ed41075344	72c8eb90fdd566cf0f9d72b837927b439dc06f23	docs: plan rev 3 for docling-pdf and its external review prompt
+889c09ad691329b7cb9eace8f9c0dcee587844b9	1a9b7a92a5d36e6ccc3754865ac3dddb1b795be8	docs(ledger): keep system-library build option (L11)
+c958daa0f64eabab44a88600fa2eb9b690556780	42c887f1dbdfd058077f6e2ab53e32860c6ad1e5	docs(ledger): system-library build targets RHEL 10 only (Q13)
+54a719fa6669c72bfc421d1499067eff519a5707	6b64a4d7a4cd50c93256c8d4adfbe96934eb5ea7	docs: rev 3 external review, its validation and benchmark sources
+445de0dff0b2895943b04f09b92ef4f25eadf302	ef21581e1fd1f8ecd9b421b8e670d2e1b7152c61	docs(ledger): record D1-D3 decisions (L12)
+cb1588c4079cca1f825ac22a21753b7494ad596d	568559c5de2d6f3a064c699d8893f27f173fc41b	docs: finalize plan rev 3 with validated review edits
+8c047cf268cc796e41f49f31654a7b94471a4801	c3381214a69760220cf450ca1a6e84d69dd58146	docs: add host conversation bootstrap prompt for step 1a onward
+238dc177bdbe01961fda7c465b6e06ff63f7da1c	bfa96338214d0a1a796f7a3de9ef88b667a57ac1	docs(ledger): record rev 3 sign-off and start step 1a (L13)
+616512c12faa07c7079ff869dac0bb270f6ede47	8e9fb3dea7cbb2929e0d869c129392a4a21ed649	refactor(1a): delete legacy docs, benchmark assets, export_dclx and planned notes
+edcbcc0b321f2d26efc394609c3494e1e3e7ff67	3420349f44e89c7c06f72a1f0ea8d550572c5f37	refactor(1a): drop CLI apps, naive renderer, plib::parser and bitmap exporter
+183fde539ca1f987287842877538ac0b86a6d4c0	044b0a4337b4a57b3fb17542c6ab9db8076e0921	refactor(1a): remove qpdf 10 compat shim, qpdf v10/v11 and pybind11 cmake, RHEL 9 CI
+04ce2bed58cf8393fb65d511a6b9eef423e77e17	033f9c7031e0cb1326d68fc9ded39462c35ca1d9	refactor(1a): drop legacy sanitize_bbox, populate_range_mapping_legacy and get_document_timings bindings
+321e0b564681f8deb40b7b18179117ac9706f816	b0f2a911be8f534a0aa325bd1748db4a875b92db	docs(1a): prune tests/data from sdist, drop stale tests/tools and parse.exe references
+8c686ff1b5cef16a462483902636007dfdb20b65	ce07ee0137199db973df198c95758b3911284047	docs(1a): add step 1a implementation report
+b564afbd9aeeca401e8aa7e889bb2476acfc27a2	c5949b72c4c924ac35b4abf25519ca4e907d6d2d	docs(ledger): step 1a implemented; reviewer CLIs (L14), trailer order (L15)
+4acb46a6a8701206e5dbdb7ab17789c12dd56df3	2e18f391f52fe325502838260c4883a19d87ef8e	docs(1a): external review prompt
+b53d8c8bcc397ef48f92a904836859f4d42f776c	eac615f2b50578f2dde2ffddcccd686dd864906e	docs(1a): external reviews (Codex, opencode) and their validation
+b7f3bef565a91c00d41174b1a2b885040bf286dd	f0d9180de8234f863f45614f31fecc3b0f0237e6	docs(ledger): step 1a fix-up decisions (L16, Q14)
+baf4deb50a2327e1daab17f7712c1bd907775453	6b333a4327fc5a63fbff64a0aaebb0278c637a38	fix(1a): review fix-up (stale references, dead comments, *.dclx)
+1979bc030d97f3980ab0327199296bc18ecba8c1	5a31ea396a993b784a091a3a99f800f0e3c44f87	docs(1a): fix-up review approved; step 1a done
+85a48f24ee151bbe35e862d8128af895c700e49e	24de063c022fef3014c52120f3be766edb73c36b	docs(ledger): start step 1b in two serial sub-steps (L17)
+39b2b287ee740afe3eb97fa3c5f221fad70d9f3c	bad0104f3b5ba422418a2f04e29a3e4d4bd6f9b8	feat(1b.1): module-level page count and log level
+f5c8e6a54b8f8e0dfa24e885b15e453e23e1456d	6a1b8c45f2d7677ba867991087e32dcc2d16027e	test(1b.1): threaded parse helpers; port pdf_builder.parse_page
+43e24695768cae1dfe830162a3f0fea2426d7ef7	22d2abc3d73e7c1d0c3c260eaaab72bc8d9739dd	test(1b.1): run the groundtruth writer on the threaded parser
+3403383738769ee01e148c279f55319a0c53505b	94e81e3914c7d9ab958aed3695d373d53484e67d	test(1b.1): port the regression tests off the facade
+e8edf72dafe25673c58a5e0a2f7b7e06edf44ed1	f2bde7fed794040cb9edffb9157b7c3a6a11aa50	test(1b.1): port the unit tests off the facade
+75deec2cd14c69524cf1362527918ee6099db084	2a8a379a060d3f8dc0bcb2ec4c7f66a99a72e6ac	refactor(1b.1): benchmark scripts off the facade; drop the sequential arm
+af0bdac5b580f01fa161c33310544d61edf19123	ec0dc89dfa576aa516051b72abe730db459ebc10	docs(1b.1): implementation report
+839e015881dfa318865c0f34ec6348551d0e876b	00c662d0ac3a5ebdcf181ec0af570342fa5b21bf	docs(ledger): 1b.1 done; 1b.2 scope decisions (L18)
+4f4009f984d243c3f3db4b0083d6795d45c0fa42	ef7027a8750c22df613c61f7393e02fde05b952d	test(1b.2): delete the facade tests and arms; skip the annotations truth check when absent
+348ddbf8fe07022b3fc2bc90c46d8d9ddf124752	c532ff6c7f6d77cd3af26243edbee2582c28406e	refactor(1b.2): delete visualize.py, docs/visualisations and the README facade examples
+7faa0501e7939caa632c64ce997838be49010756	2a2edf1100bd2db0acfeb2febd9442460c8550e1	refactor(1b.2): delete DoclingPdfParser and PdfDocument
+984569ee5eb0368abde89c177f1b6672e77bcd46	a4c815f2d6cd4b556cada01d78d0b4f275d918b9	refactor(1b.2): delete the native pdf_parser binding, docling_parser.h and the decoder cache; port the probes
+5bddc90f1359022ca7e0c76ccb187c0cfca04f61	7eeb102ea43a49783ae5d567708df6b6566ba7ed	docs(1b.2): implementation report
+578ed73328f7a03f71cb22d0930f224f5d7dcece	b06cc783ebf92d93d1dcc19bdc16766bfbfe5af0	docs(1b): step 1b implemented; external review prompt
+ffdee1c46dd970d6777b7b6ec6dee0e0d42da60f	4b9556c5ca17366d0736c9851c4d1f11916ba2de	docs(1b): external reviews, validation, fix-up decision (L19)
+43e57c5c039571337bb0606c0e988092a60a51b2	aa184c91be0a02a7394367407a5e8c594163d961	fix(1b): review fix-up (two-document page completeness, tests README)
+087ad8afdbfb72573479c602cb55a4b57e351f85	f1e6ee503f599724d0e0b4abe3a842d0ee8523de	docs(1b): fix-up review approved; step 1b done
+b35fd5485bd72c195d4d8ebf95cd2932ee8bd097	4d3741b1fd4a16519c117f26e5daa31faa4a6127	docs(ledger): step 2a inputs (L20: O11, project URLs)
+5158fd8435ba8d60972f8293a190e326c1f5fb0b	9cfac7caad170fbf785be59c046a91826b23e2d2	refactor(2a): move the package to docling_pdf and rename every docling_parse path and import
+35543525704649396d354b55914106f6867d4431	83007d68dc7851a2092daf5fd90937b8a2bbdb9a	refactor(2a): rename the DOCLING_PARSE_* CMake options, define and environment variables to DOCLING_PDF_*
+cbf9e50393314bec9918778e6b126a4c586b2991	ee41c809538791fd5896931b5ea2cea504135454	build(2a): distribution docling-pdf 0.1.0, one setuptools package declaration, Python 3.11 floor, uv.lock
+ee6c66e32de2adc780a89ca66d8ecd3a7c366819	49b3d5c693a2ecbb6bd9a9aa8e68bcdac186db94	ci(2a): guard on github.repository instead of the old repository name; publish to pypi.org/p/docling-pdf
+01c6ccb41e8c38a2f92459b36d5ababa3eab84d8	995d3d41e691e82498649987ed733def2d20815a	refactor(2a): move PdfReader and PdfWriter to docling_pdf.compat.pypdf
+03bcb549512a3005c15c68da7f0d46f9c7c68886	2063d0391e47e7141cba89e2862d8af693d2bb4a	docs(2a): rename docling-parse to docling-pdf in docs, docstrings, messages, scripts and tests; drop the README CLI block
+67a73f25c7628616efc8a381c684b9f01da94303	aea3859bca6a2a4414220cef067e1ac2cc98fe13	docs(2a): step 2a implementation report
+64ed657bef9e379d5b3189230e4bb0ce6c6998e4	b7ac9d5301c0cfe7ec5b7b1c30ff91ae890b60a8	docs(2a): step 2a implemented; external review prompt
+825d2fd30f865f02d2cb6ce5d0bee59c2faa6c94	b8aeee81e074a34066817ec451290dc8a8155c12	docs(2a): external reviews; version 8.0.0 and README decisions (L21)
+2149c6fb92d4dcac0cbd35e6916fd426439192d4	62d721d8a94cfd99c10f2511c63ef0338a10b35d	docs(2a): review validation; fix-up decisions (L22, Q15); pre-commit in step evidence
+4d77cd13b8ded2121f37212d3c27eded5aaba851	a4895ba0863adf4e76715eabc452b67f8b1ad55f	fix(2a): review fix-up (mypy narrowing, README v7 -> v8 notes, comment table)
+1f56087dcf45745f8affedbf37d0a3b8de7201bc	83b56f650ee0ccf522239454e6f79db0413e9801	build(2a)!: version 8.0.0, continuing the docling-parse version line
+64375b2985a367ea8df0dab3ee63e3ab163a5fd5	94d4be900ce3867765ffc66b2a299ecdf6af44f1	docs(2a): fix-up review approved; step 2a done
+86b2627207bbc79e531c52232370ea858d8fd9cc	4f31d16aa08285331167208244a75ea285d347f6	docs: host bootstrap prompt for step 2b, with lessons from 1a-2a
+19d68d96bbd972b8a710ae261716a146fee66950	a3fb8c438df66ea058a36e33af4b3b208881547d	docs(ledger): step 2b go; split into 2b.1/2b.2 (L23), asset lookup scope (L24)
+c4169e41b10f880a80706f2651a82569ea60b825	29cc3042fe8f95113cabce9fb9afd0b6afbe27af	refactor(2b.1): move the native engine headers from src/pybind to src/engine
+a1951e197d6a8f56d9dbc9778035c8c578d7edff	e2059f35fd766f86f85eada5809cc89798dc8a50	refactor(2b.1): the threaded loaders take a byte span; the binding reads the stream
+6244ef0b7556d54138c56905a92947ffa1a59ddb	5ca8be5a685ab7c8f5f907a6d2d34bf6bc443465	refactor(2b.1): release the GIL for worker joins in the binding, not in the core
+6171301ff78ff7e296df21a2b9cee609707bb9e7	aadd7940c408aa88c3e49d420359ce9a8bd8d495	docs(2b.1): implementation report
+36bece8ed82cce819b87b7642caabd887b31eea2	78bee986a1aa0e19939551e4fb8d913903334953	docs(ledger): step 2b.1 done; pdf_reader/pdf_writer stay until 5b (L25)
+43df19628af1ba92fd0ad1af6c4e6dfccca804e3	0c6d11cbc81ea5f93abde83cbeaf603b22b99afd	feat(2b.2): look up the assets natively and drop the ROOT_PATH fallback
+df3029523299f890f02750c266f02e5b8fdc6586	f3bba0b8dc72b8d013a086c539160476245e65b4	build(2b.2): make the Python module optional; threaded_cancellation without pybind11::embed
+4acf1a29d3293f195cb59431b8fd6c63d40688d2	193ee6da23d487b38cd2027e5f9ba177426303df	test(2b.2): asset lookup through DOCLING_PDF_RESOURCES and beside the loaded binary
+a39459490dab065828f938be406037dca763e5ae	c836fbcf898113ec351f02c21c97ed0b2b007522	docs(plan): verification infrastructure without CI, plan 13.5 (L26, Q16)
+08af5c34114ceb5cfeba070af5ed918759f9605e	a94b3944d6b3f9afbf61d4f8c182a19650672887	docs(plan): route Windows, RHEL and Linux evidence in 2e, 3c, 5c through plan 13.5 (L26)
+9f85e3d985a53ee4eb7171022688da535f10e6e9	238e4c0705dfb01004bddeb81942f27a3c679658	docs(ledger): VM SSH reachable from the Mac only, key-only (L27)
+3966b5f00c6af06432cea9ac7e7189b400aadab2	31a151cf2cfb5006abf421656dc3561e36333db4	docs(host): resume subagents automatically after sleep; checkpoint commits in briefs
+1b5da859f70c412ea8c64cf738e36bfe7e6aaa43	1477a750457d93a2c5b13d2af228719c8ba0222c	docs(2b.2): implementation report
+defafbdfdb5b08506d6838c55d94c37606e03288	67699622155d5efd1d432898bec203f7c0078511	docs(ledger): step 2b implemented, in review
+8d86549688006ec7b38d8d147163232e927d45e8	be3ebd3580562c7cae0991f59a82f7ad7158da47	docs(2b): external review prompt
+e40ec1dbbf37f178315e0e6837379c67f3e7434e	70f971156fede5698c42329c643ca2c281dc684f	docs: external review gate uses Codex only (L28)
+49b183f425aa9b285e83ef00f2df2e70dbb9f60c	6fd1d45a43a464926796f7f081b138c3892b3732	docs(2b): Codex external review (APPROVE WITH CHANGES)
+196d6925618d8edb26a335bea1c53e79f43323f1	f736e61bc05a2d863e219ba822f95d194539ccd2	docs(2b): review validation; fix-up decisions (L29)
+73aebccb4511546afcdbfbb61c1e5f2391cc5d1c	79d6a4de5daa1eac7f17cf75cd83be3ac9cbc333	fix(2b): order threaded_cancellation's helper after unload reaches its join
+d5268cedc72983a9183aba32073efcef94c23c3a	92f2a751fd06536ec7e73cc0289a6eced3e89807	fix(2b): compile the engine parser, renderer and editor in the no-Python build
+54f8134f40ce64467937a95b6233b58cc1b88436	f8e32a94fa097f58320e235b32a228510bccc04c	fix(2b): clear DOCLING_PDF_RESOURCES with ENVIRONMENT, not ENVIRONMENT_MODIFICATION
+a279700e21b373351b39883fc3a43de3cce30116	d2671d4aa5956b787453f852f588a7f580f6cb9c	docs(2b): cibuildwheel's flag is --platform
+76ae725d2645e13b72b913dacf2b9d9d08a5c55e	c8ff5a4e973542e0921bf8175cc69f21455b8e17	ci(2b): build and test the native core without Python
+a410eb9a793786a09045a3de2cb07810b05e2418	256f00f636660cf9302943798d9eff9dc369ea37	docs(2b): fix-up (L29) report
+1dbd5875cafa3dbe820eb95e8fcf2c025569d248	1242f44670f572f47e91ca6145ceb1b1daab7598	docs(2b): fix-up review prompt
+0d4d1008a23a8a5cc8de5c5257db39047104e6d1	94ab12faa33399d037a0ad09e4f0e06d24aca99b	docs(2b): fix-up review approved; step 2b done
+53d289a59dda3d225f8cada477ec89e51c978af2	ba72cb1fd55d8285f7070ecc2b7304a2cebef9eb	docs(host): current task is step 2c
+b72f634631611c6fda8c62f25e177012cba52340	c1053ece16f0da21512e95eb937714aeefdbd7cc	docs(host): lessons from 2b; decision range L1-L29
+0e5e7aa1da1c4af8cd0ee45e03edb3e369118c44	0f0ff29f28f8fa76ecb11e83b403520b13510c67	docs(ledger): step 2c scope and go (L30)
+19392c7b09f6fca4138e346309483843ad8a42d6	0a344b301b607a35b7e2ad8e59e74dd2bfb31ce9	feat(2c): contain worker failures outside a page in a terminal fatal state
+f674f14e9bd95945bd64f412d3ac9a4f98952523	6f35cd7789999a7bd069c1ba81ac21e220490962	test(2c): Python iteration raises RuntimeError on a fatal worker failure
+b3245f00058fe986339d7b17811ba76f71133251	1ba31d12deef8a5b95f0e07ee9d0605a88a2af23	docs(2c): implementation report
+560f45fb04e7fe8231cec8017c171bf72e79f56c	3713417eef026af64ddc955c4eb7d5e3fb18927d	docs(2c): implemented, in review; external review prompt
+9abd1c2a8fbe291ea16d78803ab74c4d1f29a2cc	422c9ddabf5298d2d655c4a07516bc2f69b57c05	docs(2c): Codex external review (REQUEST CHANGES)
+44007f5fe1b024cad0b5cfa2948c346e04da116c	1c5e1851922f901f831847d2efb497ddf7715739	docs(2c): review validation
+d29682b09d0ccb52d5e937f894d1feecb708e72f	6b95051ea7471fc949e71169af24cfd45549fa6b	docs(2c): fix-up decisions (L31)
+709e2710619e99bc14090ce61ad7238a75727c4f	a6e7f9dd273bfd70b91d1bf718be90b847c38a47	fix(2c): clear the result queue in place in fail_run
+08c059d89b8734028f88b81afae9e4265850b463	f887d4abaaa0d21b6b70400dfd9db7e4f433c810	test(2c): gate the full-queue throw on an on_publish_waiting hook
+3d6e502070b175ff48c413c8b84f2d2e7980c6a1	400bc9af4fd37930db972e093a2744c800d33f9a	docs(2c): fix-up report
+4866312da4d3dd16faaadca0d9fa1c14c068e5f0	3b2b2a99963d77983a13ac1ecbc0378c038235f7	docs(2c): fix-up review prompt
+184939ddf3d54290e8018e89b283282acc9ca2ea	5298d731abb9f8313893bbb44457c1c38c60fbbe	docs(2c): Codex fix-up review (REQUEST CHANGES)
+bbe338a9ed09c16a1ca8e0d810871649af5b5586	d998149e5606191be039d6e0598f027eec3f4aec	docs(2c): fix-up review validation
+261b8573a33d0ee627532fbd9065465e9529858c	3510cd0d99a500f9043e6c056027072e4baf15de	docs(2c): second fix-up decision (L32)
+a836e6008ed72a8c9ba4ce142ca7ff9aac3d4db5	776dbfb3049427818c4e712f87c2143c8f4640ad	fix(2c): destroy buffered results outside queue_mutex in fail_run
+0c555e64322e822e9531339c13a07751babe096d	0093457c40f7bb1290970a1d32e6eab72e0bdd35	test(2c): probe that buffered results die outside queue_mutex
+026ef266c0568c899b58ff3811dae22d3d74bfa5	24f43e58885ed031a13f65496978037d55b43276	docs(2c): second fix-up report
+732d1484dd7b2c5c9b629b1f443869efd6975ebc	9b0cbb91f5c0bbba8ae9f80950a900c3a38227c7	docs(2c): second fix-up review prompt
+e32c04d92aa33be07b5e47598a47d2f999cab2d1	685e07598103af3a894815070bd449a03d7d3cef	docs(2c): second fix-up review approved; step 2c done
+f3aab2e7db536ad2b351640e21dc25ee611d2fbb	77af3cfb2c32827275327f120bb14707d2de4fbf	docs(host): lessons from 2c; current task is step 2d
+84f5152d4082c3d03f78c01d1c4684b36a88009b	09bcaa3abf4f813ee8730dc15a992a831a323e3a	docs(ledger): step 2d scope and go (L33)
+629e58f359efd9bdd5204c094d031532ebde3525	7f2e072abb6a57be69553e1116da6099039a7d6d	docs(ledger): go for 2e in advance (L34)
+9a89059d07ce32eadd987e2116128812e47080fe	67969df670f2624fdcd918340ecdd66f823a29e7	fix(locale): route numeric parsing through utils/numeric.h and lint raw calls
+ca75699cd93adf1c04507b365c1a05d60a2b6a28	82a71aed7c67cb5eb92fa9bf7159f08b4bcc747f	fix(locale): run workers and editor calls with a per-thread C numeric locale
+1bb390fcbf2f4e6837112b59f44e28216cc6c117	4f05aeaba03047077d10c4a6292487f8bf5b9898	test(locale): comma-locale gate tests for the C++ core and the Python editor
+0f93181feaff7e89dfaf7afd1180f1e6803859b7	6fc631762b0d3ea7d36a804a178250eba1d05bd4	fix(locale)!: stop changing LC_NUMERIC when docling_pdf is imported
+8535cd3d8156913c404f8ce76f98ccd7e8571294	386a70713328cdc3e90cbb3f4c92353d30773f9d	docs(2d): implementation report
+b9a2f3ded45699154727916f88013585051e2d2b	0fc594c64953d99aa7247ee388f7a608b28ba64f	docs(2d): implemented, in review; external review prompt
+4364cacb35fc96e02d5494976677d7a6a83c1043	28580b8c2319c1ac0948d115c6c7f4f1c67632b2	docs(2d): Codex external review (REQUEST CHANGES)
+51f6c44758b853f234b857338adb6018f5ebce81	ad1c04a57ef7587a4e0fb2fe7002dad6d298c30a	docs(2d): review validation
+d60457522d12fa8cda2610e416cc7cb5103a33a3	38bbcea95caeafe42cd90739a5040ad97293e0f4	docs(2d): fix-up decisions (L35)
+37888bb0f28e36c4cba2f61e38768b11bcf072c1	235d4ad6c49a7e69729c5718426bdd3d4f13ce17	fix(locale): convert reals with strtod_l in the C locale, keep out-of-range values
+64dc08552e8dd53d923d64107a4684b8a2d21872	8120a09866f3990c588f3c002117e05c9fd1572d	fix(locale): make the Windows numeric locale guard exception-safe
+04c9e83ef974ee92a5f0a95a21793868a1bd2ffc	c738a8960a25ee4f6ce66a78be90d45697716075	build(lint): allow whitespace around the method name in the locale lint
+f134e7966bc578a60f2d510a051ba623d3f91689	ea6a18c8b376d87dcdc92056c1aac1e9b093ba47	docs(2d): fix-up report
+98596c8de6d9233c4b7b020f1585b48469e3da5c	ff95ae2473c097ad89076112d8d5d5f9d6d43150	docs(2d): fix-up review prompt
+62eefb41a8c1aa775c1b06614793c8443ec6f87b	8610b7b7b90ca2c5d7ce46f09ce905faf99f7f75	docs(2d): Codex fix-up review (REQUEST CHANGES)
+62246227b873069d1fe3baf419c59be9c363bd85	9031fe9d9d379ab9dfde0fa9c7fd0752fd1e11bb	docs(2d): second fix-up decision (L36)
+d7fc98d4a258395a1a9d988c930b09abcbe96044	d7ef51a783cf9a6d09ebfe234d9da09dd3022fb3	docs(2d): validate the Codex fix-up review
+d091b419c4c7d460a8af2ec930be455e49e939e4	e8b3ae254c5966c669cde56df44f8e068ca84c45	fix(locale): reject hex, inf and nan only in the converted prefix
+bbba30d26fd358c22d76f71cdd11512555d020c2	1504ded7df19603b6b1f14dda71814e8f3d631cc	docs(2d): second fix-up report
+b8bc59e0cdce295c2fc211b259b07971768f0a2d	dddb75c3d706ac1d5eb287db76399947311b76a1	docs(2d): second fix-up review prompt
+a54b16be998a70701a03319454605454af7b6b89	883768714c8574d7e9b1a798c0dfc3c24fe8c26c	docs(2d): second fix-up review approved; step 2d done
+2f4540a0d2269df154edbb7eba44b0358b55ec9d	a5e47de83664b7f7cb2a0f783c3d0cc91af76228	docs(2e): split into 2e.1 and 2e.2 (L37); host prompt current task
+b1ea67939954baedb3f9469ea5c37e5afd38681e	cb2db4c2d905cdbe76a698f1679d5434c4c0bac6	build(2e.1): per-library system switches, default bundled
+603e879d370deaafc9c1fce3ff97d13346ff2e91	b01ed60eb25f95349dc101b0179b54b54cdb3f77	fix(2e.1): build and pass against system qpdf 11.8
+91feb08972d8d5048123dfc2d0aaea5edf916941	4587f4850d1ea2a1eb7d45a0907a5ebbb97c38b4	ci(2e.1): CentOS Stream 10 job with the system libraries
+dadf273509a9b563a28b42a8463a7d79348493bd	cd4b0a0d3702e4ff90c8a5fd54706e98920abf23	fix(2e.1): bound outline sibling cycles on qpdf 11
+29923a0d7357c057630f3d86c60b998823709ff8	2809174a5a80fb9d38611913c37150cccffa7f98	ci(2e.1): lock test dependencies, fonts and one regression process
+a003c2a4a7359ba7760fc00066d7261213fcad1f	613bca1fd5d7fc618024394d055cd55a24c917e3	ci(2e.1): one parse regression file per process
+55a8a0dc056894bff14d00f27689e8db38ae584d	0577b3d69ccd809c9ec1cfea56656d9ef1d076d4	ci(2e.1): check the dynamic symbols for bundled qpdf
+a22bf3c0350dd3932fffe436dda7e9beecb2faec	575809a647f1ad1edbfbe8285630a1b16deb2510	docs(2e.1): implementation report
+ae2da4c79f3579bfb0db043b3b15e992a17d6bcf	a1678aef8e49cfbd3a5c4f143e9a0305670c7c74	docs(2e.1): known qpdf 11 difference as a test-only exception (L38)
+64dd37c05ffbecda9cc706ea3214f4f54b3e8084	22909555a5999335e917564f75507e7cfafcf946	test(2e.1): expect the known qpdf 11 hyperlink difference (L38)
+a9537d6c685b4bf34e31545bbbce9981dfe4a392	d90163875417377795fc7fc3c0b6eccc999239e3	test(2e.1): exact URIs of the known qpdf 11 hyperlinks
+c91b9d859856c29f70d9a7f9b24d368d8de60283	6326be9a06f2f8a4fbe2aca7e627691fd55c6993	docs(2e.1): fix-up section for the known qpdf 11 difference
+f3ed15f21f0d54f74e22490f27367c0e4107eedf	915dc790b2b4c29c030742f902514128c65faeca	docs(ledger): step 2e.1 done; 2e.2 starts
+75a7bfad90ace9c4757ce3e840456af5b2bfbdf0	caf89a5cc61d83d06fad8d7e950264c91f7e05cd	build(2e.2): build win_amd64 with MSVC /MD and drop MinGW
+b44c7ca159eba14e6c97ce16891b064e9f19265c	02fa4a5c2fc487c128bbf998494dfd5aba4cc32c	fix(2e.2): link the bundled libjpeg-turbo against the DLL CRT on MSVC
+6eaa985cc0fe5785d6cb1798a4ec207bb527c319	0baf05ef45445ca3d0bcc67a088455a013001352	fix(2e.2): compile the bundled qpdf with /EHsc on MSVC
+1b0cca969b725ae0abd8e872396c3c2904562cda	c95862db029245f3cea2fecb9b56bb491d7844a8	fix(2e.2): build the Windows temporary file's DACL from SDDL
+ea3f6b9e21456b73a3c362c19d74a927cd794a9d	59afb334c79aa86edbd1c8e4d3b4c0524e191cbd	docs(2e.2): MinGW is no longer the win_amd64 toolchain
+b426169b994c66747681c49a8185fc2ef915638b	ea264d1b12d4b16b22aec9436a423b4caf806cc0	fix(2e.2): reject root- and drive-relative publication paths on Windows
+d2d4ef2d5a4ff5e4ff2813cd8bbf6f1cb4fdc610	9b50f87394bc8c6bb1657b687b41523661903d2f	test(2e.2): make the benchmark tooling tests Windows-safe
+5fd5d00fde56119b48be026a2af7bb04b35431b0	d9a535d1b904487717d0a1fe404ee5a98f05ad9a	docs(2e.2): implementation report
+cc9f41f96c8357206679fc1830902ceaad1db0e8	594c7a062d4bbc63b28c873bc172e2327eed2e8f	docs(2e.2): bundle the MSVC runtime with delvewheel (L39); Q17
+45353715b9f871537a6d082fcbb1252dc4804592	3e88b63ad95021730b06f3b61fefeb2f5ba88a49	build(2e.2): bundle the MSVC C++ runtime into the Windows wheels with delvewheel
+0004f7a5199e7f649f063cccc14fe6ce727e7fb8	2ac63f43e6e6653f0495d663fbf128ba601cdb97	test(2e.2): relocate delvewheel's docling_pdf.libs with the package
+737c198e84d69c1e88fffb8125fcbf5140d92773	efc02ab000d2fd893e949b44cba947f43bce66b6	docs(2e.2): report the delvewheel repair (L39)
+16f4db7dad50bf71cd91d3ab704fdc5346561f4a	8bb8cd8c3372b97b82d566cc836d343af588656f	docs(2e): implemented, in review; external review prompt
+9e7956d5f0fd17b7689369a53b8dbf6faafef779	3ce66e01851dbee8451766d5566c2cb68f47445a	docs(2e): Codex external review (REQUEST CHANGES)
+af79a7646852122a43266e8c69c9b3094237750c	f6344c38980949d296c61ad1f3586adc8102eb55	docs(host): verification proportional to the claim (L40)
+f00a7f0152ff76a047c3652b058f7318cb55d277	4333279116e12bdb605244dbeb9bf984cdfde7c7	docs(2e): review validation
+22b4481bd14e0ea4d02703d4c79c0799c019820c	1dded5d45259423dc3e978a4bb622081a06b27fc	docs(2e): fix-up decisions (L41)
+99177f7d7ee54b48f006aeb72e8716aa09557532	43931bee8fe86e8eed20c5b8972898303070068b	fix(2e): bound outline cycles at the depth limit on qpdf 11, return the helper as a prvalue
+9ded43e41e6995afcc30934b71571601be503647	19ac998a92f372a100f888dc0f2d80f45c8e3117	test(2e): skip the qpdf 11 trailer cases only on the system-qpdf build
+fd3df4d96fb2e9e3757989cb71a2db1bcb45429e	06d58957be52abf4040330ff5bae2c66b599cb90	docs: port, not bug hunt; post-v1 backlog (L42)
+b779ba8333e84abd5e33bd39f1f5d8911b777bc3	2eb7624a8b4b7a2a814145d6e4d01d856288ebdb	docs(2e): fix-up report (L41)
+392cec4343cc0210f7ddaf8f990197fa9ce03f65	a045443492905c5a548073b65d5a1265a5f91179	docs(2e): fix-up review prompt
+273dc739a94d1ea7e79014e94cce7410c5c88fe7	73787dafe5b9c88a7ca8114f7b537114f4a6641c	docs(2e): fix-up review approved; step 2e done (CI pending Q16)
+61cba1dbcd4cf89216227f9b6e55bc3c773c4845	b84ba914cf624a94a083b551531557ff907c50b8	docs(host): handoff prompt for the next host conversation (lessons from 2c-2e)
+a13308e04b525eb8918f140d8084a5d2ef7e3a7c	959944f405263e5e760dbd0e1b81a4cb8a32ba78	docs(3a): go for step 3a; scoping pass (L43)
+76988188ec168ae5b271f7302076c676797921c4	e79d540e2e4a55d7003fb50e4976465983c9a5ac	docs(3a): scoping report
+de760114b302a8c26146d7d64310b0d851e17b0f	a0a3e4450c28dfe598ccda28441af97112299bdb	docs(3a): benchmark scope and like-for-like gate (L44)
+1a41f366cd8ddf38c724e319263bd10d5677a830	3ff20f99295fd6c1c9dd13fab97fc6bf30b3f1d1	bench(3a.1): run_scaling drives the threaded engine per document
+2f0534581cf0d10babebda29dd3623cb203c0c12	d0b690184fbf2542143c0974f417fbede7b08bdb	bench(3a.1): Python replay loads each PDF from memory
+8edd9a2e084b2eb5b40918cc44e2da05536c6eb8	1a782970680d60b59bfe6098ea00c1caa413e299	bench(3a.1): retained-memory-per-page probe
+9cb5cf445a787121c6af714bea368f2285ace56e	783518989908893319a47d1e70ffef85ae6ff34e	docs(3a.1): frozen Python-binding gate spec
+7c450f9dd1ed6c96d1f26a40408bd56626374025	e533d82249a72167d66a5152fcccd23e27d77080	docs(3a.1): bo767 baseline on Apple M3 Max (macOS 27), 12 threads
+e97a734d566995a63512f3a32a4da559bc9d1e71	f5bd48a9967a5daffc99a74c8834a8b784bfc705	docs(3a.1): implementation report
+8faf0415ab62df74dac5bf26a0b5b67eb8a7902d	7fbc787145137e2f307d0fcc70a37dd6712d59db	docs(3a): no fixed performance gates; 3a.1 done (L45)
+8dee548a4689f5a8124b66c73b14815418215852	4e40bf4504df0bcfb2bb3c7cc6313543169434ff	docs(3a): measure Python vs C++ only after 5b (L46)
+f9b0a9e7b5fab188f9b4c4c9e627c1e49e098adc	b252cb492e20df728fee33cef40146306e3f520a	feat(3a.2): finalize parser-path pages into page storage
+cf77a7702c302de0908a993d394d828c7e37ba89	7c621d8a07c26ae69800a8b743901127ee48f8db	docs(3a.2): implementation report
+1b534b3d7fea02e2319547a7f2212304aa032c52	5b9ff3be7cf42325441cb9fa37ae36388bcce3f5	docs(3a): 3a.2 done; open items (L47)
+c44269f9afd77472ce81576c6dc7ae42fa9d7952	b52c1e03abcc4c0f4acd1a7072410dfb7311e822	test(3a.3): give the launcher fixture repository a uv.lock
+8a3f3f61ab695d6e5442584e2fbd988c00efbd51	f496d989dc898c37e575c07c61622b036e500416	test(3a.3): page finalization proof on the slice pages
+52afe05b7abaa98ff52900325f530ebe614dfe81	ec74de924179c590f79ce52cd73e8369fd44d8d4	ci(3a.3): build page_finalization in the no-Python job
+06c8557399b4c839eb41eba912e4ab3869e2b83b	93f2258198988f1f67b5effa8a53011bd467b61e	test(3a.3): cover the item-1 buffer kinds; compare logged warnings
+ecc75985fb303c6b5e5992096dc761022b228d75	4a692d21afcdc0ee3116de80b6aba9f66c5933ec	docs(3a.3): implementation report
+77bb6b185c827f62685f3f96d645b5477f3194c7	85f902ad811ab7480947982ea1acccb837fcff0f	docs(3a): implemented, in review (L48)
+5d5468dad546eb6914f03becaa03e8a7ff680b46	f43790f890fc608088f85a9a13c67f1618b00e11	docs(3a): Codex external review (APPROVE WITH CHANGES)
+8c6ac30d93fa9ca638cc2ffaea06a0394282466c	7efc1c29e96f0f717c18dab795a3d657a0e7af93	docs(3a): review validation; fix-up decisions (L49)
+11357faec55564d3152aa7c51ceeec7923ab9a6d	705d719ce65ca2b2590cd132eb58371e59b29312	test(3a): catch fields finalize() drops; read the eager image after the engine
+ab40b0d5eadb91e577111998e7ecfdc609d34fbe	1c7f8d345bbf4b2a3d3988fd8ce9f17e0c7f2c04	docs(3a): fix-up report (L49)
+663abb7b19fee76e4511632ddcc160320abaf0bd	16cda6af0765552354267987d050e214ad2bc900	docs(3a): fix-up Codex check (APPROVE WITH CHANGES)
+fcc8fc93705378b5e3c5575941f67bd505f319ae	dec1d0d6cd93630fb3342b225e3daa26ce261bee	docs(3a): validate the fix-up Codex check
+3c4295b7c2825f5e64e4f4a419ab4376bd599e43	821eea8a6318598df851b81c3ea3f57854420307	test(3a): check the page frame finalize() transfers
+1eeab4b515e25508a3aa8889e00aff78ed5291e6	a3217ba61b4bb3860b439438583c833474923322	docs(3a): fix-up 2 report (page frame check, bites)
+9cf55fcd325075b839540993fcdd014467b0acc7	73f0be21755e5751b25c63c99116da4665c06004	docs(3a): second fix-up decisions (L50); backlog B7
+51aadf00fa8d114aff04e2157e4bf752a62d610b	2ee5004f2b7a20d79534a0c71d2607186212c79d	docs(3a): second fix-up approved; step 3a done
+b304005e6330639d26bfab5630184aa01ba4b969	7f6b40cb9bd26500f239480f9fc40b67afab0519	docs(3b): go for step 3b; scoping pass (L51)
+4e72d4f410f9acc3fce57591f06435deafccbeb2	dbc83d51b07b7a198c0792d7c1b151bfbc031b17	docs(3b): scoping report; decisions (L52)
+d5ddd0e419e9086ea2cef616c2d338fd95609950	7d739f2352b4b31ac6878c2cc956eb18113e5e3b	engine(3b.1): shared-buffer load, optional log level, font-table mutex
+ec2a02ff583b48832629c057685ccd685fd05f87	2b2b938d5bd0a1c719d0c8601420aa92d22667a6	capi(3b.1): C ABI slice, libdocling_pdf, plain-C conformance consumer
+02750f20538d16318612d71fdeb352bf27462f79	95a1aca762f37a82bc5d734f7edc412e8eeba265	docs, ci(3b.1): API spec with the C column; C ABI in the no-Python checks step
+c8d8f78948015f8c2f32f64f0957a81bde56c474	d8bb30d249687e25560e3ce82b511700c30c737d	docs(3b.1): implementation report
+5dbf97a16408589f8d4452c136f969ebb939e3b5	ae2df0d7a7a84687e115c8158738f07f1bbdaa26	docs(3b): 3b.1 done; open items (L53)
+70269c24b03240b9deae801016a8901d314a0f4c	50cd4681a5d37d17191b06182eaaec76b0831e73	sdk(3b.2): header-only C++ SDK over the C ABI, C++ conformance, font-init concurrency test
+17279aa3eb16bdd103f9891ce7532f036e3a88b0	7f60dd6e2601459b97127f72f2e668fa065cb895	docs(3b.2): API spec with the C++ column
+e7eb9e5230c8b1a70cf488d957ad69589a248cf2	75ab926d24b61edc731bec1c6a5c6bcfebd4e862	docs(3b.2): implementation report
+855eb22b0c1faae379c131e0afb5d61bd3041cbe	480e404c46a139115429c9b61f5104b4470bbbd8	docs(3b): implemented, in review
+b8dd8b992599a7c00a9d8a42abfec481ef6dae29	b1e7c16e2dd0efd7f6006ab597732ff4e9530dc3	docs(3b): Codex external review (REQUEST CHANGES)
+322524e3dadc21af24825f945242484782605961	45a575d98c0180c35353bc928a76be54ba47f017	docs(3b): review validation; fix-up decisions (L54)
+d86fedb6c2643695f242348536fc94e0efd5f5b3	25347eea06aeabb5d345664419fd3197ff95e0ed	sdk(3b fix-up): no borrowed views from temporaries; error read after the call (L54)
+11895043ccb1f80ccfb73ee587772accf6b458c7	b508773ecbfb6c124dfb478203495e0382d90e2a	docs(3b): fix-up report
+8d614885bf45372ef120afc5d0978e7068462a42	3cdce0c684d5a3f9f79ccc633cb5fbadeab97b03	docs(3b): fix-up approved; step 3b done
+2111ecd497ddace602b256156e512415e6a387f3	a5a1b312713fa0c881826e4de98d4e5b69ebbf05	docs(3c): go for step 3c; scoping pass (L55)
+462b0d4b3151c80db566458ed8156f21c758d798	ac06861d2b3c5e3792331cd784d3a67315877929	docs(3c): scoping report
+02f846c79aa2a62730cc5e345466140472c91e19	1522cae257db5b004429b19aa7864e0a1b3ad4bb	docs(3c): decisions (L56)
+b33b7c3311f44d3ea36b5e25be07c4774286000d	6768e8e62e023f0147d411595097e3ffd0b01f20	fix(3c.1): check_exports reads the MSVC export table
+96b8ff6f98879cc45ea5b2ac944d4f278ac6ea4e	06d8fa5b6c1d95205c36cce4620211eb50adc466	fix(3c.1): check_exports lists only the first 20 foreign exports
+7271db3e9b94f4ec66f92dbaef5fb656c9d0969b	a0b1334d59667a3fa0778172b6dfa5058e98d5d6	docs(3c.1): implementation report
+37efb0132fe07eb60414c9f94df1fa0c79c7a910	53ddb30b65d1093aab284e3ada87dfe86f82b956	docs(3c): 3c.1 done; backlog B14-B16
+8dd6196fee39e19ce0937ab9f386689a3ab5f9d6	a244e5d57da8407d49b072de50dea2b465029d3e	feat(3c.2): SDK Column::data(), borrowed, for strided array views
+1d15f859c1fb1b3cb75c658bc82b43eaff9017fd	15d818ec8b48539159b3feff096a3cf781881885	feat(3c.2): docling_pdf._native, nanobind over the C++ SDK
+32d915fc496fa6839cf0c3cc70ef4ff73997b6ae	564d698031df89322c1e8485859b2b0bdb58c426	docs(3c.2): spec Python column and Python conventions (§1.9)
+a5efab31a0c3d3d748f03a153cc2518fc129f94f	9f884343a1d11811cc5f29d1faf61e629948d2f2	docs(3c.2): implementation report
+f4726fca799b865084f11b503f1b3be6080e759c	40c0eaed37ae8a93106507325b2f0444a8657100	docs(3c): 3c.2 done; backlog B17-B18
+56864b59f38f93f77c8decc6981c9e0eb129fc8d	be4603943aea2a7405b433942284e503c24cd7c7	feat(3c.3): DOCLING_PDF_NANOBIND_SPLIT probe option, limited-API branch
+309f22d67751b0ebacc28c11a6199c4316e0ac9b	da678eec46df027aaeea39eec7c092f400fcd8d6	fix(3c.3): fresh wheel configure no longer installs to /usr/local; ASan-visible view read
+837f32205d0c7bc521d342a55677b391d36e0f54	1fa72bd3b9563b18154ed6493f5d3d90f770cfc3	ci(3c.3): RHEL link check over libdocling_pdf; committed stub drift check
+515a582f4eae19fb1b239aa4390468a07c5dab92	c8e90353fc7ac93a6c5d51549a69f0675ff16bf9	style(3c.3): ruff format of test_view_after_release
+299c2da0df5b8e87518ed0418d9a9085633b4c52	bf97aadbf8b1b9d664aa43d5ed45bec11c764053	docs(3c.3): O8 boundary benchmark source (L46: design measurement only)
+622a08fd7d4ef49407a9d583a66f88bbf6f71e07	f2fb7ebda6d4659be8c56a84c2f68501f8884e22	docs(3c.3): implementation report
+ff1b6b793e2c14924ff23e249be0d4d3f898704b	e9d18eff251708126e9bf04d9360470ce54ce6cc	docs(3c): 3c.3 done; O8 closed (L57)
+16e8c60561a25dc64e4075a197084acd08e341bc	017fde48a748a64b16f3308567834f9b0c570e2d	fix(3c.4): test_views_keep_their_owner_alive reads through tobytes()
+b6711189137f508dcb41189d46c822790b9a3c83	86532d92d3d469c8ac1657fe7741d8c900d1aaf0	build(3c.4): split probe finds Development.SABIModule on Windows
+c353318c914a15894e3e02ff3ac4fdfcb6f9dd87	b713b66402bf2c3ae5fcea806dc2da5202367d5c	ci(3c.4): delvewheel keeps docling_pdf.dll in the package
+bed32037088def7b56bb2cc603d84d6329accafc	615d4c93d894b3e2c73c6af74934ade8c55a8774	docs(3c.4): implementation report
+8457545b86aad4c5ea1e52ceb9cb695e21d8dafd	6a8d50ea9ed955404ffbb4352af94a678115883b	docs(3c): implemented, in review; backlog B20-B21
+a97d4a071ac518099b3024f80f5429cde37de5ae	567c97853e1a89f5662e16d2289ee54a4527f2c6	docs(3c): Codex external review (REQUEST CHANGES)
+23742965ae951643602da4cf6b06f36a4740a92a	f95a90a6ad39cab26e2011aa2ceb65f5c260eee5	docs(3c): validate the Codex external review (both findings legitimate, introduced by 3c)
+f8e27b0967e27a9ca2179b9efc4753f4bb8d6c46	abc29aa2c2a90e12316caf2f658c8867d6296bbc	fix(3c): sdist ships include/ headers; CellTable.close() drops its column cache
+1f9c7a29ecafd8cc799dbafe6e519770e3b1f53f	8fc8cd886445835e24e88a32ca5b3aa9d24f993b	docs(3c): fix-up report for the Codex external review
+fd4897de8ca2b4c7b272cbea413b12933f547d0a	569a26dc29b0f5032bff4adf985ccdd747fe104a	docs(3c): fix-up decisions (L58)
+4f2458f2670bc99546c8c21afa07e3eff27f3ba2	46e9dac9f3c95fe7516e0cd77c4ff382e4fc7c46	docs(3c): fix-up approved; step 3c done
+dcb8e751ce1015214c00a2f48fae454b6c1d4fed	8bfb4a8df9738ea4ebddef31be9a59abc1eaec0f	docs(host): handoff prompt current after step 3
+0621d4839f28fe1dd0f2c38ef5e325adff891fe0	90ef01646c4ad000cef72666faeb811a9af74cbc	docs(4a): go for step 4a; scoping first (L59)
+2203643392ae000c08d732bc50fce8ffee934c38	4f29daae96abc4c7ad27fd4a653edb8fd0fc5c2b	docs(4a): scoping report (split, surface, migration, Rust, decisions)
+f013db74981b460e455cb7d41a424ea067a11222	eb8c4b384df7394a3bb05b916874200766bdd337	docs(4a): user decisions A1-A7 and the split (L60); backlog B22
+91f5cc441b04104fd60238699f5304d4d9ca4d07	52e0fe31b4a979603ca5c2c7b1032030370049cc	refactor(engine)!: typed run contract replaces has_tasks/get_task (4a.1)
+56d022b0ae864a2e09770d9fd0dcf01bb299e359	6445e70a53e343ca05b954e5ec6dacd1aa2e0169	docs(4a.1): README and spec for the removed has_tasks/get_task and 1-based page errors
+f92ea73b14b722ef2a205fe6d558433570a153dc	e4eba4334070193482cd47e45132136c4b1a3fd9	test(4a.1): keep a page outstanding in the unload-during-iteration regression
+1c9d7fe5a2768a73d33f1a7aafd01cfdf54fa458	e1a36d3f892754e7ba6c59fdec72a7dde7258ac5	docs(4a.1): implementation report
+1b346a6ba5e43c87ef8b862b2b23b7fac58712ad	f9f4eea06eaf1d4b68a0069107d8ea0b9d668c6f	docs(4a): 4a.1 done and host-checked; 4a.2 on hold
+a68b8c3d60a4706782c2198e71dc2ab7a7c0aaea	44eb60caef6760a3c1614192ac9bb9977ead1d66	docs: holistic external review before 4a.2 (L61); backlog B23-B24; handoff prompt current
+3611307af3d9637f464262a9630c9c5f1c19c87f	10065fd4eafc6ac1b0db57c13e7c3027563b48b7	docs: holistic review prompt names the current main
+c5d5a0ce094071b537e2046c554502cd9cdd681b	9b10a33e8c6132b9fa0ac3bbd741629abd7ff513	docs: holistic review asks what the plan gets wrong and which questions were missed
+4d6dd096ca235b43a4f707beca76632aad0b36f2	52740e1cb4d53c90eeb640febad327b1b073e468	docs: L61 lists the two added review questions
+dca0f83076d458375b9ddb15031aa0f59148acb5	c6df093555f33d02abf232da6ae800d61b50c43a	docs: holistic review, its validation and decisions L62; plan amended inline
+34d086b63b971dffd88604c2ea0429ac5ebf023e	1320e8702ca7ccd9ae0c739bfd86c9b9e4182dc9	docs: L63 test-growth position and rules for the TSV and 5b
+ed588ce9ce975f45764238e4975993929f3e0d67	605351cd132fca00176465840e8db43c8dc26023	docs: HOST-PROMPT current task is 4a.2 with the L62/L63 brief items
+ca0d2ac877d7674ae50cc3143a2df5204617ba27	fc772cad080685b0527663dc173bcecbdc00aef9	refactor(engine): results name their request; run_is_terminal (4a.2)
+c75218d02790ae8eff85254544d6cee1a146126f	abba17057488929997dfa8c93d219061683538cd	feat(capi,sdk)!: PageRequest/Run contract in C and C++ (4a.2)
+ed90ca3dd059ed744c98dfcf03f26dcf671f0ae5	b5b8a26c084c6ed57d0b939227ed69f9d98bac9d	test(4a.2): run_lifecycle: cancel and destroy from other threads through the SDK
+ab15a4012e86dcf6ef4ee873b8860fa49da23120	e2a448d2e87156f50f5bbe1bad7228cca67da2f0	docs(4a.2): spec C and C++ columns of the request/run contract
+3453e72cfdd90fd0c128b5b327bc9eac7cb78ada	3cec139422d6fe2a368846c152eebedf80022d56	docs(4a.2): implementation report
+94d7728cfcf138692fcb23cf83a015852e3f8f00	7560b3abb750ce4f4de06066ff6605e32df25416	docs(4a): 4a.2 done and host-checked (L64); backlog B27-B28
+c9829f42fd6609d85203f2b728500011961b7210	0500d2b61db393d911db306a2c5d901b99c39c74	docs(4a): go for 4a.3
+11d22892fb939f4ff14fe98d86e3fce5f0f0c9e3	1c26f9911660218eeaa379b77a2c83f35538c77c	feat(python)!: _native request/run contract, typed errors, deferred log callback (4a.3)
+b8ad5f566916111746c3d3ebdecf55d95dec22b0	fa72de4cb132f47a708d99a5019f902a62502fd4	feat(python): re-export the native API lazily from docling_pdf (4a.3)
+fdfa1febe83c817ba312c90132a096bd176e24ae	cbb0caa4664fdec8702c96eddbed26620e3ea634	docs(4a.3): spec Python column; README native API examples and v8 note
+950e3f2b91fc238e0bef39307a937f215608ffe3	02885219d219fa2fe7d08d90e9ab0a980b2d0d3f	test(4a.3): say what the cancel/close bite shows
+08ade3b9e9af7e56d76b1c31c4d639bb13399c76	27a40cee9d9e4ce301f6a65469a73f984055be48	docs(4a.3): implementation report
+4d9844e692d7ac8ae7fde8d99520749ce7cfe0df	6093ee4bf4daea4585ae79b776cbd8dd526fedcf	docs(4a): 4a.3 done and host-checked (L65); backlog B29
+1497f2964d12189a5cd6ef17837ec8358b61be8f	025e78c9a29661d46e0e533a1386ca444a5f9d9c	docs(4a): go for 4a.4
+d4b074f4873eaa358b5e5fa0459b82d0d65dbbec	eef515a53e907695bcc12eaf977250368a180686	feat(rust): docling-pdf-sys and the safe docling-pdf crate over the C ABI (4a.4)
+1f6ba5b19c7e508380ef5dabfce33324704765e2	9a2a92fdf0086f92615672e4ab2cc1607b34eb7f	ci(4a.4): cargo test of the Rust crates on stable and 1.75 against build-native
+cece25ac1045a64f81ea681426cf6f1e0595f2a3	5d220f093fbefc51a3ff05db7a2f65c0ba217697	docs(4a.4): spec Rust column and §1.10 Rust conventions
+f0967e653298c733d4b41288dfb430f37888d2a2	7e72aef18511875b98d0f18a5efda12278ffa7be	test(4a.4): the page_error row on system qpdf 11 skips as the damaged-page tests do
+86b3b8e7aee6d25fb0cb8639eebcab78600eb09e	44edb9141c9a47222c410712a8022e0f4f26d9d1	docs(4a.4): spec §1.7: the system-loguru build shares the log state (verified, b14)
+3e3d2e30c899358c7e792c1ea2311ec9763c01b5	b2b237193258c11f7d4b85c216e21646e14456cd	docs(4a.4): implementation report
+7f6e771ddc9611bb3c1c832afc956a652b64b6aa	9377c1dae4809d09fe08e20d674305fb6e1ff27d	docs(4a): 4a.4 done and host-checked (L66); external review prompt for all of 4a
+5057a80298f3b5f5110e83e7c8874a6cb0f2d9ba	c79e078928a73c3b8eadfc356d31f8eb6fd78b61	docs(4a): Codex external review (REQUEST CHANGES)
+59018959b776fd1db2e8d31f1a0c32221cc53530	cabc2d5a322d4648adcd08a0b90638065af8994f	docs(4a): validate the Codex external review
+f067e5df83d4c8632bc8417054cb314a1ebd03a9	3f0b3540daa38a1cdbc33644817e03c6027d911b	docs(4a): fix-up decisions (L67); backlog B30
+da48e0200eb3c6d9b3ee38b226b6878de3a41c5f	0adba43e32427b71d073f386d526fd662d5bcfc1	fix(4a): Rust log setters refuse calls from inside the log callback (L67 (1))
+84fe38e09e56b5903a037a35ff741a92f7d6c190	9e7343cb23ebf10ffb271d10791702887b30b1aa	fix(4a): Python Parser and its runs share one call mutex (L67 (2))
+d9ea16eb59869b47bf887090cfbff4e53f3095fc	61a156303f29c1b3b463a70b9612c29b4ed179a3	test(4a): page-error rows check that every healthy page still arrives (L67 (3))
+2015a0bdab4f016c1716911100ab26478c66b36f	6c9df536b4c32e79e51c7d776ceb3c634369451a	test(4a): ruff format of the page-error row
+b5dca8dd4d11a461dc9f27c915103c2f1142e44f	10f34b8c14b59a26d5ad007ac66bc640497d549e	docs(4a): fix-up report (L67)
+ad6ce6c1d871f4b6307fecc52d5e099517ffc6a1	c0a661ebb8665350dbf5375c85da9f4ac7fcc925	docs(4a): fix-up external review prompt
+44ff6a498d46a260610b6473a25502c0e7a0e383	14de7a0ad82c33108d01ad0f82ceaa032dd79e80	docs(4a): fix-up approved; step 4a done
+e95c5ddbab22bbee519bcb057a593f5b96d4cfff	e691a9f215ce869f1ff15ca853c8a2b4b94f056b	docs(4b): go for 4b scoping (L68)
+678207420f21dbe523804f6effcc8026f47018ca	a533b15a98b62e33371faff17ed2ee47ad78679b	docs(4b): scoping report
+b20294880f9e56d69ae4245f3f386324ffd9c968	d78a59c5b6db5fd532da9fa3330e90e3ee218d81	docs(4b): decisions A1, A4 (L69)
+91c2660205e5ecc7c774d85985a39937a4f05284	91b2526741c5a2cd5b6fcd20c10995e3c7e8a30b	docs(4b): decisions A2, A3 (L70)
+efadb23bc3bb14c0d80388b16e28bb83bc810444	9d14f361c905003ec4b6db8450a06d9d0b963b40	docs(4b): cell switches as options; scoping decided (L71)
+b979d2e2f03f578b85b920ff8b7af78818133346	ed0efbfa7522337f623f6c51e2470000e24fbed5	docs(4b): go for 4b, 4c and 4d in advance (L72)
+13fb1c254f2de8bdaa13213fb782c2dfae6c050e	26e8284e0291ab00806da20507280fd6965adca6	docs(4b): L72 keeps the full review gate
+11d3b46fd4fc6813844ffbdbba66d3bc3b34a211	641c10f4522d2b5b4e708e5ac5a927bd64d9908b	feat(4b.1): page content tables and geometry in the C ABI and C++ SDK
+3841158c48ce4a8bbe3b0d5bc6b54906ab9d6e21	3d03160eaa4833c9df7ceac0dd024a627562f5d2	test(4b.1): content.pdf and the 4b.1 conformance rows in C and C++
+b4065d285711fb741d2fb474ca49e6a39d98baf2	6d723e4f8f78e07ef0760bb3f923117296bca79f	docs(4b.1): spec C and C++ columns for the content tables and geometry
+3099267998cb3b52c14cafb7bf3a6979f8faa920	5d7b26274009dbda3f34a82b77c48ce4ee07ae16	chore(4b.1): the Rust runner counts the rows it skips; a comment
+7b59207afde10f729577634d917c83c919742966	20fa1f8d7c990f0186688b9fcf0c2cd61297ba93	docs(4b.1): implementation report
+0332b6af430949bfd23aa9bee4d880afc6f8ee8d	6a12eac90550caeaeac93a7bde93ea2b87672462	docs(4b): 4b.1 done and host-checked (L73); backlog B31
+b188990e11ced7452a29988b4308ebfbbc93affd	8a6576c7c01876fb08b46df23ee8ae398486ee2f	refactor(4b.2): the page text algorithm moves into text_layout.h; the editor calls it (b7)
+7bb36b8e9a0b6c0c3601fe41da4d4ad256f92675	0d6415b34706c675d41a844466a503f8f775b214	feat(4b.2): page text, shape queries and per-request decode options in the C ABI and C++ SDK
+004a7dd48268f21ed2f0df93fd9d4a5e7c0f9ec5	c9df9eb90d3e94bbb520bc5efaa9ccce6823af01	test(4b.2): content.pdf page 3 and the 4b.2 conformance rows in C and C++
+37b5cbc973457bc974f527459bef1c54b5aa381a	0f2f8b48472f47be674d9a820a25b08666c8e4c4	test(4b.2): run_lifecycle races the first reads of a page's text and a table's columns
+6a00bf84b30bd84c5bb7f3e63a2c55decc36bb0b	ba4dc208955cc200482e59f98eb3949b7ee8272a	docs(4b.2): spec for the page text, the shape queries and the decode options
+05bc1af869b2724e66822897cc40b4163f6dd371	090db6fe1bb9e1467260b7a2ce667b0284057430	test(4b.2): parse-only image rows (b8); every thread reads both text modes
+57dc02550c47f05bb69e156397e78f0a6adb7054	7b88b6e4eaed3cfc5532a4ad5d9959cdea1225d1	docs(4b.2): implementation report
+57320cbd5ccc115e9809d77bed700debc597e571	71ec96fec8ce072e0b7a6152f8e45543f3bdd8d2	docs(4b): 4b.2 done and host-checked (L74); backlog B32
+b5b33694f0b6a554d62fcf17af6588040d02f93c	d8628e72990150bb90119bf7864f2ab96807c895	feat(4b.3): _native binds the 4b content tables, geometry, text, shape queries and decode options
+b68de232439ff87b4d6a91302a8e47c0b149ec85	f6b4637e03b324a60ddfbc6822b9ad285aceeb50	docs(4b.3): spec Python column for the content tables, geometry, text, queries and decode options
+85f83c4d0d0d6696e42f290ef96db7e4712491b1	0a5719b8d299becb9148c660ed598c544c76a3de	test(4b.3): corpus parity of _native against the legacy decoder (opt-in)
+06cc98156ada9f60b9b35b100c62433308a5cb1a	153e10e006e1948a9007aad4f0b851b02bb033d1	test(4b.3): Page.text releases the GIL (a heartbeat runs during ten layout reads)
+a689891167563b151c06cbac0cad676739845707	f9c9d972fb95ab6e803912e6e0a4407387d9b016	docs(4b.3): implementation report
+8b9403a24afa5de5a3dfee3d288661ad375d5628	f4ae41de116ec2a3b539368a9ddd1e331244b8f1	docs(4b): 4b.3 done and host-checked (L75); backlog B33
+6da02c74bc6c57b26597be0673a284928b6addb8	643c40a2f55baccde2fdaaadf4909bc308931ca0	chore(4b.4): regenerate the Rust bindings for the 4b C ABI with the pinned bindgen 0.66.1
+f40530f29d2d92b52c8fb9eac537f446c5a669cf	bc2ee342ddec0b6a82553cc8189cdc158ab74147	feat(4b.4): the Rust crate binds the 4b content tables, geometry, text, shape queries and decode options
+1d563149ae4a3003d4fb0f611b420543a53f8dea	411e0cfbe24cc4bf5145d542655f30fa3f3f24dd	test(4b.4): the Rust runner runs every conformance row
+11461085ee42de37d5217f08c8492b51115967e9	218fcee35128590acf96ed19e92e84080ec451f8	docs(4b.4): spec Rust column for the content tables, geometry, text, queries and decode options
+695eae07b2376b2a279306651d4c06e6c9afe474	b99804ff8d806d9c6a20f3a22280214532531e78	docs(4b.4): implementation report
+9d563a43bfe8ca44d4b2ae03f28c5eea8c8302d2	d25e61440149f3d9982620dee0a54b7a0bd09fdf	docs(4b): 4b.4 done and host-checked (L76); external review prompt
+458816a3b5350e506fe868612737bbf2df8f2766	6ce54a92362bbf6182d8e8b76bf33ad530a0a004	docs(4b): Codex external review (REQUEST CHANGES)
+fa732f875ecc4a103f986737dcf7eab14b49f72d	0cce2fdf766d4aeb7459b703658386d6d76c3866	docs(4b): validation of the Codex external review
+3b3e24989b362b5eb779974766a621c4e42e60f8	47ceb46c4846408c64f7299230f9862a68814d93	docs(4b): fix-up decisions (L77); backlog B34
+4c2f7f38bbede23a216393660ac79d986c091a62	15a807af0cc4adf1fd219a130331bec63682828d	fix(4b): refuse renderable with all three cell switches off (L77)
+ceafc596de383e7bcfb9f83acc3e677ab29d27f9	7cff0114847ab99fddbf0d9c9166ca6678bfed38	docs(4b): parse-only image samples and page size sentences (L77)
+6f5f90953afc2c195b9f98d85d3094da04af3503	882ab27f4592ef61a05620e1cc18a14e749dd130	docs(4b): fix-up report (L77)
+6d31666d22821dc4dfcc085c729e3cd6606318c6	be1121b97d82036e405e7262597a815a1b080e84	docs(4b): fix-up external review prompt
+755bddd08ff2fe3faf5905eeb4d79f22d8e9ef4e	0c83abcf69aaa8cd3827ec18043a2c01cc40e1cc	docs(4b): b8 comments name image XObjects only (fix-up review)
+18336225bd4a1ed74dc97909f06e7ca4c7c80daa	d089703b45ae3a5a3845f1c30c0b8fbcdb60a98d	docs(4b): Codex check of the fix-up (APPROVE WITH CHANGES)
+2518fb7033fcca9560e450cb93d4b015749f7fc0	28d3432632a4d5876af2390e31d29151c42ae135	docs(4b): step 4b approved (L78)
+0a6dfa6e5bfe1ff1469a73da48f442b0b069f25e	c1a69868185c094db310b1859245f0ccc9f6eb35	docs(4c): scoping started (L72)
+e7a4600b0ed7cdfb5c53455786c9b7808c142020	cfef19d7bdf9cc0023e34c552e5952a8d6735bbc	docs(4c): scoping report; user decisions pending
+f7785660bc8b21b839b8040e2eaa3a106d521629	13ef56e1dba99f6c3bf5419655e6b87e4196fb69	docs(4c): decisions A1, A2 (L79)
+6c34b2218952be070feecb63e0403e1274a2d352	cb59f508a2e926aaa9a5cbd4e9bf551cfe0c7c2d	docs(4c): decision A3, host decisions (L80); backlog B35-B37
+1fc9245330b74fb0bdd481fbd14a3f26da78b990	6ec96bb2581d6a7369747307d7baae1bed6a9e73	feat(4c.1): render config, native crop and eager render in the C ABI
+341a547d5c03cca57e19a71bdc0cef06a172cd80	6f5a16c378100eb38d2c1aa70565b7465ceed656	feat(4c.1): C++ RenderConfig and the 4c.1 conformance rows in C and C++
+42af4277dd63bb15c9bfe61c2365622db0946040	cc9cb0db0a393b0c4bcc9bdda316d891dd50f0e1	docs(4c.1): spec for the render config, native crop and eager render
+b6dd9756fcd3f99db766c3e2a4ec5c60f3a294bb	5cb3d9734c2eb4065457661c26a555b81e4bc8e1	test(4c.1): run_lifecycle uses one page from four threads after four eager-render workers
+f7af3f53962f4979a072a95b9f47934bd197b396	43187c4a988f95cdcaf8425f820745094a2daaf6	docs(4c.1): implementation report
+7e03ee7dc5c2c97fdfa2442e2ec02379e72cc29f	f6b8c63518ebef3f4e4e94dd8a62f675b88039d8	docs(4c): 4c.1 done and host-checked (L81)
+3a282bd4942b02d86755828b04da888f04cdb97f	0cad3a335c34a9607fa7e94ca6f034b9dbeeb4a9	feat(4c.2): keep_image_bytes and the encoded image handle in the C ABI
+cbc17e73b49c94bc4b4ca16407975a1ff22ecc93	32ef276ccb48a0300996f344bab07e06ed63b031	feat(4c.2): C++ EncodedImage and the encoded image rows in C and C++
+333b38044f1de390a8257521b42a14df670052dd	041c093279c36b4523368ebaef93bafa170b2510	docs(4c.2): spec for the encoded images; closure-audit item 2 and the L80 plan notes
+3509adc4f37e5c773ba7cb72faafc3f0e42ff576	ceef3aa8aa5ba47e19da6cb2c39e1e8720859ac0	test(4c.2): view_after_release reads the images after the table and columns are gone too
+aa2637860c2e14a4e25100f4dec51b6e4226d25d	b0b4e9878916c66beceff3fc1d871e43d799ad3f	chore(4c.2): ruff format of the fixture writer; the RAW shortcut comment names its limit
+5c85840b830c47fcc22af629788066684fedf05b	465510e41d615042c209e5912cd60e52f6fb696e	docs(4c.2): implementation report
+d5ffdb42e48e11a586aaf232eb2683498bc0e89a	a5afaa2f91197d8e5f027ea8fee13d6b84c1b731	docs(4c): 4c.2 done and host-checked (L82)
+19b683413387ae7472d2db204c7e3cfdbd985c4e	42738e6e95f2a01565ce7cb385b995e7350f9534	feat(4c.3): _native binds RenderConfig, render(config), eager render, keep_image_bytes and EncodedImage
+3187500e48b85f0b18d353b1876cb293e8859b8b	0a0d7d1c9b00a49ae167d75f39907d913aaae457	docs(4c.3): spec Python column for the render config, eager render and encoded images
+71592170b5cd4c8831af87a3b6d9c75c606e4d5d	55817bdff8e199589d1c6ca7a9aa490e74212248	test(4c.3): corpus parity of the eager render, render(2), a crop and the encoded images against the legacy pipeline (opt-in)
+814232fffa58373c683ce87a42179c571c829613	f847c37939166d2d2dd5b57550ff8913d1c19423	docs(4c.3): implementation report
+6d8c6dda6b08937b3eca3a154714406c28764488	4030cf75a02e21f7ef50c0f6e242a58cb3ba2828	docs(4c): 4c.3 done and host-checked (L83)
+218ffe79d9f738124d4c4242b64ef3d8146845d7	d94905e19d30a010a86213a0546c0da18f0ec29e	chore(4c.4): regenerate the Rust bindings for the 4c C ABI with the pinned bindgen 0.66.1
+817401bef231fe7a60dd13f77264cf06251b8197	6f56a4476dcaa9f03ffde44a7a86dd71efd62b20	feat(4c.4): the Rust crate binds RenderConfig, render_with, eager render, keep_image_bytes and EncodedImage; Page is Clone + Sync
+49225c7ff3b3a454504b1a6f7b7dd7f165caa630	1eadcc51845451639250b99363c82ee12d336c89	test(4c.4): the Rust runner runs every conformance row
+75608d2475f5102e5efe31a6d242113d0403c278	e1f2bf927a58940dca38a3d9fd89c5258d802375	docs(4c.4): spec Rust column for the render config, eager render and encoded images; Page is Clone + Sync
+387f71139b5a316ec12d3d17fb2b63dea54fb0bb	bb85fb196345e4050a1eee5e868aeec65a2f291c	docs(4c.4): implementation report
+f1d79051558ff951fd6d33a27e3d2763a6213d66	8297d22e8d007be34325ffc416d54fd6c79bc54e	docs(4c): 4c.4 done and host-checked (L84); external review prompt
+156adde520c1dff209376e05ffec998963aa64bb	16c62703ad6c4175e9c684022e144fa606933a50	docs(4c): Codex external review (APPROVE WITH CHANGES)
+b4aa4ba3c397a593e7ae995e496784cdec4fb84f	c6a59b1c5249f8173b1173bd47805783018abf20	docs(4c): validation of the Codex external review
+8e6e20616858ec1d85785e15767c0cd27eab749c	bfe5d8056eb19931a54121fa41dfee701d56cd1d	docs(4c): fix-up decisions (L85); backlog B38-B40
+0ef7abfe41f18dce66b048bd958ab194efec84be	29aadb44683df1c84ea4141f7e746f4f2cd89ea0	fix(4c): the render setters check the stored float (L85 (1))
+d82ac44c547cad0f6cdf64b61ca242c8ded847fa	ce694784347e49719b0c6c01d1a435652049881f	docs(4c): spec 1.7 states the default rounding-mode assumption (L85 (2), B38)
+a8ac8ebd8de3103fd1690486f3bda3401ebd1ebb	6841afba963c641e4e97c134749669ab4e78f3ba	test(4c): run_lifecycle builds one page's encoded images from four threads (L85 (3))
+2ea98bafea602ebe39d038e2e4f90f4b39f81318	20a0ea8b36f78c654343aeb386c3d8b932b04881	docs(4c): fix-up report (L85)
+8358c05bc0e83f11df2bc455c01f5fbbcbbdeb33	4d48b146f8c20917d660dfd2fda00837f558e46d	docs(4c): fix-up external review prompt
+cdb3fb14539063b41b256f2c00d9d680949759c6	50837e23069efa46cb265c14968493bd6b30bdd1	docs(4c): the C header names the 32-bit float limits (fix-up review)
+38b11ad1c9471d367363c085b209f1778748edb5	1d732a1fc4e72405120fb29f3663b36f679acf22	docs(4c): Codex check of the fix-up (APPROVE WITH CHANGES)
+76f5e5596d1f524f6a641b5ede1999b9304bfa76	6fbc0b6052e2ce55ea9d0453a3334ee0b145ad5f	docs(4c): step 4c approved (L86); 4d scoping started
+110fe1b70af5216193bdff87cfb80e31eb69bfa8	47fdb833a3955c56147cb29c4bc27f551575ee17	docs(4d): scoping report; user decisions pending
+6e85d98b38c7455bc3a81d26c525113fea53ebcb	a9fde9635c1c80e21108f4b9a20003b12a0c472a	docs(4d): open questions Q18-Q20; host prompt for the next conversation
+bc433154a8acae036abe8f341756f15e4f8b2460	84b15bcfd86f8ade416d26263a375c41cff0aad6	docs: host prompt numbering after 4c
+a5dca7566b0b0cd9dce142987aba2ae0d6d372f6	7750a716e0268892b6848eff7da4483f7d8e072f	docs(4d): user decisions Q19, Q20 (L87-L89); host decisions L90; Docling form check
+6010632a6db71872fc2d49b6b022217460290ca0	17ea89ac57f8f5df0be4b2d8c47529a901c4af0d	refactor(4d.1): pdf_outline walks the outline into typed items; get() formats them
+a7cab30d6dbf6dbf23cede1dd16f558fc4e04cba	52d0554b4a12775c31ce38525f80303688050dcc	feat(4d.1): DocumentInfo in the C ABI and the C++ SDK: language, raw XMP, marked, outline
+164953a78a0f735bec790f3461b4b72a1268777b	403429cc2e6000b6f56fa2bf8d7d45c9ae0a24c2	feat(4d.1): the destination record keeps its kind and arguments without a page; spec §5.1, §8.7
+588cc25775dc6583dfbe413d4178b8008fa96aed	b7e08e3deb076843757e9d0316026d1b41adb979	docs(4d.1): implementation report
+808224f47149d6a1813e5c9a134fe15095e83d74	fd7446c7589456d7b263978d5287e2331661f1a5	docs(4d.1): step 4d.1 done (L91); 4d.2 starting
+e7a69cfa143de07d1afa28346f28ba7e96fd5448	03f2a5888f95c49ebbebcf4ee6cd6559366cd0b9	docs(4d): user go for 4e (L92)
+9bad2d74a0d354126a515da313d803bb011c6c0d	7fc98b5af27276f8d5dbdcdf0ea39c3808bd1e34	feat(4d.2): DocumentInfo editor sections in the C ABI: version, encryption, page labels, viewer settings, info, named and open destinations, attachments, scripts; DPDF_DTYPE_I64
+1c65aa1fdba3f93fe60eaec76455431e9671ccd0	651a4a9d5460e4e16ba8aa4cebb720368515b04a	feat(4d.2): DocumentInfo editor sections in the C++ SDK; docinfo.pdf grows them, 68 docinfo.tsv rows in C and C++
+debd3d2758650d11db727480f3714f93f682079f	131080e6234e4b65e4b3e816085816c2f40f0c68	test(4d.2): run_lifecycle calls document_info from three threads during a run (b16)
+2501a79269469d5dfb733548403c9d62e8df132f	a4132d8029e294648508600880f11ec10efa787a	docs(4d.2): spec §5.1 editor-read scalars and tables, §8 I64, §8.8-§8.12, §1.4, §10, §11
+94e44a530f3679de2aaaf6ca8124bc1757f5e033	a208d67f7bcb034ccdd898a79dbe8a318485e89d	docs(4d.2): implementation report
+9ba564ddd586d5e64cdc0daeff0d285d4e69dfc7	077c85a9d7ed6c9b908f9c6693810ec89166e839	docs(4d.2): step 4d.2 done (L93); 4d.3 starting
+20c66f83d013e65cd88c3e29f5261a52f464e793	78710b5ae1c2b71397083529131da1add9cfad2e	feat(4d.3): _native binds Parser.document_info, DocumentInfo, its six tables and row views, Encryption, DestinationKind, EncryptionMethod and the I64 dtype
+d772950dbc20c0033ceaaa06156193422921e518	edd623220944e91c9950190f87fa2fda397e2b59	test(4d.3): corpus parity of DocumentInfo against the legacy parser and editor readers (opt-in); spec Python column
+1f4053d63c46ebfecc14d32393d1f1659765e880	177b5a4872c5c6135f559f897d16aeede5bdfcbf	docs(4d.3): implementation report
+294d3e0f3cbe591a1294d31c3fce49572ca5e215	52860bc57bd070a9756c8bbb7616dc6d36e87297	docs(4d.3): step 4d.3 done (L94); 4d.4 starting
+29253f2c67407f1a8fad5197f8b3b0e58b27cc82	654a198a938797ef05104438c6e505254d931ec2	chore(4d.4): regenerate the Rust bindings for the 4d C ABI with the pinned bindgen 0.66.1
+bc90fe91a1c7745ca8d822a7ba0b186b7ca30f91	85ab2b0ec9a064777fa22bc5cbdf0de086186887	feat(4d.4): the Rust crate binds Parser::document_info, DocumentInfo, its six tables, Encryption, DestinationKind, EncryptionMethod and Column<i64>; the runner reads docinfo.tsv after slice.tsv
+e200e21d39210d2b9074f4d097b2233a3708bce0	5eecd8c575a00bd86a3016fa1a724f7c4fdae0f9	docs(4d.4): spec Rust column for DocumentInfo, its tables, Encryption and the enums
+968b5f119ff7b47e2b18af2c6f3c1bdc8af81351	8316f1086daf83c9032953342ba842bc681428a3	docs(4d.4): implementation report
+594317826f230778c2cc408280e4b38eeab0f65b	1cacdac8752c4f1fedeca80b751e8027ac63fa96	docs(4d): 4d.4 done (L95); review 4d without the structure tree (L96); review prompt
+6d5ebe813061c3f2feca090d5fbaa1ba3957a205	b6d832e336fea82ad24cb8d6be0e83f671ea6f34	docs(4d): Codex review of 4d.1-4d.4 (REQUEST CHANGES, 1 finding)
+f08bb040ac943e4e0e9e4d38d2ea1a2287867b63	664eb0464d0a47c8ab83045bb533a2a969dc8fbe	docs(4d): validation of the Codex review of 4d.1-4d.4 (finding 1 legitimate, fix needs a user decision)
+b72244623a03baeff4d319d7eb1dce40f65c5bba	0c3acaba5897258bbd796097ef8070aaf50e1d34	docs(4d): open question Q21 (section failures); host prompt current task
+002278ef1ff68b52f2a1d9ccde36be7557f60ffd	675aa42779a846f06103b6f30b79b8e7a7deb384	docs(4d): Q21 answered, fail the whole call (L97)
+6c913a5638ae98c83aaf403ac2ce7f807597f1b5	f3f4da45b4632436fc3c82efac6588608d09a6b6	fix(4d): a failing DocumentInfo section fails the document_info call (L97); spec §5.1
+2cafe4d7507e5e5053c1b6efd25dea0815215d7e	415440b95c2279f74cc939a698571474b08a7eb4	test(4d): docinfo_damaged.pdf and the info call row in the C, C++, Python and Rust runners (L97)
+0c4a717ad1bed9ef368c6074ac9e7a6e8be2e4aa	9dd37b287163c548d07eddbfab6ba022fccc10ab	docs(4d): fix-up report (L97)
+0105a39ce2d970f54c6a0a50163bcbffa44d8ce3	53db52a79ba21b5522faf47bc07291d65cb99c29	docs(4d): step 4d approved except 4d.S (L98); Codex check of the fix-up; spec wording for out of memory
+b7f287d265a9bae661735e495d6b6396221e1807	ed24d7589fdc2af2695c35635324c685fc1d9396	docs(4e): scoping report
+5f69e19182c61f10d5345b0fee3647afc1a9b3a8	525224baa60573fd5124ad662094bcdf82f60b05	docs(4e): scoping done; open questions Q22-Q26
+e2a6a2819e4973fe43cc2b3b36a6af0124918ca2	dc5290aae574ff03225a5ef0b88523263c0366a9	docs(4e): user decisions Q22-Q26 (L99); host decisions L100; B43
+316492ea07f0f356ba6d91b31775e8f0148f9f7e	e1363f3a20c77e5988346b0052bad8186387b054	feat(4e.1): editor C ABI: dpdf_editor_t (open with strict/read_only/preserve_page_labels, create empty), page(n) finalized under the editor lock, info, source, to_bytes, set_output_options, raw objects as JSON text, dpdf_source_bytes; docling_editor gains decode_finalized_page and read_current_document
+aa139312b54bd116df4dd49edefd8913df8cf17c	f7cb6eda4e9125630aa830f8cf29ee3416a7dc65	feat(4e.1): C++ SDK PdfEditor (move-only; open/create empty, page, info, source, to_bytes, set_output_options, raw objects), Source::bytes, InvalidEditError/StaleHandleError/WriteError
+60405bae07baad273f91271700d5d989336867a6	be2700e8596b479483a5b364cdb5f8103aa9e6e3	test(4e.1): editor.tsv (91 rows: open, create_empty, page(n), set_output_options, is_modified, source/to_bytes, raw objects, content and info through the editor, lifetime) in the C and C++ runners
+54ea9bf7178d2936fb8c1f54828fe86dbf6dab6a	fc6dc8b417ab2442437205751000852edd21e014	test(4e.1): run_lifecycle editor_page_after_release (b5, ASan/UBSan proof) and editor_pages_detached (TSan proof), optional case filter; editor.tsv depth row
+e4c3fcb73da27a8610d565da9f4a3204dfb8683b	46a3d55eec8b23ceb2b1b18f19e37f105cca4a22	docs(4e.1): spec §11 PdfEditor (C, C++), §1.2 text and source bytes, §1.3 codes 10-12 live, §1.4 editor thread rule and blocking, §1.8, §4 Source bytes, §10 editor.tsv verbs and the run_lifecycle editor cases, §12
+73796dc79f387631160aeb8f31ec8b8c70c07512	457b7f03041a5800bf9bf1380530bec663e76633	docs(4e.1): implementation report
+d601b5c1e7f04411267c46d4f0af856bef8941a2	1a0a78f6ed0cd1b88d0acc21e52953f75d0a0f2b	docs(4e.1): step 4e.1 done (L101); 4e.2 starting
+77530b2198a9d17b7331d641f88b6d001ee91620	46a0b784ddcf07128f58dfc689f4375aac9b96da	feat(4e.2a): C ABI and C++ SDK page edits, append and overlay
+47595621b5cb70ace344b51402f4b2c849a8e6b5	b748ef96056af3d39533c88f9988a61ab4b07e9a	test(4e.2a): editor.tsv page edits, append and overlay (101 rows) in the C and C++ runners
+2ab60c008a911577254263c94c1a7aa8ab4ddd31	eb9f0885fea32771fda31824ae7e6c044c5f7df2	docs(4e.2a): spec §11 page edits (C, C++), atomicity per failure class, §1.3 STALE_HANDLE not produced yet, §10 edit verb, do= and the empty document, §12; output encryption and password named 4f (L101 D6)
+575957d7c01f294bedf157d7efa3d8e607a4a25f	6001b7f9cd1d2c80af7607c299d8246dbefe9cff	docs(4e.2a): implementation report
+8df2f77b102a9a55a5f1f88d37fcd910f6b9dbd5	e38036ef7fcad327465524f5a3e721d3862b28ed	docs(4e.2a): 4e.2 split, 4e.2a done (L102); 4e.2b starting
+b2f273ad7b9d67b026235534ac7a99d5dacf4e24	b998924e30e1a0d9d882d8e24f14f0646ce9c73c	feat(4e.2b): C ABI and C++ SDK document edits, forms, annotations, attachments, scripts, editor reads and page views; before_page_no 0 resolved under the editor lock (L102 D9)
+6aa568718762f70fa58ab1ed2a194cb512336ff3	2ed1eef6f88098174c05353a6df34f25fb50e1c6	fix(4e.2b): dpdf_editor_get_fields read each field's name before moving it (introduced in b2f273a)
+6a3e7e7e002035bc473f76fe98ebb6989559de4c	e488cd6e52dacd8e686f76fa7b7fbe27ecdd88ad	test(4e.2b): editor.pdf fixture; editor.tsv document edits, forms, annotations, attachments, scripts, editor reads, page views and stale handles, D9 append row (124 rows) in the C and C++ runners
+f15fdd66f9c0a8acea255585d3ff2df892b1b2ea	29e521a9e4a33f51ad0946187b9c508571b35b01	docs(4e.2b): spec §11 document edits, forms, annotations, attachments, scripts, editor reads and page views; §1.3 STALE_HANDLE produced; §10 read, view, then=; D9 wording (L102); B43 list; §12
+fc9d44feb4b16d7c37bceb6fb20a4df6ade3c7e4	2899aedf22e8c535793a37fad5487bdb26e4e2a8	docs(4e.2b): implementation report
+32d187e4f8c180cdf834f349b96e4d0e4abca1eb	071d79f16925c8ca8bd64b37ad4497ee1dc6db45	docs(4e.2b): 4e.2b done (L103); 4e.2c starting
+0134feac8770d40b45108a93cb872f97250e8cf7	6644a3d9bc4a88ecc65c203b132210c88c40c4f3	feat(4e.2c): page views as results and edit arguments in C and C++ (L103): get_pages_showing_field, insert_page, add_page, overlay_page with a source page view, duplicate_page and insert_blank_page return views; 26 editor.tsv rows, overlay row of a source page past the last now refused by get_page
+53aa361b117a9641d782f1e33e1ab773d27f66e8	6b340d4a61320e441c200dde54319266b2579c43	docs(4e.2c): spec §11 views as edit sources and results, get_pages_showing_field, overlay_page with a source page view; §1.3, §10 source-page tokens, B43 note, §12; a view's images named 4f (L103)
+320c47a8a85371fb7538c5c832066fb7addcf8f8	a78fc57499fcc283e098f43988347061e41ac640	docs(4e.2c): implementation report
+fd029b17ec18e2a0b81af58a220c039ffe989cc2	2444d6f70eb1523fb7aa8b26b5793c5e9c799321	docs(4e.2c): 4e.2c done (L104); 4e.3 starting
+6df73d781350bb2a04a8557ddcef683a58d765ba	d93e7c31fcc5189d3ffbbc2108b43f21fa6ea4d0	feat(4e.3): _native binds PdfEditor and PdfEditorPage over the C++ SDK editor (L99 Q22 names, keyword-only parameters), the edit error types and Source.bytes; the Python conformance runner reads editor.tsv (750 rows)
+203c36d9f54cf1b52cf24d9cf4b0698af6817f43	3c05c740eb6856443873466804050ecc1030accb	test(4e.3): _native.PdfEditor ports F1, F3, F4, raw objects and is_modified next to the legacy tests; lifetime and copy rules; close() racing page() on another thread waits for it (bite: close() without the lock fails); binding header comment
+8ea8120545a46841329115b5a3f70f8c04413b85	9002dd305f0ac0c0fee65b00bbdd6e3f2795786c	test(4e.3): opt-in corpus parity of PdfEditor.page(n) with the Parser's page (every public value, encoded images, render hash; 4,686 pages, two route differences counted: reversed link /Rect, AcroForm /DR font timings; bite: one flipped editor decode option); docling_pdf re-exports the three edit error types; spec §1.3, §1.9, §4, §10, §11, §12 for the Python editor
+d8ebcf9b100efb28cc202eb8a3f33b1d0d272508	d92730670403b230daad24ccc993b1fe9a96712a	docs(4e.3): implementation report
+0410929f323ec9e6e4961936dee1fecb3b6c8f3a	510e7d2182bca2aba8ddbdfedba760bbc687ce7b	docs(4e.3): 4e.3 done (L105); B44, B45; 4e.4 starting
+7f79bb9ae33f35fd60e13dc55bbf3132d07ae87b	6fbc364bf879d5799b7ac002e3fd24e6632c7811	chore(4e.4): regenerate the Rust bindings for the 4e editor C ABI with the pinned bindgen 0.66.1 (177 dpdf_* functions, equal to the header's declarations and the library's exports)
+3050caef5a73ae2362845ae39928aa8b0985c90c	18bfad31d94855f784f90fe217155e6be48c604e	feat(4e.4): the Rust crate binds PdfEditor (Send + Sync, not Clone; every call &self, serialised by the editor's lock) and PdfEditorPage (Clone + Send + Sync) over the whole 4e.1-4e.2c C editor, EditorOptions, AppendOptions, OverlayOptions, Source::bytes; the edit error kinds documented; the runner reads editor.tsv (750 rows); threads test for one editor from several threads
+e8d802db7b8359d8c892770d01d067f0e22cf2aa	0e92bb6f11c4026598a8b16c7a450ca87c5d3274	docs(4e.4): spec Rust column for §11 (PdfEditor, PdfEditorPage, the option structs), Source::bytes, §1.10 handles, borrows and threads, §10 Rust runs editor.tsv and the editor threads test, §12
+e924e5dc394b8964ba410d2e89eb15efc54f3a31	ffd7cd14f4c864e73e6afa4fffff74e3714cbb95	chore(4e.4): a SAFETY comment of its own on the two release calls in editor.rs that shared one with the call before
+6d7d420bc47f2b7f96a059e394998cde8ede56af	aeb83ee593800ab5d88b657effab064762ece0a2	docs(4e.4): implementation report
+ee7c7c39bb9380aacb1fff6a090448d79242f589	7cb93f8bc111dd5a81990613c5facd3b8e3ac342	docs(4e.4): 4e.4 done (L106); 4e review next
+62e264399ecaf3a2a398e2032b8a6ec47a9b10d3	2ceeb147e1e665a45b350663664e3a0d4f149e00	docs(4e): external review prompt
+9a023918548f012293ab09581262b7e201403967	9f2aec07e2ce193eb35d7698ad3b476f3bd564e8	docs(4e): Codex review of 4e.1-4e.4 (REQUEST CHANGES, 4 findings)
+9192d099eeeac115f99fa9e8546f44ecf4aa1d5c	809ebf38d93e4fa9bfdf16b2ab6675eb90bfda6e	docs(4e): validation of the Codex review of 4e (4 findings legitimate-minor; 3 fixes now, B46)
+0a880fb4f8f36e76bb8bb672df0c2638b2dc59a4	4775b0655f20a4455c4d09d98b073275b444568f	docs(4e): fix-up decisions (L107); B46
+2278c764a0b81283a2e1cda3a9e13f0cacb6523b	d412958220a7fa4f4a59955a0443ad937bc73702	test(4e fix-up): the 4c.3 render parity test requests eager renders again for a document without a page restriction (restores the line 8ea8120 changed; L107 (2))
+d74a9f5a0700ab56352d57ed73aa0a38c13107c1	8758811503efadf11aa9608b628a3c558b9eb780	test(4e fix-up): b5 proof edits page 1 (rotate, crop box, draw, remove) after the decode, before the editor's release (L107 (3a); bite: the edits before the decode fail 8 comparisons)
+e3bc319bb47b7467f9c3ea908abfdc468e454852	d92eee1a88393941e2956e5b2aae2bb9924cff5e	fix(4e fix-up): C++ PdfEditor::append reports password_supplied of the source's load error, as open (introduced in 77530b2; L107 (1); test: a wrong password says True, bite: fails before the fix)
+ec483308136fae3d1456b2bcb34ee3b8c1c8b5bb	22d2838e6cf79fc6aa6ef0bd3274ea67afcbff79	test(4e fix-up): the C runner's unchanged check also reads a view of page 1 taken before the refused edit: the generation is unchanged (scoping §3.6/§5; L107 (3b); bite: a generation bump in insert_blank_page fails row 205 only)
+b1347cd9b392d8c9c731c762f81a521621d67142	b2b816a7885a7e37f351e35e4d413462260adadc	docs(4e fix-up): spec §11 refused edits keep the generation (views stay valid); a refused add_metadata key leaves the keys before it written (B46) (L107 (3b), (4))
+60cb803ff9d2dcfb32676a82145880a3b83074f9	7b22e573035face61058460a0dd946cca484f8ac	docs(4e fix-up): fix-up report (L107)
+2758b02f428b67a9b80a8ffa9afb84484dfe06e1	58fdebef5f3ce39fc86a2183975deca7fc27868f	docs(4e): fix-up check prompt
+d58516536390a4cd2e284bc34c8e4400d1a3f137	77daea4227cd7b84d7ad4f9508d2262e9b285e00	docs(4e): step 4e approved (L108); Codex check of the fix-up; host prompt
+cfb430503363b658995a93610faf368adb038a7d	82213ba13d1a3079d2611d8f6484bff446941522	docs(4f): user go for 4f (L109); host prompt for the next conversation
+8251b15225d464179ec6af26d1d94810dd9d7355	ded4b06c31ea4235d1eb83513fb8d2588edb0efe	docs: host prompt decision range
+9eabbfd24d8e97f6ad387b01d3a34b789a44e19d	cb9b8f57e1485a490d9a3679f868b664d01965a0	docs(4f): read-only scoping report
+e8abdcf388da5f23e3cef695cb3bc23a342dd45c	223b1781ad323df626fcac82be35ca1f1afe2477	docs(4f): user answers Q27-Q35 (L110-L115); host decisions and split (L116); B47, B48
+d005e43c53c1340801070c67c9db7eb16ac90647	fba4d5bc98a88c8ef82f41fa46d667dadf92fb6b	feat(4f.1a): native password preparation: utf8proc vendored (DOCLING_PDF_SYSTEM_UTF8PROC), RFC 3454 tables generated by scripts/generate_stringprep_tables.py; text and bytes passwords (dpdf_source_from_*_with_password, C++ Password); candidates on the editor's open and append's source; editor4f.tsv
+81b7768fc47e3ae85849836e82b7f1fc722d09a4	a5ee5194ab76b1e9392bbd29cc0052b15e4c87e3	feat(4f.1b): typed output encryption: dpdf_editor_encrypt (DPDF_ENCRYPT_* for the five engine algorithms, DPDF_PERMIT_* /P bits, text or bytes passwords prepared as _pdf_password.output_password) and dpdf_editor_remove_encryption, C++ encrypt/remove_encryption with EncryptionAlgorithm; to_bytes and source carry the output user password (engine write_source, one lock); encrypted round trip per revision R2-R6 and non-ASCII candidates in editor4f.tsv (reopen verb); spec §5.1, §10, §11, §12
+d0f7abfda5e7045e44777de2689abca85210920f	861b3c381145699ae353687d04280577db9adef0	feat(4f.1c): XMP text (b6) and the encoded image's name (b8): dpdf_document_info_xmp_text and C++ DocumentInfo::xmp_text (a port of _decode_xmp: BOM, XML declaration under Python's codec names and aliases, else UTF-8, one U+FFFD per maximal invalid subpart); dpdf_editor_set_xmp_metadata_text and C++ set_xmp_metadata_text (Python's str form; another declared codec is refused); dpdf_encoded_image_name and C++ EncodedImage::name; editor4f.tsv rows pinned to today's Python; spec §1.2, §5.1, §9, §10, §11, §12
+d0d3d589f30505ac1213dd6470d6541273437ec4	2f58a072d133ea48c99b3f1559b49280660b2cbc	docs(4f.1): implementation report
+507ffeef051ca8107d1a97c5a85e3499dadf4df0	e234214c36ab607833a3dc2df998a86ee911736a	docs(4f.1): 4f.1 done, host decisions (L117)
+f4804f5af63ceb37d64688630354be15f70da92a	c2d0708edf24aa80f975b4726ce0e7a40e2c01da	feat(4f.2-0): C++ std::string-password Source overloads refuse an embedded NUL (L117 (1)) instead of cutting the password there; C++ nul_password case (from_file, from_bytes) with its bite; spec §4
+5b3d323c98f4e7d326d6a5555e2446e7b191abf5	3a80956c27525dd0a5bbab351cfac1e761bb58ea	feat(4f.2a): JSON dictionaries as PDF syntax (L111, b9, b10): src/capi/pdf_syntax.h, a rule-for-rule port of _pdf_syntax, _pdf_name and _PDF_TEXT_KEYS (locale-independent numbers, 64-bit-plus integers in full, Python's dict order); dpdf_editor_set_viewer_preferences and dpdf_editor_add_annotation (returns the created annotation, F5), C++ set_viewer_preferences/add_annotation; docs/api/schemas/pdf-dictionary.v1.schema.json (versioned $id; .gitignore admits it); ctest pdf_syntax pins 29 inputs against today's Python (C and comma locale); editor4f.tsv rows (annotate verb, JSON tokens); spec §11
+a1cfb49a3e478a86c77f5bb233baaaa665e20428	383a9c2d28bed8451a1922bf91d655a77ea5e17d	feat(4f.2b): typed outline items and form fields (L111) and one destination rule (L114): dpdf_editor_add_outline_item/update_outline_item (dpdf_outline_item_t, DPDF_OUTLINE_* fields bits for the update's tri-states), the five dpdf_editor_add_* form fields and dpdf_editor_update_form_field (dpdf_field_changes_t, DPDF_FIELD_*), ports of _outline_target/_add_field; C++ OutlineItem, OutlineChanges, FieldChanges and the matching PdfEditor methods; the editor engine's destination resolver reads a bare integer page as the 0-based page index (object_json.h; import keeps its copied-page map), closing B42; fixture destinations.pdf (make_fixtures.py) and editor4f.tsv rows pinned to today's PdfEditor; editor.tsv's integer link now has page 1; c_consumer: expected field up to 511 bytes and never cut silently, c_number, typed_spec_case; spec §8.7, §8.9, §11, §12
+c4197d0304402a90629ebcf72f1a592443a41c7b	d06bf3583aad5033ea0ce1fa37133747cb3e350a	feat(4f.2c): contents pages and images natively (b11, b12): dpdf_editor_add_table_of_contents, a line-for-line port of _add_table_of_contents, _win_ansi and _outline_entries over outline_tree() and the generation-checked insert_contents_pages (F6's order kept, Python's float floor division); dpdf_editor_add_images (dpdf_picture_t, one edit for all pictures), a port of _pdf_images.layout, page_size_of and PAGE_SIZES over insert_image_pages; C++ PageSize, Picture, PdfEditor::add_table_of_contents and add_images returning views; runners: add_table_of_contents and add_images ops, digest verb (page count and FNV-1a 64 of to_bytes without /ID); editor4f.tsv rows pinned to today's PdfEditor digests; spec §11
+ef5dd145d666255d1d3cefeff23a3f190973bd84	5b96955818174972d5e41898c161a11f38697765	docs(4f.2): implementation report; spec §12: a view's images is 4f.6 (L117 (4))
+a0cb175712331b8a89153321f9c07ff8921f6223	9995d2c5ab0e92c9bb06b25f9cc02643fcc04269	docs(4f.2): 4f.2 done, host decisions (L118); B49, B50
+642dc910059f199a52a7f876ec91b8bf3399ebba	2421befdf13c5ea1027bd7371475d84b6d34a407	fix(4f.3-0): append's outline import follows L114 (L118 (1)): a bare integer destination page is a 0-based index into the source's pages, then mapped to its copy (pdf_outline_ops::copied_page over the source's page list), instead of dropping the bookmark; destination_page loses its integer_index switch (no caller left); editor4f.tsv rows with destinations.pdf as the appended source (full, a subset, reordered pages after another document); editor.tsv's two docinfo.pdf append counts now include its integer "Index" bookmark; spec §11 append
+e6f8b81f75d136e0e3b326e97879b82c9f1b12f0	8ad31f70a9c1068694eaa3c7512947f86dc173e7	feat(4f.3a): native write to a path (L112): dpdf_editor_write_to_path and C++ PdfEditor::write_to_path, implemented once in src/capi/write_path.h as a port of _pdf_output.py's write_path: the real path (links followed, dangling ones too), regular single-link targets only, a temporary sibling (POSIX mkstemp 0600; Windows a protected DACL for the user), the target's owner, mode and ACL (macOS extended ACL, Linux system.posix_acl_access, Windows DACL with owner and group), fsync / FlushFileBuffers, the change detection, rename / MoveFileExW(REPLACE_EXISTING|WRITE_THROUGH), the folder fsync; the temporary file removed on every failure; UTF-8 paths, wide on Windows; OS failures are DPDF_ERR_WRITE, an empty path INVALID_ARGUMENT; the bytes are to_bytes's (output password, 4f.1); runners: write_path verb; editor4f.tsv rows; spec §10, §11, §12
+eccbd01d195d9e9f23aab68f5e6ddd90d7688d2f	3cac497f0aaeab1594410206a2a52041f53fb3db	test(4f.3b): native write-to-path tests (ctest write_path): tests/cpp/test_write_path.cpp compiles src/capi/write_path.h with its test-only fault hook (DPDF_WRITE_PATH_FAULTS; the library is built without it) and pins test_unit_pdf_output.py's cases: mode 0600 for a new file, owner and mode kept on replace, links followed (dangling too), multiply linked and non-regular targets refused, the macOS extended ACL / Linux POSIX ACL / Windows DACL and owner kept (a new file in a folder with an inherited ACL has none), a read-only Windows target refused; a failed write, ACL copy, fsync or rename leaves the target unchanged and no temporary file; the change detection; PdfEditor::write_to_path through the C ABI (a UTF-8 name, WriteError, InvalidArgumentError)
+11b77c8e680dea2045efe43dfba3641504c9c6be	24e77c92ff90b07581f473180ffef1bdc76da486	fix(4f.3c): the Windows temporary file's destructor closes its handle directly instead of through close(), which throws on a CloseHandle failure (a throwing destructor would terminate); verified in the Windows VM session (MSVC ARM64, ctest write_path)
+a6f184a3bd7c506d451d963ddda3902da40b2966	f880544173395e12b46a5a08aff0dfac0fad7bab	docs(4f.3): implementation report: native write to a path (C and C++), append outline L118 (1), native write tests with fault injection, Mac / Linux arm64 container / Windows ARM64 VM results; findings W1-W3, backlog B51-B54, host decisions
+b5629664a2e74109ceeb660a5d23da7395138fb6	185c13f05fed11113d991df41feda88b363b638c	docs(4f.3): 4f.3 done on Mac/Linux, Windows findings W1-W3 (L119); user: fix W1 now (L120); B51
+de241c4ec550088a8289d190f0adaef0efdc552c	49d1d558d2a6da816348f1fbd369156ffd9b0c80	fix(4f.3 W1): the C layer's helper functions leave the extern "C" blocks: three anonymous namespaces (optional_text, json_text/object_text/source_of, the insert-page helper) sat inside extern "C" { }, so their functions had C language linkage, and MSVC's /EHsc assumes such a function never throws; the try of guarded() around object_text was dropped and a refused get_object/trailer/root_object ended the process with 0xc0000409 (editor.tsv:57, :59, :60, :121) instead of returning INVALID_ARGUMENT; the extern "C" blocks now close before and reopen after them, and the file's head comment says why
+73ea2cf0507ba0d4a1b6fac51fbbf959e49b2f51	39596cba2c0964b4cf690ca6c131d913c93d1efa	test(4f.3 W2): the digest verb hashes uncompressed output: both runners call set_output_options(false, "disable", false) before to_bytes, since deflated streams differ between zlib builds (Apple's zlib on macOS, zlib-ng 2.3.3 on the Windows build: 14 of 17 digest rows differed there with the right page counts); the 17 editor4f.tsv digests are recomputed and each equals today's Python PdfEditor with the same edits and output options (4f.2's probes); the TSV comment and spec §11 say why
+944ba62ed96aaf4308269c31b8975ba7ba8f0de4	4e007a2fd44d279c0b4651e81c6caf8520292af6	test(4f.3 W3): test_page_finalization's near lambda is close_to: near is a macro in the Windows headers (MSVC C2513)
+7a82d2c059c2d0fabc9aa491ea0395f41185f5e7	9ef7a27a2365fb2cd8fdcb0343a391489f3af72d	docs(4f.3): Windows fix-up section of the implementation report (L120): W1 root cause (helpers with C linkage inside extern "C" blocks, MSVC /EHsc dropped the try), W2 encoding only (zlib vs zlib-ng deflate; uncompressed digests equal on both and to Python), W3; Mac and Windows ARM64 VM results
+7f55e7e853917dd2dffe4011888bbb8aa684888c	c0c5e43fe565e788bbac973a44bb5a4c37e51be6	docs(4f.3): Windows fix-up done (L121)
+3723e6cccdb25a50d9049b9247b2c1f65cbde263	c88cea7896031f7f022208deb8acd16319b86821	feat(4f.4 a): docling_pdf._native binds 4f.1-4f.3: str or bytes passwords on Source and encrypt (EncryptionAlgorithm, /P bits), remove_encryption, set_xmp_metadata takes a str (the text write), DocumentInfo.xmp_text, EncodedImage.name; set_viewer_preferences and add_annotation take a dict (json.dumps in the binding; add_annotation returns the annotation), add_outline_item, update_outline_item and update_form_field (Ellipsis is not given, None is None), the five form adds, add_table_of_contents, add_images with Picture, write_to_path (str or os.PathLike); GIL released for each native call; stub regenerated; spec 1.9, 4, 5.1, 9, 11
+6f8961da751da28f4301281632466cb91a941182	2bc0f8ed341c53bf6ee5e0140f84c6213b8a3880	test(4f.4 b): the Python conformance runner reads editor4f.tsv (L117 (3)): password and text tokens, encrypt/remove_encryption, XMP bytes and text, JSON tokens as dicts, typed outline and form ops, contents pages, images as Picture, and the reopen, write_path (an os.PathLike in a temporary folder), digest, annotate and encoded_name verbs; a row input Python cannot pass (a str that is not UTF-8, an algorithm outside the enum, JSON that is not a dict) is checked as the binding's TypeError, repeated radio states not at all; all 268 rows pass; spec 10
+4be108ee19ce558512ae600aa4692fd6fa597095	394d2c9941c0a35f3267b6dd792efcfa4411666e	test(4f.4 b): port what L105 left to 4f into test_unit_native_editor.py: test_bookmark_style_and_position built and read by the native editor (with its three refusals), F5 add_annotation returns the annotation and test_add_annotation_validates_its_input; Python-level tests for what rows cannot express: str against bytes passwords (prepared or not, on open, encrypt and the parser), str or bytes XMP packets, dict input (tuples, text keys, TypeError for a str or a list), None against not given in the typed updates, the radio dict's order, write_to_path with os.PathLike and str, prepared Pictures
+e1b6e2acb465a41001da2add4a2e883581339516	a02ee17014970350f6751e080b7df8b0a48a02da	test(4f.4 c): document-level XMP-text parity (b19) in test_regression_native_parity.py: DocumentInfo.xmp_text against today's _decode_xmp over the corpus (DOCLING_PDF_TEST_NATIVE_PARITY=1); packets that declare a codec outside the nine of b6 are counted, not compared; 466 documents, 156 values compared, 0 mismatches, 1 packet not valid UTF-8 (broken_media_box_v01.pdf)
+93c7a598edde74d3dee52d675d4a8e52831f17fe	8d5098cecd8ffb61276b49c83dc8a71c57bd296b	docs(4f.4): implementation report: bindings, the Python runner on editor4f.tsv (268 rows), L105's ports and Python-level tests, XMP-text parity (156 compared, 0 mismatches), bites, notes for 4f.5-4f.7
+f420f8e680130c8f73a7878fec1ca4f98f94f91b	ebf2a8ea6e0fd01f8bff07f536dc0f748ef3be3a	docs(4f.4): 4f.4 done, host decisions (L122)
+5d8d9a6ff3542132280d33b8b93bda041c1cd062	67e3136f2adbbdbdb5c3683dff80fa7767a6ddfe	chore(4f.5 a): regenerate the Rust bindings for the 4f.1-4f.3 C ABI with the pinned bindgen 0.66.1 (197 dpdf_* functions, equal to the header's declarations and the library's exports; the 4e.4 header regenerates the old bindings byte for byte)
+9c888335eaadcdaba3d8cc286e973c36cf55570e	31aae39b7962ae6c194454fca7626d25b19810d0	feat(4f.5 b): the Rust crate binds 4f.1-4f.3: Password (text or bytes) on Source::from_file_with_password/from_bytes_with_password and PdfEditor::encrypt with EncryptionAlgorithm and the PERMIT_* bits (b7), remove_encryption, the output password on source()/to_bytes(), DocumentInfo::xmp_text and set_xmp_metadata_text, EncodedImage::name, set_viewer_preferences and add_annotation (returns the annotation) as JSON text (L111), OutlineItem/OutlineChanges and FieldChanges (Option = not given) with the five form adds, add_table_of_contents and add_images (PageSize, a borrowed Picture), write_to_path(impl AsRef<Path>) (a path that is not UTF-8 is InvalidArgument); the runner reads editor4f.tsv (all 1018 rows pass; 5 inputs Rust's types refuse are checked as invalid_argument), compares 'unchanged' without the time-seeded /ID, and a non-UTF-8 path test
+5a5540933c9ff915692bd0195af9bb386b4691ad	3895188bd74075786eeb39a35f5099ae6e70a809	docs(4f.5 c): spec Rust column for the 4f calls (§4 passwords, §5.1 xmp_text, §9 name, §11 encryption, write_to_path, JSON dictionaries, typed outline and form specs, contents and images, XMP text), §1.10 input shapes, §10 the Rust runner on editor4f.tsv, the header
+526d7a7a6d013c565d476da6b2639f7abdfaccdf	e4c697fb8afe735574e60ac075d3fc2c1ad4c43a	docs(4f.5): implementation report: bindings (197 functions), the Rust wrappers for 4f.1-4f.3, the runner on editor4f.tsv (1018 rows, 5 inputs Rust's types refuse), the 55-row bite, F1 (time-seeded /ID flake, B52 proposed), F2 (encoded image name not UTF-8, C layer), notes for 4f.6-4f.7
+0e3d69295715add8cff39a463cfc5608c17db8a9	2fb1a5c14cc0fa0c4929e299ec4456b4a04d914d	docs(4f.5): 4f.5 done, fix-up F1/F2 decided (L123)
+93dff483f051abdc30efadc6b6ddbb519b56c6fc	87c8b24ed9a74118b7077c0782216530adfc7302	fix(4f.5 F1): the C, C++ and Python runners compare edit ... unchanged without the trailer's /ID array, as the Rust runner (qpdf seeds /ID with the current second, so two writes differed once a second passed between them); spec §10
+b8cdc3380b587b662babe9a91d93dd3b3eef0a4c	050c79bc91ab0766d66ae94de824fd7d4d66d6b6	fix(4f.5 F2): dpdf_encoded_image_name fixes the XObject key into valid UTF-8 (fix_into_valid_utf8, as utf8() does for the other names; a PDF name may hold any bytes); fixture image_name.pdf (/Im#FF) from make_fixtures.py and one editor4f.tsv row (/Im U+FFFD), passing in the C, C++, Python and Rust runners; spec §9
+3fa8625318bdf32e2cd71ab3a8912c121dc68867	338a2a722fd59702c7d763221cb57a9fe669ad79	docs(4f.5): fix-up F1/F2 section of the implementation report: runners, ctest, the F2 and F1 bites, the 30-run loops
+2a97ed482fcd997e1792e3e571328ec5bba60cad	2171951b343dac7a707a600d7a3fa53751ad263a	docs(4f.6): fix-up F1/F2 done (L124); user deletions for 4f.6 (L125); 4f.6 split (L126)
+4dd3249d9a1d6aa9c982ab13bd6de94c09eb372d	85a8568f49ff75d1898ad69274a61e1d71c74789	refactor(4f.6a): the public PdfEditor, its shared layer and the compat module run on docling_pdf._native.PdfEditor
+479d2f8a6388579b6e19c57b3a4fb9ce698e0eb0	342d9a9dc2c66cf4d5530ad955fd1a997864b902	docs(4f.6a): implementation report: what moved, return-type and error mappings, test counts, corpus read comparison (0 differences), xfail list for 4f.6b, behaviour changes C1-C5 for decision, B52 proposed
+7055f3f274c4d48797d2370f92661b40c794c765	4aa0972e9a93313e15c24830749662d4cd2908d9	docs(4f.6a): 4f.6a done (L127); user accepts C1-C4 (L128); B52
+34f741006c2d43bf79bdfffdc33c0fdbb85ef74d	06a0f4e9ee3f271acd32bbecc6089dbb1629794e	refactor(4f.6b Q32): delete docling_pdf/_pdf_password.py
+ca21d0dc97f78399a69cd89e28c7ec1d09ebb5ce	9971c82767a314f8e49431821ba13b8b73a3cc35	refactor(4f.6b Q33): delete _pdf_syntax, _pdf_name and _PDF_TEXT_KEYS from _pdf_document.py
+7cea2398492cdcc82e4feedca480a5f940912af2	00c7fb7564629da59db26633801417bb16d38626	refactor(4f.6b Q34): delete _decode_xmp, _declared_xml_encoding and _XML_ENCODING
+1d1c81a590f2605faca4848ce3111f459d6f872b	a4f2321b8c4c1c62bfd704c7c8a6fd42f54f91f7	refactor(4f.6b Q35): delete the Python TOC and image layout: _win_ansi, _outline_entries, _pdf_images.layout, PageLayout, page_size_of and PAGE_SIZES
+874adefb2112d5ede866a6598cb10dda333b7b59	ee268d47577ba40bd7bc8943fc3d46c9ae28ff92	refactor(4f.6b L125 (1)): delete _pdf_output.write_path and its ACL and temporary-file helpers; write_all stays
+3db495011044a8dbfc04564251244c209eaf49b6	b1ed340824f6958d1a86ddaeceb3e4d4afa8cd05	build(4f.6b L125 (2)): remove pywin32 entirely
+169aa3f3ffe7184fd8ee2ecf1469773030fe1290	5ecaf28c98f23ba50047c6caa27a0d1d25b476b6	test(4f.6b b18): the tests that pinned pybind11 internals pin behaviour, no strict xfail left
+3068b189a6767f941b813110c52c923faa2b1b12	7776134da53d8ebd18a2ee610d81340f6115b548	test(4f.6b L118 (2)): the parity test's B42 counter goes
+8abe401f9ec06819043ec98a4fc65dc8a8954c6c	e5839d78d54f1e65bc27d9205885165c5094b346	docs(4f.6b): implementation report: deletions Q32-Q35 and L125 with grep evidence, page_size_of replaced by the native pre-decode check, pywin32 removed, b18 rewrites (no strict xfail left), B42 counter gone, full suite 2353 passed / 2 known failures / 18 skipped of 2373, pre-commit green; open question O1 (page-size shape errors are TypeError)
+16efc17fa5ff265b59e4458792ddc43db5ad9a0d	5a867a97202f98e71c55313c237527a51d638016	docs(4f.6b): 4f.6 complete (L129)
+b33d007752fb19fa041b394ccaf5ef803959061a	f17f783b8c6467df2509da8f47900bd8700cd9cd	fix(4f.7 O1, L129): page sizes take numeric strings again and a wrong length raises ValueError
+ab8d53f26421548a7561cb0661150addbd8ae323	e85d52b117bba53674e016dedec996210e8c1f33	refactor(4f.7 (a)): the pypdf compat module by composition over the public PdfEditor
+48e509018d6276b4550235f25100a6a399dc30fc	106f6cd4c7bbded11cf5e727605269aa42ab00f5	test(4f.7 (b)): gate: the compat module uses only public docling_pdf names
+c991e644c87f55b64667f691e96c1d5b000939b7	2f948ee2e8ef98feac872199f21862ff36b551cf	docs(4f.7 (c)): the editor's open options and native access (b25); spec history wording
+afc9e70796bdaa63a6f94c63a4471f5f51267362	8768fbb78d4236d3fc55c10c05267b97e148b4cc	docs(4f.7): implementation report: compat by composition over the public PdfEditor (pypdf pages in compat/pypdf/_page.py), the public-API gate, O1 restored, docs (b25); 4f exit evidence; full suite 2356 passed / 2 known failures / 18 skipped of 2376, ctest 14/14 and 22/22, C (also comma locale) and C++ 1019 rows, Python runner 1041, cargo 27 on 1.100.1 and 1.75.0, pre-commit green; finding F1 (Rust test-order race, proposed B53); open question O2 (interop hook)
+aab09cd001464a8334feaeecba18a2b115c7ab8d	cf23b5871a1781338f03ce6893c228e130554cf8	docs(4f.7): 4f.7 done, 4f exit evidence (L130)
+c6bcd82ec4dcb3882a627054715708dd0729601c	8400ca0e2dfc47dfd858abd72c12ef179bc9b7ee	docs(4f): external review prompt
+807d658ea559c3917c4458a6619ba068d28e600e	45758766b2db3028a4a636bf822abe258f990718	test(4f.5 F3): every Rust conformance test sets the assets folder through one shared setup (Once) before touching the library
+b763207aa16e84ff7f35c69e2d4538ebb914b98f	badd907ca8dd36d2777ebc31adac809b1b7e20de	docs(4f.5 F3): report: the Rust test-order fix, its bite and loop
+ff38d62b613ae0f5391438d978d3581fbcd4cfab	53f911a1195bdcd6eb4dcfec280fdee168dbb6e8	docs(4f): Rust test-order fix done (L131); review next
+0dd4944786dd1782961f2741a362f6d0738ce637	88d3b6ddb80667e1a80cc8730f78aa8eac3703b5	docs(4f): Codex external review (REQUEST CHANGES, 5 findings)
+8e87036067738b339cc8ac997926f85c2a48a8d4	4b9567fc19784849b3e714f33e511a9f014a600c	docs(4f): validation of the Codex review
+d09a6fda4cf1b7458b5b9d240d85977a41907bcf	6020481fa114be20baaf58373a891c5a1533b3a8	docs(4f): review decisions D1/D2 and fix-up scope (L132)
+a61bcd18a8947d1a889e384b80de0544483710b4	c5431ebd4e61d3f6f998a749abe7664a420665fb	fix(4f review F3, L132): add_table_of_contents returns [] for any bad page size when no bookmark is within max_depth, as before 4f (F6)
+6f89afeeb0e5c77d26d5afc1062ad1330bd36eff	0e3940c2776e55a23bfa897328266bde554570ae	fix(4f review F5, L132): the dictionary schema refuses "/" where the converter reads a name
+46331c06e10424012cd79f946062e05827b417c6	f9aa2744b17558a7b404500fdb20dada73e84c86	fix(4f review F2, L132): the five form-field C entry points allocate nothing before their exception guard
+35a8a0ad5832585e3bad36d42a7c34d29c66f9b8	9825f1ec12ca2c9441b69ad9e29a5e7296a841c2	fix(4f review D1, L132): the C++ and Python editor refuse a NUL byte in string arguments instead of cutting the text there
+d4e7d390bc7d013a35efb53e6696d44b782cffbf	28fe1957da02afa193b1dc3e44ff6d3cd6dc6475	fix(4f review D2, L132): write_to_path follows a dangling symbolic link on Windows too, as POSIX and the pre-4f Python
+bbf791d4ec1f3bc7ff09844c5c8a35748eeac230	49c0c50de804e32ab43a8826bf57282bcaadd17e	test(4f review D2, L132): on Windows a junction is not followed by write_to_path but refused as not a regular file
+e455f807daab3b5f659bef364716f49d81013b64	15dbad4c7a075cdc050262c6f9f76a9dc1aca567	docs(4f review, L132): fix-up report: F2, F3, F5, D1, D2 with tests, bites, Mac and Windows VM results
+cc02e3603aad9e5243ec6d05728c46576af1e7c0	2142864989a2fdc5dd0328e0471dcdacac4f312a	docs(4f): fix-up check prompt
+c569ae386055c96d77ff063029d922c564bb5879	de6502acdd0ae437763d025f4c39135719cbd58e	docs(4f): Codex check of the fix-up (APPROVE WITH CHANGES, 3 P3)
+1d5b5ec8bd287215aec74edf96ade181931258f0	e88f10747e8b1edc180c8f8ba082df2a347b21a0	fix(4f fix-up check 1, L132): the schema's text-key pattern ends the key exactly under ECMA-262 and Python re alike
+d502f38d48f5574fdb0aa99de18f5875ec844bd1	abdf05006e2c2110619f85b2a74d92f8aa786fc8	docs(4f fix-up check 2, 3, L132): spec §1.5 scopes the NUL refusal to C-string inputs and names KeyError; §10 names the Windows name-surrogate guard
+a420b7782c3cc8183d047fbb12491f9f2e0c78b8	8e23bb4038357cfc581588462ec64d2a22497e16	docs(4f fix-up check, L132): report: validation and fixes of Codex's three P3 findings
+a4c9509d7786f25b8b1c50718c49208ef4a7ab88	1b66d9956d30b152fb74c1618ea4e52d201f50b3	docs(4f): step 4f approved (L133, L134); host prompt for 5a
+a2eb3a0811d296a8e1cf25a8bd3360dd1fcd5b9c	0f5f37289739de86df85d1a3ff9cbba9f7747093	docs(5a): user go for 5a (L135); host prompt for the next conversation
+107c473e2025aee96a038ad2908481a00a90e54c	caf7910b41896574a6d240700e5f705aab84abd6	docs(5a): user wants to take the decisions before any 5a implementation (L136)
+cee6b50534ca551d988a4560a544790dff8d8c99	b9733ab68b4d2702f3f99a7d79ac9bbdf00f3974	docs(5a): read-only scoping report
+12bbaa587737d4fb330f058612ccb59b5249713b	83592192f70af2b2e064b8a5f6167533e4e3359a	docs(5a): Q36-Q38 answered and the user's fidelity directive (L137-L139)
+59752fb502b153268c81d8261c80c41e1c0726f8	31f727fdd4c3e2a94a88ba6005da2f553c1cf043	docs(5a): Q39-Q42 answered, host tightenings under the fidelity directive (L140-L144)
+06900de89e50bd965568d8240ccfee4d26ce7257	8450af61d51e32f3054eadbf90004db73168b983	docs(5a): user go for 5a.1 (L145)
+a030847338cb3051d7f0661427da9599b92e0448	3f54f78bb7bddaf99c97f3bea0f179b936a29609	test(5a.1): move _round_floats into groundtruth_io
+28de97ef264d1c1e83b5d8f7653863571f208ff8	b4e4eb45ed55207fe713025dd4bd1d274fd8f520	test(5a.1): docling-core-free parser groundtruth record, alongside
+cc14174fbf179d57e00e1782a94ebae43fcf4057	8477c18976798c33952118de9f7f8db2edb3fcd6	test(5a.1): implementation report
+128bcea1bf160f1e2d3b0f92d4993d48e01622ae	9328ee0137fe57b5b5f84a9d39788eea908970ad	docs(5a.1): 5a.1 done, host-checked (L146); Q43 open
+b4633394f1ee727762f370039701dd26792c8700	0ef2c8f8c8c4d114ad4d2d27752e0e698acefee3	docs(5a.1): Q43 answered, bitmap data dropped from the format (L147, supersedes L144)
+93ee361f9126ab6ec8b895e3167571f14102255c	0bc17ad70c113333df9dee4b27e72bae25a8b200	test(5a.1): drop the embedded bitmap data from the record (L147)
+803ae07e1febfb466d96d860f583dc7d31f61d98	07c7f4cad71436929f1cdb6e8971ce27a0511ab9	docs(5a.1): L147 applied, 5a.1 complete (L148); step log row for 5a
+1cada9be0c079a592d70aefe72d8888da085e6aa	d96c2fd22886604fbd8d4f5383f1ff746d43f689	docs(5a): user go for 5a.2 (L149)
+1de762db1c32596c836f98c4e0b34731ca2cec71	5275526e62b6e44ba24e0cb7d0c3b462a7cfd93d	test(5a.2): textline exports from public fields; the record file name
+c9f8c9acc0dd34bbf8cd47b4cb7ff17e645edc5c	751f9ff74c82560344a975091dac1c393a8beee2	test(5a.2): build the local folder of the docling-pdf dataset
+d8cc7028a9e4a83e4138f06be35234e718177dd2	0b45f7721fc7e84f5f65dac4273013dd15b28361	test(5a.2): opt-in equivalence harness of the format-1 groundtruth
+f297e123f9ea72ca8df706d036a4ce2c41b89f76	590f9fa3f5f871f6e3e5f7ddb9ea7c88e22d8f9b	test(5a.2): equivalence harness: partial instead of default-argument lambdas (mypy)
+a6bbf058fe714d3da4e403adba9277a76bf150e0	f869b993f3a9bf43e3f540d11b1c6a10b1167c4e	test(5a.2): perturbations of the old truth through both comparators
+7361910416e5a2cd8359484b20bf86e2515f321a	2297d4a646435c1e294f1e5c4f2918482c357dc4	test(5a.2): implementation report
+4dc5176ce6f15fa63436a692d05f2586e6aa0208	d8fc3b858608f095eedeb9a52698b8992a65e201	docs(5a.2): 5a.2 done, no differences, host-checked (L150); Q44 open
+d50344c1241830fc5e461ed7acb95f0431c13ff3	107cf919766dd2827d3db6b5709aa86be1a6e882	docs(5a): user go for 5a.3 (L151)
+6e4a72e2e8abf842ccc13956e9751472e3fe435d	3ee186c77f12367025aca3a6c7ffb0e9ccbf049b	test(5a.3): missing-reference rule helper and its test (L62 (f))
+a253e04bb298e2e4aef2dfc810a7e8ea4f1426a7	f746e56bbf5f02a55097c26a567ea449c38b83f3	test(5a.3): switch the reference tests to format 1 in the local dataset
+9439e90b175de087dfac5ade79036ad16e7df8ee	ddfefa3ca00e4e9163deb58cb0876bdb304c2054	test(5a.3): tests/README.md: reference data, format 1, the build script, the missing-reference rule
+e7db91f0fd87f8beb5ddbcab966717c685a16826	0d20d1305b5aa0f1794f89f2e163530d26f326dc	test(5a.3): implementation report
+bd36b6cf3381b21ac36260eee714da99b25ba3a9	3164d25af162f8dfa17098b3273507a3fcfa65d4	docs(5a.3): 5a.3 done, host-checked (L152); Q45 open
+a7f645437126ccc79f264cccba1fad1a7ea754e4	d0eb67f2fba000b17dca1411768ae13a9ea68616	docs(5a): external review prompt
+1cf6da37ee493c549eb5e9fd76d2c7f4bc8be919	bd42f48f6b61c4d5670a2c6eb3f50ce107278333	docs(5a): Codex review (REQUEST CHANGES, 2 P2)
+f95cc51182737079e2b8fb2501f1e79d8abe48b0	73bb774a51e32e1f1a56646aa3487f2aa346788f	docs(5a): review validation; fix-up decisions (L153), backlog B53, B54
+b61de641f18002b035c9418b4e4966d4168b67ef	6b01b79bc34951b39867676e4a49abdb9a5a841d	fix(5a review, L153): count predicted textlines per cell, as the old test did
+6d0c8d55dedfe7a92e845d8ac70d2185ddfad483	ad3a348b97bd4fd7ce8d7da2bd71424db16497b7	fix(5a review, L153): a dataset build with errors fails, and its folder is refused
+5d0261ec263a186f139a13f9a7ccb778b1e790d3	5cd0e2acc75830d0ef11550996cbfbdfae50b0b2	fix(5a review, L153): tests/README.md: Q14 closed, the manifest after updates, refused builds
+4de53b07413faae93da928cbf91d7425135d6565	ba1898dc113ad119e8f44c50410bcfea17372adb	fix(5a review, L153): fix-up report
+f6774bb796d162e782eb6d9223cd449c7b48b54e	56a245c6783c83477ba948639aa66238ab46d55b	docs(5a): fix-up applied, host-checked (L154); backlog B55
+90a7c6a94b81cd7028fb7ff0b80666eb35bd2ef1	a5e967ebcbb46b4518d00b0185713ca7df1724bf	docs(5a): fix-up check prompt
+6db19ee124a7bd770504e06192f6c709d6f3eb39	277fe23e96f4fedba0065fa586bb209f8641075f	docs(5a): fix-up check (APPROVE WITH CHANGES, P3 applied); 5a approved except publication (L155, L156)
+0278386c9e87aba307a17c402a78621ec780e3cd	e170eb2944e6973dc13e554677f247c1f1e7ff3a	docs(plan): 5a exit narrowed to the reference path (L137), inline amendment
+e028815d02d928f39c3373a18c2f85452e715d49	ef20e5cb1641c523359433ff2803fcae0004c0be	docs(5b): user go for 5b (L157)
+a208a8977d6c340d4d7393efc63cdedc11aa08d2	134795c0a9a94c64c4523afeba504949fcfaeaf1	docs(5b): read-only scoping report
+ec098b11f1ab1a465fd6ec2592350d8b39548e79	ee08fedc391300491ff99ade0ee120840be77ce4	docs(5b): Q46, Q18, Q47 answered (L158-L160)
+0e8f22ac5d994948422ee60eeb2cefff300f4d5b	deaaa5cc25ee3c257ced762a213dece372b77f29	docs(5b): Q48-Q52 answered, host decisions and split (L161-L166), backlog B57; plan 5b exit amended (L141)
+663fbf780823f2e0c234ed1a70bf3da3953e4581	b36fd8a2f505bd50259d6b9bde799a6a6eb0d6ef	docs(5b): user go for 5b.1 (L167)
+4d1b2f9c8c1ce72dba5f244b21cc3e190c8d6596	593addac49bc19de270831d92508a92a282412fd	feat(5b.1): the structure tree in DocumentInfo as one JSON text in the legacy get_structure shape, in C, C++, Python and Rust (L159)
+cff1bfc256bef5a003acf931d8eae08a59bab1e4	aa47fdb78045c27b78817a94421575f1a45b2c7b	feat(5b.1): the private render export: dpdf_private_page_render_export and _native._page_render_export (L158)
+43023824ac11ccaef46eb3f4e1f475d72e5e2d5a	d83bbb6cc705eeeac6309563d881eade06cd5ec0	feat(5b.1): the one-time corpus proof that the structure tree and the private render export are byte-equal to the pybind11 output
+9ffb1b16948ac852c4fd3006ccab921a5f405238	78f08417395ec7eebdbca1c992eff5e60d8cd7a8	feat(5b.1): the pybind11 render exports use the shared implementation (L158)
+97aab66c4d6c36811856dac0bd4457b465852297	e74c4a3a6559f12d4ee14feed3a480f2cedd93b2	docs(5b): host prompt for the next conversation (5b.2 onward)
+bb3c66618d3a91983cb3144d68dcd58c3460c75f	0b7371751c05d842c5144c7b6566c35b6aadd342	docs: no one-by-one deletion rule (L168, user correction); Q51 premise corrected
+4f1566bc3e9ac43cfce80dc0627f40cb98ac4dbd	d19ffcd6f099c6174efbaa8e6da3af7b57f51992	docs: host prompt next numbers after L168
+29ef79bc4b9361305b9a972aacb05b63092f0df0	b9644a191af4df1baf616d198d7a7d7d53dbd52b	docs(5b.1): implementation report
+b02176dc25a4bb67d8ca20b22f71c7b9a9f1052e	e76b2bb78f026dbb278de8292af8a2bd471899a2	docs(5b.1): 5b.1 done, host-checked (L169); step log row; host prompt updated
+ebca1abe2db1b89ffbdc0705df1727eb24f0d98f	f208d749ad82dcec08df9f7d844d99110bcb562e	docs: Q53 answered (L170, keep the memory release setting, drop do_thread_safe in 5b.6); go for 5b.2 (L171)
+8164af7a5f4b67632a04fef7cd60153c327be465	70bf0ed35321473a500800e11754791d8e9f8654	test(5b.2): native-backed parse helpers in tests/pdf_builder.py; text, encoding, font and contraction tests ported
+45faa435fa45a3274c5811bb380fd54d9ff069c2	2f77928d245f51428c49fbb7719142a089a1220a	test(5b.2): page geometry, shape query, image, widget, damaged-page and locale tests ported to the native parser
+3d6eeccb77e768617b637d13d73d05fbdafffb04	8df059ad6278d314f24e139518b49b751aee9755	test(5b.2): load failure, page count, resource lookup and outline tests ported; the editor parity test moves native-only into its own file
+c4b2adbbec455ed2fc1d13a13f8e48dd398f9aba	39221b822b50ef1277be19719017348f0bcf486e	docs(5b.2): implementation report
+4141963b6476cc2d216148793b769c9ee3776905	957c63add544a1158bb5c2e65b670a1b24ea2139	docs: 5b.2 host-checked (L172); D1-D7 accepted native (L173)
+35f6e117e12582569b8bba82514a76aa207f211f	3a7d52a9e03efbc4701556f3c64908c202de4c35	test(5b.2): the D1-D7 tests ported to the native values the user accepted (L173)
+eec98704454ee1da4c0dd778f2d4a78dcc2fa7fa	def3ed38767cf6edf0d3b73ff42eea1a1fb232bc	docs(5b.2): report §10, the D1-D7 ports (L173)
+a68f7b13c1d3edf3b8f9782d45ea41f73c2969dc	0e09ad5e2fa35bd0093849e0621ef4129f79363d	docs(5b.2): 5b.2 done, host-checked (L174); step log row; host prompt updated
+3119292db856e1084b4ac2efee21bbfeeb58fe8a	e0c81bc5d39c95ed8f147cd0b8043a39c92db1bd	docs: dataset publication moves to release prep (L175); 5b.3-5b.6 merged into Part A and Part B (L176)
+502973dd5630a1d5e995e27c0861769d09636251	178213506bd7fd57639228636e1b2c26867e3ecc	test(5b.3): native-backed render helpers; render tests, G3 render items and G5 export readers ported
+d2e5246f4177adc32f93b48fe7a9fa88598f5cc9	132795d16649f9d093683c0bad0af9b052dd94e1	test(5b.4): G1 and G2 deleted (L164); G6 structure, form and dump tests on the native values; G7 marked legacy (A-D2)
+32b45eaacd19a60663acc61e7d32f09444d7ae99	caa58af82bf7528dc6761477f9a7d56eb06eadd3	feat(5b.5): analysis, quality, inspect_rendering and the small log-level/page-count uses on the native API (L163)
+94f2663e51b1ba8bf03fd4ee0c042295aa26968e	945a0da9e82ab8e43deb766b9fd2d6877476c9a9	docs(5b): Part A implementation report, with differences A-D1..A-D3 and the remaining list; analysis help texts updated
+73932fd0aedee84c3ddb954e4dec904ebd5701f4	671fb430fbab108dbf469759e1f11c2007fbdbb5	docs(5b): Part A first agent checked; A-D1/A-D2 native, A-D3 per-occurrence timings backlog B58, dead helpers left (L177)
+57c11d676694e06eb1a8ceb277ce8e35b623925f	d3e48ce596488b3fc7a302e59253a462561c0d7e	docs: B58 per-occurrence timings after v1 (L178)
+890d23ea49175b9a286569365fd757d28b658ae8	b3c1dab3d581bf572c2c9e6810e183e9e2236cca	feat(5b.5): the Docling-settings replay runs on the native Parser without docling-core (L163)
+c45d3b06b203aa28d0b7004d7f6feebc256a7afa	e27fc8c9b66b15b3e663a8f294f933c718dc5102	feat(5b.5): the published replay numbers are marked historical (L163)
+78a3bdfeb1e5648dfec2381f59d4b89ba7002bbc	473bb35cdfe1d3e472a59528ba106bdf8897491f	feat(5b.5): run_performance_benchmarking.py on the native Parser (L163)
+4f1cfd6066432454f11902f3e30d16f5d87a1244	286804de31b290f9b81f377d654e8195b638053d	feat(5b.5): Part A report addendum: the remaining list done, differences A-D4 to A-D7
+e43c46de1be0ea9e2235086d20d22e917842f5d8	ac96214e07cda65526fbe3fa8ea5991a58b8fea8	docs(5b): Part A scripts checked; A-D4..A-D7 answered (L179)
+7da646e2350f501a1ef03e983d7dbb6f2ba94b39	4575380f77d7554da9adf249d1ba19ee872aeedb	test(5b.4): A-D1 and A-D2 ported to the native values the user accepted (L177)
+370bd5f1efce3f84fdc6638d1c41be918a8dfdec	056e2733af386f23b02ef8ff33e0d0072968d83d	docs(5b): Part A report notes A-D1/A-D2 ported (L177)
+62166021c43bc3fd3cc5a2a7e409c84739025689	b7174d5eec4e2fc52614df2a439bd0ab751a0eeb	docs(5b): Part A done, host-checked (L180); Part B starts
+fcfcec18f357e1552b4163c9f427219dd2c2e206	c27c51ab41aa1be0e55d38f53b8e7e0589a5f6d6	refactor(5b.6): delete the pybind11 module and the legacy Python parser
+0039f5bd500cea1df513588b9f036a9fbe52b951	81049d47559bfb5965041b56fe95d49b97c75493	refactor(5b.6): drop do_thread_safe and the deprecated decode_config fields
+a6c3b428cc4e698d0a7aeb400751dbbd36251df5	8c5798af56abcb27c2e11eaf6774ebce7d8f4aa4	build(5b.6): drop docling-core, runtime pydantic and pybind11 from pyproject
+78259dcecb9cdda53a7eb2d4d620ed13d6afab62	ea80b64db173468a22b070f3e0d78a7f249c3cda	ci(5b.6): drop the pybind11 module from the workflows
+e289c30163a63f714c73a3567f75e0304091a767	17f10976f8f299059f33d00b269c7a74fe398d5b	perf(5b.6): drop docling-core from the package lists; warm-up render (A-D7)
+5316e7ae888ceec67efbaf12c21565328689273c	20b8c64a23022393dce52105fd1f4c380aafff9a	docs(5b.6): describe the native path where docs named the legacy parser
+e01c6fb59182542c3bb1dc75d43062de75871c5d	76e4736a8be1ffe6df30cd637144a1c72bbaca0e	test(5b.6): outline fixture docstring names the native Source
+fada198e5a6c24e757c21bc427a368dc8e141470	cb5b2b69e7cf0d04d7141038a361b1ecbe68f46d	build(5b.6): keep jsonschema in the dev group for the schema tests
+e4e01fb0624936b5d4cd625cf3eb1eabae717052	004c90042bd99692eb5720bac9268cf8c06b67ad	docs(5b.6): Part B report
+a2b85f4e15eca3745a3b8b53985457071a86d817	0c4a11a189b18828cff80233a4178057c0bee101	docs(5b): Part B host-checked (L181); open items answered, B59 (L182)
+dcbbb51edd418b274e4d95e17a501f2dce4f2296	70a32871fee5bba221c1e9217eca27e81b5b130e	docs(5b): external review prompt and Codex review (approve with changes)
+07115c261fa664e759582a799ba8d1882f779db3	d130a5bbd3f0d17a639134535dcb6a9bba92f7f3	docs(5b): validation of the external review
+0737a31c0352ba3c3ff55efb648d74abcf7601a8	f59c5cfc4c4111ff5b2e3a176d806133adcca52b	fix(5b): analysis replay propagates option and run errors
+f3cc9edc93f8798f09a781937dd6756b37575e66	c002716b753dc6f3df31de1eb600e31ae907b9f5	fix(5b): drop the unused -DPYTHON_EXECUTABLE; stale 5b comments (L182)
+fab8b4fd5d5cede90fa6c5e577447eba3e85d8a8	8a7e4c491b52932e528cf9cd0c22cbf4074d8dc6	docs(5b): review validation, fix-up applied
+e1fe125abb1c9e2087a9241f0743750d81c86865	cad839e52469834d0ee864e3d1446592fc323cc8	fix(5b): replay --help no longer names enforce_same_font=True
+f8ff92f2dd83ba1bbd5a843ecb2405762733caec	80969cf6ca9f67e676940b3dc96ec78ffe8a5ff3	docs(5b): fix-up check APPROVE; step 5b approved (L183); host prompt for 5c
+3c3b1aabe6c55e98d8425802b85f5432aa8f236a	ffca424bf3581540eda7f913a78e7ff821bfbeca	docs(audit): post-5b audit, user answers (L184), re-investigation audit-6
+1a284fcc61a5f3cceafe8533ba54e8793f861074	03bef8c43fca25c8cd8dce21d70b19427129a383	docs(plans): post-5b cleanup; backup decision (L185, L186)

@@ -1,0 +1,57 @@
+total profiled time: 3.13 s
+Tue Dec  8 07:00:19 2026    /tmp/audit-runtime/prof-old-render.pstats
+
+         4615571 function calls (4615545 primitive calls) in 3.127 seconds
+
+   Ordered by: internal time
+   List reduced from 223 to 18 due to restriction <18>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+     1486    0.853    0.001    1.785    0.001 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:621(_to_cells_from_decoder)
+479839/479813    0.345    0.000    0.365    0.000 {method 'validate_python' of 'pydantic_core._pydantic_core.SchemaValidator' objects}
+        8    0.341    0.043    0.341    0.043 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:1865(__init__)
+        8    0.283    0.035    2.745    0.343 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:186(drain)
+   233731    0.239    0.000    0.455    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/pydantic/main.py:1036(__copy__)
+      743    0.156    0.000    0.156    0.000 {built-in method docling_parse.pdf_parsers.get_task}
+   701193    0.131    0.000    0.174    0.000 /opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/copy.py:62(copy)
+      743    0.119    0.000    0.201    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:125(read_segmented)
+   479813    0.076    0.000    0.440    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/pydantic/main.py:270(__init__)
+      743    0.069    0.000    0.069    0.000 {method 'copy' of 'ImagingCore' objects}
+      743    0.049    0.000    0.049    0.000 {method 'convert' of 'ImagingCore' objects}
+   233731    0.044    0.000    0.500    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/pydantic/main.py:410(model_copy)
+      743    0.042    0.000    0.042    0.000 {built-in method docling_parse.pdf_parsers.get_image}
+        8    0.031    0.004    0.031    0.004 {built-in method docling_parse.pdf_parsers.load_document}
+      743    0.029    0.000    0.029    0.000 {built-in method docling_parse.pdf_parsers.get_timings_raw}
+   708239    0.028    0.000    0.028    0.000 {built-in method builtins.len}
+   239711    0.026    0.000    0.026    0.000 {built-in method builtins.hasattr}
+   233731    0.023    0.000    0.023    0.000 {method 'copy' of 'set' objects}
+
+
+Tue Dec  8 07:00:19 2026    /tmp/audit-runtime/prof-old-render.pstats
+
+         4615571 function calls (4615545 primitive calls) in 3.127 seconds
+
+   Ordered by: cumulative time
+   List reduced from 223 to 18 due to restriction <18>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.002    0.002    3.127    3.127 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:161(run_old)
+        8    0.283    0.035    2.745    0.343 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:186(drain)
+      743    0.002    0.000    2.211    0.003 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:119(consume_old)
+      743    0.001    0.000    1.865    0.003 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:1527(get_page)
+      743    0.006    0.000    1.864    0.003 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:833(segmented_page_from_decoder)
+     1486    0.853    0.001    1.785    0.001 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:621(_to_cells_from_decoder)
+   233731    0.044    0.000    0.500    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/pydantic/main.py:410(model_copy)
+   233731    0.239    0.000    0.455    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/pydantic/main.py:1036(__copy__)
+   479813    0.076    0.000    0.440    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/pydantic/main.py:270(__init__)
+479839/479813    0.345    0.000    0.365    0.000 {method 'validate_python' of 'pydantic_core._pydantic_core.SchemaValidator' objects}
+        8    0.000    0.000    0.342    0.043 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:165(make)
+        8    0.341    0.043    0.341    0.043 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:1865(__init__)
+      751    0.000    0.000    0.250    0.000 {built-in method builtins.next}
+      751    0.001    0.000    0.249    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:2060(iterate_results)
+      743    0.119    0.000    0.201    0.000 <repo>/docs/plans/review/bench/audit-runtime/perf_client.py:125(read_segmented)
+   701193    0.131    0.000    0.174    0.000 /opt/homebrew/Cellar/python@3.15/3.15.0_1/Frameworks/Python.framework/Versions/3.15/lib/python3.15/copy.py:62(copy)
+      743    0.156    0.000    0.156    0.000 {built-in method docling_parse.pdf_parsers.get_task}
+      743    0.002    0.000    0.133    0.000 /tmp/audit-runtime/venv-old/lib/python3.15/site-packages/docling_parse/pdf_parser.py:1769(get_image)
+
+

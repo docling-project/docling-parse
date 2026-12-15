@@ -1,0 +1,29 @@
+client                     wl     thr sch     n pages  pages/s       (min-max)  wall s   cpu s cpu/wall main cpu   wait  RSS MiB  load
+cpp                        parse   12 all     3  3683    904.1   901.2-911.1      4.07    35.2     8.65     1.45   2.64     1146   4.5
+py-new-col                 parse   12 all     3  3683    899.8   893.0-905.4      4.09    35.8     8.74     1.90   2.58     1240   4.5
+py-old                     parse   12 all     3  3683    410.6   410.4-414.1      8.97    39.6     4.42     8.86   1.28     2008   4.3
+cpp                        parse   12 perdoc  3  3683    803.6   803.5-809.1      4.58    35.9     7.84     1.42   3.18      778   4.4
+py-new-adapter             parse   12 perdoc  3  3683    513.4   513.2-517.9      7.17    40.8     5.69     6.27   1.23     1168   4.5
+py-new-col                 parse   12 perdoc  3  3683    804.5   800.9-807.0      4.58    36.2     7.91     1.87   3.08      804   4.2
+py-new-row                 parse   12 perdoc  3  3683    795.8   795.1-799.7      4.63    36.8     7.95     2.12   2.87      799   4.3
+py-old                     parse   12 perdoc  3  3683    389.2   388.8-392.1      9.46    40.8     4.31     8.83   1.78     1614   4.4
+cpp                        render  12 all     3  3683    420.5   417.1-421.9      8.76    92.4    10.54     1.93   6.83     1806   4.5
+py-new-col                 render  12 all     3  3683    420.8   415.2-421.5      8.75    93.2    10.64     2.60   6.70     1916   4.4
+py-old                     render  12 all     3  3683    287.5   286.9-287.7     12.81    95.3     7.44    10.30   4.11     3126   4.2
+cpp                        render  12 perdoc  3  3683    388.7   388.3-390.1      9.47    93.4     9.85     1.88   7.62     1272   4.3
+py-new-adapter             render  12 perdoc  3  3683    329.0   328.5-329.7     11.19    99.1     8.85     6.93   4.65     1745   4.4
+py-new-col                 render  12 perdoc  3  3683    388.9   388.1-389.0      9.47    93.8     9.91     2.55   7.46     1321   4.5
+py-new-row                 render  12 perdoc  3  3683    388.9   387.8-390.6      9.47    94.1     9.94     2.78   7.17     1312   4.4
+py-old                     render  12 perdoc  3  3683    239.3   238.2-240.7     15.39    98.8     6.42    11.96   4.98     2310   4.4
+
+ratios of median pages/s
+py-new-col   parse  t=12 all     new/old-py = 2.19x  new-py/cpp = 99.5%
+py-new-col   parse  t=12 perdoc  new/old-py = 2.07x  new-py/cpp = 100.1%
+py-new-row   parse  t=12 perdoc  new/old-py = 2.04x  new-py/cpp = 99.0%
+py-new-col   render t=12 all     new/old-py = 1.46x  new-py/cpp = 100.1%
+py-new-col   render t=12 perdoc  new/old-py = 1.63x  new-py/cpp = 100.1%
+py-new-row   render t=12 perdoc  new/old-py = 1.63x  new-py/cpp = 100.1%
+cpp          parse  t=12 all     cpp/old-py = 2.20x
+cpp          parse  t=12 perdoc  cpp/old-py = 2.06x
+cpp          render t=12 all     cpp/old-py = 1.46x
+cpp          render t=12 perdoc  cpp/old-py = 1.62x

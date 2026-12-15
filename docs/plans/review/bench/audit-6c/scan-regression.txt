@@ -1,0 +1,84 @@
+069af5ebf89bc7b3_0030.pdf	words=482	non0=18	90:18	unordered={}
+07f5395c8b3e7d1c_0001.pdf	words=345	non0=65	90:65	unordered={'char': 1931, 'word': 129, 'line': 115}
+10003567098752154021-14.pdf	words=9374	non0=158	90:153,270:5	unordered={'char': 2449, 'word': 18}
+10446922681186632184_002.pdf	words=5767	non0=23	90:23	unordered={}
+10458169359009391401-5.pdf	words=6528	non0=389	270:389	unordered={'char': 15598, 'word': 2995, 'line': 356}
+10749817875312063576_009.pdf	words=3642	non0=50	45:50	unordered={}
+10989047281457174669_003.pdf	words=1200	non0=15	90:13,45:2	unordered={}
+11123127743382227067_005.pdf	words=12006	non0=11	270:6,90:5	unordered={}
+11263481073659404309_008.pdf	words=2209	non0=119	90:119	unordered={}
+11313558286482086687-4.pdf	words=120	non0=10	90:10	unordered={}
+11794545469969901016-2.pdf	words=1864	non0=27	90:27	unordered={}
+11867823218465466809_003.pdf	words=8806	non0=344	90:344	unordered={}
+11926187848345237766-2.pdf	words=4562	non0=6	88:1,65:1,19:1,348:1,322:1,311:1	unordered={'char': 27505, 'word': 223}
+1265837786161076401-1.pdf	words=787	non0=479	90:169,180:153,270:87,45:24,135:16,225:13	unordered={'char': 3402, 'word': 79, 'line': 73}
+12832850465402532282-1.pdf	words=594	non0=30	348:5,356:4,11:3,358:3,7:2,328:2	unordered={}
+13854406246114470561-1.pdf	words=1601	non0=0		unordered={'char': 12284, 'word': 26}
+14445963425523837694-2.pdf	words=752	non0=14	90:14	unordered={}
+14511988296714996114-29.pdf	words=8609	non0=36	90:36	unordered={}
+14570626672493314948-53.pdf	words=14879	non0=63	90:63	unordered={'char': 15373, 'word': 59, 'line': 8}
+15424333971388669153-2.pdf	words=939	non0=22	90:22	unordered={}
+16293520921922171261-1.pdf	words=642	non0=20	90:20	unordered={}
+16470238655385139760-1.pdf	words=457	non0=2	90:2	unordered={}
+2203.01017v2.pdf	words=8902	non0=9	90:9	unordered={}
+2206.01062.pdf	words=8327	non0=24	90:24	unordered={}
+222271419343144742-5.pdf	words=2132	non0=21	90:21	unordered={}
+2305.03393v1.pdf	words=5382	non0=9	90:9	unordered={}
+2508.13113v2.pdf	words=12663	non0=259	30:196,90:63	unordered={}
+2603.16056.pdf	words=3537	non0=5	90:5	unordered={}
+298064347821956345-83.pdf	words=33883	non0=0		unordered={'char': 3057, 'word': 3, 'line': 2}
+3040977140767198439-1.pdf	words=400	non0=81	282:6,45:6,60:5,27:5,300:4,28:4	unordered={}
+31ZH7600.pdf	words=5779	non0=50	90:50	unordered={'char': 244, 'word': 14, 'line': 1}
+3934995182849940852-6.pdf	words=3763	non0=262	90:262	unordered={}
+6515533261975788184-1.pdf	words=351	non0=170	1:19,359:16,90:15,91:9,3:5,72:5	unordered={}
+7474312693447806103-1.pdf	words=1360	non0=300	45:195,90:73,315:30,270:2	unordered={}
+7816024906253388048-2.pdf	words=4687	non0=164	270:164	unordered={}
+8793130488931799579-2.pdf	words=1474	non0=4	89:4	unordered={}
+9180310055394461959-1.pdf	words=378	non0=28	90:24,270:2,45:2	unordered={}
+926659986622553168-1.pdf	words=2120	non0=0		unordered={'char': 7932, 'word': 255, 'line': 192}
+9574724313327355313-1.pdf	words=1161	non0=4	90:4	unordered={'char': 6011, 'word': 191, 'line': 30}
+9df200b18be072f7_0003.pdf	words=430	non0=10	90:8,180:2	unordered={}
+CN102017000717986CN00001077030360BPDFZH20200630CN00Q-1.pdf	words=383	non0=3	90:3	unordered={}
+CN112019000093292CN00001135187520BPDFZH20230728CN00H-1.pdf	words=334	non0=3	90:3	unordered={}
+IterMethBook_2ndEd.pdf	words=209767	non0=3	90:3	unordered={}
+PDF32000_2008.pdf	words=342580	non0=147	90:130,315:14,270:2,40:1	unordered={}
+PLAW-117publ169.pdf	words=123924	non0=1370	90:1370	unordered={}
+asmeconf-accessible-PDF-UA-2.pdf	words=5209	non0=11	90:7,35:1,23:1,31:1,20:1	unordered={}
+ba55e6a2-1a86-460d-bf2c-e01a6771657b-2.pdf	words=5731	non0=56	270:56	unordered={}
+boe-a-2022-7191-p1.pdf	words=314	non0=5	90:5	unordered={}
+c9f1771acf9f7e29_0001.pdf	words=865	non0=15	180:14,270:1	unordered={}
+complex_invisible_fonts_01.pdf	words=27	non0=3	90:3	unordered={}
+d1772bd40a118271_0001.pdf	words=2018	non0=0		unordered={'char': 9970, 'word': 52, 'line': 8}
+da04f7ddb6f59004_0025.pdf	words=544	non0=11	90:11	unordered={}
+deep-mediabox-inheritance.pdf	words=6860	non0=7	90:7	unordered={}
+dln-v1.pdf	words=28	non0=2	90:2	unordered={}
+dln_104f22abf9f481aa323444ac8b404fca3d52df55c9397c294bc43075f2c078a8.pdf	words=20	non0=3	270:3	unordered={}
+dln_116ab5b0f99390658c24887efe0b34060dad4eb8809fa90c2794e933d6ba54a9.pdf	words=14	non0=3	270:3	unordered={}
+dln_1f3567ab5e1bd6150bbbc9c591e05df3f4b34331ce8ca7bac69e2b038812b64d.pdf	words=75	non0=13	270:13	unordered={}
+dln_24f6a9fb5a1343ac9cd2ccb2ba409fb06bedca068c01d0b9bb9879e29288806f.pdf	words=203	non0=13	90:13	unordered={}
+dln_42265ee965a8c85f8bd71718cc452a820cff4d0b19ef010af7c03aba5551e9ef.pdf	words=136	non0=16	90:16	unordered={}
+dln_50e877ffe930ec0bdd5ddbad2fd9caf41d00d308a0a7aa3aed2a59edbff3c64d.pdf	words=31	non0=27	90:19,270:8	unordered={}
+dln_835d4dd76390a0ccb3d5b257f3ce021d3a03e2b1249d68558821930fb8bdf069.pdf	words=261	non0=12	270:12	unordered={}
+dln_d125e23af5add755072795fca6e91d10c6120abdcb3c2c9181e7f3a3bbf402f6.pdf	words=96	non0=13	270:13	unordered={}
+dln_dcea5d0eb77fbcac9289cc49d9388348fa023cd75cc737f3cc93c1dd60271f4d.pdf	words=44	non0=11	270:11	unordered={}
+e6f72c8639b5513c_0012.pdf	words=41	non0=37	90:37	unordered={}
+eac6df0b2a6f9cf0_0002.pdf	words=328	non0=6	90:4,270:2	unordered={}
+font_06.pdf	words=2170	non0=3	270:2,90:1	unordered={}
+font_07.pdf	words=10004	non0=779	90:750,45:20,322:2,40:2,10:1,5:1	unordered={}
+font_09.pdf	words=8636	non0=5	90:5	unordered={}
+font_11.pdf	words=12005	non0=25	90:25	unordered={}
+ga-drivers-manual-2023-2024.pdf	words=37798	non0=15	358:7,2:4,4:2,3:1,359:1	unordered={}
+jbig2_test_01.pdf	words=13	non0=0		unordered={'char': 79}
+ligatures_01.pdf	words=4506	non0=16	90:16	unordered={}
+redp5110_sampled.pdf	words=6175	non0=6	90:6	unordered={}
+rotated_image.pdf	words=13	non0=0		unordered={'char': 79}
+rotated_page_01.pdf	words=131	non0=0		unordered={'char': 860, 'word': 4}
+rotated_text_01.pdf	words=162	non0=1	19:1	unordered={}
+rotated_text_03.pdf	words=170	non0=9	13:9	unordered={}
+rotated_text_04.pdf	words=162	non0=1	45:1	unordered={}
+rotated_text_05.pdf	words=163	non0=2	33:2	unordered={}
+rotated_text_06.pdf	words=172	non0=11	21:11	unordered={}
+rotated_text_07.pdf	words=562	non0=557	90:557	unordered={}
+table_misidentified_as_form.pdf	words=311	non0=11	1:11	unordered={}
+table_of_contents_01.pdf	words=1938	non0=26	45:22,90:4	unordered={}
+TOTAL {'words': 1605198, 'unordered_char': 106774, 'unordered_word': 4048, 'unordered_line': 785}

@@ -1,0 +1,1 @@
+default call set, 920 requests: old vs new-crop, new-slice, new-np: sorted (doc, page, request, size, sha256[:16]) identical

@@ -1,0 +1,4 @@
+/Rotate 0: pages 4648 {'char': '0/8882992', 'word': '0/1583400', 'line': '0/295488'}
+/Rotate 90: pages 29 {'char': '103473/103473', 'word': '4031/21338', 'line': '782/9879'}
+/Rotate 180: pages 1 {'char': '0/0', 'word': '0/0', 'line': '0/0'}
+/Rotate 270: pages 8 {'char': '3301/3301', 'word': '17/460', 'line': '3/93'}

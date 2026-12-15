@@ -1,0 +1,3 @@
+1000367.pdf | 595x794pt | @1: 596x794 1.8 MiB (peak RSS +31.2 MiB) | @2: 1191x1588 7.2 MiB (peak RSS +18.5 MiB) | @3: 1786x2382 16.2 MiB (peak RSS +40.8 MiB)
+1043219.pdf | 612x792pt | @1: 612x792 1.8 MiB (peak RSS +2.0 MiB) | @2: 1224x1584 7.4 MiB (peak RSS +15.9 MiB) | @3: 1836x2376 16.6 MiB (peak RSS +34.7 MiB)
+1077654.pdf | 612x792pt | @1: 612x792 1.8 MiB (peak RSS +0.3 MiB) | @2: 1224x1584 7.4 MiB (peak RSS +0.1 MiB) | @3: 1836x2376 16.6 MiB (peak RSS +0.3 MiB)

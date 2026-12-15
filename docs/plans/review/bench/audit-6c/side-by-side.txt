@@ -1,0 +1,25 @@
+## rotated_text_04.pdf p1 word 161 (45 degrees)
+7.28.0 PdfTextCell 'Sample' rect BoundingRectangle [117.373, 29.534, 364.666, 276.827, 297.19, 344.304, 49.896, 97.011] BOTTOMLEFT
+  rect.angle_360 45 width 349.725 height 95.427 to_bounding_box l b r t [49.896, 29.534, 364.666, 344.304] text_direction LEFT_TO_RIGHT rendering_mode PdfCellRenderingMode.FILL_TEXT dimension.angle 0.0
+HEAD   Cell 'Sample' r_x0..r_y3 [117.373, 29.534, 364.666, 276.827, 297.19, 344.304, 49.896, 97.011]
+  x0 y0 x1 y1 [49.896, 29.534, 364.666, 344.304] left_to_right True rendering_mode 0 geometry.rotation 0 angle from corners 45
+## rotated_text_01.pdf p1 word 161 (19 degrees)
+7.28.0 PdfTextCell '31-12-0817:01:28' rect BoundingRectangle [28.306, 129.826, 364.182, 245.478, 350.63, 284.835, 14.754, 169.184] BOTTOMLEFT
+  rect.angle_360 19 width 355.23 height 41.625 to_bounding_box l b r t [14.754, 129.826, 364.182, 284.835] text_direction LEFT_TO_RIGHT rendering_mode PdfCellRenderingMode.FILL_TEXT dimension.angle 0.0
+HEAD   Cell '31-12-0817:01:28' r_x0..r_y3 [28.306, 129.826, 364.182, 245.478, 350.63, 284.835, 14.754, 169.184]
+  x0 y0 x1 y1 [14.754, 129.826, 364.182, 284.835] left_to_right True rendering_mode 0 geometry.rotation 0 angle from corners 19
+## rotated_text_07.pdf p1 word 0 (90 degrees)
+7.28.0 PdfTextCell '2024' rect BoundingRectangle [152.641, 257.873, 152.641, 269.907, 147.641, 269.907, 147.641, 257.873] BOTTOMLEFT
+  rect.angle_360 90 width 12.034 height 5.0 to_bounding_box l b r t [147.641, 257.873, 152.641, 269.907] text_direction LEFT_TO_RIGHT rendering_mode PdfCellRenderingMode.UNKNOWN dimension.angle 0.0
+HEAD   Cell '2024' r_x0..r_y3 [152.641, 257.873, 152.641, 269.907, 147.641, 269.907, 147.641, 257.873]
+  x0 y0 x1 y1 [147.641, 257.873, 152.641, 269.907] left_to_right True rendering_mode -1 geometry.rotation 0 angle from corners 90
+## rotated_page_01.pdf p1 char 0 (/Rotate 90)
+7.28.0 PdfTextCell 'C' rect BoundingRectangle [178.62, 249.662, 195.948, 249.662, 195.948, 270.912, 178.62, 270.912] BOTTOMLEFT
+  rect.angle_360 0 width 17.328 height 21.25 to_bounding_box l b r t [178.62, 249.662, 195.948, 270.912] text_direction LEFT_TO_RIGHT rendering_mode PdfCellRenderingMode.UNKNOWN dimension.angle 0.0
+HEAD   Cell 'C' r_x0..r_y3 [178.62, 249.662, 195.948, 249.662, 195.948, 270.912, 178.62, 270.912]
+  x0 y0 x1 y1 [178.62, 270.912, 195.948, 249.662] left_to_right True rendering_mode -1 geometry.rotation 90 angle from corners 0
+## rotated_page_01.pdf p1 word 0 (/Rotate 90)
+7.28.0 PdfTextCell 'Confidential' rect BoundingRectangle [178.62, 249.662, 317.16, 249.662, 317.16, 270.912, 178.62, 270.912] BOTTOMLEFT
+  rect.angle_360 0 width 138.54 height 21.25 to_bounding_box l b r t [178.62, 249.662, 317.16, 270.912] text_direction LEFT_TO_RIGHT rendering_mode PdfCellRenderingMode.UNKNOWN dimension.angle 0.0
+HEAD   Cell 'Confidential' r_x0..r_y3 [178.62, 249.662, 317.16, 249.662, 317.16, 270.912, 178.62, 270.912]
+  x0 y0 x1 y1 [178.62, 249.662, 317.16, 270.912] left_to_right True rendering_mode -1 geometry.rotation 90 angle from corners 0

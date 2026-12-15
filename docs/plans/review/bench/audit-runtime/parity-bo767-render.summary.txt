@@ -1,0 +1,41 @@
+documents: 39  pages: 1779
+load_err_old: 0 []
+load_err_new: 0 []
+page count differs: []
+doc-level language: 0 documents differ []
+doc-level xmp: 32 documents differ [('1008059.pdf', ['\'<?xpacket begin="\\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 4.0', '\'<?xpacket begin="\\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\\n<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 4']), ('1032966.pdf', ['\'<?xpacket begin="\\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.6', '\'<?xpacket begin="\\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\\n<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5']), ('1061513.pdf', ['\'<?xpacket begin="\\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 6.0', '\'<?xpacket begin="\\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>\\n<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 6'])]
+doc-level toc: 0 documents differ []
+doc-level toc entries compared: 118
+structure present (old, new): {(False, False): 22, (True, True): 17}
+form present in old annotations: 5
+new_error: 0 []
+old_missing: 0 []
+new_missing: 0 []
+old_error: 1 [('1165395.pdf', 178, 'client exception ValueError: Decoded image exceeds size limit of 20971520 bytes.')]
+rows compared (old side): {'char': 2252957, 'word': 370612, 'line': 99228, 'shapes': 59774, 'images': 3440, 'widgets': 1, 'links': 561}
+== char: no difference
+== word: no difference
+== line: no difference
+== shapes: no difference
+== images: no difference
+== image_px: no difference
+== widgets: no difference
+== links: 56 pages in 4 documents differ; rows 70; fields {'4': 70}
+    1106908.pdf 31 {"n_old": 1, "n_new": 1, "rows_differ": 1, "per_field": {"4": 1}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://www.batstrading.com/'"], "new": ["'http://www.batstrading.com'"]}]}
+    1165395.pdf 1 {"n_old": 2, "n_new": 2, "rows_differ": 1, "per_field": {"4": 1}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://www.ecqc.com/'"], "new": ["'http://www.ecqc.com'"]}]}
+    1165395.pdf 30 {"n_old": 2, "n_new": 2, "rows_differ": 1, "per_field": {"4": 1}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://www.reesnclt.com/'"], "new": ["'http://www.reesnclt.com'"]}]}
+    1165395.pdf 54 {"n_old": 1, "n_new": 1, "rows_differ": 1, "per_field": {"4": 1}, "examples": [{"row": 0, "fields": ["4"], "old": ["'http://www.safetyauthority.ca/'"], "new": ["'http://www.safetyauthority.ca'"]}]}
+== shape_lines: no difference
+== conn_bounds: no difference
+== marked: no difference
+== intersects: no difference
+== geom: no difference
+
+== render: compared 1778 pages
+== render: no difference
+== crop: no difference
+== render2: no difference
+render differs only in alpha (RGB equal): 0
+old model fields without decoder data, violations: {}
+new-only data: {'clip_rows_char': 362886, 'clip_rows_word': 57261, 'clip_rows_line': 7512, 'invisible_images': 196, 'multi_subpath_paths_old': 0}
+old angle vs new rotation (where different): {(0.0, 270): 7, (0.0, 90): 21}

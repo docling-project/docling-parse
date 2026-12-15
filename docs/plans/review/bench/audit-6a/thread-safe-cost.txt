@@ -1,0 +1,2 @@
+{"threads": 1, "pages": 2387, "pages_of_one_page_docs": 2, "make_page_decoder_s": 0.698, "decode_page_s": 25.253, "total_s": 27.716, "make_page_decoder_share_of_total": 0.0252}
+{"threads": 12, "pages": 2387, "pages_of_one_page_docs": 2, "make_page_decoder_s": 4.121, "decode_page_s": 31.719, "total_s": 38.214, "make_page_decoder_share_of_total": 0.1079}

@@ -1,0 +1,17 @@
+client                     wl     thr sch     n pages  pages/s       (min-max)  wall s   cpu s cpu/wall main cpu   wait  RSS MiB  load
+py-new-adapter             parse   12 perdoc  3  3683    485.3   482.7-488.6      7.59    41.2     5.43     6.66   1.24     1143   5.9
+py-new-adapter-construct   parse   12 perdoc  3  3683    397.0   396.4-399.6      9.28    42.6     4.59     8.49   1.14     1160   5.9
+py-new-col                 parse   12 perdoc  3  3683    800.4   796.8-806.7      4.60    36.4     7.92     1.93   3.08      802   5.7
+py-old                     parse   12 perdoc  3  3683    378.5   373.8-379.7      9.73    41.3     4.25     9.09   1.82     1585   5.9
+py-old-release0            parse   12 perdoc  3  3683    378.2   376.3-380.7      9.74    41.1     4.22     9.08   1.81     1659   5.8
+py-oldlocal                parse   12 perdoc  3  3683    376.3   261.7-378.3      9.79    41.5     4.24     9.15   1.81     1702   5.9
+py-new-adapter             render  12 perdoc  3  3683    318.4   316.6-319.1     11.57    99.8     8.62     7.32   4.63     1743   5.9
+py-new-adapter-construct   render  12 perdoc  3  3683    278.9   277.8-278.9     13.21   101.0     7.65     9.23   4.37     1817   5.9
+py-new-col                 render  12 perdoc  3  3683    387.6   386.8-387.7      9.50    94.3     9.93     2.66   7.38     1297   5.9
+py-old                     render  12 perdoc  3  3683    233.6   233.2-235.3     15.76    99.5     6.31    12.29   4.98     2209   6.0
+py-old-release0            render  12 perdoc  3  3683    235.3   233.8-235.4     15.65    99.8     6.37    12.31   5.01     2235   5.9
+py-oldlocal                render  12 perdoc  3  3683    230.7   230.1-230.8     15.96   102.2     6.40    12.34   5.26     2318   5.9
+
+ratios of median pages/s
+py-new-col   parse  t=12 perdoc  new/old-py = 2.11x
+py-new-col   render t=12 perdoc  new/old-py = 1.66x
