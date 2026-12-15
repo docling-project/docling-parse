@@ -93,7 +93,8 @@ that it moves closer to pypdfium2.
   open dataset pull request.
 - If a change alters the ground truth of existing regression pages, list those
   pages in the description and say why each one changes. The maintainers update
-  the ground truth when they merge.
+  the ground truth when they merge, following
+  [the maintainer procedure](docs/development/maintainers.md).
 
 
 ## Legal
