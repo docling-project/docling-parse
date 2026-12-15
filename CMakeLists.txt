@@ -482,6 +482,13 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     # All three write dpdf-write-row.pdf in the build folder (the write_path rows), so never at once (B124).
     set_tests_properties(c_consumer c_consumer_comma_locale sdk_conformance PROPERTIES RESOURCE_LOCK dpdf-write-row)
 
+    # Two translation units that include the SDK header, linked into one program: a function the header defines
+    # outside its class without `inline` is a duplicate symbol at link time.
+    add_executable(sdk_two_units tests/cpp/test_sdk_two_units.cpp tests/cpp/test_sdk_two_units_other.cpp)
+    set_target_properties(sdk_two_units PROPERTIES INCLUDE_DIRECTORIES "")
+    target_link_libraries(sdk_two_units PRIVATE docling_pdf_sdk)
+    add_test(NAME sdk_two_units COMMAND sdk_two_units)
+
     # 4f.3: writing to a path, src/capi/write_path.h with its test-only fault hook (the library has none), and
     # PdfEditor::write_to_path through the SDK.
     add_executable(write_path tests/cpp/test_write_path.cpp)
