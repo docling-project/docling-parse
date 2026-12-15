@@ -706,6 +706,51 @@ namespace
 
   // ---- 4f.4 argument shapes ----------------------------------------------------
 
+  // DecodeOptions as keyword arguments (spec §6.1); only renderable is positional. Binds `make(leading...,
+  // options)` as `name`: a static factory, or (Static false) a method whose first leading argument is self.
+  // `extra`: the nb::arg of the other leading arguments, then the docstring.
+  template<bool Static, typename... Leading, typename Class, typename Make, typename... Extra>
+  void def_with_decode_options(Class& cls, const char* name, Make make, const Extra&... extra)
+  {
+    auto bound = [make](Leading... leading, bool renderable, bool keep_shapes, bool keep_bitmaps, bool keep_clips,
+                        bool keep_char_cells, bool create_word_cells, bool create_line_cells, bool keep_glyphs,
+                        bool char_normalization, bool apply_actual_text, bool detect_occluded_text,
+                        bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent,
+                        bool keep_image_bytes, std::optional<int> max_num_lines, std::optional<int> max_num_bitmaps,
+                        std::optional<dp::RenderConfig> eager) {
+      return make(std::forward<Leading>(leading)...,
+                  dp::DecodeOptions{renderable, keep_shapes, keep_bitmaps, keep_clips, keep_char_cells,
+                                    create_word_cells, create_line_cells, keep_glyphs, char_normalization,
+                                    apply_actual_text, detect_occluded_text, remove_duplicate_cells, page_boundary,
+                                    min_visible_clip_extent, keep_image_bytes, max_num_lines, max_num_bitmaps, eager});
+    };
+    const dp::DecodeOptions defaults;
+    auto def = [&](const auto&... args) {
+      if constexpr(Static) { cls.def_static(name, bound, args...); }
+      else { cls.def(name, bound, args...); }
+    };
+    def(extra...,
+        nb::arg("renderable") = defaults.renderable,
+        nb::kw_only(),
+        nb::arg("keep_shapes") = defaults.keep_shapes,
+        nb::arg("keep_bitmaps") = defaults.keep_bitmaps,
+        nb::arg("keep_clips") = defaults.keep_clips,
+        nb::arg("keep_char_cells") = defaults.keep_char_cells,
+        nb::arg("create_word_cells") = defaults.create_word_cells,
+        nb::arg("create_line_cells") = defaults.create_line_cells,
+        nb::arg("keep_glyphs") = defaults.keep_glyphs,
+        nb::arg("char_normalization") = defaults.char_normalization,
+        nb::arg("apply_actual_text") = defaults.apply_actual_text,
+        nb::arg("detect_occluded_text") = defaults.detect_occluded_text,
+        nb::arg("remove_duplicate_cells") = defaults.remove_duplicate_cells,
+        nb::arg("page_boundary") = defaults.page_boundary,
+        nb::arg("min_visible_clip_extent") = defaults.min_visible_clip_extent,
+        nb::arg("keep_image_bytes") = defaults.keep_image_bytes,
+        nb::arg("max_num_lines") = defaults.max_num_lines,
+        nb::arg("max_num_bitmaps") = defaults.max_num_bitmaps,
+        nb::arg("eager") = defaults.eager);
+  }
+
   // A password (4f.1, spec §4): a str is text, prepared when the source is made; bytes are used as given. Bytes are
   // immutable, so the copy may be taken now and used without the GIL.
   using password_arg = std::variant<nb::bytes, std::string>;
@@ -1119,36 +1164,68 @@ NB_MODULE(_native, m)
 
   // ---- RenderConfig (spec §7): a value; keyword constructor, read-write attributes ----
 
-#define DOCLING_PDF_RENDER_FIELDS(X)                                                                       \
-  X(scale) X(canvas_width) X(canvas_height) X(crop) X(format) X(render_text) X(render_shapes) X(render_shadings) \
-    X(render_non_rect_clip_masks) X(render_soft_masks) X(min_stroke_width) X(resolve_fonts)                    \
-    X(use_embedded_fonts) X(font_similarity_cutoff) X(fit_glyph_bbox_to_target) X(draw_text_bbox)             \
-    X(draw_text_basepoint) X(display_widgets) X(color_widgets) X(glyph_bbox_cache_capacity)
-#define DOCLING_PDF_RENDER_PARAM(name) , decltype(dp::RenderConfig::name) name
-#define DOCLING_PDF_RENDER_INIT(name) name,
-#define DOCLING_PDF_RENDER_ARG(name) , nb::arg(#name) = dp::RenderConfig{}.name
-
   nb::class_<dp::RenderConfig> render_config(m, "RenderConfig");
+  const dp::RenderConfig render_defaults;
   render_config.def(
     "__init__",
-    [](dp::RenderConfig* self DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_PARAM)) {
-      new(self) dp::RenderConfig{DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_INIT)};
+    [](dp::RenderConfig* self, std::optional<double> scale, int canvas_width, int canvas_height,
+       std::optional<dp::Rect> crop, dp::PixelFormat format, bool render_text, bool render_shapes, bool render_shadings,
+       bool render_non_rect_clip_masks, bool render_soft_masks, double min_stroke_width, bool resolve_fonts,
+       bool use_embedded_fonts, double font_similarity_cutoff, bool fit_glyph_bbox_to_target, bool draw_text_bbox,
+       bool draw_text_basepoint, bool display_widgets, std::array<int, 3> color_widgets,
+       std::int64_t glyph_bbox_cache_capacity) {
+      new(self) dp::RenderConfig{scale, canvas_width, canvas_height, crop, format, render_text, render_shapes,
+                                 render_shadings, render_non_rect_clip_masks, render_soft_masks, min_stroke_width,
+                                 resolve_fonts, use_embedded_fonts, font_similarity_cutoff, fit_glyph_bbox_to_target,
+                                 draw_text_bbox, draw_text_basepoint, display_widgets, color_widgets,
+                                 glyph_bbox_cache_capacity};
     },
-    nb::kw_only() DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_ARG),
+    nb::kw_only(),
+    nb::arg("scale") = render_defaults.scale,
+    nb::arg("canvas_width") = render_defaults.canvas_width,
+    nb::arg("canvas_height") = render_defaults.canvas_height,
+    nb::arg("crop") = render_defaults.crop,
+    nb::arg("format") = render_defaults.format,
+    nb::arg("render_text") = render_defaults.render_text,
+    nb::arg("render_shapes") = render_defaults.render_shapes,
+    nb::arg("render_shadings") = render_defaults.render_shadings,
+    nb::arg("render_non_rect_clip_masks") = render_defaults.render_non_rect_clip_masks,
+    nb::arg("render_soft_masks") = render_defaults.render_soft_masks,
+    nb::arg("min_stroke_width") = render_defaults.min_stroke_width,
+    nb::arg("resolve_fonts") = render_defaults.resolve_fonts,
+    nb::arg("use_embedded_fonts") = render_defaults.use_embedded_fonts,
+    nb::arg("font_similarity_cutoff") = render_defaults.font_similarity_cutoff,
+    nb::arg("fit_glyph_bbox_to_target") = render_defaults.fit_glyph_bbox_to_target,
+    nb::arg("draw_text_bbox") = render_defaults.draw_text_bbox,
+    nb::arg("draw_text_basepoint") = render_defaults.draw_text_basepoint,
+    nb::arg("display_widgets") = render_defaults.display_widgets,
+    nb::arg("color_widgets") = render_defaults.color_widgets,
+    nb::arg("glyph_bbox_cache_capacity") = render_defaults.glyph_bbox_cache_capacity,
     "A scale or a canvas size (not both; neither: scale 1), an optional crop in the page frame, and the options of\n"
     "spec §7. The values are checked when the config is used.");
-#define DOCLING_PDF_RENDER_RW(name) \
-  if(std::string_view(#name) != "crop") { render_config.def_rw(#name, &dp::RenderConfig::name); }
-  DOCLING_PDF_RENDER_FIELDS(DOCLING_PDF_RENDER_RW)
-#undef DOCLING_PDF_RENDER_RW
+  render_config.def_rw("scale", &dp::RenderConfig::scale);
+  render_config.def_rw("canvas_width", &dp::RenderConfig::canvas_width);
+  render_config.def_rw("canvas_height", &dp::RenderConfig::canvas_height);
+  render_config.def_rw("format", &dp::RenderConfig::format);
+  render_config.def_rw("render_text", &dp::RenderConfig::render_text);
+  render_config.def_rw("render_shapes", &dp::RenderConfig::render_shapes);
+  render_config.def_rw("render_shadings", &dp::RenderConfig::render_shadings);
+  render_config.def_rw("render_non_rect_clip_masks", &dp::RenderConfig::render_non_rect_clip_masks);
+  render_config.def_rw("render_soft_masks", &dp::RenderConfig::render_soft_masks);
+  render_config.def_rw("min_stroke_width", &dp::RenderConfig::min_stroke_width);
+  render_config.def_rw("resolve_fonts", &dp::RenderConfig::resolve_fonts);
+  render_config.def_rw("use_embedded_fonts", &dp::RenderConfig::use_embedded_fonts);
+  render_config.def_rw("font_similarity_cutoff", &dp::RenderConfig::font_similarity_cutoff);
+  render_config.def_rw("fit_glyph_bbox_to_target", &dp::RenderConfig::fit_glyph_bbox_to_target);
+  render_config.def_rw("draw_text_bbox", &dp::RenderConfig::draw_text_bbox);
+  render_config.def_rw("draw_text_basepoint", &dp::RenderConfig::draw_text_basepoint);
+  render_config.def_rw("display_widgets", &dp::RenderConfig::display_widgets);
+  render_config.def_rw("color_widgets", &dp::RenderConfig::color_widgets);
+  render_config.def_rw("glyph_bbox_cache_capacity", &dp::RenderConfig::glyph_bbox_cache_capacity);
   // By value: a Rect that referred into the optional would outlive `config.crop = None`.
   render_config.def_prop_rw(
     "crop", [](const dp::RenderConfig& c) { return c.crop; },
     [](dp::RenderConfig& c, std::optional<dp::Rect> crop) { c.crop = crop; }, nb::arg("crop").none());
-#undef DOCLING_PDF_RENDER_ARG
-#undef DOCLING_PDF_RENDER_INIT
-#undef DOCLING_PDF_RENDER_PARAM
-#undef DOCLING_PDF_RENDER_FIELDS
 
   // ---- EncodedImage (spec §9) -----------------------------------------------
 
@@ -1442,53 +1519,29 @@ NB_MODULE(_native, m)
 
   // ---- PageRequest -----------------------------------------------------------
 
-  // DecodeOptions as keyword arguments of the factories (spec §6.1); only renderable is positional.
-#define DOCLING_PDF_DECODE_PARAMS                                                                                    \
-  bool renderable, bool keep_shapes, bool keep_bitmaps, bool keep_clips, bool keep_char_cells, bool create_word_cells, \
-    bool create_line_cells, bool keep_glyphs, bool char_normalization, bool apply_actual_text,                         \
-    bool detect_occluded_text, bool remove_duplicate_cells, dp::PageBoundary page_boundary, double min_visible_clip_extent, bool keep_image_bytes, \
-    std::optional<int> max_num_lines, std::optional<int> max_num_bitmaps, std::optional<dp::RenderConfig> eager
-#define DOCLING_PDF_DECODE_OPTIONS                                                                                \
-  dp::DecodeOptions{renderable,      keep_shapes,        keep_bitmaps,      keep_clips,                         \
-                    keep_char_cells, create_word_cells,  create_line_cells, keep_glyphs,                        \
-                    char_normalization, apply_actual_text, detect_occluded_text, remove_duplicate_cells,       \
-                    page_boundary,                                                                             \
-                    min_visible_clip_extent, keep_image_bytes, max_num_lines, max_num_bitmaps, eager}
-#define DOCLING_PDF_DECODE_ARG(name) nb::arg(#name) = dp::DecodeOptions{}.name
-#define DOCLING_PDF_DECODE_ARGS                                                                                     \
-  DOCLING_PDF_DECODE_ARG(renderable), nb::kw_only(), DOCLING_PDF_DECODE_ARG(keep_shapes),                          \
-    DOCLING_PDF_DECODE_ARG(keep_bitmaps), DOCLING_PDF_DECODE_ARG(keep_clips), DOCLING_PDF_DECODE_ARG(keep_char_cells), \
-    DOCLING_PDF_DECODE_ARG(create_word_cells), DOCLING_PDF_DECODE_ARG(create_line_cells),                          \
-    DOCLING_PDF_DECODE_ARG(keep_glyphs), DOCLING_PDF_DECODE_ARG(char_normalization),                               \
-    DOCLING_PDF_DECODE_ARG(apply_actual_text), DOCLING_PDF_DECODE_ARG(detect_occluded_text),                       \
-    DOCLING_PDF_DECODE_ARG(remove_duplicate_cells),                                                                \
-    DOCLING_PDF_DECODE_ARG(page_boundary), DOCLING_PDF_DECODE_ARG(min_visible_clip_extent),                       \
-    DOCLING_PDF_DECODE_ARG(keep_image_bytes), DOCLING_PDF_DECODE_ARG(max_num_lines),                              \
-    DOCLING_PDF_DECODE_ARG(max_num_bitmaps), DOCLING_PDF_DECODE_ARG(eager)
-
-  nb::class_<dp::PageRequest>(m, "PageRequest")
-    .def_static(
-      "all",
-      [](std::uint64_t doc, DOCLING_PDF_DECODE_PARAMS) {
-        return dp::PageRequest::all(dp::DocumentId(doc), DOCLING_PDF_DECODE_OPTIONS);
-      },
-      nb::arg("doc"), DOCLING_PDF_DECODE_ARGS, "Every page of the document.")
-    .def_static(
-      "pages",
-      [](std::uint64_t doc, std::vector<std::int32_t> pages, DOCLING_PDF_DECODE_PARAMS) {
-        return dp::PageRequest::pages(dp::DocumentId(doc), std::move(pages), DOCLING_PDF_DECODE_OPTIONS);
-      },
-      nb::arg("doc"), nb::arg("pages"), DOCLING_PDF_DECODE_ARGS, "These pages (1-based), sorted and de-duplicated.")
-    .def_static(
-      "range",
-      [](std::uint64_t doc, int first, std::int64_t last, DOCLING_PDF_DECODE_PARAMS) {
-        // a Python last may be sys.maxsize; clipped to the document anyway
-        const auto last32 = static_cast<int>(std::clamp<std::int64_t>(last, INT32_MIN, INT32_MAX));
-        return dp::PageRequest::range(dp::DocumentId(doc), first, last32, DOCLING_PDF_DECODE_OPTIONS);
-      },
-      nb::arg("doc"), nb::arg("first"), nb::arg("last"), DOCLING_PDF_DECODE_ARGS,
-      "Pages first..last inclusive (1-based); a last beyond the document is clipped.")
-    .def_prop_ro("document", [](const dp::PageRequest& q) { return std::uint64_t(q.document()); });
+  nb::class_<dp::PageRequest> page_request(m, "PageRequest");
+  def_with_decode_options<true, std::uint64_t>(
+    page_request, "all",
+    [](std::uint64_t doc, const dp::DecodeOptions& options) {
+      return dp::PageRequest::all(dp::DocumentId(doc), options);
+    },
+    nb::arg("doc"), "Every page of the document.");
+  def_with_decode_options<true, std::uint64_t, std::vector<std::int32_t>>(
+    page_request, "pages",
+    [](std::uint64_t doc, std::vector<std::int32_t> pages, const dp::DecodeOptions& options) {
+      return dp::PageRequest::pages(dp::DocumentId(doc), std::move(pages), options);
+    },
+    nb::arg("doc"), nb::arg("pages"), "These pages (1-based), sorted and de-duplicated.");
+  def_with_decode_options<true, std::uint64_t, int, std::int64_t>(
+    page_request, "range",
+    [](std::uint64_t doc, int first, std::int64_t last, const dp::DecodeOptions& options) {
+      // a Python last may be sys.maxsize; clipped to the document anyway
+      const auto last32 = static_cast<int>(std::clamp<std::int64_t>(last, INT32_MIN, INT32_MAX));
+      return dp::PageRequest::range(dp::DocumentId(doc), first, last32, options);
+    },
+    nb::arg("doc"), nb::arg("first"), nb::arg("last"),
+    "Pages first..last inclusive (1-based); a last beyond the document is clipped.");
+  page_request.def_prop_ro("document", [](const dp::PageRequest& q) { return std::uint64_t(q.document()); });
 
   // ---- Parser ----------------------------------------------------------------
 
@@ -1606,15 +1659,14 @@ NB_MODULE(_native, m)
       "Private: Python's PdfEditor.open().")
     .def_prop_ro("is_modified", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.is_modified(); }); },
                  "True once the editor works on its own copy (also after a refused first edit, B43).")
-    .def("page_count", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.page_count(); }); })
-    .def(
-      "page",
-      [](py_editor& e, int page_no, DOCLING_PDF_DECODE_PARAMS) {
-        const dp::DecodeOptions options = DOCLING_PDF_DECODE_OPTIONS;
-        return e.call([&](dp::PdfEditor& o) { return o.page(page_no, options); });
-      },
-      nb::arg("page_no"), DOCLING_PDF_DECODE_ARGS,
-      "Page `page_no` decoded now under the editor's lock, as a Parser page; no eager render.")
+    .def("page_count", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.page_count(); }); });
+  def_with_decode_options<false, py_editor&, int>(
+    editor, "page",
+    [](py_editor& e, int page_no, const dp::DecodeOptions& options) {
+      return e.call([&](dp::PdfEditor& o) { return o.page(page_no, options); });
+    },
+    nb::arg("page_no"), "Page `page_no` decoded now under the editor's lock, as a Parser page; no eager render.");
+  editor
     .def("info", [](py_editor& e) { return e.call([](dp::PdfEditor& o) { return o.info(); }); },
          "A DocumentInfo snapshot of the current document. Its destination points are in the page frame on the crop\n"
          "box (L202, Q73); the editor's other rects and points are in PDF user space.")
@@ -2141,8 +2193,4 @@ NB_MODULE(_native, m)
       },
       nb::kw_only(), nb::arg("name"));
   move_only_idioms(editor, "PdfEditor");
-#undef DOCLING_PDF_DECODE_ARGS
-#undef DOCLING_PDF_DECODE_ARG
-#undef DOCLING_PDF_DECODE_OPTIONS
-#undef DOCLING_PDF_DECODE_PARAMS
 }
