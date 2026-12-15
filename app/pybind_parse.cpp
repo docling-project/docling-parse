@@ -14,7 +14,7 @@
 
 // Include parse headers for typed bindings
 #include <parse.h>
-#include <parse/page_items/render_instructions_export.h>
+#include <parse/utils/render_instructions_export.h>
 
 // Include edit headers for the lightweight, document-less helpers
 #include <edit.h>
