@@ -330,3 +330,91 @@ Before commit 3:
   max-supplement: -1" at ERROR for every `Adobe-Identity-0` descendant font without `/ToUnicode`. Identity is a
   known ordering with no predefined Unicode CMap; the line is cautious, and now that a lost character logs its own
   error it could be WARNING.
+
+## Agent C2: leak, race and fuzz runs
+
+Plan 4.6 and the rest of 4.4 (scoping §3, §4; L356 (6) Q175, (7) Q176; L291 (3)). Base `f1fd9e6`. Sources for
+every build: `git archive` of the base plus this agent's files, in `/tmp/step5d1-c2/`.
+
+### Commits
+
+1. `b6781cf` `test(fuzz): a libFuzzer program on the C interface, behind an off switch (Q175)`:
+   `tests/fuzz/fuzz_c_api.c` (new), `CMakeLists.txt` (`DOCLING_PDF_BUILD_FUZZERS`, off), `docs/development/testing.md`
+   (the recipe: leak build, race build, CLI batch, fuzz run).
+2. `63d051f` `fix(jpeg): a libjpeg error during the scan no longer leaks the pixel buffer`:
+   `src/parse/utils/jpeg/jpeg_utils.h`, `tests/cpp/test_jpeg_decode_error.cpp` (new ctest `jpeg_decode_error`),
+   `CMakeLists.txt`.
+3. This section.
+
+### Builds
+
+| Build | Where | Flags |
+|---|---|---|
+| race | macOS 27.2 arm64, Apple clang 21 | `RelWithDebInfo`, C/C++ `-fsanitize=thread -g -O1`, linker `-fsanitize=thread`, Python off, threaded tests on |
+| memory, leak, undefined behaviour, fuzz | `ubuntu:noble` arm64 container, `--memory 12g --memory-swap 12g`, clang 18.1.3 | `RelWithDebInfo`, Ninja, C/C++ `-fsanitize=address,undefined,fuzzer-no-link -fno-omit-frame-pointer -g`; exe linker `-fsanitize=address,undefined -fsanitize-link-c++-runtime -lstdc++`, shared linker `-fsanitize=address,undefined`; Python off, threaded tests and fuzzers on |
+| plain, for Rust | macOS, Apple clang 21 | `Release`, Python off, `cmake --install` to a scratch prefix |
+
+Run options in the container: `ASAN_OPTIONS=detect_leaks=1`, `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1`
+with the suppressions `pointer-overflow:*/blend2d/*` and `function:*/blend2d/*` (findings 2, 3). A leak bite in the
+container: a plain `malloc` that is never freed, and the growth loop with one `dpdf_page_release` left out (18
+pages, "Direct leak"), both reported. Build notes: at 8 jobs the build filled the 12 GiB cap and thrashed (about 2
+GiB per instrumented compile of the C interface); 3 jobs work (about 7 min). The C programs (`c_consumer`, the fuzz
+program) did not link until the two extra exe linker flags pulled in the C++ part of the undefined-behaviour runtime.
+
+### Runs and results
+
+| Run | Command | Time | Result |
+|---|---|---|---|
+| race: ctest | `ctest -j4` | 28 s | 20 passed, 1 skipped (`page_finalization`: no `tests/data` in the scratch tree); no report |
+| race: cycles | `run_lifecycle <conformance> <assets> 200` | 140 s | "200 iterations, 0 failures"; no report |
+| race: CLI batch (L291) | `docling-pdf text tests/conformance --recursive --threads 2 -o …`, the same with `render`; then both over a 48-file folder (the conformance PDFs and 16 small regression PDFs) | under 1 s; 5 s, 7 s | exit 2 each (damaged and locked files, as expected); 28 / 46 and 44 / 73 output files; no report |
+| leak: ctest | `ctest -j3` | 23–29 s | after the fix: 18 passed, 3 skipped (`page_finalization`; `locale_numeric`, `c_consumer_comma_locale`: no comma locale), `install_consumers` failed (its consumers are built without the sanitizer flags: a property of this build). Before the system fonts were installed, 12 pixel rows of `c_consumer` and `sdk_conformance` failed (33 or 45 for 0): environment, passed with the fonts of `installation.md`. No report |
+| leak: cycles | `run_lifecycle … 200` | 146 s | "200 iterations, 0 failures"; no report |
+| leak: growth loops | scratch C program over the C ABI, the six fixtures of audit 5 §3.4: (a) a 2-thread parser, all six loaded, one renderable run with an eager render at scale 1, every page rendered again; (b) per fixture: editor open, `page(1)`, rotate 90, `to_bytes` | 7 s, 2 s (100 iterations each) | no leak report; the live heap (`__sanitizer_get_current_allocated_bytes`) at iterations 10 / 50 / 100: (a) 2,445,274 / 2,449,370 / 2,449,370 bytes, (b) 2,105,674 / 2,109,770 / 2,109,770 |
+| leak: CLI batch (L291) | the four batch commands above | 0–4 s | `text`: exit 2, no report. `render` over the 48 files: findings 2 and 3 (upstream); with them suppressed, exit 2, 73 files, no report |
+| fuzz, run 1 | `fuzz_c_api <corpus> -max_total_time=1200 -rss_limit_mb=4096 -timeout=60 -max_len=262144`, corpus the 48 files | 16 s | stopped on finding 1 (a leak), 96 inputs, peak 815 MB |
+| fuzz, run 2 | the same, after the fix, corpus 48 files plus run 1's 23 new inputs | 1,204 s | 7,467 inputs (6 per second), 1,235 new, coverage 56,940 edges, peak 1,135 MB; no crash, leak, timeout or sanitizer report |
+| Rust, installed prefix (§3) | `DOCLING_PDF_LIB_DIR=<prefix>/lib cargo test --locked` (stable 1.88), `DOCLING_PDF_RESOURCES` unset | 6 s | 30 passed (3 + 2 + 1 + 6 + 5 + 13); the test binaries' `@rpath/libdocling_pdf.0.1.dylib` resolves to `<prefix>/lib` |
+| Rust quick start | `docs/usage/rust.md`'s "Parse a document" with that page's `build.rs`, built against the prefix, run with no `DOCLING_PDF_RESOURCES` on `pages.pdf` as `report.pdf` | — | "5 pages" and one line per page; the library found its assets in `<prefix>/share/docling-pdf` |
+
+The race and leak runs other than ctest and fuzz run 2 ran before the fix; it changes only the JPEG error path.
+
+**The audit's growth (audit 5 §3.4).** Neither loop leaks, and neither grows the live heap after warm-up through
+the C ABI (4 KiB between iterations 10 and 50, none after). So the 41 KiB and 69 KiB per iteration that audit 5
+measured as Python RSS are not a leak or a cache of the library's heap; most likely the system allocator keeping
+freed memory, or the Python layer (not looked into).
+
+### Findings
+
+| # | Finding | Class | Done |
+|---|---|---|---|
+| 1 | **Leak of a JPEG's pixel buffer** (fuzz run 1, input `leak-eb05da7…`, 83,562 bytes: an unknown marker `FF 09` inside a JPEG's scan). libjpeg's error longjmps back to the setjmp armed before the header; `decode_jpeg_to_raw_pixels` makes its result after it, so the jump skipped its destructor (507,528 bytes per failed decode, twice: both colour-space attempts). Reading the code found the same pattern in `write_corrected_jpeg_from_memory` and `write_corrected_jpeg_to_memory`. | pre-existing (docling-parse, 2026-04) | fixed in `63d051f` (before the owner's new rule; see Open points): `read_jpeg_scanlines` reads the rows and arms its own setjmp, with nothing destructible in its frame. A first try (the result moved to the enclosing function) still leaked under clang, which inlines the lambda: the result was then a local changed after the setjmp. The new test leaks on the old code for both decoders (bite) and passes after; the input runs clean |
+| 2 | UBSan "applying non-zero offset to null pointer", `blend2d/raster/edgebuilder_p.h:190` (`_cmd_end - 2` on an empty path's null command pointer), from a glyph run in `render_text` | upstream (Blend2D) | suppressed for the runs; B161 |
+| 3 | UBSan "call to function through pointer to incorrect function type", `blend2d/core/path.cpp:1845` (`bl_matrix2d_map_pointd_array_scale` through a `const void*` signature), from `freetype_font_cache::emit_glyph_run` | upstream (Blend2D) | suppressed for the runs; B161 |
+
+No use of freed memory, no out-of-bounds access and no data race was reported anywhere.
+
+### Proposed backlog
+
+- **B161** (upstream, Blend2D): two undefined-behaviour reports (findings 2 and 3), both benign on the supported
+  compilers: report them to Blend2D with the patches of the pinned fork; until then a sanitizer build needs the two
+  suppressions of `docs/development/testing.md`.
+
+### Deviations
+
+- Scoping §4 named `review/step5d1-checks-report.md`; this section is the report, as the brief asked.
+- One fuzz target with both routes, 20 minutes per run, not two targets of 30 minutes (L40).
+- The race CLI batch and ctest ran on macOS as the scoping says; the container ran only the address, leak and
+  undefined-behaviour build.
+- The Python tests were not run with the fix (no Python module was built; the in-tree binaries were not touched).
+  The C and C++ conformance rows with JPEG images and the render batch over 48 files pass on the fixed library in
+  the leak build; the full suite at the end of the part covers the rest.
+
+### Open points
+
+- **For the owner: commit `63d051f` (finding 1's fix).** It was made under Q176 (a real leak is fixed now). The
+  owner's later rule makes every finding of these runs information only; `63d051f` stays as committed, not
+  reverted, for the owner to keep or revert. Without it, a PDF with a JPEG whose scan breaks off leaks the decoded
+  pixel buffer (about 0.5 MB per image and attempt in the fuzz input), in long-lived processes too.
+- Not run: no new long runs after the host's budget note; no fuzz of the CLI's options (L291 (3)).
+- The scratch folders `/tmp/step5d1-c2/` stay until the host removes them; the container is removed.
