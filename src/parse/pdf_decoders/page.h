@@ -515,7 +515,7 @@ namespace pdflib
           }
         else
           {
-            LOG_S(ERROR) << "page has no /Resources nor a /Parent with /Resources.";
+            LOG_S(WARNING) << "page has no /Resources nor a /Parent with /Resources.";
           }
       }
     else
@@ -1475,7 +1475,7 @@ namespace pdflib
       }
     else if((angle%90)!=0)
       {
-        LOG_S(ERROR) << "the /Rotate angle should be a multiple of 90 ...";
+        LOG_S(WARNING) << "the /Rotate angle should be a multiple of 90 ...";
       }
 
     // see Table 30

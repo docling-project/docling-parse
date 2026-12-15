@@ -853,7 +853,7 @@ namespace pdflib
             }
           else
             {
-              LOG_S(ERROR) << "could not decode character with value=" << c
+              LOG_S(WARNING) << "could not decode character with value=" << c
 			     << " for encoding=" << to_string(encoding)
 			     << ", fontname=" << font_name
 			     << " and subtype=" << subtype;
@@ -894,7 +894,7 @@ namespace pdflib
             }
 	  else
 	    {
-	      LOG_S(ERROR) << "could not decode character with value=" << c
+	      LOG_S(WARNING) << "could not decode character with value=" << c
 			     << " for encoding=" << to_string(encoding)
 			     << ", fontname=" << font_name
 			     << " and subtype=" << subtype;
@@ -905,7 +905,7 @@ namespace pdflib
 
       default:
         {
-          LOG_S(ERROR) << "could not decode character with value=" << c
+          LOG_S(WARNING) << "could not decode character with value=" << c
                        << " for encoding=" << to_string(encoding)
                        << ", fontname=" << font_name
                        << " and subtype=" << subtype;
@@ -1193,7 +1193,7 @@ namespace pdflib
 
             unknown_numbs[c] += 1;
 
-            LOG_S(ERROR) << "Symbol not found: " << int(c)
+            LOG_S(WARNING) << "Symbol not found: " << int(c)
                          << "; Encoding: "  << to_string(encoding)
                          << "; font-name: " << font_name;
 	    
@@ -1472,7 +1472,7 @@ namespace pdflib
     else
       {
         subtype=NULL_TYPE;
-        LOG_S(ERROR) << "could not find subtype in font: " << qpdf_object::debug(qpdf_font);
+        LOG_S(WARNING) << "could not find subtype in font: " << qpdf_object::debug(qpdf_font);
       }
   }
 
@@ -1491,7 +1491,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(ERROR) << "could not find base-name";
+        LOG_S(WARNING) << "could not find base-name";
       }
   }
 
@@ -1519,7 +1519,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(ERROR) << "could not find font-name";
+        LOG_S(WARNING) << "could not find font-name";
       }
   }
 
@@ -1565,7 +1565,7 @@ namespace pdflib
         if(bbox.isNull()) { bbox = qpdf_object::get_path(qpdf_desc_font, {"/FontBBox"}); }
         if(not bbox.isNull())
           {
-            LOG_S(ERROR) << "expected 4 numeric elements in font-bbox, got: "
+            LOG_S(WARNING) << "expected 4 numeric elements in font-bbox, got: "
                          << qpdf_object::debug(bbox);
           }
       }
@@ -2265,8 +2265,19 @@ namespace pdflib
     if(std::abs( ascent)<1.e-3 and 
        std::abs(descent)<1.e-3   )
       {
-        LOG_S(ERROR) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
-                     << "equal to zero. This might lead to weird representation!";
+        // an error only when the fallback below still leaves a zero height
+        const double fallback_height =
+          (font_bbox_top_usable ? font_bbox[3] : ascent) - (font_bbox_bottom_usable ? font_bbox[1] : descent);
+        if(std::abs(fallback_height)>1.e-3)
+          {
+            LOG_S(WARNING) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
+                           << "equal to zero. This might lead to weird representation!";
+          }
+        else
+          {
+            LOG_S(ERROR) << "ascent (=" << ascent << ") and descent (=" << descent << ") are "
+                         << "equal to zero. This might lead to weird representation!";
+          }
 
 	if(font_bbox_bottom_usable)
 	  {
@@ -2599,7 +2610,7 @@ namespace pdflib
 
     if(values.size()!=(lchar-fchar+1))
       {
-        LOG_S(ERROR) << "values.size()!=(lchar-fchar+1) -> "
+        LOG_S(WARNING) << "values.size()!=(lchar-fchar+1) -> "
                      << values.size() << "!=" << lchar << "-" << fchar << "+1";
       }
 
@@ -2608,7 +2619,7 @@ namespace pdflib
       {
 	if(cnt>=values.size())
 	  {
-	    LOG_S(ERROR) << "going out of bounds with " << cnt << " >= " << values.size();
+	    LOG_S(WARNING) << "going out of bounds with " << cnt << " >= " << values.size();
 	    continue;
 	  }
 	
@@ -2774,7 +2785,7 @@ namespace pdflib
 	  {
 	    std::string message = "qpdf_obj.isName(): " + qpdf_object::debug(qpdf_obj);
 
-	    LOG_S(ERROR) << message;
+	    LOG_S(WARNING) << message;
 	    //throw std::logic_error(message);	    
 	  }    
 	else
@@ -2948,7 +2959,7 @@ namespace pdflib
 	  }
 	catch(const std::exception& exc)
 	  {
-	    LOG_S(ERROR) << "could not dump the descendant font with error: " 
+	    LOG_S(INFO) << "could not dump the descendant font with error: " 
 			 << exc.what();
 	  }
 
@@ -2979,7 +2990,7 @@ namespace pdflib
 	  }
 	catch(const std::exception& exc)
 	  {
-	    LOG_S(ERROR) << "could not dump the descendant font with error: " 
+	    LOG_S(INFO) << "could not dump the descendant font with error: " 
 			 << exc.what();
 	  }
 

@@ -147,7 +147,7 @@ namespace pdflib
           }
       }
 
-    LOG_S(ERROR) << "could not find width for '" << c << "'";
+    LOG_S(WARNING) << "could not find width for '" << c << "'";
 
     return 500;
   }
@@ -242,7 +242,7 @@ namespace pdflib
       }
     else if(properties.count("FontBBox")==1)
       {
-	LOG_S(ERROR) << "properties does not have key 'Ascender': falling back on the 'FontBBox'";
+	LOG_S(INFO) << "properties does not have key 'Ascender': falling back on the 'FontBBox'";
 
 	std::array<double, 4> bbox = properties["FontBBox"].get<std::array<double, 4> >();
 	return bbox[3];
@@ -270,7 +270,7 @@ namespace pdflib
       }
     else if(properties.count("FontBBox")==1)
       {
-	LOG_S(ERROR) << "properties does not have key 'Descender': falling back on the 'FontBBox'"; 
+	LOG_S(INFO) << "properties does not have key 'Descender': falling back on the 'FontBBox'"; 
 
 	std::array<double, 4> bbox = properties["FontBBox"].get<std::array<double, 4> >();
 	return bbox[1];

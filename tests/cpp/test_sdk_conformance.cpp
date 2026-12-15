@@ -2224,6 +2224,29 @@ namespace
     expect(r, ed.get_fields() == before, "field a unchanged");
   }
 
+  // A cache the renderer cannot reserve names the option (IC8; the bare "vector" before).
+  void cache_message_case()
+  {
+    row_t r;
+    r.file = "slice.pdf";
+    r.verb = "glyph cache message";
+    r.argn = {1};
+    doc_t d(r, 1, true);
+    dp::RenderConfig config;
+    config.glyph_bbox_cache_capacity = std::int64_t(1) << 61;
+    try
+      {
+        (void)d.page(r, 0).render(config);
+        fail(r, "no error");
+      }
+    catch(const dp::Error& e)
+      {
+        expect(r, e.category() == dp::ErrorCategory::internal and
+                    std::string(e.what()).find("glyph_bbox_cache_capacity 2305843009213693952") != std::string::npos,
+               std::string("got: ") + e.what());
+      }
+  }
+
   // The native message survives the SDK (a by-value `err` read before the call loses it).
   void message_case()
   {
@@ -2294,6 +2317,7 @@ int main(int argc, char** argv)
       closed_case();
       crop_thread_case();
       message_case();
+      cache_message_case();
       nul_password_case();
       nul_text_case();
       accessor_case();

@@ -297,7 +297,7 @@ namespace pdflib
 
       else
         {
-          LOG_S(ERROR) << "unsupported operator with name: " << name;
+          LOG_S(WARNING) << "unsupported operator with name: " << name;
           return null;
         }
     }
