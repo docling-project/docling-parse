@@ -661,7 +661,7 @@ namespace
     *err = nullptr;
     try
       {
-        *err = new dpdf_error{category, message, page_number};
+        *err = std::make_unique<dpdf_error>(dpdf_error{category, message, page_number}).release();
       }
     catch(...)
       {
@@ -1434,7 +1434,7 @@ DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_res
 
     require_assets();
 
-    *out = new dpdf_parser(threads, max_pending_results, release_native_memory_every_n_pages);
+    *out = std::make_unique<dpdf_parser>(threads, max_pending_results, release_native_memory_every_n_pages).release();
     return DPDF_OK;
   });
 }
@@ -1533,7 +1533,7 @@ DPDF_API dpdf_status dpdf_request_create(uint64_t doc, dpdf_request_t** out, dpd
 {
   return guarded(err, [&]() {
     require_out(out, "out");
-    *out = new dpdf_request{doc};
+    *out = std::make_unique<dpdf_request>(dpdf_request{doc}).release();
     return DPDF_OK;
   });
 }
@@ -1690,7 +1690,7 @@ DPDF_API dpdf_status dpdf_render_config_create(dpdf_render_config_t** out, dpdf_
 {
   return guarded(err, [&]() {
     require_out(out, "out");
-    *out = new dpdf_render_config();
+    *out = std::make_unique<dpdf_render_config>().release();
     return DPDF_OK;
   });
 }
@@ -2735,10 +2735,9 @@ namespace
   char* json_text(const nlohmann::json& json)
   {
     const std::string text = json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-    auto* out = new char[text.size() + 1];
-    std::copy(text.begin(), text.end(), out);
-    out[text.size()] = '\0';
-    return out;
+    auto out = std::make_unique<char[]>(text.size() + 1); // zeroed: the last byte is the terminator
+    std::copy(text.begin(), text.end(), out.get());
+    return out.release();
   }
 
   // The engine's object view: `id` is an object number, 0 the trailer, -1 the catalog.
@@ -3069,10 +3068,20 @@ namespace
     return {editor_call([&] { return v.editor->engine.get_source(v.generation); }, true), v.index};
   }
 
+  // Hands built views to the caller. The array is allocated first, so nothing can throw once a view is released.
+  void hand_over_views(std::vector<std::unique_ptr<dpdf_page_view>>& list, dpdf_page_view_t*** views,
+                       size_t* count)
+  {
+    auto out = std::make_unique<dpdf_page_view_t*[]>(list.size());
+    for(size_t i = 0; i < list.size(); ++i) { out[i] = list[i].release(); }
+    *count = list.size();
+    *views = out.release();
+  }
+
   // The view of an edit's new page, from the index and generation the engine returned under its lock.
   void new_view(dpdf_editor_t* editor, docling::docling_editor::page_handle handle, dpdf_page_view_t** out)
   {
-    *out = new dpdf_page_view(editor, handle.first, handle.second);
+    *out = std::make_unique<dpdf_page_view>(editor, handle.first, handle.second).release();
   }
 }
 
@@ -3544,9 +3553,9 @@ DPDF_API dpdf_status dpdf_editor_get_attachment(const dpdf_editor_t* editor, con
     *data = nullptr;
     *size = 0;
     const std::string bytes = editor_call([&] { return ed.engine.attachment_data(text_arg(name, "name")); }, true);
-    auto* out = new std::uint8_t[bytes.size() + 1]; // + 1: a valid pointer for an empty file
-    std::copy(bytes.begin(), bytes.end(), out);
-    *data = out;
+    auto out = std::make_unique<std::uint8_t[]>(bytes.size() + 1); // + 1: a valid pointer for an empty file
+    std::copy(bytes.begin(), bytes.end(), out.get());
+    *data = out.release();
     *size = bytes.size();
     return DPDF_OK;
   });
@@ -3705,7 +3714,7 @@ DPDF_API dpdf_status dpdf_editor_get_page(const dpdf_editor_t* editor, int32_t p
         fail(DPDF_ERR_INVALID_ARGUMENT, "page_no " + std::to_string(page_no) + " out of range; expected 1.."
              + std::to_string(count));
       }
-    *out = new dpdf_page_view(const_cast<dpdf_editor_t*>(editor), page_no - 1, generation);
+    *out = std::make_unique<dpdf_page_view>(const_cast<dpdf_editor_t*>(editor), page_no - 1, generation).release();
     return DPDF_OK;
   });
 }
@@ -3724,13 +3733,13 @@ DPDF_API dpdf_status dpdf_editor_get_pages_showing_field(const dpdf_editor_t* ed
     // the pages and the generation under one lock, as Python's _get_pages_showing_field
     const auto [pages, generation] = editor_call([&] { return ed.engine.field_pages(name); }, true);
     if(not pages) { fail(DPDF_ERR_INVALID_ARGUMENT, std::string("the form has no field named '") + name + "'"); }
-    auto list = std::make_unique<dpdf_page_view_t*[]>(pages->size());
-    for(std::size_t i = 0; i < pages->size(); ++i)
+    std::vector<std::unique_ptr<dpdf_page_view>> list;
+    list.reserve(pages->size());
+    for(int index : *pages)
       {
-        list[i] = new dpdf_page_view(const_cast<dpdf_editor_t*>(editor), (*pages)[i], generation);
+        list.push_back(std::make_unique<dpdf_page_view>(const_cast<dpdf_editor_t*>(editor), index, generation));
       }
-    *count = pages->size();
-    *views = list.release();
+    hand_over_views(list, views, count);
     return DPDF_OK;
   });
 }
@@ -4241,10 +4250,13 @@ namespace
                  dpdf_page_view_t*** views, size_t* count)
   {
     if(n == 0) { return; }
-    auto list = std::make_unique<dpdf_page_view_t*[]>(n);
-    for(size_t i = 0; i < n; ++i) { list[i] = new dpdf_page_view(editor, first.first + static_cast<int>(i), first.second); }
-    *count = n;
-    *views = list.release();
+    std::vector<std::unique_ptr<dpdf_page_view>> list;
+    list.reserve(n);
+    for(size_t i = 0; i < n; ++i)
+      {
+        list.push_back(std::make_unique<dpdf_page_view>(editor, first.first + static_cast<int>(i), first.second));
+      }
+    hand_over_views(list, views, count);
   }
 }
 
