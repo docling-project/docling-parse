@@ -42,53 +42,126 @@ namespace dpdf_syntax
     std::vector<json*> open; // the containers being filled
     json* slot = nullptr;    // the member the next value goes to, after its key
 
-    json* place(json value)
-    {
-      if(open.empty()) { root = std::move(value); return &root; }
-      if(open.back()->is_array())
-        {
-          open.back()->push_back(std::move(value));
-          return &open.back()->back();
-        }
-      *slot = std::move(value);
-      return slot;
-    }
-    bool start(json container)
-    {
-      if(open.size() >= max_depth) { throw refused("the dictionary nests deeper than 499 levels"); }
-      open.push_back(place(std::move(container)));
-      return true;
-    }
+    json* place(json value);
+    bool start(json container);
 
   public:
-    explicit sax(json& result): root(result) {}
-    bool null() { place(nullptr); return true; }
-    bool boolean(bool v) { place(v); return true; }
-    bool number_integer(json::number_integer_t v) { place(v); return true; }
-    bool number_unsigned(json::number_unsigned_t v) { place(v); return true; }
-    bool number_float(json::number_float_t v, const json::string_t& raw)
-    {
-      if(raw.find_first_of(".eE") == std::string::npos) { place(json::binary(std::vector<std::uint8_t>(raw.begin(), raw.end()))); }
-      else { place(v); }
-      return true;
-    }
-    bool string(json::string_t& v) { place(v); return true; }
-    bool binary(json::binary_t& v) { place(json::binary(v)); return true; }
-    bool start_object(std::size_t) { return start(json::object()); }
-    bool key(json::string_t& k)
-    {
-      slot = &(*open.back())[k]; // a repeated key: its first place, the last value (Python's dict)
-      return true;
-    }
-    bool end_object() { open.pop_back(); return true; }
-    bool start_array(std::size_t) { return start(json::array()); }
-    bool end_array() { open.pop_back(); return true; }
+    explicit sax(json& result);
+    bool null();
+    bool boolean(bool v);
+    bool number_integer(json::number_integer_t v);
+    bool number_unsigned(json::number_unsigned_t v);
+    bool number_float(json::number_float_t v, const json::string_t& raw);
+    bool string(json::string_t& v);
+    bool binary(json::binary_t& v);
+    bool start_object(std::size_t);
+    bool key(json::string_t& k);
+    bool end_object();
+    bool start_array(std::size_t);
+    bool end_array();
     template<typename Exception>
-    bool parse_error(std::size_t, const std::string&, const Exception& e)
-    {
-      throw refused(std::string("not JSON text: ") + e.what());
-    }
+    bool parse_error(std::size_t, const std::string&, const Exception& e);
   };
+
+  inline json* sax::place(json value)
+  {
+    if(open.empty()) { root = std::move(value); return &root; }
+    if(open.back()->is_array())
+      {
+        open.back()->push_back(std::move(value));
+        return &open.back()->back();
+      }
+    *slot = std::move(value);
+    return slot;
+  }
+
+  inline bool sax::start(json container)
+  {
+    if(open.size() >= max_depth) { throw refused("the dictionary nests deeper than 499 levels"); }
+    open.push_back(place(std::move(container)));
+    return true;
+  }
+
+  inline sax::sax(json& result) : root(result)
+  {
+  }
+
+  inline bool sax::null()
+  {
+    place(nullptr);
+    return true;
+  }
+
+  inline bool sax::boolean(bool v)
+  {
+    place(v);
+    return true;
+  }
+
+  inline bool sax::number_integer(json::number_integer_t v)
+  {
+    place(v);
+    return true;
+  }
+
+  inline bool sax::number_unsigned(json::number_unsigned_t v)
+  {
+    place(v);
+    return true;
+  }
+
+  inline bool sax::number_float(json::number_float_t v, const json::string_t& raw)
+  {
+    if(raw.find_first_of(".eE") == std::string::npos) { place(json::binary(std::vector<std::uint8_t>(raw.begin(), raw.end()))); }
+    else { place(v); }
+    return true;
+  }
+
+  inline bool sax::string(json::string_t& v)
+  {
+    place(v);
+    return true;
+  }
+
+  inline bool sax::binary(json::binary_t& v)
+  {
+    place(json::binary(v));
+    return true;
+  }
+
+  inline bool sax::start_object(std::size_t)
+  {
+    return start(json::object());
+  }
+
+  inline bool sax::key(json::string_t& k)
+  {
+    slot = &(*open.back())[k]; // a repeated key: its first place, the last value (Python's dict)
+    return true;
+  }
+
+  inline bool sax::end_object()
+  {
+    open.pop_back();
+    return true;
+  }
+
+  inline bool sax::start_array(std::size_t)
+  {
+    return start(json::array());
+  }
+
+  inline bool sax::end_array()
+  {
+    open.pop_back();
+    return true;
+  }
+
+  template<typename Exception>
+  bool sax::parse_error(std::size_t, const std::string&, const Exception& e)
+  {
+    throw refused(std::string("not JSON text: ") + e.what());
+  }
 
   inline const std::set<std::string>& text_keys() // _PDF_TEXT_KEYS
   {
