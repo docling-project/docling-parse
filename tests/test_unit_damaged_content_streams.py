@@ -7,7 +7,7 @@ with a checksum mismatch and a garbled tail. Either way the operators in
 front of the damage are intact, and that is what a reader should keep. mupdf
 and poppler both log the bad operator and carry on.
 
-docling-parse used to lose the whole page in four places, all hit by the
+docling-pdf used to lose the whole page in four places, all hit by the
 file in docling-project/docling-parse#160: an operator with too few operands
 threw, `Tj` with a number where its string belongs threw, a zlib error in the
 middle of the data made QPDF throw before a single token reached the parser,
@@ -23,6 +23,7 @@ import zlib
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import build_pdf, content_stream, parse_page, stream_object
 
 FONT = (
@@ -45,7 +46,7 @@ def _page_pdf(content_object: bytes, *, height: int = 300) -> bytes:
 
 def _lines(content_object: bytes, *, height: int = 300) -> list[str]:
     page = parse_page(_page_pdf(content_object, height=height))
-    return [cell.text for cell in page.textline_cells]
+    return page.cells(dp.CellKind.line_cells).text()
 
 
 def _before_after(damaged: str) -> str:

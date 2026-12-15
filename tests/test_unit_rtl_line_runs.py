@@ -9,12 +9,12 @@ it, and sometimes paints the runs of one line out of order. The runs of a line
 must be joined, without a word boundary between two runs that touch.
 """
 
-from io import BytesIO
+from typing import NamedTuple
 
 import pytest
 
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import content_stream, parse_results, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)
 GLYPHS = {
@@ -87,7 +87,16 @@ def _parse(runs: list[tuple[float, float, float, str]]):
         media_box="[0 0 300 100]",
         extra_objects=_font_objects(),
     )
-    return DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf)).get_page(1)
+    page = parse_results(pdf, page_numbers=[1])[1].page
+    return Cells(
+        list(page.cells(dp.CellKind.word_cells)),
+        list(page.cells(dp.CellKind.line_cells)),
+    )
+
+
+class Cells(NamedTuple):
+    word_cells: list
+    textline_cells: list
 
 
 # The runs in paint order, then the expected lines in logical order. With a

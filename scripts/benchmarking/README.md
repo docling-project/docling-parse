@@ -101,6 +101,8 @@ uv sync --group build --group dev --group perf
 # Rebuild the extension after C++ changes:
 uv run --no-sync python local_build.py
 uv run --no-sync cmake --build build --target run_scaling.exe --parallel 8
+# The standalone executable finds the assets only through this variable:
+export DOCLING_PDF_RESOURCES="$PWD/docling_pdf/pdf_resources"
 ```
 
 The launcher defaults to `BUILD_MODE=incremental`: existing `build/` and
@@ -236,8 +238,8 @@ Python process. With memory off, comparisons retain their historical shared
 process. This changes cache isolation as well as enabling meaningful individual
 peaks; do not attribute timing differences between these modes solely to the
 sampler. The standalone comparison runner accepts the same two flags. Its
-optional sequential parse baseline is timing-only; the measured series are
-the registered reference backends and threaded Docling configurations.
+measured series are the registered reference backends and threaded Docling
+configurations.
 
 Outputs include:
 
@@ -373,14 +375,26 @@ performance tables, speedups and figures. Reporting requires full attempted-page
 coverage, matching checkpoint provenance and checksums; missing pages and native
 errors still fail validation. Original CSVs, checkpoints and metadata are retained.
 
-Native stage timers and CSV output are enabled; glyph diagnostics and PNG
-saving are disabled. Every repetition runs both `render-only` (word/line cell
-construction disabled) and `render-with-text` (both enabled), with separate
-fresh processes for each profile/thread count. Both decode characters and bitmap
-geometry needed for drawing; Python models and separate bitmap-bound outputs
-are not materialized. The native wall clock excludes document preload. Replay
-wall time sums document totals including construction/load, processing and
-unload. Comparison wall time comes from the exact completed-series checkpoint,
+Native stage timers and CSV output are enabled. Every repetition runs both
+`render-only` (word/line cell construction disabled) and `render-with-text`
+(both enabled), with separate fresh processes for each profile/thread count.
+`run_scaling` runs on the public C++ SDK (`include/docling_pdf.hpp`; step 5c
+part 3): one `Parser` per document, each PDF loaded from memory (read before its
+timer), a page range per request for `--max-pages`, the render mode as an eager
+render, the same queue bound, and the same content read as the replay (word and
+line cells, bitmap bounds, both shape queries and an RGB copy of the canvas).
+Its per-page `total_s` and `make_page_decoder_s` are the pages' `page_total` and
+`make_page_decoder` timing steps. The CSV schema stays 2, with two shifts inside
+their stages against the engine-based runs: `decode_page_s` and
+`create_word_cells_s` / `create_line_cells_s` are the decoder's own timer of that
+step, not the engine's timer around the call (a little shorter), and
+`render_page_s` now includes the canvas copy, which the engine's value left out.
+A failed page has no timings, so its `make_page_decoder_s` is 0. The ported
+replay runs on the native `Parser`
+with the engine-default memory release (none); `run_scaling` releases every 128
+pages. Native and replay wall times are both
+sums of document timers from parser construction through unload. The frozen
+comparison is [the Python-binding gate spec](../../docs/performance_benchmarks/python-binding-gate.md). Comparison wall time comes from the exact completed-series checkpoint,
 including document loading. Older bundles without checkpoints use rounded console
 wall times. The report checks console rounding against checkpoint timings,
 including older tables rounded to six significant digits. These remain separate
@@ -434,15 +448,17 @@ Supported flags include:
 
 - `--3rd-party-backends`: `all`, `none`, or a semicolon-separated list of
   `pymupdf;pypdfium2;pdfplumber;pdfminer.six;pypdf`.
-- `--only-threaded`: skip the sequential Docling parse baseline. Reference
-  packages remain controlled by `--3rd-party-backends`.
+- `--only-threaded`: no effect; kept so recorded command lines still run (the
+  sequential Docling parse baseline it skipped was removed). Reference
+  packages are controlled by `--3rd-party-backends`.
 - `--threads`, `--scale`, `--max-concurrent-results`, `--max-pages`,
   `--pdf-selection`, `--bytesio`, `--output-dir`.
 - `--keep-char-cells`, `--create-word-cells`, `--create-line-cells`,
   `--keep-shapes`, `--keep-bitmaps`.
 - `--materialize-char-cells`, `--materialize-word-cells`,
   `--materialize-line-cells`, `--materialize-shapes`,
-  `--materialize-bitmaps`.
+  `--materialize-bitmaps`. On docling-pdf each computes its kind; the native
+  page has no separate materialize step.
 
 Boolean flags take `true` or `false`. Bitmap-byte export is selected by the
 experiment mode; it has no separate CLI switch. Third-party packages are
@@ -470,8 +486,9 @@ measurements. `--threads default` uses accelerator environment resolution;
 explicit counts are labeled scaling overrides.
 
 Outputs contain source/package/configuration provenance, per-document phase
-timings, API/output counters and streamed page metadata. The replay includes
-Python model materialization, separators and RGB images and excludes model
+timings, API/output counters and streamed page metadata. The replay reads the
+native word/line cell tables (no docling-core page models), separators and RGB
+images and excludes model
 inference and Docling framework construction. See the script header for the
 pinned source inspection and limitations. Native CSV, replay JSONL and comparison
 CSV are different formats; they must not be passed interchangeably to plotting
@@ -487,12 +504,16 @@ image_width,image_height,make_page_decoder_s,decode_page_s,
 create_word_cells_s,create_line_cells_s,render_page_s,error_message
 ```
 
+docling-pdf rows of `run_performance_benchmarking.py` take `elapsed_s` from the
+wall clock between results and report `make_page_decoder_s` as 0: the C ABI
+passes neither the per-page total nor that stage (B58).
+
 ```sh
 uv run --group perf python scripts/benchmarking/run_performance_eval.py \
   scratch-comparison-new-run/COMPARISON.csv --viz-dir scratch-comparison-plots
 
 uv run --group perf python scripts/benchmarking/run_performance_analysis.py \
-  scratch-comparison-new-run/COMPARISON.csv --backend docling-parse \
+  scratch-comparison-new-run/COMPARISON.csv --backend docling-pdf \
   --task 'parse+render' --threads 8 --top 20 --render 1.0
 ```
 
@@ -503,8 +524,8 @@ omit native processing already performed during submission. They do not share
 the corpus-wall boundary of the publication tables. Use
 `run_performance_report.py` for publication runtime and efficiency figures.
 
-Docling page durations are native worker elapsed; reference page durations are
-wall measurements around page operations. Neither distribution is the
+Docling page durations are the wall time between results; reference page
+durations are wall measurements around page operations. Neither distribution is the
 amortized `corpus wall / page count`. Equal-size renders are not automatically
 pixel-equivalent.
 
@@ -566,7 +587,7 @@ For individual comparisons, run the standalone quality benchmark.
 ```sh
 uv run --group perf python scripts/benchmarking/run_quality_benchmarking.py ./pdfs
 uv run --group perf python scripts/benchmarking/run_quality_benchmarking.py ./pdfs \
-  --compare render --reference-renderer pypdfium2 --renderers docling-parse,pymupdf
+  --compare render --reference-renderer pypdfium2 --renderers docling-pdf,pymupdf
 ```
 
 The default input is the pinned regression dataset in `tests.constants`.

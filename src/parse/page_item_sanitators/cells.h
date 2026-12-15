@@ -1691,9 +1691,9 @@ namespace pdflib
                 const bool allow_word_gap = consecutive and not numeric_fields;
                 const double min_gap = consecutive ? -adv : -0.5 * adv;
                 const double max_gap = allow_word_gap ? 4.0 * adv : 0.5 * adv;
-                const bool near = min_gap <= gap and gap <= max_gap;
+                const bool close_enough = min_gap <= gap and gap <= max_gap;
                 if(h <= 0.0 or std::abs(ext[a].base - ext[b].base) > 0.1 * h or
-                   not near)
+                   not close_enough)
                   {
                     continue;
                   }

@@ -7,12 +7,10 @@ right-to-left word are joined in reverse. The digits of a number are painted
 left to right like any number, and must not be reversed with the letters.
 """
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import content_stream, parse_page, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)
 GLYPHS = {
@@ -74,10 +72,7 @@ def _parse_visual_order(visual: str):
         media_box="[0 0 300 100]",
         extra_objects=_font_objects(),
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(pdf), decode_config=DecodeConfig(keep_glyphs=True)
-    )
-    return doc.get_page(1)
+    return parse_page(pdf)
 
 
 def _text(codes: str) -> str:
@@ -103,5 +98,5 @@ def _text(codes: str) -> str:
 )
 def test_digits_in_rtl_text_keep_left_to_right_order(visual, words, line):
     page = _parse_visual_order(visual)
-    assert [cell.text for cell in page.word_cells] == [_text(w) for w in words]
-    assert [cell.text for cell in page.textline_cells] == [_text(line)]
+    assert page.cells(dp.CellKind.word_cells).text() == [_text(w) for w in words]
+    assert page.cells(dp.CellKind.line_cells).text() == [_text(line)]

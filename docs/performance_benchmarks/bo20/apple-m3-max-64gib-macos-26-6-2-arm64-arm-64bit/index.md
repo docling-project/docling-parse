@@ -4,6 +4,12 @@
 
 [Methodology and all setups](../../../performance_benchmarks.md).
 
+> **Historical replay rows.** The replay rows on this page were measured before
+> step 5b, when the replay built docling-core page models and released native
+> memory every 128 pages. The ported replay builds no docling-core models and
+> uses the engine-default memory release, so new replay runs are not comparable
+> with these rows.
+
 <!-- performance:setup:start -->
 ## Setup
 
@@ -55,7 +61,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo20/snapshots/65b9971b3fa939fe4ef89be678237e6928049b67/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo20/snapshots/65b9971b3fa939fe4ef89be678237e6928049b67/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
@@ -94,7 +100,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo20/snapshots/65b9971b3fa939fe4ef89be678237e6928049b67/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo20/snapshots/65b9971b3fa939fe4ef89be678237e6928049b67/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
@@ -145,7 +151,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo20/snapshots/65b9971b3fa939fe4ef89be678237e6928049b67/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo20/snapshots/65b9971b3fa939fe4ef89be678237e6928049b67/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift

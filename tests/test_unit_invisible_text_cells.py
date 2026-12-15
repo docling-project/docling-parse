@@ -18,8 +18,11 @@ with a stroke, or sets `0 Tr` in the middle of one, draws one word.
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_page, simple_page_pdf, stream_object
 
 MEDIA_BOX = "[0 0 612 792]"
@@ -60,7 +63,16 @@ def _page(shows: str, extra_mapping: dict[int, str] | None = None):
         media_box=MEDIA_BOX,
         extra_objects=[font, _to_unicode(mapping)],
     )
-    return parse_page(pdf)
+    page = parse_page(pdf)
+    return Cells(
+        list(page.cells(dp.CellKind.word_cells)),
+        list(page.cells(dp.CellKind.line_cells)),
+    )
+
+
+class Cells(NamedTuple):
+    word_cells: list
+    textline_cells: list
 
 
 def _modes(cells) -> list[tuple[str, int]]:

@@ -123,6 +123,11 @@ namespace pdflib
     static const std::string KEY_EXTRACT_STRUCTURE;
     static const std::string KEY_DECODE_DOCUMENT;
     static const std::string KEY_PROCESS_DOCUMENT_COMPONENTS;
+
+    // The parser worker's per-page steps (5c part 3, L231): making the page's decoder, and the
+    // whole page from making its decoder to the end of its eager render. Not static keys (spec §8.6).
+    static const std::string KEY_MAKE_PAGE_DECODER;
+    static const std::string KEY_PAGE_TOTAL;
     
     // Dynamic key prefixes (for pattern matching)
     static const std::string PREFIX_DECODE_FONT;
@@ -166,12 +171,6 @@ namespace pdflib
      * @brief Check if a key is a static (constant) timing key.
      */
     static bool is_static_key(const std::string& key);
-
-    /**
-     * @brief Get static timing keys used in decode_page method (excluding the global timer).
-     * @return Keys in the same order as they appear in decode_page.
-     */
-    static const std::vector<std::string>& get_decode_page_keys();
 
     /**
      * @brief Get the parent timing key under which `key` is accounted.
@@ -540,6 +539,8 @@ namespace pdflib
   const std::string pdf_timings::KEY_EXTRACT_DOC_ANNOTATIONS = "extract_doc_annotations";
   const std::string pdf_timings::KEY_EXTRACT_STRUCTURE = "extract_structure";
   const std::string pdf_timings::KEY_DECODE_DOCUMENT = "decode_document";
+  const std::string pdf_timings::KEY_MAKE_PAGE_DECODER = "make_page_decoder";
+  const std::string pdf_timings::KEY_PAGE_TOTAL = "page_total";
   const std::string pdf_timings::KEY_PROCESS_DOCUMENT_COMPONENTS = "decode_document_components";
   
   const std::string pdf_timings::PREFIX_DECODE_FONT = "decode_font: ";
@@ -642,24 +643,6 @@ namespace pdflib
   {
     const auto& static_keys = get_static_keys();
     return static_keys.find(key) != static_keys.end();
-  }
-
-  const std::vector<std::string>& pdf_timings::get_decode_page_keys()
-  {
-    // Keys in the same order as they appear in decode_page method
-    static std::vector<std::string> decode_page_keys = {
-      KEY_TO_JSON_PAGE,
-      KEY_EXTRACT_ANNOTS_JSON,
-      KEY_DECODE_DIMENSIONS,
-      KEY_DECODE_RESOURCES,
-      KEY_DECODE_CONTENTS,
-      KEY_DECODE_ANNOTS,
-      KEY_ROTATE_CONTENTS,
-      KEY_SANITIZE_ORIENTATION,
-      KEY_SANITIZE_CELLS,
-      KEY_SANITISE_CONTENTS
-    };
-    return decode_page_keys;
   }
 
   const std::vector<std::pair<std::string, std::string>>& pdf_timings::get_containment_pairs()

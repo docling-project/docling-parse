@@ -12,17 +12,21 @@
 # Setting                         | Docling-default workload
 # Requested page-image scale      | 1.0
 # PDFium rendering                | scale * 1.5, copy PIL image, resize to request
-# docling-parse rendering         | enabled; native defaults, scale 1.0; RGB conversion
+# docling-pdf rendering           | enabled; native defaults, scale 1.0; RGB conversion
 # Character cells                 | compute; do not materialize character models
-# Word and line cells             | compute and materialize both
+# Word and line cells             | compute and read both (native tables)
 # Shapes                          | compute while rendering; do not materialize
-# Bitmaps                         | materialize bounds; include_bitmap_images=False
-# Font-boundary enforcement       | enforce_same_font=True
+# Bitmaps                         | read bounds; no image bytes (keep_image_bytes=False)
+# Font-boundary enforcement       | no switch (Docling's enforce_same_font was a no-op)
 # Parser threads                  | accelerator environment, otherwise 4
 # Result queue                    | inherit parser default (inspected: 32)
-# Native-memory release           | every 128 pages
+# Native-memory release           | engine default: none (no Python route, B57)
 # Reading-order separators        | shape-line and connected-shape queries enabled
 # Outline/structure               | heading hierarchy disabled; no request by default
+#
+# Pages come from the native Parser; no docling-core page models are built
+# (L163). Replay numbers published before 5b include docling-core page
+# building (Docling settings, every 128 pages released) and are historical.
 #
 # Sequence: acquire page, size, cached image(scale=1), separator geometry,
 # segmented page; bitmap bounds are an explicit extra output-contract request.
@@ -47,6 +51,7 @@
 # and belong to run_performance_benchmarking.py, which is deliberately unchanged.
 # Run each backend/profile in a fresh process for comparable peak RSS.
 # Imports/provenance are outside timing; metadata consumption/streaming is inside.
+# docling-pdf loads each PDF from memory: the file is read before its timer.
 # Multiple --threads values share warmed state and cumulative process peak RSS.
 # Example: python this_script.py --selection selection.json --dataset-root /pdfs \
 #   --backend threaded --threads 4 --dataset-revision REV --output result.json
@@ -56,6 +61,8 @@ from __future__ import annotations
 import argparse
 import collections
 import ctypes
+import dataclasses
+import enum
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -77,30 +84,11 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from docling_core.types.doc import BoundingBox, CoordOrigin, Size
-from docling_core.types.doc.page import (
-    BoundingRectangle,
-    PdfCellRenderingMode,
-    PdfPageBoundaryType,
-    PdfPageGeometry,
-    PdfTextCell,
-    SegmentedPdfPage,
-    TextCell,
-)
 from PIL import Image
 from rtree import index
 from tqdm import tqdm
 
-from docling_parse.pdf_parser import (
-    ContentConfig,
-    ContentLevel,
-    DecodeConfig,
-    DoclingPdfParser,
-    DoclingThreadedPdfParser,
-    PageParseResult,
-    RenderConfig,
-    ThreadedPdfParserConfig,
-)
+import docling_pdf as dp
 
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
@@ -109,12 +97,132 @@ if TYPE_CHECKING:
 pypdfium2_lock = threading.Lock()
 _log = logging.getLogger(__name__)
 _PYPDFIUM2_MAJOR_VERSION = int(version("pypdfium2").split(".")[0])
-_INVISIBLE_RENDERING_MODES = frozenset(
-    {
-        PdfCellRenderingMode.INVISIBLE,
-        PdfCellRenderingMode.ONLY_CLIPPING,
-    }
-)
+# PDF text rendering modes (Tr) that paint no ink: invisible, clip only.
+_INVISIBLE_RENDERING_MODES = frozenset({3, 7})
+
+
+# The few docling-core geometry operations the backends use, without docling-core
+# (L163). Their semantics follow docling-core's BoundingBox.
+class CoordOrigin(str, enum.Enum):
+    TOPLEFT = "TOPLEFT"
+    BOTTOMLEFT = "BOTTOMLEFT"
+
+
+@dataclass
+class Size:
+    width: float
+    height: float
+
+
+@dataclass
+class BoundingBox:
+    l: float  # noqa: E741
+    t: float
+    r: float
+    b: float
+    coord_origin: CoordOrigin = CoordOrigin.TOPLEFT
+
+    @property
+    def width(self) -> float:
+        return self.r - self.l
+
+    @property
+    def height(self) -> float:
+        return abs(self.t - self.b)
+
+    def area(self) -> float:
+        return abs(self.r - self.l) * abs(self.b - self.t)
+
+    def scaled(self, scale: float) -> BoundingBox:
+        return BoundingBox(
+            l=self.l * scale,
+            t=self.t * scale,
+            r=self.r * scale,
+            b=self.b * scale,
+            coord_origin=self.coord_origin,
+        )
+
+    def as_tuple(self) -> tuple[float, float, float, float]:
+        if self.coord_origin == CoordOrigin.TOPLEFT:
+            return (self.l, self.t, self.r, self.b)
+        return (self.l, self.b, self.r, self.t)
+
+    @classmethod
+    def from_tuple(cls, coord: tuple[float, ...], origin: CoordOrigin) -> BoundingBox:
+        if origin == CoordOrigin.TOPLEFT:
+            l, t, r, b = coord[0], coord[1], coord[2], coord[3]  # noqa: E741
+            if b < t:
+                b, t = t, b
+        else:
+            l, b, r, t = coord[0], coord[1], coord[2], coord[3]  # noqa: E741
+            if b > t:
+                b, t = t, b
+        if r < l:
+            l, r = r, l  # noqa: E741
+        return cls(l=l, t=t, r=r, b=b, coord_origin=origin)
+
+    def intersection_over_self(self, other: BoundingBox) -> float:
+        if self.coord_origin != other.coord_origin:
+            raise ValueError("BoundingBoxes have different CoordOrigin")
+        width = min(self.r, other.r) - max(self.l, other.l)
+        if self.coord_origin == CoordOrigin.TOPLEFT:
+            height = min(self.b, other.b) - max(self.t, other.t)
+        else:
+            height = min(self.t, other.t) - max(self.b, other.b)
+        if width <= 0 or height <= 0 or self.area() <= 0:
+            return 0.0
+        return width * height / self.area()
+
+    def to_bottom_left_origin(self, page_height: float) -> BoundingBox:
+        if self.coord_origin == CoordOrigin.BOTTOMLEFT:
+            return dataclasses.replace(self)
+        return BoundingBox(
+            l=self.l,
+            r=self.r,
+            t=page_height - self.t,
+            b=page_height - self.b,
+            coord_origin=CoordOrigin.BOTTOMLEFT,
+        )
+
+    def to_top_left_origin(self, page_height: float) -> BoundingBox:
+        if self.coord_origin == CoordOrigin.TOPLEFT:
+            return dataclasses.replace(self)
+        return BoundingBox(
+            l=self.l,
+            r=self.r,
+            t=page_height - self.t,
+            b=page_height - self.b,
+            coord_origin=CoordOrigin.TOPLEFT,
+        )
+
+
+@dataclass
+class TextCell:
+    """A PDFium text cell; ``rect`` is a top-left box."""
+
+    index: int
+    text: str
+    orig: str
+    rect: BoundingBox
+    from_ocr: bool = False
+
+
+@dataclass
+class SegmentedPage:
+    """What the replay reads of a segmented page: its geometry and cell lists."""
+
+    dimension: Any
+    textline_cells: Any
+    char_cells: Any
+    word_cells: Any
+
+
+def _top_left_boxes(boxes: Any, page_height: float) -> list[BoundingBox]:
+    """A native box table (bottom-left x0, y0, x1, y1) as top-left boxes."""
+    return [
+        BoundingBox(l=x0, t=page_height - y1, r=x1, b=page_height - y0)
+        for x0, y0, x1, y1 in zip(boxes.x0, boxes.y0, boxes.x1, boxes.y1)
+    ]
 
 
 class ManagedPdfiumPageBackend:
@@ -191,10 +299,10 @@ def _merge_overlapping_boxes(
 def get_pdf_page_geometry(
     ppage: pdfium.PdfPage,
     angle: float = 0.0,
-    boundary_type: PdfPageBoundaryType = PdfPageBoundaryType.CROP_BOX,
-) -> PdfPageGeometry:
+    boundary_type: str = "crop_box",
+) -> dict[str, Any]:
     """
-    Create PdfPageGeometry from a pypdfium2 PdfPage object.
+    Create the page geometry (docling-core's PdfPageGeometry fields) from a pypdfium2 PdfPage object.
 
     Args:
         ppage: pypdfium2 PdfPage object
@@ -202,7 +310,7 @@ def get_pdf_page_geometry(
         boundary_type: The boundary type for the page (default: CROP_BOX)
 
     Returns:
-        PdfPageGeometry with all the different bounding boxes properly set
+        The geometry fields with all the different bounding boxes properly set
     """
     with pypdfium2_lock:
         # Get the main bounding box (intersection of crop_box and media_box)
@@ -245,9 +353,9 @@ def get_pdf_page_geometry(
             else bbox
         )
 
-        return PdfPageGeometry(
+        return dict(
             angle=angle,
-            rect=BoundingRectangle.from_bounding_box(bbox),
+            rect=bbox,
             boundary_type=boundary_type,
             art_bbox=art_bbox,
             bleed_bbox=bleed_bbox,
@@ -472,7 +580,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
             )
             self.valid = False
         self.text_page: PdfTextPage | None = None
-        self._seg_page: SegmentedPdfPage | None = None
+        self._seg_page: SegmentedPage | None = None
         # Page-object bboxes keyed by FPDF_PAGEOBJ_* type. Each type's list is built
         # on its first request by ``_get_object_bucket`` and then shared by every
         # object-rect query, so a caller that only asks for images never pays for
@@ -520,14 +628,12 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                         text=text_piece,
                         orig=text_piece,
                         from_ocr=False,
-                        rect=BoundingRectangle.from_bounding_box(
-                            BoundingBox(
-                                l=x0,
-                                b=y0,
-                                r=x1,
-                                t=y1,
-                                coord_origin=CoordOrigin.BOTTOMLEFT,
-                            )
+                        rect=BoundingBox(
+                            l=x0,
+                            b=y0,
+                            r=x1,
+                            t=y1,
+                            coord_origin=CoordOrigin.BOTTOMLEFT,
                         ).to_top_left_origin(page_size.height),
                     )
                 )
@@ -546,28 +652,26 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
             def group_rows(cells: List[TextCell]) -> List[List[TextCell]]:
                 rows = []
                 current_row = [cells[0]]
-                row_top = cells[0].rect.to_bounding_box().t
-                row_bottom = cells[0].rect.to_bounding_box().b
-                row_height = cells[0].rect.to_bounding_box().height
+                row_top = cells[0].rect.t
+                row_bottom = cells[0].rect.b
+                row_height = cells[0].rect.height
 
                 for cell in cells[1:]:
                     vertical_threshold = row_height * vertical_threshold_factor
                     if (
-                        abs(cell.rect.to_bounding_box().t - row_top)
-                        <= vertical_threshold
-                        and abs(cell.rect.to_bounding_box().b - row_bottom)
-                        <= vertical_threshold
+                        abs(cell.rect.t - row_top) <= vertical_threshold
+                        and abs(cell.rect.b - row_bottom) <= vertical_threshold
                     ):
                         current_row.append(cell)
-                        row_top = min(row_top, cell.rect.to_bounding_box().t)
-                        row_bottom = max(row_bottom, cell.rect.to_bounding_box().b)
+                        row_top = min(row_top, cell.rect.t)
+                        row_bottom = max(row_bottom, cell.rect.b)
                         row_height = row_bottom - row_top
                     else:
                         rows.append(current_row)
                         current_row = [cell]
-                        row_top = cell.rect.to_bounding_box().t
-                        row_bottom = cell.rect.to_bounding_box().b
-                        row_height = cell.rect.to_bounding_box().height
+                        row_top = cell.rect.t
+                        row_bottom = cell.rect.b
+                        row_height = cell.rect.height
 
                 if current_row:
                     rows.append(current_row)
@@ -580,12 +684,9 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
 
                 for cell in row[1:]:
                     prev_cell = current_group[-1]
-                    avg_height = (
-                        prev_cell.rect.height + cell.rect.to_bounding_box().height
-                    ) / 2
+                    avg_height = (prev_cell.rect.height + cell.rect.height) / 2
                     if (
-                        cell.rect.to_bounding_box().l
-                        - prev_cell.rect.to_bounding_box().r
+                        cell.rect.l - prev_cell.rect.r
                         <= avg_height * horizontal_threshold_factor
                     ):
                         current_group.append(cell)
@@ -603,10 +704,10 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                     return group[0]
 
                 merged_bbox = BoundingBox(
-                    l=min(cell.rect.to_bounding_box().l for cell in group),
-                    t=min(cell.rect.to_bounding_box().t for cell in group),
-                    r=max(cell.rect.to_bounding_box().r for cell in group),
-                    b=max(cell.rect.to_bounding_box().b for cell in group),
+                    l=min(cell.rect.l for cell in group),
+                    t=min(cell.rect.t for cell in group),
+                    r=max(cell.rect.r for cell in group),
+                    b=max(cell.rect.b for cell in group),
                 )
 
                 bbox = merged_bbox.to_bottom_left_origin(page_size.height)
@@ -621,7 +722,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                     index=group[0].index,
                     text=merged_text,
                     orig=merged_text,
-                    rect=BoundingRectangle.from_bounding_box(merged_bbox),
+                    rect=merged_bbox,
                     from_ocr=False,
                 )
 
@@ -708,7 +809,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
         Served from the per-type list kept by ``_get_object_bucket``, so repeated
         calls do not re-walk the page. With ``skip_invisible_text``, text objects
         drawn in a rendering mode that paints no ink are left out, matching what
-        docling-parse does natively.
+        docling-pdf does natively.
         """
         for bbox, invisible in self._get_object_bucket(obj_type):
             if skip_invisible_text and invisible:
@@ -734,10 +835,10 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
     ) -> bool | None:
         """Best-effort content-intersection test built from page-object bboxes.
 
-        pypdfium2 exposes no clip state, so this approximates the docling-parse query: an
+        pypdfium2 exposes no clip state, so this approximates the docling-pdf query: an
         object counts as intersecting when its bounding box does, even if the object is
         clipped away or fully transparent. Text rendering mode is the one visibility signal
-        it does expose, and invisible text is skipped just like docling-parse does.
+        it does expose, and invisible text is skipped just like docling-pdf does.
         """
         import pypdfium2.raw as pdfium_c
 
@@ -773,7 +874,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
     ) -> List[BoundingBox] | None:
         """Best-effort connected shape regions, merged from path-object bboxes.
 
-        Unlike the docling-parse implementation this sees neither clip state nor stroke
+        Unlike the docling-pdf implementation this sees neither clip state nor stroke
         width, so the regions are the union of raw path bounding boxes.
         """
         import pypdfium2.raw as pdfium_c
@@ -807,11 +908,11 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
 
         return text_piece
 
-    def get_segmented_page(self) -> SegmentedPdfPage | None:
+    def get_segmented_page(self) -> SegmentedPage | None:
         if not self.valid:
             return None
 
-        # Cached like the docling-parse backends do: rebuilding meant re-running
+        # Cached like the docling-pdf backends do: rebuilding meant re-running
         # the whole text extraction, and callers reach for this once per table.
         if self._seg_page is None:
             text_cells = self._compute_text_cells()
@@ -819,15 +920,11 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
             # Get the PDF page geometry from pypdfium2
             dimension = get_pdf_page_geometry(self._require_page())
 
-            # Create SegmentedPdfPage
-            self._seg_page = SegmentedPdfPage(
+            self._seg_page = SegmentedPage(
                 dimension=dimension,
                 textline_cells=text_cells,
                 char_cells=[],
                 word_cells=[],
-                has_lines=len(text_cells) > 0,
-                has_words=False,
-                has_chars=False,
             )
         return self._seg_page
 
@@ -851,7 +948,7 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
                 l=0, r=0, t=0, b=0, coord_origin=CoordOrigin.BOTTOMLEFT
             )
         else:
-            padbox = cropbox.to_bottom_left_origin(page_size.height).model_copy()
+            padbox = cropbox.to_bottom_left_origin(page_size.height)
             padbox.r = page_size.width - padbox.r
             padbox.t = page_size.height - padbox.t
 
@@ -888,90 +985,108 @@ class PyPdfiumPageBackend(ManagedPdfiumPageBackend):
         self._object_index = {}
 
 
-def _visible_text_cells(cells: Iterable[TextCell]) -> list[TextCell]:
+def _cell_text(cell: Any) -> str:
+    # docling-pdf emits U+0000 for a glyph it cannot map to Unicode.
+    # U+FFFD keeps the loss visible and counted by is_broken_text_layer,
+    # and does not truncate text in C-string based storage.
+    return cell.text.replace("\x00", "\ufffd")
+
+
+def _visible_text_cells(cells: Iterable[Any]) -> list[Any]:
     """Keep only the cells that paint ink on the page"""
     return [
-        cell
-        for cell in cells
-        if not isinstance(cell, PdfTextCell)
-        or cell.rendering_mode not in _INVISIBLE_RENDERING_MODES
+        cell for cell in cells if cell.rendering_mode not in _INVISIBLE_RENDERING_MODES
     ]
 
 
 class ThreadedDoclingParsePageBackend(PdfPageBackend):
-    def __init__(self, result: PageParseResult, rendered: bool = True):
+    """A native page result as Docling's backend page; no docling-core models (L163)."""
+
+    def __init__(self, result: dp.PageResult, rendered: bool = True):
         self._result = result
         self._rendered = rendered
-        self._seg_page: SegmentedPdfPage | None = None
+        self._seg_page: SegmentedPage | None = None
 
     @property
     def page_no(self) -> int:
         return self._result.page_number
 
     def is_valid(self) -> bool:
-        return self._result.success
+        return bool(self._result)
 
     def get_error_message(self) -> str:
-        return self._result.error_message
+        error = self._result.error
+        return "" if error is None else str(error)
 
     def get_text_in_rect(self, bbox: BoundingBox) -> str:
         segmented_page = self.get_segmented_page()
         if segmented_page is None:
             return ""
 
+        page_height = self.get_size().height
         text_piece = ""
         for cell in segmented_page.textline_cells:
-            cell_bbox = cell.rect.to_bounding_box()
+            xs = (cell.r_x0, cell.r_x1, cell.r_x2, cell.r_x3)
+            ys = (cell.r_y0, cell.r_y1, cell.r_y2, cell.r_y3)
+            # The cell's rectangle as a top-left box, as docling-core converted it.
+            cell_bbox = BoundingBox(
+                l=min(xs), t=page_height - max(ys), r=max(xs), b=page_height - min(ys)
+            )
             overlap_frac = cell_bbox.intersection_over_self(bbox)
             if overlap_frac > 0.5:
                 if text_piece:
                     text_piece += " "
-                text_piece += cell.text
+                text_piece += _cell_text(cell)
 
         return text_piece
 
-    def get_segmented_page(self) -> SegmentedPdfPage | None:
+    def get_segmented_page(self) -> SegmentedPage | None:
         if not self.is_valid():
             return None
         if self._seg_page is None:
-            seg_page = self._result.get_page()
-            page_height = seg_page.dimension.height
-            for tc in (
-                *seg_page.textline_cells,
-                *seg_page.char_cells,
-                *seg_page.word_cells,
-            ):
-                tc.to_top_left_origin(page_height)
-                # docling-parse emits U+0000 for a glyph it cannot map to Unicode.
-                # U+FFFD keeps the loss visible and counted by is_broken_text_layer,
-                # and does not truncate text in C-string based storage.
-                tc.text = tc.text.replace("\x00", "\ufffd")
-                tc.orig = tc.orig.replace("\x00", "\ufffd")
-            self._seg_page = seg_page
+            page = self._result.page
+            # Word and line cells are read; character cells are computed but not
+            # read, as at Docling's COMPUTE level.
+            self._seg_page = SegmentedPage(
+                dimension=page.geometry,
+                textline_cells=page.cells(dp.CellKind.line_cells),
+                char_cells=[],
+                word_cells=page.cells(dp.CellKind.word_cells),
+            )
         return self._seg_page
 
-    def get_text_cells(self) -> Iterable[TextCell]:
+    def get_text_cells(self) -> Iterable[Any]:
         segmented_page = self.get_segmented_page()
         if segmented_page is None:
             return []
         return segmented_page.textline_cells
 
-    def get_visible_text_cells(self) -> list[TextCell] | None:
+    def get_visible_text_cells(self) -> list[Any] | None:
         segmented_page = self.get_segmented_page()
         if segmented_page is None:
             return []
         return _visible_text_cells(segmented_page.textline_cells)
 
     def get_bitmap_rects(self, scale: float = 1) -> Iterable[BoundingBox]:
-        segmented_page = self.get_segmented_page()
-        if segmented_page is None:
+        if not self.is_valid():
             return []
 
         page_height = self.get_size().height
         cropboxes: list[BoundingBox] = []
-        for image_resource in segmented_page.bitmap_resources:
-            cropbox = image_resource.rect.to_bounding_box().to_top_left_origin(
-                page_height
+        # The visible images at their visible bounds, as the bitmap resources were.
+        for image in self._result.page.images():
+            if not image.is_visible:
+                continue
+            if image.has_visible_bbox:
+                x0, y0 = image.visible_x0, image.visible_y0
+                x1, y1 = image.visible_x1, image.visible_y1
+            else:
+                x0, y0, x1, y1 = image.x0, image.y0, image.x1, image.y1
+            cropbox = BoundingBox(
+                l=min(x0, x1),
+                t=page_height - max(y0, y1),
+                r=max(x0, x1),
+                b=page_height - min(y0, y1),
             )
             if cropbox.area() > 0:
                 cropboxes.append(cropbox.scaled(scale=scale))
@@ -987,8 +1102,22 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
     ) -> bool | None:
         if not self.is_valid():
             return False
-        return self._result.intersects_with(
-            bbox=bbox, chars=chars, shapes=shapes, bitmaps=bitmaps
+        bbox_bl = bbox.to_bottom_left_origin(page_height=self.get_size().height)
+        mask = dp.ContentMask(0)
+        if chars:
+            mask |= dp.ContentMask.chars
+        if shapes:
+            mask |= dp.ContentMask.shapes
+        if bitmaps:
+            mask |= dp.ContentMask.bitmaps
+        return self._result.page.intersects(
+            dp.Rect(
+                min(bbox_bl.l, bbox_bl.r),
+                min(bbox_bl.b, bbox_bl.t),
+                max(bbox_bl.l, bbox_bl.r),
+                max(bbox_bl.b, bbox_bl.t),
+            ),
+            mask,
         )
 
     def get_shape_lines(
@@ -1001,13 +1130,12 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
         if not self.is_valid():
             return []
 
-        page_height = self.get_size().height
-        return [
-            bbox.to_top_left_origin(page_height)
-            for bbox in self._result.get_shape_lines(
+        return _top_left_boxes(
+            self._result.page.shape_lines(
                 horizontal=horizontal, vertical=vertical, tolerance=tolerance
-            )
-        ]
+            ),
+            self.get_size().height,
+        )
 
     def get_connected_shape_bounding_boxes(
         self, *, tolerance: float = 0.0
@@ -1015,13 +1143,10 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
         if not self.is_valid():
             return []
 
-        page_height = self.get_size().height
-        return [
-            bbox.to_top_left_origin(page_height)
-            for bbox in self._result.get_connected_shape_bounding_boxes(
-                tolerance=tolerance
-            )
-        ]
+        return _top_left_boxes(
+            self._result.page.connected_shape_bounds(tolerance=tolerance),
+            self.get_size().height,
+        )
 
     def get_thin_shape_boxes(self, *, max_thickness: float) -> list[BoundingBox] | None:
         if not self.is_valid():
@@ -1029,10 +1154,8 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
 
         page_height = self.get_size().height
         boxes = []
-        # docling-parse exposes the individual painted paths only through its
-        # page decoder; get_connected_shape_bounding_boxes merges them first.
-        for shape in self._result._require_page_decoder().get_page_shapes():
-            xs, ys = list(shape.get_x()), list(shape.get_y())
+        for shape in self._result.page.shapes():
+            xs, ys = list(shape.x), list(shape.y)
             if not xs or not ys:
                 continue
             box = BoundingBox(
@@ -1054,10 +1177,31 @@ class ThreadedDoclingParsePageBackend(PdfPageBackend):
                 "This backend was configured with render_pages=False, so page "
                 f"{self.page_no} was parsed but never rendered and no page image exists."
             )
-        return self._result.get_image(scale=scale, cropbox=cropbox).convert("RGB")
+        # The eager image when the scale matches the request's, else a render.
+        with self._result.page.render(dp.RenderConfig(scale=scale)) as rendered:
+            image = Image.frombytes(
+                "RGBA", (rendered.width, rendered.height), rendered.pixels.tobytes()
+            )
+        size = self.get_size()
+        if cropbox is not None and size.width > 0 and size.height > 0:
+            box = cropbox.to_top_left_origin(page_height=size.height)
+            x_scale = image.width / size.width
+            y_scale = image.height / size.height
+            image = image.crop(
+                (
+                    max(0, round(box.l * x_scale)),
+                    max(0, round(box.t * y_scale)),
+                    min(image.width, round(box.r * x_scale)),
+                    min(image.height, round(box.b * y_scale)),
+                )
+            )
+        return image.convert("RGB")
 
     def get_size(self) -> Size:
-        return Size(width=self._result.page_width, height=self._result.page_height)
+        if not self.is_valid():
+            return Size(width=0.0, height=0.0)
+        geometry = self._result.page.geometry
+        return Size(width=geometry.width, height=geometry.height)
 
     def unload(self) -> None:
         return None
@@ -1074,32 +1218,26 @@ def accelerator_threads():
 
 
 def configurations(threads):
-    render = RenderConfig()
-    render.scale = 1.0
-    content = ContentConfig(
-        char_cells_content_level=ContentLevel.COMPUTE,
-        word_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        shapes_content_level=ContentLevel.COMPUTE,
-        bitmaps_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE,
-        include_bitmap_bytes=False,
-    )
-    decode = DecodeConfig(
-        enforce_same_font=True, release_native_memory_every_n_pages=128
-    )
-    parser = ThreadedPdfParserConfig(
-        loglevel="fatal",
-        threads=threads,
-        render_config=render,
-        page_content_config=content,
-    )
-    return parser, decode
+    """Docling's settings as native parser options, page-request options and the eager render."""
+    render = dp.RenderConfig(scale=1.0)
+    # Docling inherits the parser's queue default (inspected: 32).
+    parser = {"threads": threads, "max_pending_results": 32}
+    # Docling's enforce_same_font was a no-op engine field (removed in 5b); no switch.
+    request = {
+        "page_boundary": dp.PageBoundary.crop,
+        "keep_char_cells": True,
+        "create_word_cells": True,
+        "create_line_cells": True,
+        "keep_shapes": True,
+        "keep_bitmaps": True,
+        "keep_image_bytes": False,
+    }
+    return parser, request, render
 
 
 def print_settings(backend, threads, threads_arg, *, suppress=False):
     """Print the resolved settings; they follow Docling, so none can be set here."""
-    config, decode = configurations(threads[0])
-    content = config.page_content_config
+    parser, request, render = configurations(threads[0])
     native = backend in ("both", "threaded")
 
     rows = [("backend", backend)]
@@ -1112,42 +1250,33 @@ def print_settings(backend, threads, threads_arg, *, suppress=False):
                 "backend-default" if threads_arg == "default" else "scaling-override",
             ),
             ("threads", ",".join(str(count) for count in threads)),
-            ("max_concurrent_results", config.max_concurrent_results),
-            ("boundary_type", config.boundary_type.value),
-            ("char_cells_content_level", content.char_cells_content_level.name),
-            ("word_cells_content_level", content.word_cells_content_level.name),
-            ("line_cells_content_level", content.line_cells_content_level.name),
-            ("shapes_content_level", content.shapes_content_level.name),
-            ("bitmaps_content_level", content.bitmaps_content_level.name),
-            ("include_bitmap_bytes", content.include_bitmap_bytes),
+            ("max_pending_results", parser["max_pending_results"]),
+            *((name, getattr(value, "name", value)) for name, value in request.items()),
         ]
     rows.append(("requested_image_scale", 1.0))
 
-    decode_text = render_text = ""
     if native:
-        # Resolve the effective settings even when their display is suppressed:
-        # constructing this parser also performs untimed native initialization.
-        parser = DoclingThreadedPdfParser(parser_config=config, decode_config=decode)
-        decode_text = parser._parser.decode_config.to_string()
-        render_text = config.render_config.to_string()
+        # Construct a parser even when the display is suppressed: it also
+        # performs untimed native initialization.
+        dp.Parser(**parser).close()
     if suppress:
         return
 
-    print("\nBenchmark config:")
-    print(f"{'parameter':<32}value")
-    print("-" * 44)
-    for name, value in rows:
-        print(f"{name:<32}{value}")
-
+    tables = [("Benchmark config", rows)]
     if native:
-        # The renderer forces some decode settings in C++, so the table is read
-        # back from it rather than derived from the config passed in here.
-        print(f"\nDecode config:\n{decode_text}")
-        print(f"Render config:\n{render_text}")
+        tables.append(("Render config", list(serialize(render).items())))
+    for title, table in tables:
+        print(f"\n{title}:")
+        print(f"{'parameter':<32}value")
+        print("-" * 44)
+        for name, value in table:
+            print(f"{name:<32}{value}")
     sys.stdout.flush()
 
 
 def serialize(value):
+    if isinstance(value, enum.Enum):
+        return value.name
     if hasattr(value, "model_dump"):
         return value.model_dump(mode="python")
     if hasattr(value, "__dict__"):
@@ -1178,15 +1307,13 @@ def git_state(path):
 
 
 def provenance():
-    import docling_core
+    import docling_pdf as parser_module
 
-    import docling_parse.pdf_parser as parser_module
-
-    extension = importlib.import_module("docling_parse.pdf_parsers")
+    extension = importlib.import_module("docling_pdf._native")
     pdfium_spec = importlib.util.find_spec("pypdfium2")
 
     packages = {}
-    for name in ("docling-parse", "docling-core", "pypdfium2", "pillow", "rtree"):
+    for name in ("docling-pdf", "pypdfium2", "pillow", "rtree"):
         packages[name] = version(name)
     return {
         "python": sys.version,
@@ -1198,7 +1325,6 @@ def provenance():
             "parser": parser_module.__file__,
             "extension": extension.__file__,
             "pypdfium2": pdfium_spec.origin if pdfium_spec else None,
-            "docling_core": docling_core.__file__,
         },
         "parse_git": git_state(Path(parser_module.__file__).parent),
         "reference_git": git_state(
@@ -1255,7 +1381,7 @@ def consume(page, calls):
     return row
 
 
-def measure(path, pages, backend, parser_config, decode, output, progress=None):
+def measure(path, pages, backend, config, output, progress=None):
     calls = collections.Counter()
     totals = collections.Counter()
     images = collections.Counter()
@@ -1264,14 +1390,20 @@ def measure(path, pages, backend, parser_config, decode, output, progress=None):
     rows = 0
     first = None
     if backend == "threaded":
-        parser = DoclingThreadedPdfParser(
-            parser_config=parser_config, decode_config=decode
-        )
-        key = parser.load(path, page_numbers=pages)
-        iterator = (
-            ThreadedDoclingParsePageBackend(result)
-            for result in parser.iterate_results()
-        )
+        parser_options, request, render = config
+        # Read before the timer, as run_scaling does: disk I/O is not measured.
+        data = path.read_bytes()
+        start = time.perf_counter()
+        parser = dp.Parser(**parser_options)
+        key = parser.load(dp.Source.from_bytes(data))
+        if pages is None:
+            page_request = dp.PageRequest.all(key, True, eager=render, **request)
+        else:
+            page_request = dp.PageRequest.pages(
+                key, pages, True, eager=render, **request
+            )
+        run = parser.run([page_request])
+        iterator = (ThreadedDoclingParsePageBackend(result) for result in run)
     else:
         import pypdfium2 as pdfium
 
@@ -1322,8 +1454,8 @@ def measure(path, pages, backend, parser_config, decode, output, progress=None):
     finally:
         processed = time.perf_counter()
         if parser is not None:
-            while parser.has_tasks():
-                parser.get_task()
+            for _ in run:
+                pass
             parser.unload(key)
         if document is not None:
             with pypdfium2_lock:
@@ -1490,8 +1622,9 @@ def main():
             "Workload: requested image scale=1.0; PDFium oversampling=1.5 then resize; "
             "native render scale=1.0 with RGB conversion; character cells computed; "
             "words/lines materialized; shapes computed; bitmap bounds materialized "
-            "without byte export; enforce_same_font=True; parser queue inherited "
-            "(currently 32); native memory release every 128 pages; separator geometry "
+            "without byte export; no enforce_same_font switch (a no-op, removed in 5b); "
+            "parser queue inherited "
+            "(currently 32); engine-default native memory release (none, B57); separator geometry "
             "enabled; heading hierarchy disabled. Native thread counts are benchmark "
             "scaling overrides; --threads default uses DOCLING_NUM_THREADS, then valid "
             "OMP_NUM_THREADS, otherwise 4. PDFium runs once, synchronized on one worker. "
@@ -1576,8 +1709,9 @@ def main():
         flush=True,
     )
     total_pages = 0
-    page_counter = DoclingPdfParser() if args.backend == "threaded" else None
-    if page_counter is None:
+    count_with_docling = args.backend == "threaded"
+    dp.set_log_level(dp.LogLevel.fatal)  # Docling's parser log level
+    if not count_with_docling:
         import pypdfium2 as pdfium
 
     for name, pages in ProgressBar(
@@ -1585,12 +1719,11 @@ def main():
     ):
         if pages is not None:
             total_pages += len(pages)
-        elif page_counter is not None:
-            document = page_counter.load(name)
+        elif count_with_docling:
             try:
-                total_pages += document.number_of_pages()
-            finally:
-                document.unload()
+                total_pages += dp.page_count(dp.Source.from_file(name))
+            except dp.Error as exc:
+                raise RuntimeError(f"cannot read the page count of {name}") from exc
         else:
             with pypdfium2_lock:
                 with pdfium.PdfDocument(name) as pdfium_document:
@@ -1611,12 +1744,13 @@ def main():
             for count in threads
         )
     for backend, count, profile in schedule:
-        config, decode = configurations(count)
+        config = configurations(count)
         settings = {
             "profile": profile,
             "backend": backend,
-            "parser": config,
-            "decode": decode,
+            "parser": config[0],
+            "request": config[1],
+            "render": config[2],
             "requested_scale": 1.0,
             "pdfium_oversampling": 1.5,
             "native_rgb_conversion": backend == "threaded",
@@ -1633,16 +1767,14 @@ def main():
         label = (
             "  pypdfium2-render"
             if backend == "pdfium"
-            else f"  docling-parse-render ({count} thread{'s' if count != 1 else ''})"
+            else f"  docling-pdf-render ({count} thread{'s' if count != 1 else ''})"
         )
         with (
             rows_path.open("w") as output,
             ProgressBar(total=total_pages, desc=label, unit="page") as progress,
         ):
             for i, (name, pages) in enumerate(selection.items()):
-                doc = measure(
-                    Path(name), pages, backend, config, decode, output, progress
-                )
+                doc = measure(Path(name), pages, backend, config, output, progress)
                 doc["initialization"] = (
                     "first-document-in-run" if i == 0 else "steady-state"
                 )

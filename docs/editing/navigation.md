@@ -5,21 +5,28 @@
 ## Inspect navigation
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf import PdfReader
 
-with PdfEditor(source="document.pdf") as editor:
-    print(editor.outline)
-    print(editor.named_destinations)
-    print(editor.page_labels)
-    print(editor.open_destination)
-    print(editor.page_layout, editor.page_mode, editor.viewer_preferences)
+with PdfEditor("document.pdf") as editor:
+    with editor.info() as info:
+        for item in info.outline():  # one row per bookmark, depth first
+            print(item.level, item.title, item.page if item.has_page else None)
+        for row in info.named_destinations():
+            print(row.name, row.page, row.kind)
+        print([info.page_label(n) for n in range(1, editor.page_count() + 1)])
+    with PdfReader(editor) as reader:  # the same as dictionaries
+        print(reader.outline, reader.named_destinations, reader.open_destination)
+        print(reader.page_layout, reader.page_mode, reader.viewer_preferences)
 ```
 
-Bookmarks are dictionaries containing `id`, `title`, `page`, `url`, `open`,
-`children`, destination details and styling. Destination dictionaries contain
-`page`, `kind` and `arguments`. Editor destinations report one-based page
-numbers, so you can pass a resolved `page` to an Editor `page_no` argument.
-Reader and Writer report zero-based indices. Unresolved targets are `None`.
+The Editor's `info()` gives typed tables: an outline row has `level`, `title`,
+`page` (with `has_page`), `url`, `open`, `object` (its id) and styling; a
+destination row has `page`, `kind` and `arguments`. Editor pages are
+one-based, so you can pass a resolved `page` to an Editor `page_no` argument.
+Reader and Writer give dictionaries (bookmarks with `id`, `title`, `page`,
+`url`, `open`, `children`; destinations with `page`, `kind`, `arguments`) and
+report zero-based indices. Unresolved targets are `None`.
 
 Bookmark IDs are PDF object numbers valid within the object that returned
 them. Reopen a written file and retrieve its IDs again; serialization can
@@ -28,7 +35,7 @@ renumber objects. The dictionaries are inspection results, not live PDF objects.
 ## Create and edit bookmarks
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
     chapter = editor.add_outline_item(title="Chapter 1", page_no=1)
@@ -67,14 +74,14 @@ unsupported. Use the named editor methods for URL targets and direct
 ## Generate contents pages
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PageSizeName, PdfEditor, StandardFont
 
 with PdfEditor(source="document.pdf") as editor:
     editor.add_outline_item(title="Introduction", page_no=1)
     editor.add_outline_item(title="Results", page_no=3)
     editor.add_table_of_contents(
         before_page_no=1, title="Contents", max_depth=1,
-        page_size="A4", font="Times-Roman", size=12
+        page_size=PageSizeName.a4, font=StandardFont.times_roman, size=12
     )
     editor.write(target="with-contents.pdf")
 ```
@@ -93,15 +100,19 @@ import a designed contents page and add links separately.
 This example uses a document with at least five pages.
 
 ```python
-from docling_parse import PdfEditor
+from docling_pdf import PageLabelStyle, PageLayout, PageMode, PdfEditor
 
 with PdfEditor(source="document.pdf") as editor:
-    editor.set_page_label(first_page_no=1, last_page_no=2, style="/r", start=1)
-    editor.set_page_label(first_page_no=3, last_page_no=5, style="/D", start=1)
+    editor.set_page_label(
+        first_page_no=1, last_page_no=2, style=PageLabelStyle.roman_lower, start=1
+    )
+    editor.set_page_label(
+        first_page_no=3, last_page_no=5, style=PageLabelStyle.decimal, start=1
+    )
     editor.add_named_destination(title="summary", page_no=3)
     editor.set_open_destination(page_no=3)
-    editor.set_page_layout(layout="/TwoColumnLeft")
-    editor.set_page_mode(mode="/UseOutlines")
+    editor.set_page_layout(layout=PageLayout.two_column_left)
+    editor.set_page_mode(mode=PageMode.use_outlines)
     editor.set_viewer_preferences(preferences={"HideToolbar": True, "FitWindow": True})
     editor.write(target="navigation.pdf")
 ```

@@ -19,6 +19,7 @@
 #include <qpdf/QUtil.hh>
 
 #include <edit/edit_error.h>
+#include <parse/utils/numeric.h>
 
 namespace pdflib
 {
@@ -203,7 +204,7 @@ namespace pdflib
         return fallback;
       }
 
-    QPDFObjectHandle::Rectangle rect = handle.getArrayAsRectangle();
+    QPDFObjectHandle::Rectangle rect = utils::numeric::locale_safe_rectangle(handle);
 
     // A rectangle may be given by any two diagonally opposite corners
     // (ISO 32000-1, 7.9.5): report it normalized.
@@ -237,7 +238,7 @@ namespace pdflib
     QPDFObjectHandle user_unit = page_object.getKey("/UserUnit");
     if(user_unit.isNumber())
       {
-        result.user_unit = user_unit.getNumericValue();
+        result.user_unit = utils::numeric::locale_safe_numeric_value(user_unit);
       }
 
     return result;
@@ -345,7 +346,7 @@ namespace pdflib
   inline QPDFObjectHandle
   pdf_page_ops::transform_rectangle(QPDFObjectHandle rectangle, const QPDFMatrix& matrix)
   {
-    auto rect = matrix.transformRectangle(rectangle.getArrayAsRectangle());
+    auto rect = matrix.transformRectangle(utils::numeric::locale_safe_rectangle(rectangle));
     if(not (std::isfinite(rect.llx) and std::isfinite(rect.lly) and
             std::isfinite(rect.urx) and std::isfinite(rect.ury)))
       {
@@ -371,7 +372,7 @@ namespace pdflib
             return points;
           }
         double tx, ty;
-        matrix.transform(x.getNumericValue(), y.getNumericValue(), tx, ty);
+        matrix.transform(utils::numeric::locale_safe_numeric_value(x), utils::numeric::locale_safe_numeric_value(y), tx, ty);
         result.appendItem(QPDFObjectHandle::newReal(number(tx)));
         result.appendItem(QPDFObjectHandle::newReal(number(ty)));
       }
@@ -387,7 +388,7 @@ namespace pdflib
       auto transformed = stream.copyStream();
       auto dict = transformed.getDict();
       auto original = dict.getKey("/Matrix");
-      auto cm = original.isArray() ? QPDFMatrix(original.getArrayAsMatrix()) : QPDFMatrix();
+      auto cm = original.isArray() ? QPDFMatrix(utils::numeric::locale_safe_matrix(original)) : QPDFMatrix();
       cm.concat(matrix);
       for(double value : {cm.a, cm.b, cm.c, cm.d, cm.e, cm.f})
         {
@@ -472,7 +473,7 @@ namespace pdflib
         return;
       }
 
-    auto rect = mediabox.getArrayAsRectangle();
+    auto rect = utils::numeric::locale_safe_rectangle(mediabox);
     const double x = rect.llx + rect.urx;
     const double y = rect.lly + rect.ury;
     // Use the same coordinate changes that qpdf applies to page content.
@@ -572,8 +573,8 @@ namespace pdflib
     QPDFObjectHandle expanded_box = QPDFObjectHandle::newNull();
     if(not expand_to.isNull())
       {
-        auto bounds = transform_rectangle(expand_to, cm).getArrayAsRectangle();
-        auto original = page.getMediaBox().getArrayAsRectangle();
+        auto bounds = utils::numeric::locale_safe_rectangle(transform_rectangle(expand_to, cm));
+        auto original = utils::numeric::locale_safe_rectangle(page.getMediaBox());
         expanded_box = QPDFObjectHandle::newFromRectangle({
           std::min(original.llx, bounds.llx), std::min(original.lly, bounds.lly),
           std::max(original.urx, bounds.urx), std::max(original.ury, bounds.ury)});
@@ -598,7 +599,7 @@ namespace pdflib
 
         content = page.placeFormXObject(form,
                                         name,
-                                        trim_box.getArrayAsRectangle(),
+                                        utils::numeric::locale_safe_rectangle(trim_box),
                                         true,  // invert_transformations
                                         true,  // allow_shrink
                                         true); // allow_expand

@@ -1,0 +1,3 @@
+# Byte-exact test inputs: no line-end conversion on checkout (core.autocrlf on Windows).
+*.pdf binary
+*.bin binary

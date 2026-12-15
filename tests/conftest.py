@@ -3,8 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.data_utils import ensure_test_data_downloaded
-
 
 def pytest_addoption(parser) -> None:
     parser.addoption(
@@ -31,7 +29,8 @@ def pytest_configure(config) -> None:
     )
     config.addinivalue_line(
         "markers",
-        "pypdfium: tests that compare rendering against pypdfium2 without failing",
+        "pypdfium: tests that report pixel differences against pypdfium2;"
+        " a docling-pdf render error fails them",
     )
 
 
@@ -67,9 +66,12 @@ def pytest_sessionstart(session) -> None:
     if not _selection_needs_corpus(session.config):
         return
 
-    force = os.getenv("DOCLING_PARSE_TEST_DATA_FORCE_DOWNLOAD", "").lower() in {
+    force = os.getenv("DOCLING_PDF_TEST_DATA_FORCE_DOWNLOAD", "").lower() in {
         "1",
         "true",
         "yes",
     }
+    # here, not at the top: the unit tests run without huggingface_hub (the wheel test step, Q161)
+    from tests.data_utils import ensure_test_data_downloaded
+
     ensure_test_data_downloaded(force=force)

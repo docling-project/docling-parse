@@ -85,7 +85,7 @@ namespace pdflib
     // Parsed once and cached: a hatch pattern is painted once per filled
     // region, and a CAD sheet has thousands of them.
     const std::vector<qpdf_stream_instruction>& parse_stream() const;
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     bool has_parsed_stream() const { return stream_parsed_; }
 #endif
 
@@ -94,7 +94,7 @@ namespace pdflib
 
   private:
 
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
     friend struct stream_state_lifetime_test_access;
     inline static thread_local void (*parse_test_hook)(std::vector<qpdf_stream_instruction>&) = nullptr;
 #endif
@@ -157,7 +157,7 @@ namespace pdflib
         for(int i = 0; i < 6; i++)
           {
             QPDFObjectHandle item = m.getArrayItem(i);
-            if(item.isNumber()) { v[i] = item.getNumericValue(); }
+            if(item.isNumber()) { v[i] = utils::numeric::locale_safe_numeric_value(item); }
           }
         // Row-vector 3x3, matching the decoder's trafo_matrix layout.
         matrix_ = { v[0], v[1], 0.0,
@@ -172,18 +172,18 @@ namespace pdflib
         for(int i = 0; i < 4; i++)
           {
             QPDFObjectHandle item = b.getArrayItem(i);
-            if(item.isNumber()) { bbox_[i] = item.getNumericValue(); }
+            if(item.isNumber()) { bbox_[i] = utils::numeric::locale_safe_numeric_value(item); }
           }
         has_bbox_ = true;
       }
 
     if(dict.hasKey("/XStep") and dict.getKey("/XStep").isNumber())
       {
-        x_step_ = dict.getKey("/XStep").getNumericValue();
+        x_step_ = utils::numeric::locale_safe_numeric_value(dict.getKey("/XStep"));
       }
     if(dict.hasKey("/YStep") and dict.getKey("/YStep").isNumber())
       {
-        y_step_ = dict.getKey("/YStep").getNumericValue();
+        y_step_ = utils::numeric::locale_safe_numeric_value(dict.getKey("/YStep"));
       }
 
     // A missing or zero step means "one cell, no repetition"; fall back to the
@@ -216,7 +216,7 @@ namespace pdflib
 
     try
       {
-#ifdef DOCLING_PARSE_STATE_LIFETIME_TESTING
+#ifdef DOCLING_PDF_STATE_LIFETIME_TESTING
         if(parse_test_hook) { parse_test_hook(insts); }
 #endif
         qpdf_stream_decoder decoder(insts);

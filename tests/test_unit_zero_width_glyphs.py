@@ -14,11 +14,10 @@ reassembled, that honest non-zero /Widths still take precedence, and that a
 zero-width space glyph keeps acting as a word boundary.
 """
 
-from io import BytesIO
 from typing import List, Tuple
 
-from docling_parse.pdf_parser import DoclingPdfParser
-from tests.pdf_builder import build_pdf
+import docling_pdf as dp
+from tests.pdf_builder import build_pdf, parse_results
 
 # Helvetica advance widths in 1/1000 em (AFM values), for realistic layout.
 _HELVETICA_WIDTHS = {
@@ -78,11 +77,9 @@ def _build_zero_widths_pdf(content: str, widths: List[int]) -> bytes:
 
 
 def _words_and_lines(pdf: bytes) -> Tuple[List[str], List[str]]:
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(pdf))
-    _, page = next(doc.iterate_pages())
-    words = [cell.text for cell in page.word_cells]
-    lines = [cell.text for cell in page.textline_cells]
+    page = parse_results(pdf, page_numbers=[1])[1].page
+    words = page.cells(dp.CellKind.word_cells).text()
+    lines = page.cells(dp.CellKind.line_cells).text()
     return words, lines
 
 
@@ -154,20 +151,23 @@ def test_symbol_font_pua_space_keeps_declared_zero_width():
         ]
     )
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(path_or_stream=BytesIO(pdf))
-    _, page = next(doc.iterate_pages())
+    page = parse_results(pdf, page_numbers=[1])[1].page
 
-    spacers = [c for c in page.char_cells if c.text == "\uf020"]
-    assert len(spacers) == 2, [c.text for c in page.char_cells]
+    spacers = [c for c in page.cells(dp.CellKind.char_cells) if c.text == "\uf020"]
+    assert len(spacers) == 2, page.cells(dp.CellKind.char_cells).text()
     for cell in spacers:
-        poly = cell.rect.to_polygon()
+        poly = [
+            (cell.r_x0, cell.r_y0),
+            (cell.r_x1, cell.r_y1),
+            (cell.r_x2, cell.r_y2),
+            (cell.r_x3, cell.r_y3),
+        ]
         assert abs(poly[1][0] - poly[0][0]) < 1e-6, poly  # declared 0 kept
 
     # The zero-width spacer may surface as its own cell or attach to a
     # neighbouring word; either way the real words must neither split into
     # characters nor merge across the spacer.
-    words = [cell.text for cell in page.word_cells]
+    words = page.cells(dp.CellKind.word_cells).text()
     letter_words = [w.replace("\uf020", "") for w in words]
     assert [w for w in letter_words if w] == ["Title", "Case", "Workers"], words
 

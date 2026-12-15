@@ -3,12 +3,11 @@ message(STATUS "entering in extlib_freetype.cmake")
 
 set(ext_name "freetype")
 
-if(USE_SYSTEM_DEPS)
-    # Standard CMake module; provides Freetype::Freetype.
-    find_package(Freetype REQUIRED)
-    if(NOT TARGET freetype)
-        add_library(${ext_name} ALIAS Freetype::Freetype)
-    endif()
+if(DOCLING_PDF_SYSTEM_FREETYPE)
+    # Standard CMake module; provides Freetype::Freetype. The version is the
+    # release from freetype.h (pkg-config reports the libtool version).
+    find_package(Freetype 2.13.2 REQUIRED)
+    add_library(${ext_name} ALIAS Freetype::Freetype)
 
 else()
     include(ExternalProject)
@@ -18,13 +17,7 @@ else()
     file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/include/freetype2)
     file(MAKE_DIRECTORY ${EXTERNALS_PREFIX_PATH}/lib)
 
-    set(FREETYPE_URL https://github.com/freetype/freetype.git)
-    # VER-2-13-3 is affected by CVE-2026-23865, an integer overflow in
-    # tt_var_load_item_variation_store (src/truetype/ttgxvar.c) leading to an
-    # out-of-bounds read when parsing HVAR/VVAR/MVAR tables of OpenType
-    # variable fonts. Fixed in VER-2-14-2; VER-2-14-3 is the latest patch
-    # release of that line.
-    set(FREETYPE_TAG VER-2-14-3)
+    dpdf_source(freetype FREETYPE_SOURCE)  # the pin and its reason: cmake/vendor.cmake
     # GCC/MinGW -> libfreetype.a, MSVC -> freetype.lib (Windows arm64 uses MSVC).
     # DISABLE_FORCE_DEBUG_POSTFIX + Release avoid the "d" postfix, so the name is
     # stable per-toolchain.
@@ -43,8 +36,7 @@ else()
         PREFIX extlib_freetype
 
         UPDATE_COMMAND ""
-        GIT_REPOSITORY ${FREETYPE_URL}
-        GIT_TAG ${FREETYPE_TAG}
+        ${FREETYPE_SOURCE}
 
         BUILD_ALWAYS OFF
 
@@ -73,6 +65,7 @@ else()
         # extlibs) build in ExternalProject's separate binary directory.
         BUILD_IN_SOURCE OFF
         LOG_DOWNLOAD ON
+        BUILD_BYPRODUCTS ${FREETYPE_IMPORTED_LIB}
     )
 
     add_library(${ext_name} STATIC IMPORTED)

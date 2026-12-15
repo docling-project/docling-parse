@@ -11,9 +11,9 @@ from pypdf.generic import (
     RectangleObject,
 )
 
-from docling_parse import PdfEditor
-from docling_parse.pdf_editor import PdfBox
-from docling_parse.pdf_errors import PdfEditError, PdfUnsupportedError
+import docling_pdf as dp
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
 from tests.pdf_builder import build_pdf, stream_object
 from tests.test_unit_pdf_editor import BLUE, FORM, THREE, color_at, rendered
 from tests.test_unit_pdf_editor_safety import nested_form_pdf
@@ -53,13 +53,13 @@ def shared_checkbox(second_state):
 
 def test_form_presence_and_widget_bboxes():
     with PdfEditor(source=shared_checkbox("Yes")) as editor:
-        editor.add_blank_page(width=200, height=200)
+        er.add_blank_page(editor, 200, 200)
         assert editor.has_form()
         assert not editor.has_xfa()
         assert editor.has_form_on_page(page_no=1)
         assert editor.has_form_on_page(page_no=2)
         assert not editor.has_form_on_page(page_no=3)
-        with pytest.raises(IndexError, match="page_no 0 out of range"):
+        with pytest.raises(dp.InvalidArgumentError, match="page_no 0 out of range"):
             editor.has_form_on_page(page_no=0)
 
         editor.add_radio_group(
@@ -69,15 +69,11 @@ def test_form_presence_and_widget_bboxes():
             selected="basic",
         )
         assert editor.has_form_on_page(page_no=3)
-        fields = editor.get_fields()
+        fields = er.fields(editor)
         assert fields["shared"]["pages"] == [1, 2]
-        assert fields["shared"]["bboxes"] == [PdfBox(20, 30, 40, 50)] * 2
+        assert fields["shared"]["rects"] == [[20, 30, 40, 50]] * 2
         assert fields["plan"]["pages"] == [3]
-        assert fields["plan"]["bboxes"] == [
-            PdfBox(20, 30, 40, 50),
-            PdfBox(60, 30, 80, 50),
-        ]
-        assert fields["plan"]["bboxes"][1].left == 60
+        assert fields["plan"]["rects"] == [[20, 30, 40, 50], [60, 30, 80, 50]]
 
 
 @pytest.mark.parametrize("second_state", ["Yes", "YesLocal"])
@@ -85,7 +81,7 @@ def test_shared_checkbox_updates_all_widgets(second_state):
     pdfium = pytest.importorskip("pypdfium2")
     with PdfEditor(source=shared_checkbox(second_state)) as editor:
         assert editor.update_form_field_values(fields={"shared": True}) == 1
-        data = editor.to_bytes()
+        data = bytes(editor.to_bytes())
         pdf = pypdf.PdfReader(BytesIO(data))
         field = first_field(pdf)
         assert field["/V"] == "/Yes"
@@ -120,14 +116,14 @@ def choice_form(flags, value, indices):
 
 def test_list_selection_indices_follow_replacement_options():
     with PdfEditor(source=choice_form(0, "(a)", "[0]")) as editor:
-        original = editor.to_bytes()
-        with pytest.raises(PdfEditError, match="not one of the options"):
+        original = bytes(editor.to_bytes())
+        with pytest.raises(dp.Error, match="not one of the options"):
             editor.update_form_field_values(fields={"choice": "Beta"})
-        assert editor.to_bytes() == original
+        assert bytes(editor.to_bytes()) == original
 
         editor.update_form_field_values(fields={"choice": "b"})
         assert first_field(read(editor))["/I"] == [1]
-        assert editor.get_fields()["choice"]["value"] == "b"
+        assert er.fields(editor)["choice"]["value"] == "b"
 
         editor.update_form_field(name="choice", options=["b", "a"])
         assert first_field(read(editor))["/I"] == [0]
@@ -139,26 +135,26 @@ def test_list_selection_indices_follow_replacement_options():
 
 def test_combo_uses_export_value_and_displays_label():
     with PdfEditor(source=choice_form(1 << 17, "(a)", "[0]")) as editor:
-        with pytest.raises(PdfEditError, match="not one of the options"):
+        with pytest.raises(dp.Error, match="not one of the options"):
             editor.update_form_field_values(fields={"choice": "unlisted"})
         editor.update_form_field_values(fields={"choice": "b"})
         field = first_field(read(editor))
         assert field["/V"] == "b"
         assert "/I" not in field
         editor.update_form_field_values(fields={}, flatten=True)
-        assert "Beta" in editor.extract_text(page_no=1)
+        assert "Beta" in er.text(editor, 1)
 
 
 def test_multi_select_values_survive_read_and_rejected_writes():
     with PdfEditor(source=choice_form(1 << 21, "[(a) (c)]", "[0 2]")) as editor:
-        field = editor.get_fields()["choice"]
+        field = er.fields(editor)["choice"]
         assert field["value"] == field["default_value"] == ["a", "c"]
-        before = editor.to_bytes()
-        with pytest.raises(PdfUnsupportedError, match="multi-select"):
+        before = bytes(editor.to_bytes())
+        with pytest.raises(dp.UnsupportedError, match="multi-select"):
             editor.update_form_field_values(fields={"choice": "b"})
-        with pytest.raises(PdfUnsupportedError, match="multi-select"):
+        with pytest.raises(dp.UnsupportedError, match="multi-select"):
             editor.update_form_field(name="choice", options=["a", "b"], read_only=True)
-        assert editor.to_bytes() == before
+        assert bytes(editor.to_bytes()) == before
         assert first_field(read(editor))["/I"] == [0, 2]
 
 
@@ -170,11 +166,11 @@ def test_unencodable_value_is_kept_for_viewer_regeneration():
         assert "/AP" not in first_field(pdf)
         assert acroform(pdf)["/NeedAppearances"]
         assert pdf.pages[0]["/Annots"][1].get_object()["/AS"] == "/Yes"
-        before = editor.to_bytes()
-        with pytest.raises(PdfUnsupportedError, match="usable appearance"):
+        before = bytes(editor.to_bytes())
+        with pytest.raises(dp.UnsupportedError, match="usable appearance"):
             editor.update_form_field_values(fields={"agree": False}, flatten=True)
-        assert editor.to_bytes() == before
-        assert editor.get_fields()["agree"]["value"] == "/Yes"
+        assert bytes(editor.to_bytes()) == before
+        assert er.fields(editor)["agree"]["value"] == "/Yes"
 
 
 def test_authored_unicode_field_is_left_for_viewer_regeneration():
@@ -267,11 +263,11 @@ def test_form_flatten_failure_leaves_values_and_widgets_intact(unsupported):
 
     with PdfEditor(source=output.getvalue()) as editor:
         assert editor.has_xfa() == (unsupported == "xfa")
-        before = editor.to_bytes()
-        with pytest.raises(PdfUnsupportedError, match=r"XFA|usable appearance"):
+        before = bytes(editor.to_bytes())
+        with pytest.raises(dp.UnsupportedError, match=r"XFA|usable appearance"):
             editor.update_form_field_values(fields={"agree": True}, flatten=True)
-        assert editor.to_bytes() == before
-        assert editor.get_fields()["agree"]["value"] == "/Off"
+        assert bytes(editor.to_bytes()) == before
+        assert er.fields(editor)["agree"]["value"] == "/Off"
         assert len(read(editor).pages[0]["/Annots"]) == 2
         if unsupported == "empty-rect":
             # Force a fresh write so a cached snapshot cannot hide a live edit.

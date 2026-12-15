@@ -9,12 +9,10 @@ given to the glyphs in paint order, or the letter gets the zero width of the
 mark and is cut out of its word.
 """
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import content_stream, simple_page_pdf
+import docling_pdf as dp
+from tests.pdf_builder import cell_box, content_stream, parse_page, simple_page_pdf
 
 # code -> (unicode, width in 1/1000 em)
 GLYPHS = {
@@ -71,10 +69,7 @@ def _parse(content: str):
         media_box="[0 0 300 100]",
         extra_objects=_font_objects(),
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(pdf), decode_config=DecodeConfig(keep_glyphs=True)
-    )
-    return doc.get_page(1)
+    return parse_page(pdf)
 
 
 def _span(actual: str, painted: str) -> str:
@@ -96,15 +91,15 @@ def _span(actual: str, painted: str) -> str:
 def test_mark_painted_first_stays_in_its_word(actual, painted, after, word):
     rest = " ".join(f"({code}) Tj" for code in after)
     page = _parse(f"{_span(actual, painted)} {rest}")
-    assert [cell.text for cell in page.word_cells] == [_text(word)]
-    assert [cell.text for cell in page.textline_cells] == [_text(word)]
+    assert page.cells(dp.CellKind.word_cells).text() == [_text(word)]
+    assert page.cells(dp.CellKind.line_cells).text() == [_text(word)]
 
 
 def test_span_without_mark_keeps_glyph_geometry():
     # the /ActualText has one character per glyph and no mark: each character
     # keeps the box of its own glyph
     page = _parse(f"{_span('br', 'br')} (z) Tj")
-    boxes = {cell.text: cell.rect.to_bounding_box() for cell in page.char_cells}
+    boxes = {cell.text: cell_box(cell) for cell in page.cells(dp.CellKind.char_cells)}
     assert set(boxes) == {_text("r"), _text("b"), _text("z")}
     assert boxes[_text("b")].r <= boxes[_text("r")].l + 1e-6
     assert boxes[_text("b")].r - boxes[_text("b")].l == pytest.approx(18.0)

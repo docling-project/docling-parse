@@ -45,7 +45,8 @@ jobs:
       # list of github vm: https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners/about-github-hosted-runners#standard-github-hosted-runners-for-public-repositories
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Q160: one stable-ABI wheel (cp312-abi3) for CPython 3.12 and newer, one per-version wheel for 3.11.
+        python-version: ["3.11", "3.12"]
 
         os:
           - name: "ubuntu-24.04"
@@ -90,12 +91,12 @@ jobs:
           $version = "${{ matrix.python-version }}"
           $cp_version = "cp$($version -replace '\.', '')"
           Add-Content -Path $env:GITHUB_ENV -Value "python_cp_version=$cp_version"
-
-      - name: Add amd64-specific PATH entries [windows]
-        if: ${{ matrix.os.platform_id == 'win_amd64' }}
-        shell: pwsh
-        run: |
-          echo "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $wheel_tag = if ($version -eq "3.11") { "cp311-cp311" } else { "$cp_version-abi3" }
+          Add-Content -Path $env:GITHUB_ENV -Value "wheel_tag=$wheel_tag"
+          # the abi3 wheel is built once and tested on 3.12 and on the newest Python, 3.15 (Q161)
+          $platform_id = "${{ matrix.os.platform_id }}"
+          $cibw_build = if ($version -eq "3.11") { "cp311-$platform_id" } else { "cp312-$platform_id cp315-$platform_id" }
+          Add-Content -Path $env:GITHUB_ENV -Value "cibw_build=$cibw_build"
 
       - name: Convert python version to cpXYZ
         if: ${{ matrix.os.platform != 'windows' }}
@@ -103,6 +104,18 @@ jobs:
           version=${{ matrix.python-version }}
           cp_version="cp${version//.}"
           echo "python_cp_version=$cp_version" >> $GITHUB_ENV
+          # the wheel's tag and the module's suffix (_native.abi3.so from 3.12, Q160)
+          # the abi3 wheel is built once and tested on 3.12 and on the newest Python, 3.15 (Q161)
+          platform_id=${{ matrix.os.platform_id }}
+          if [ "$version" = "3.11" ]; then
+            echo "wheel_tag=cp311-cp311" >> $GITHUB_ENV
+            echo "module_tag=cpython-311" >> $GITHUB_ENV
+            echo "cibw_build=cp311-$platform_id" >> $GITHUB_ENV
+          else
+            echo "wheel_tag=$cp_version-abi3" >> $GITHUB_ENV
+            echo "module_tag=abi3" >> $GITHUB_ENV
+            echo "cibw_build=cp312-$platform_id cp315-$platform_id" >> $GITHUB_ENV
+          fi
 
       - name: Build wheels [macos-x86_64]
         if: ${{matrix.os.platform_id == 'macosx_x86_64'}}
@@ -161,15 +174,15 @@ jobs:
       - name: Build wheels [macos-arm64]
         if: ${{matrix.os.platform_id == 'macosx_arm64'}}
         env:
-          CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
+          CIBW_BUILD: ${{ env.cibw_build }}
           CIBW_ARCHS: arm64
           CIBW_ARCHS_MACOS: arm64
           CIBW_PLATFORM: macos
           CIBW_SKIP: "*-musllinux_* *_i686* *x86_64* *_s390*"
-          CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
           CIBW_BUILD_VERBOSITY: 3
           CMAKE_OSX_ARCHITECTURES: arm64
-          CIBW_REPAIR_WHEEL_COMMAND_MACOS: ""  # do not run delocate-wheel before the re-tag
+          # cibuildwheel's own delocate-wheel repair, so the test step (pyproject.toml) gets the repaired wheel;
+          # the wheel is already tagged macosx_14_0 (MACOSX_DEPLOYMENT_TARGET), no re-tag needed.
           CIBW_ENVIRONMENT: "MACOSX_DEPLOYMENT_TARGET=${{ matrix.os.min_macos_version }}.0"
           ARCHFLAGS: -arch arm64
           BUILD_THREADS: "4"
@@ -188,22 +201,15 @@ jobs:
           uv pip install --group build
           rm -rf ./build || true
           python -m cibuildwheel --output-dir ./wheelhouse
-          echo "step 1"
-          ls -l wheelhouse
-          uv run wheel tags --remove --platform-tag macosx_${{ matrix.os.min_macos_version }}_0_arm64 ./wheelhouse/*.whl
-          rm -f ./wheelhouse/*x86_64.whl
-          echo "step 2"
-          ls -l wheelhouse
-          uv run delocate-wheel --require-archs arm64 -v ./wheelhouse/*.whl
-          echo "step 3"
           ls -l wheelhouse
           for file in ./wheelhouse/*.whl; do
             echo "Inspecting $file"
             uv run python -m zipfile --list "$file"
             echo "Checking if .so is contained in the wheel"
             uv run python -m zipfile --list "$file" | grep \\.so
-            echo "Checking if the correct python version is contained in the wheel"
-            uv run python -m zipfile --list "$file" | grep ${PY_CACHE_TAG}
+            echo "Checking the wheel's tag and the module's ABI"
+            case "$file" in *-${{ env.wheel_tag }}-*) ;; *) echo "not a ${{ env.wheel_tag }} wheel"; exit 1 ;; esac
+            uv run python -m zipfile --list "$file" | grep "_native\.${{ env.module_tag }}"
             echo "Checking that Blend2D debug assertions are not present"
             uv run python scripts/check_no_blend2d_assertions.py "$file"
           done
@@ -219,11 +225,10 @@ jobs:
       - name: Build wheels [linux]
         if: startsWith(matrix.os.name, 'ubuntu')
         env:
-          CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
+          CIBW_BUILD: ${{ env.cibw_build }}
           CIBW_ARCHS: auto x86_64 aarch64
           CIBW_PLATFORM: linux
           CIBW_SKIP: "*musllinux_* *_i686* *_s390*"
-          CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
           CIBW_BUILD_VERBOSITY: 3
           # Multi-threading: pass BUILD_THREADS into the cibuildwheel Docker container.
           # Comment out the next line to disable parallel builds.
@@ -247,43 +252,24 @@ jobs:
             uv run python -m zipfile --list "$file"
             echo "Checking if .so is contained in the wheel"
             uv run python -m zipfile --list "$file" | grep \\.so
-            echo "Checking if the correct python version is contained in the wheel"
-            uv run python -m zipfile --list "$file" | grep ${PY_CACHE_TAG}
+            echo "Checking the wheel's tag and the module's ABI"
+            case "$file" in *-${{ env.wheel_tag }}-*) ;; *) echo "not a ${{ env.wheel_tag }} wheel"; exit 1 ;; esac
+            uv run python -m zipfile --list "$file" | grep "_native\.${{ env.module_tag }}"
             echo "Checking that Blend2D debug assertions are not present"
             uv run python scripts/check_no_blend2d_assertions.py "$file"
           done
           mkdir -p ./dist
           cp wheelhouse/*.whl ./dist/
 
-      - name: Set up MSYS2 [windows amd64]
-        if: ${{ matrix.os.platform_id == 'win_amd64' }}
-        uses: msys2/setup-msys2@v2
-        with:
-          update: true
-          install: >
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-gcc-libs
-            
-      - name: Set up external-libs [windows amd64]
-        if: ${{ matrix.os.platform_id == 'win_amd64' }}
+      - name: Install Zlib [windows]
+        if: ${{ matrix.os.platform == 'windows' }}
         shell: pwsh
         run: |
-          Copy-Item -Path "C:/mingw64/bin/libgcc_s_seh-1.dll" -Destination ".\docling_parse"
-          Copy-Item -Path "C:/mingw64/bin/libstdc++-6.dll" -Destination ".\docling_parse"
-          Copy-Item -Path "C:/mingw64/bin/libwinpthread-1.dll" -Destination ".\docling_parse"
-          New-Item -Path 'C:\windows-libs' -ItemType Directory -Force
-          Invoke-WebRequest -Uri 'https://github.com/qpdf/external-libs/releases/download/release-2024-06-07/qpdf-external-libs-bin.zip' -OutFile 'C:\windows-libs\qpdf-external-libs-bin.zip'
-          Expand-Archive -Path 'C:\windows-libs\qpdf-external-libs-bin.zip' -DestinationPath 'C:\windows-libs' -Force
-          Get-ChildItem -Path 'C:\windows-libs' -Recurse
-          
-      - name: Install Zlib [windows arm64]
-        if: ${{ matrix.os.platform_id == 'win_arm64' }}
-        shell: pwsh
-        run: |
-          New-Item -Path 'C:\windows-libs\zlib-ng-arm64' -ItemType Directory -Force
-          Invoke-WebRequest -Uri 'https://github.com/zlib-ng/zlib-ng/releases/download/2.3.3/zlib-ng-win-arm64-compat.zip' -OutFile 'C:\windows-libs\zlib-ng-win-arm64-compat.zip'
-          Expand-Archive -Path 'C:\windows-libs\zlib-ng-win-arm64-compat.zip' -DestinationPath 'C:\windows-libs\zlib-ng-arm64' -Force
-          Get-ChildItem -Path 'C:\windows-libs\zlib-ng-arm64' -Recurse
+          $arch = if ("${{ matrix.os.platform_id }}" -eq "win_amd64") { "x86-64" } else { "arm64" }
+          New-Item -Path 'C:\windows-libs\zlib-ng' -ItemType Directory -Force
+          Invoke-WebRequest -Uri "https://github.com/zlib-ng/zlib-ng/releases/download/2.3.3/zlib-ng-win-$arch-compat.zip" -OutFile 'C:\windows-libs\zlib-ng-compat.zip'
+          Expand-Archive -Path 'C:\windows-libs\zlib-ng-compat.zip' -DestinationPath 'C:\windows-libs\zlib-ng' -Force
+          Get-ChildItem -Path 'C:\windows-libs\zlib-ng' -Recurse
 
       - name: Set up NASM assembler [windows]
         if: ${{ matrix.os.platform == 'windows' }}
@@ -301,37 +287,47 @@ jobs:
         if: ${{ matrix.os.platform == 'windows' }}
         shell: pwsh
         run: |
+          # MSVC with the release CRT (/MD) on both architectures (Release build, see CMakeLists.txt).
           if ("${{ matrix.os.platform_id }}" -eq "win_amd64") {
+              $crt_arch = "x64"
               Add-Content -Path $env:GITHUB_ENV -Value "CIBW_ARCHS=AMD64"
-              Add-Content -Path $env:GITHUB_ENV -Value "PKG_CONFIG_PATH=C:/msys64/usr/lib/pkgconfig"
-              Add-Content -Path $env:GITHUB_ENV -Value "PKG_CONFIG_EXECUTABLE=C:/mingw64/bin/pkg-config.exe"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_PREFIX_PATH=C:/msys64/mingw64;C:/mingw64;C:/windows-libs/external-libs"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_LIBRARY_PATH=C:/msys64/mingw64/lib;C:/mingw64/lib;C:/windows-libs/external-libs/lib-mingw64"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_INCLUDE_PATH=C:/msys64/mingw64/include;C:/mingw64/include;C:/windows-libs/external-libs/include"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_GENERATOR=MSYS Makefiles"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_ARGS=-DZLIB_LIBRARY=C:/windows-libs/external-libs/lib-mingw64/libz.a -DZLIB_INCLUDE_DIR=C:/windows-libs/external-libs/include -DJPEG_LIBRARY=C:/windows-libs/external-libs/lib-mingw64/libjpeg.a -DJPEG_INCLUDE_DIR=C:/windows-libs/external-libs/include"
+              # No CMAKE_GENERATOR: CMake picks the newest Visual Studio on the runner.
+              $cmake_args = "-A x64"
           }
           else {
+              $crt_arch = "arm64"
               Add-Content -Path $env:GITHUB_ENV -Value "CIBW_ARCHS=ARM64"
-              Add-Content -Path $env:GITHUB_ENV -Value "ZLIB_ROOT=C:/windows-libs/zlib-ng-arm64"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_PREFIX_PATH=C:/windows-libs/zlib-ng-arm64;C:/windows-libs/zlib-ng-arm64/lib/cmake/ZLIB"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_LIBRARY_PATH=C:/windows-libs/zlib-ng-arm64/lib"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_INCLUDE_PATH=C:/windows-libs/zlib-ng-arm64/include"
-              Add-Content -Path $env:GITHUB_ENV -Value "PATH=C:/windows-libs/zlib-ng-arm64/bin;$env:PATH"
-              # MSVC with Visual Studio generator; -A ARM64 targets the ARM64 platform explicitly
               Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_GENERATOR=Visual Studio 18 2026"
-              Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_ARGS=-A ARM64 -DZLIB_ROOT=C:/windows-libs/zlib-ng-arm64 -DZLIB_LIBRARY=C:/windows-libs/zlib-ng-arm64/lib/zlibstatic.lib -DZLIB_INCLUDE_DIR=C:/windows-libs/zlib-ng-arm64/include"
+              $cmake_args = "-A ARM64"
           }
+          Add-Content -Path $env:GITHUB_ENV -Value "ZLIB_ROOT=C:/windows-libs/zlib-ng"
+          Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_PREFIX_PATH=C:/windows-libs/zlib-ng;C:/windows-libs/zlib-ng/lib/cmake/ZLIB"
+          Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_LIBRARY_PATH=C:/windows-libs/zlib-ng/lib"
+          Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_INCLUDE_PATH=C:/windows-libs/zlib-ng/include"
+          Add-Content -Path $env:GITHUB_ENV -Value "PATH=C:/windows-libs/zlib-ng/bin;$env:PATH"
+          Add-Content -Path $env:GITHUB_ENV -Value "CMAKE_ARGS=$cmake_args -DZLIB_ROOT=C:/windows-libs/zlib-ng -DZLIB_LIBRARY=C:/windows-libs/zlib-ng/lib/zlibstatic.lib -DZLIB_INCLUDE_DIR=C:/windows-libs/zlib-ng/include"
           Add-Content -Path $env:GITHUB_ENV -Value 'PYTHON_MODULE_EXTENSION=${SETUPTOOLS_EXT_SUFFIX}'
+          # The redistributable CRT of the newest Visual Studio (the one CMake picks): delvewheel vendors its
+          # MSVCP140.dll, as new as the toolset, instead of the older system copy it finds on PATH (scoping §6.1).
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem -Directory "$vs\VC\Redist\MSVC\14.*\$crt_arch\Microsoft.VC*.CRT" | Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "no redistributable CRT folder under $vs\VC\Redist\MSVC" }
+          Get-Item "$($crt.FullName)\msvcp140.dll" | Format-List FullName, VersionInfo
+          Add-Content -Path $env:GITHUB_ENV -Value "VC_CRT_DIR=$($crt.FullName)"
 
       - name: Build wheels [windows]
         if: ${{ matrix.os.platform == 'windows' }}
         env:
           CIBW_PLATFORM: windows
           CIBW_BUILD_VERBOSITY: 3
-          CIBW_BUILD: ${{ env.python_cp_version }}-${{ matrix.os.platform_id }}
-          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: ""  # cibuildwheel>=4 defaults to delvewheel; DLLs are bundled manually
-          CIBW_PROJECT_REQUIRES_PYTHON: "~=${{ matrix.python-version }}.0"
+          CIBW_BUILD: ${{ env.cibw_build }}
+          # /MD links MSVCP140.dll, which CPython does not ship: delvewheel copies it into
+          # docling_pdf.libs/ (vcruntime140*.dll come with CPython and stay out).
+          # docling_pdf.dll stays beside its assets (--ignore-existing: _native finds it in
+          # the wheel, unmoved); --with-mangle still rewrites its MSVCP140 import.
+          CIBW_BEFORE_BUILD_WINDOWS: "pip install delvewheel==1.13.3"
+          # --add-path: the build toolset's own MSVCP140.dll (VC_CRT_DIR), not the runner's older system copy.
+          CIBW_REPAIR_WHEEL_COMMAND_WINDOWS: "delvewheel repair --ignore-existing --with-mangle --add-path \"${{ env.VC_CRT_DIR }}\" -w {dest_dir} {wheel}"
           BUILD_THREADS: 4
           ASM_NASM: "C:/nasm/nasm.exe"
           # Prevent `uv run` from performing an implicit sync, which would honor
@@ -357,6 +353,7 @@ jobs:
               $file = $_.FullName
               Write-Output "Inspecting $file"
               uv run python -m zipfile --list "$file"
+              if ($file -notlike "*-$env:wheel_tag-*") { throw "not a $env:wheel_tag wheel" }
               Write-Output "Checking that Blend2D debug assertions are not present"
               uv run python scripts/check_no_blend2d_assertions.py "$file"
           }
@@ -370,62 +367,3 @@ jobs:
         with:
           name: python-package-distributions-py${{ matrix.python-version }}-${{ matrix.os.platform_id }}
           path: dist/
-
-  publish-packages:
-    name: >-
-      Publish Python 🐍 distribution 📦 to PyPI
-    if: inputs.publish && startsWith(github.ref, 'refs/tags/')  # only publish to PyPI on tag pushes
-    needs:
-      - build_sdist
-      - build_wheels
-    runs-on: ubuntu-24.04
-    environment:
-      name: pypi
-      url: https://pypi.org/p/docling-parse
-    permissions:
-      id-token: write  # IMPORTANT: mandatory for trusted publishing
-      contents: write  # IMPORTANT: mandatory for adding artifacts to GitHub Releases
-    steps:
-      - name: Download all the dists
-        uses: actions/download-artifact@v8
-        with:
-          merge-multiple: true
-          path: dist/
-      - name: List dist/
-        run: |
-          ls ./dist
-      - name: Remove non-manylinux Linux wheels if found
-        run: |
-          rm -f ./dist/*-linux_x86_64.whl
-      - name: List dist/
-        run: |
-          ls ./dist
-      - name: Sign the dists with Sigstore
-        uses: sigstore/gh-action-sigstore-python@v3.5.0
-        with:
-          release-signing-artifacts: false
-          inputs: >-
-            ./dist/*.tar.gz
-            ./dist/*.whl
-      - name: List dist/
-        run: |
-          ls ./dist
-      - name: Upload artifact signatures to GitHub Release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        # Upload to GitHub Release using the `gh` CLI.
-        # `dist/` contains the built packages, and the
-        # sigstore-produced signatures and certificates.
-        run: >-
-          gh release upload
-          '${{ github.ref_name }}' dist/**
-          --repo '${{ github.repository }}'
-      # PyPI does not accept .sigstore artifacts and
-      # gh-action-pypi-publish has no option to ignore them.
-      - name: Remove sigstore signatures before uploading to PyPI
-        run: rm ./dist/*.sigstore.json
-      - name: Publish distribution 📦 to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          # currently not working with reusable workflows
-          attestations: false

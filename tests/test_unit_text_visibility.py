@@ -10,7 +10,7 @@ from what the page paints afterwards (ISO 32000-1):
 - `clipped-out`: the glyph lies entirely outside the clip in force (8.5.4);
 - `transparent`: every paint its mode uses has constant alpha 0 (11.6.4.4);
 - `occluded`: a later opaque paint covers it entirely (8.1); switched off with
-  `DecodeConfig(do_detect_occluded_text=False)`;
+  `PageRequest(..., detect_occluded_text=False)`;
 - `painted` otherwise.
 
 The text rendering mode starts at 0, fill (9.3.1, Table 104).
@@ -19,17 +19,16 @@ A word or line is clipped out or occluded only when none of its glyphs is
 painted: a clip or a cover that cuts through a word leaves it whole. A word
 that a cover hides entirely forms its own line.
 
-docling-core's PdfTextCell does not carry the visibility yet, so these tests
-read the native cells of the page decoder.
+docling-pdf's cells carry it as `Cell.visibility`, a `TextVisibility`; the
+tests compare upstream's names (`clip-only` for `TextVisibility.clip_only`).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from io import BytesIO
 
-from docling_parse.pdf_parser import ContentConfig, DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import simple_page_pdf, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import parse_results, simple_page_pdf, stream_object
 
 HELVETICA = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
 
@@ -76,22 +75,25 @@ def _decode(
         media_box="[0 0 612 792]",
         extra_objects=extra_objects,
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(pdf), decode_config=DecodeConfig(keep_glyphs=True, **decode)
+    page = parse_results(pdf, page_numbers=[1], keep_glyphs=True, **decode)[1].page
+    return Cells(
+        chars=[
+            (c.text, _name(c.visibility), c.rendering_mode)
+            for c in page.cells(dp.CellKind.char_cells)
+            if c.text.strip()
+        ],
+        words=[
+            (c.text, _name(c.visibility)) for c in page.cells(dp.CellKind.word_cells)
+        ],
+        lines=[
+            (c.text, _name(c.visibility)) for c in page.cells(dp.CellKind.line_cells)
+        ],
     )
-    try:
-        decoder = doc._ensure_page_decoder(1, ContentConfig())
-        return Cells(
-            chars=[
-                (c.text, c.visibility, c.rendering_mode)
-                for c in decoder.get_char_cells()
-                if c.text.strip()
-            ],
-            words=[(c.text, c.visibility) for c in decoder.get_word_cells()],
-            lines=[(c.text, c.visibility) for c in decoder.get_line_cells()],
-        )
-    finally:
-        doc.unload()
+
+
+def _name(visibility: dp.TextVisibility) -> str:
+    """Upstream's name of a visibility: `clip_only` reads `clip-only`."""
+    return visibility.name.replace("_", "-")
 
 
 def _text(word: str, x: float = 72, y: float = 700, size: float = 12) -> str:
@@ -134,7 +136,7 @@ def test_clip_only_text_painted_through_by_a_later_fill_is_painted():
 def test_the_fill_that_shows_clip_only_text_does_not_occlude_it():
     cells = _decode(
         f"BT /F1 40 Tf 72 600 Td 7 Tr (Dream) Tj ET\n0 0 1 rg {FULL_PAGE} f",
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"painted"}
@@ -218,19 +220,15 @@ def test_text_under_a_later_opaque_fill_is_occluded():
     """`TSX_TSB_2004.pdf` p21 (#76) paints an opaque picture over a table."""
     content = f"{_text('Covered')} 1 g {FULL_PAGE} f"
 
-    assert _decode(content, do_detect_occluded_text=True).char_visibility() == {
-        "occluded"
-    }
+    assert _decode(content, detect_occluded_text=True).char_visibility() == {"occluded"}
     # on by default, and can be switched off
     assert _decode(content).char_visibility() == {"occluded"}
-    assert _decode(content, do_detect_occluded_text=False).char_visibility() == {
-        "painted"
-    }
+    assert _decode(content, detect_occluded_text=False).char_visibility() == {"painted"}
 
 
 def test_text_over_an_earlier_fill_is_painted():
     cells = _decode(
-        f"1 g {FULL_PAGE} f 0 g {_text('Above')}", do_detect_occluded_text=True
+        f"1 g {FULL_PAGE} f 0 g {_text('Above')}", detect_occluded_text=True
     )
 
     assert cells.char_visibility() == {"painted"}
@@ -240,7 +238,7 @@ def test_text_under_a_translucent_fill_is_painted():
     cells = _decode(
         f"{_text('Tinted')} /G0 gs 1 g {FULL_PAGE} f",
         resources="/ExtGState << /G0 << /ca 0.5 >> >>",
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"painted"}
@@ -250,16 +248,14 @@ def test_text_under_a_multiply_fill_is_painted():
     cells = _decode(
         f"{_text('Highlighted')} /G0 gs 1 1 0 rg {FULL_PAGE} f",
         resources="/ExtGState << /G0 << /BM /Multiply >> >>",
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"painted"}
 
 
 def test_text_partly_under_a_later_fill_is_painted():
-    cells = _decode(
-        f"{_text('Half')} 1 g 0 0 80 792 re f", do_detect_occluded_text=True
-    )
+    cells = _decode(f"{_text('Half')} 1 g 0 0 80 792 re f", detect_occluded_text=True)
 
     assert cells.char_visibility() == {"painted"}
 
@@ -268,9 +264,7 @@ def test_a_word_partly_under_a_later_fill_stays_whole_and_painted():
     """`bb286f3945cca859_0004.pdf` p1 fills a header band over part of a word."""
     # Helvetica at 12 pt: "H" ends at x = 80.7 and "a" at 87.3, so a fill up
     # to x = 85 covers the first glyph only.
-    cells = _decode(
-        f"{_text('Half')} 1 g 0 0 85 792 re f", do_detect_occluded_text=True
-    )
+    cells = _decode(f"{_text('Half')} 1 g 0 0 85 792 re f", detect_occluded_text=True)
 
     assert [v for _, v, _ in cells.chars] == [
         "occluded",
@@ -286,7 +280,7 @@ def test_text_painted_again_over_its_cover_is_painted():
     """`11867823218465466809_003.pdf` p15 covers its header and paints it again."""
     cells = _decode(
         f"{_text('Header')} 1 g 60 690 200 30 re f 0 g {_text('Header')}",
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.words == [("Header", "painted")]
@@ -297,7 +291,7 @@ def test_text_under_a_fill_whose_clip_is_not_a_rectangle_is_painted():
     # The triangle's box covers the text, the triangle does not.
     cells = _decode(
         f"{_text('Beside', x=400)} q 0 0 m 612 0 l 0 792 l h W n 1 g {FULL_PAGE} f Q",
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"painted"}
@@ -307,7 +301,7 @@ def test_text_under_a_later_opaque_image_is_occluded():
     cells = _decode(
         f"{_text('Scanned')} q 612 0 0 792 0 0 cm /Im1 Do Q",
         image=GRAY_PIXEL,
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"occluded"}
@@ -317,7 +311,7 @@ def test_text_under_a_stencil_mask_is_painted():
     cells = _decode(
         f"{_text('Stencil')} q 612 0 0 792 0 0 cm /Im1 Do Q",
         image=STENCIL_PIXEL,
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"painted"}
@@ -327,7 +321,7 @@ def test_text_under_an_image_inside_a_rectangular_clip_elsewhere_is_painted():
     cells = _decode(
         f"{_text('Outside')} q 300 0 312 792 re W n 612 0 0 792 0 0 cm /Im1 Do Q",
         image=GRAY_PIXEL,
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert cells.char_visibility() == {"painted"}
@@ -340,7 +334,7 @@ def test_occluded_and_painted_text_on_one_baseline_are_separate_lines():
     """`redp5110_sampled.pdf` p5 covers "Chapter 1." left of the chapter title."""
     cells = _decode(
         f"{_text('Covered')} 1 g 60 690 70 30 re f 0 g {_text('Shown', x=140)}",
-        do_detect_occluded_text=True,
+        detect_occluded_text=True,
     )
 
     assert [text for text, v in cells.lines if v == "occluded"] == ["Covered"]

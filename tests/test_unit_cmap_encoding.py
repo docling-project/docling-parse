@@ -15,12 +15,16 @@ such a font came out half as wide as it is.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import DecodeConfig, DoclingPdfParser
-from tests.pdf_builder import build_pdf, content_stream, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import (
+    build_pdf,
+    cell_box,
+    content_stream,
+    parse_results,
+    stream_object,
+)
 
 FONT_SIZE = 20
 
@@ -73,17 +77,15 @@ def _identity_h_pdf(
 
 
 def _page(pdf: bytes):
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(
-        path_or_stream=BytesIO(pdf),
-        decode_config=DecodeConfig(do_sanitization=True, keep_glyphs=True),
-    )
-    _, page = next(doc.iterate_pages())
-    return page
+    return parse_results(
+        pdf,
+        keep_glyphs=True,
+        page_numbers=[1],
+    )[1].page
 
 
 def _text(pdf: bytes) -> str:
-    return "".join(cell.text for cell in _page(pdf).textline_cells)
+    return "".join(_page(pdf).cells(dp.CellKind.line_cells).text())
 
 
 def test_two_byte_codes_are_not_split():
@@ -119,10 +121,10 @@ def test_cid_font_without_dw_advances_by_1000():
     of such a font come out overlapping and half as wide as the glyphs drawn.
     """
     page = _page(_identity_h_pdf(text_bytes="00010002", to_unicode=True))
-    cells = list(page.textline_cells)
+    cells = list(page.cells(dp.CellKind.line_cells))
     assert cells, "the run produced no text cell"
 
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
     width = abs(box.r - box.l)
 
     # two glyphs, one em each, at FONT_SIZE
@@ -139,10 +141,10 @@ def test_explicit_dw_is_honoured():
             text_bytes="00010002", to_unicode=True, default_width=" /DW 500"
         )
     )
-    cells = list(page.textline_cells)
+    cells = list(page.cells(dp.CellKind.line_cells))
     assert cells, "the run produced no text cell"
 
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
     width = abs(box.r - box.l)
     assert width == pytest.approx(FONT_SIZE, rel=0.2), (
         f"two glyphs at /DW 500 measured {width:.1f}pt, expected about {FONT_SIZE}pt"

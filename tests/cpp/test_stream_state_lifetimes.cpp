@@ -129,7 +129,6 @@ struct fixture
   {
     pdf.emptyPDF();
     pdf.setSuppressWarnings(true);
-    config.do_thread_safe = false;
     dimension.execute(QPDFObjectHandle::parse("<< /MediaBox [0 0 200 200] >>"));
     dimension.set_page_boundaries("crop_box");
     run("n\n");

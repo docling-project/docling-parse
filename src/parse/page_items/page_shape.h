@@ -56,6 +56,9 @@ namespace pdflib
     const std::vector<double>& get_seg_x() const { return seg_x; }
     const std::vector<double>& get_seg_y() const { return seg_y; }
 
+    // Frees the segment track once the shape instruction has its copy.
+    void clear_segments() { decltype(seg_ops)().swap(seg_ops); decltype(seg_x)().swap(seg_x); decltype(seg_y)().swap(seg_y); }
+
     size_t size();
 
     std::pair<double, double> front();
@@ -65,15 +68,15 @@ namespace pdflib
 
     void transform(std::array<double, 9> trafo_matrix);
 
-    bool get_has_graphics_state() const { return has_graphics_state; }
+    const bool& get_has_graphics_state() const { return has_graphics_state; }
 
-    double get_line_width() const { return line_width; }
-    double get_miter_limit() const { return miter_limit; }
-    int get_line_cap() const { return line_cap; }
-    int get_line_join() const { return line_join; }
-    double get_dash_phase() const { return dash_phase; }
+    const double& get_line_width() const { return line_width; }
+    const double& get_miter_limit() const { return miter_limit; }
+    const int& get_line_cap() const { return line_cap; }
+    const int& get_line_join() const { return line_join; }
+    const double& get_dash_phase() const { return dash_phase; }
     const std::vector<double>& get_dash_array() const { return dash_array; }
-    double get_flatness() const { return flatness; }
+    const double& get_flatness() const { return flatness; }
     const std::array<int, 3>& get_rgb_stroking_ops() const { return rgb_stroking_ops; }
     const std::array<int, 3>& get_rgb_filling_ops() const { return rgb_filling_ops; }
 

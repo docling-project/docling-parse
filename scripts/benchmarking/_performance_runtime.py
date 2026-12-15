@@ -19,8 +19,7 @@ from _common import read_page_rows, safe_name, write_page_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = (
-    "docling-parse",
-    "docling-core",
+    "docling-pdf",
     "pypdfium2",
     "pillow",
     "rtree",
@@ -49,9 +48,9 @@ def runtime_provenance() -> dict[str, Any]:
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
-    spec = importlib.util.find_spec("docling_parse.pdf_parsers")
+    spec = importlib.util.find_spec("docling_pdf._native")
     if spec is None or spec.origin is None:
-        raise RuntimeError("The installed docling-parse extension could not be located")
+        raise RuntimeError("The installed docling-pdf extension could not be located")
     packages = {}
     for name in PACKAGES:
         try:

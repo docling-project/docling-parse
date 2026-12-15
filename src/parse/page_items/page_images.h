@@ -14,7 +14,6 @@ namespace pdflib
   public:
 
     page_item();
-    ~page_item();
 
     nlohmann::json get();
 
@@ -39,9 +38,6 @@ namespace pdflib
   };
 
   page_item<PAGE_IMAGES>::page_item()
-  {}
-
-  page_item<PAGE_IMAGES>::~page_item()
   {}
 
   nlohmann::json page_item<PAGE_IMAGES>::get()
