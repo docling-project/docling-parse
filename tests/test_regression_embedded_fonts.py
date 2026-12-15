@@ -149,6 +149,7 @@ def _differences_and_shown_codes(
     """
     from pypdf import PdfReader
     from pypdf.generic import (
+        ArrayObject,
         ByteStringObject,
         ContentStream,
         DictionaryObject,
@@ -167,7 +168,11 @@ def _differences_and_shown_codes(
             continue
         names: dict[int, str] = {}
         code = 0
-        for item in encoding["/Differences"]:
+        entries = encoding["/Differences"].get_object()
+        assert isinstance(entries, ArrayObject), (
+            f"{font_key}: /Differences is not an array"
+        )
+        for item in entries:
             if isinstance(item, int):
                 code = item
             else:

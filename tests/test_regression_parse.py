@@ -213,8 +213,9 @@ def test_document_info_matches_pypdf(name: str):
     assert [(item.level, item.title) for item in info.outline()] == _pypdf_outline(
         reader.outline
     )
-    expected_info = {key[1:]: str(value) for key, value in reader.metadata.items()}
-    assert expected_info  # every chosen document has an info dictionary
+    metadata = reader.metadata
+    assert metadata, f"{name}: every chosen document has an info dictionary"
+    expected_info = {key[1:]: str(value) for key, value in metadata.items()}
     assert {entry.key: entry.value for entry in info.info()} == expected_info
     xmp = reader.xmp_metadata
     expected_xmp = None if xmp is None else xmp.stream.get_data()
