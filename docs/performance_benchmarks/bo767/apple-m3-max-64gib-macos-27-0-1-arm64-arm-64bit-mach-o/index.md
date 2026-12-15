@@ -4,11 +4,11 @@
 
 [Methodology and all setups](../../../performance_benchmarks.md).
 
-> **Historical replay rows.** The replay rows on this page were measured before
-> step 5b, when the replay built docling-core page models and released native
-> memory every 128 pages. The ported replay builds no docling-core models and
-> uses the engine-default memory release, so new replay runs are not comparable
-> with these rows.
+> **Results from an in-development build.** The rows on this page were measured
+> on 2026-11-27 on an in-development `docling-pdf` 8.0.0 build, on the engine and
+> Python binding that `docling-pdf` has since replaced. The replay built
+> docling-core page models and released native memory every 128 pages, so new
+> runs are not comparable with these rows.
 
 <!-- performance:setup:start -->
 ## Setup
