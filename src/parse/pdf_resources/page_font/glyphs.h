@@ -24,8 +24,6 @@ namespace pdflib
 
     void print();
 
-    void print_unknown_glyphs();
-
     bool has(std::string key);
 
     std::string operator[](std::string key);
@@ -75,22 +73,6 @@ namespace pdflib
       }
   }
 
-  void font_glyphs::print_unknown_glyphs()
-  {
-    LOG_S(ERROR) << "unknown glyphs: " << unknown_glyphs.size();
-    for(auto itr=unknown_glyphs.begin(); itr!=unknown_glyphs.end(); itr++)
-      {
-	LOG_S(ERROR) << "\tglyph-name: " << *itr;
-      }    
-
-    std::stringstream ss;
-    for(auto itr=unknown_glyphs.begin(); itr!=unknown_glyphs.end(); itr++)
-      {
-	ss << "\n" << "#" << *itr << ";";
-      }    
-    LOG_S(INFO) << ss.str();
-  }
-                 
   bool font_glyphs::has(std::string key)
   {
     return (name_to_utf8.count(key)>0);

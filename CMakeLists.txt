@@ -179,54 +179,27 @@ message(STATUS "cmake dependencies: ${DEPENDENCIES_SEMICOLON}")
 string(REPLACE ";" ";" LIBLINK_SEMICOLON "${LIB_LINK}")
 message(STATUS "cmake lib-link: ${LIBLINK_SEMICOLON}")
 
-add_executable(parse.exe "${TOPLEVEL_PREFIX_PATH}/app/parse.cpp")
-add_executable(parse_fonts.exe "${TOPLEVEL_PREFIX_PATH}/app/parse_fonts.cpp")
-add_executable(render.exe "${TOPLEVEL_PREFIX_PATH}/app/render.cpp")
-add_executable(analyse.exe "${TOPLEVEL_PREFIX_PATH}/app/analyse.cpp")
 add_executable(run_scaling.exe "${TOPLEVEL_PREFIX_PATH}/app/run_scaling.cpp")
-# add_executable(page_images.exe "${TOPLEVEL_PREFIX_PATH}/app/page_images.cpp")
 
-set_property(TARGET parse.exe PROPERTY CXX_STANDARD 20)
-set_property(TARGET parse_fonts.exe PROPERTY CXX_STANDARD 20)
-set_property(TARGET render.exe PROPERTY CXX_STANDARD 20)
-set_property(TARGET analyse.exe PROPERTY CXX_STANDARD 20)
 set_property(TARGET run_scaling.exe PROPERTY CXX_STANDARD 20)
-# set_property(TARGET page_images.exe PROPERTY CXX_STANDARD 20)
 
-add_dependencies(parse.exe ${DEPENDENCIES})
-add_dependencies(parse_fonts.exe ${DEPENDENCIES})
-add_dependencies(render.exe ${DEPENDENCIES})
-add_dependencies(analyse.exe ${DEPENDENCIES})
 add_dependencies(run_scaling.exe ${DEPENDENCIES})
-# add_dependencies(page_images.exe ${DEPENDENCIES})
 
-target_include_directories(parse.exe INTERFACE ${DEPENDENCIES})
-target_include_directories(parse_fonts.exe INTERFACE ${DEPENDENCIES})
-target_include_directories(render.exe INTERFACE ${DEPENDENCIES})
-target_include_directories(analyse.exe INTERFACE ${DEPENDENCIES})
 target_include_directories(run_scaling.exe INTERFACE ${DEPENDENCIES})
-# target_include_directories(page_images.exe INTERFACE ${DEPENDENCIES})
 
-target_link_libraries(parse.exe ${DEPENDENCIES} ${LIB_LINK})
-target_link_libraries(parse_fonts.exe ${DEPENDENCIES} ${LIB_LINK})
-target_link_libraries(render.exe ${DEPENDENCIES} ${LIB_LINK})
-target_link_libraries(analyse.exe ${DEPENDENCIES} ${LIB_LINK})
 target_link_libraries(run_scaling.exe ${DEPENDENCIES} ${LIB_LINK})
-# target_link_libraries(page_images.exe ${DEPENDENCIES} ${LIB_LINK})
 
 # **********************
 # ***  Libraries     ***
 # **********************
 
-add_library(parse STATIC "${TOPLEVEL_PREFIX_PATH}/app/parse.cpp")
+add_library(docling_pdf_core INTERFACE)
 
-add_dependencies(parse ${DEPENDENCIES})
+add_dependencies(docling_pdf_core ${DEPENDENCIES})
 
-target_include_directories(parse INTERFACE ${DEPENDENCIES})
+target_include_directories(docling_pdf_core INTERFACE ${DEPENDENCIES})
 
-set_target_properties(parse PROPERTIES POSITION_INDEPENDENT_CODE ON)
-
-target_link_libraries(parse ${DEPENDENCIES} ${LIB_LINK})
+target_link_libraries(docling_pdf_core INTERFACE ${DEPENDENCIES} ${LIB_LINK})
 
 option(DOCLING_PARSE_BUILD_STRUCTURE_TESTS "Build the native structure concurrency harness" OFF)
 if(DOCLING_PARSE_BUILD_STRUCTURE_TESTS)
@@ -284,25 +257,20 @@ endif()
 # https://pybind11.readthedocs.io/en/stable/compiling.html#configuration-variables
 find_package(pybind11 CONFIG REQUIRED)
 
-#pybind11_add_module(docling_parse "${TOPLEVEL_PREFIX_PATH}/app/pybind_parse.cpp")
 pybind11_add_module(pdf_parsers "${TOPLEVEL_PREFIX_PATH}/app/pybind_parse.cpp")
 
-#add_dependencies(docling_parse parse)
-add_dependencies(pdf_parsers parse)
+add_dependencies(pdf_parsers docling_pdf_core)
 
-#target_include_directories(docling_parse INTERFACE ${DEPENDENCIES})
 target_include_directories(pdf_parsers INTERFACE ${DEPENDENCIES})
 
-#target_compile_definitions(docling_parse PRIVATE VERSION_INFO=${CMAKE_PROJECT_VERSION})
 target_compile_definitions(pdf_parsers PRIVATE VERSION_INFO=${CMAKE_PROJECT_VERSION})
 
-#target_link_libraries(docling_parse PRIVATE parse)
-target_link_libraries(pdf_parsers PRIVATE parse)
+target_link_libraries(pdf_parsers PRIVATE docling_pdf_core)
 
 option(DOCLING_PARSE_BUILD_THREADED_TESTS "Build native threaded parser tests" OFF)
 if(DOCLING_PARSE_BUILD_THREADED_TESTS)
     add_executable(threaded_cancellation tests/cpp/test_threaded_cancellation.cpp)
-    target_link_libraries(threaded_cancellation PRIVATE parse pybind11::embed)
+    target_link_libraries(threaded_cancellation PRIVATE docling_pdf_core pybind11::embed)
     set(threaded_test_python "${Python_EXECUTABLE}")
     if(NOT threaded_test_python)
         set(threaded_test_python "${PYTHON_EXECUTABLE}")
@@ -317,5 +285,4 @@ endif()
 # ***  Install  ***
 # *****************
 
-#install(TARGETS docling_parse DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_parse")
 install(TARGETS pdf_parsers DESTINATION "${TOPLEVEL_PREFIX_PATH}/docling_parse")
