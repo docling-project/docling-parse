@@ -229,7 +229,7 @@ the ledger win.
   each push. CI is required only on PR #513 (L330); the owner is an upstream admin, so runs start with no approval
   (L329). Green for the step (L332 Q161): unit tests on all five Python versions, native C/C++ and Rust tests, the RHEL
   10 system build, every wheel built and tested (Windows on ARM too), the release archives, the offline source build,
-  the docs. The regression jobs read the format-2 revision of the docling-parse dataset since L354 (Q162's wait is over); DCO fails on the app's 250-commit
+  the docs. The regression jobs read the docling-parse dataset at `f6556eca`, the pin of upstream 7.29.1, unmodified, through docling-core (L363; supersedes L354's format-2 revision); DCO fails on the app's 250-commit
   limit and is decided at merge (Q165). Auto-fix watches #513 (L333): bind the PR in the new session and turn it on.
   Upstream `main` changes are recorded with `git merge -s ours` only when every change is ported or knowingly dropped
   (L304, L344).
@@ -451,4 +451,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L363**, question **Q182**, backlog **B160**.
+Decision **L366**, question **Q182**, backlog **B162**.
