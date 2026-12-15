@@ -1,6 +1,6 @@
 # Licenses
 
-docling-pdf is licensed under the [MIT license](https://github.com/docling-project/docling-parse/blob/main/LICENSE).
+docling-pdf is licensed under the [MIT license](https://github.com/docling-project/docling-pdf/blob/main/LICENSE).
 
 ## Bundled libraries
 
@@ -20,7 +20,7 @@ bundled.
 | [libjpeg-turbo](https://libjpeg-turbo.org) | 3.1.1 | JPEG images | IJG License, BSD 3-Clause and zlib License |
 | [OpenJPEG](https://github.com/uclouvain/openjpeg) | commit `d33cbec` (after 2.5.4) | JPEG 2000 images | BSD 2-Clause |
 | [Little CMS](https://github.com/mm2/Little-CMS) | 2.19.1 | colour management | MIT |
-| JBIG2 decoder from [PDFium](https://pdfium.googlesource.com/pdfium/) | vendored in `src/third_party/pdfium_jbig2` | JBIG2 images | BSD-style (the PDFium license) |
+| JBIG2 decoder from [PDFium](https://pdfium.googlesource.com/pdfium/) | vendored in `src/third_party/pdfium_jbig2` | JBIG2 images | PDFium's `LICENSE`: the BSD 3-Clause text followed by the Apache 2.0 text |
 | [utf8proc](https://github.com/JuliaStrings/utf8proc) | 2.11.3 | Unicode normalization of text and passwords | MIT, with Unicode data under the Unicode license |
 | [UTF8-CPP](https://github.com/nemtrif/utfcpp) | 4.0.6 | UTF-8 handling | Boost Software License 1.0 |
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.12.0 | JSON | MIT |

@@ -418,3 +418,68 @@ No use of freed memory, no out-of-bounds access and no data race was reported an
   pixel buffer (about 0.5 MB per image and attempt in the fuzz input), in long-lived processes too.
 - Not run: no new long runs after the host's budget note; no fuzz of the CLI's options (L291 (3)).
 - The scratch folders `/tmp/step5d1-c2/` stay until the host removes them; the container is removed.
+
+## Agent D: AGENTS.md, links, PyPI text
+
+Plan item 4.7's `AGENTS.md`, the owner's answers Q177 (links) and Q178 (PyPI text) of L356, and L358's licence
+wording; scoping §5, §6, §9. Base `78f1815`; worked in the checkout while the dataset-revert session has uncommitted
+changes there (none of its files touched).
+
+### Commits
+
+1. `1f2631b` `docs: AGENTS.md, a short guide for coding agents (4.7)`: `AGENTS.md` (new, 72 lines). From audit 5
+   §4's outline, cut to what holds today: the layers (core, the C interface as the one stable boundary, the C++
+   SDK, Python on the SDK, Rust on the C interface), the build and test commands of `docs/development/` and
+   `checks.yml` (no new ones), the generated files (stubs, `bindings.rs`), the conventions (1-based pages except
+   `compat.pypdf`, spec §1.6, every API change in all four languages with the conformance cases, untrusted input,
+   output fidelity, a failing test per fix), sign-off and staging by name. Not in it: the ledger's process, L42.
+2. The links, the PyPI text, the licence wording and this section: the files below.
+
+### Links changed to `github.com/docling-project/docling-pdf` (Q177)
+
+- `README.md`: the 10 links and the licence badge; its `not-final` marker (`:4`) now says the links work after the
+  rename (L353).
+- `mkdocs.yml`: `repo_name`, `repo_url`, the social link; the marker (`:3`) reworded the same way.
+- `docs/development/index.md`: the `CONTRIBUTING.md` link, the clone command (`git clone …/docling-pdf.git`,
+  `cd docling-pdf`), its marker (`:37`).
+- `docs/development/testing.md`, `docs/development/benchmarking.md`, `docs/editing.md`, `docs/licenses.md`,
+  `docs/performance_benchmarks.md`, `docs/quality_benchmarks.md`: one link each.
+- `cmake/docling-pdf.pc.in`: `URL:`.
+
+Already docling-pdf (scoping §9, unchanged): `pyproject.toml` `[project.urls]`, `rust/Cargo.toml`,
+`CONTRIBUTING.md`, `.github/SECURITY.md`, the schema `$id`. The workflows, the CLI, the headers and the Rust crates
+name no repository.
+
+### Links left as they are
+
+Issue and pull request references of docling-parse, which stay with the old history (the rename redirects them):
+`app/run_scaling.cpp:14` (pull 248), `src/parse/pdf_resources/page_font.h:3109,3151` (#394, #238), four
+`tests/test_unit_*.py` docstrings (#160, #238, #394, #343), `docs/development/releasing.md:3` (the marker naming
+#513), `CHANGELOG.md` (349: releases, issues and commits of docling-parse's history), the completed plans in
+`.plans/` and `docs/plans/` (internal records). Not touched: the Hugging Face dataset name (L354).
+
+### PyPI text (Q178) and the licence wording (L358)
+
+- `docling_pdf/__init__.py:1`: the module docstring is now the summary line, "Parse PDFs, render pages to images and
+  edit PDFs, from Python, C, C++ and Rust." (85 characters, inside ruff's 88).
+- `docs/licenses.md:23`: PDFium's licence, was "BSD-style (the PDFium license)", now "PDFium's `LICENSE`: the BSD
+  3-Clause text followed by the Apache 2.0 text", as the file beside the vendored code holds.
+- `pyproject.toml` has the dataset-revert session's uncommitted changes, so it is **left for the host**; its one
+  line: `:4` `description = "Parse PDFs, render pages to images and edit PDFs, from Python, C, C++ and Rust."`. The
+  classifier `"Development Status :: 5 - Production/Stable"` stays (Q178). `tests/README.md` needs no change.
+
+### Checks
+
+- The docs job's command, `uv run --no-sync zensical build` (`.github/workflows/docs.yml`; without its `uv sync
+  --only-group docs`, which would strip the shared environment), on a copy of `HEAD` before the change and on a
+  copy of the changed tree, each in a scratch folder under `/tmp`: both "No issues found", exit 0. The built site
+  has 159 links to `github.com/docling-project/docling-pdf` and none to `docling-parse` (before: the reverse).
+- `git grep 'docling-project/docling-parse'` outside `CHANGELOG.md` and the plans: only the issue and pull request
+  references listed above.
+- `uv run pre-commit run --files` on each commit's files: passed.
+
+### Open points
+
+- The host applies the `pyproject.toml` line above.
+- The links 404 until the owner renames the repository (L353); intended.
+- No bug seen; no backlog entry.

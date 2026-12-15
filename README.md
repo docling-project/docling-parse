@@ -1,16 +1,16 @@
 # docling-pdf
 
 <!-- not-final: packaging | add the PyPI badges once 0.1.0 is on PyPI: [![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/) [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/) -->
-<!-- not-final: packaging | every repository link and badge below points at docling-project/docling-parse on GitHub: recheck the repository name after #513's merge (L305), and switch to the docs site once it is deployed -->
-[![Platforms](https://img.shields.io/badge/platform-linux%20|%20macos%20|%20windows-blue)](https://github.com/docling-project/docling-parse/blob/main/docs/getting_started/installation.md)
-[![License MIT](https://img.shields.io/github/license/docling-project/docling-parse)](https://github.com/docling-project/docling-parse/blob/main/LICENSE)
+<!-- not-final: packaging | every repository link and badge below points at docling-project/docling-pdf on GitHub, which exists only after the owner renames docling-parse (L353): recheck them then, and switch to the docs site once it is deployed -->
+[![Platforms](https://img.shields.io/badge/platform-linux%20|%20macos%20|%20windows-blue)](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
+[![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://github.com/docling-project/docling-pdf/blob/main/LICENSE)
 
 docling-pdf is a standalone library and command-line tool for PDF files. It parses PDFs: the text, words, lines,
 shapes and images of each page, each with its coordinates. It renders pages to images, and it edits PDFs. Its
 biggest user is [Docling](https://github.com/docling-project/docling), the document conversion toolkit.
 
 docling-pdf is the successor of docling-parse; the
-[migration guide](https://github.com/docling-project/docling-parse/blob/main/docs/migration/docling-parse.md)
+[migration guide](https://github.com/docling-project/docling-pdf/blob/main/docs/migration/docling-parse.md)
 shows how to move your code.
 
 ## Key features
@@ -32,7 +32,7 @@ text.
 pip install docling-pdf
 ```
 
-The [installation guide](https://github.com/docling-project/docling-parse/blob/main/docs/getting_started/installation.md)
+The [installation guide](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
 lists the platforms and covers C, C++, Rust and the system fonts.
 
 ## Quick start
@@ -202,19 +202,19 @@ report-3.png
 
 ## Documentation
 
-The [documentation](https://github.com/docling-project/docling-parse/blob/main/docs/index.md) has the quick start,
+The [documentation](https://github.com/docling-project/docling-pdf/blob/main/docs/index.md) has the quick start,
 the concepts, a usage guide per language, the Python editing guide and the
-[API specification](https://github.com/docling-project/docling-parse/blob/main/docs/api/spec.md).
+[API specification](https://github.com/docling-project/docling-pdf/blob/main/docs/api/spec.md).
 
 <!-- not-final: versioning | the 0.x note; recheck at each 0.x minor and at 1.0.0 -->
 <!-- not-final: cli | "the command line is experimental"; recheck when it is declared stable (1.0) -->
 **Stability:** docling-pdf is released as 0.x versions until 1.0. A patch release keeps the interface; a new minor
 version may change it. The command line is experimental. See
-[versions and stability](https://github.com/docling-project/docling-parse/blob/main/docs/stability.md).
+[versions and stability](https://github.com/docling-project/docling-pdf/blob/main/docs/stability.md).
 
 ## Contributing
 
-Please read [Contributing](https://github.com/docling-project/docling-parse/blob/main/CONTRIBUTING.md).
+Please read [Contributing](https://github.com/docling-project/docling-pdf/blob/main/CONTRIBUTING.md).
 
 ## Citation
 
@@ -235,8 +235,8 @@ If you use docling-pdf in your projects, please consider citing the Docling tech
 
 ## License
 
-docling-pdf is under the [MIT license](https://github.com/docling-project/docling-parse/blob/main/LICENSE); the
-bundled libraries' licenses are [in the docs](https://github.com/docling-project/docling-parse/blob/main/docs/licenses.md).
+docling-pdf is under the [MIT license](https://github.com/docling-project/docling-pdf/blob/main/LICENSE); the
+bundled libraries' licenses are [in the docs](https://github.com/docling-project/docling-pdf/blob/main/docs/licenses.md).
 
 ## LF AI & Data
 

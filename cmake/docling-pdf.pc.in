@@ -6,7 +6,7 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 
 Name: docling-pdf
 Description: PDF parsing, rendering and editing: the C ABI and the header-only C++ SDK
-URL: https://github.com/docling-project/docling-parse
+URL: https://github.com/docling-project/docling-pdf
 Version: @PROJECT_VERSION@
 Libs: -L${libdir} -ldocling_pdf
 Cflags: -I${includedir}

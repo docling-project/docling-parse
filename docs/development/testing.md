@@ -1,7 +1,7 @@
 # Testing
 
 The details of the test suite, its reference data and its render checks are in
-[tests/README.md](https://github.com/docling-project/docling-parse/blob/main/tests/README.md). This page lists the
+[tests/README.md](https://github.com/docling-project/docling-pdf/blob/main/tests/README.md). This page lists the
 commands.
 
 ## Python tests

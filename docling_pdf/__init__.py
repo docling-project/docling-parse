@@ -1,4 +1,4 @@
-"""docling-pdf: Extract text with coordinates from programmatic PDFs."""
+"""Parse PDFs, render pages to images and edit PDFs, from Python, C, C++ and Rust."""
 
 from typing import TYPE_CHECKING
 

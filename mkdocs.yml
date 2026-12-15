@@ -1,8 +1,8 @@
 site_name: docling-pdf
 site_description: Parse PDFs, render pages to images and edit PDFs, from Python, C, C++ and Rust.
-# not-final: packaging | the site address and repository after docling-project/docling-parse#513 is merged (L305); set site_url with the deploy in the release step (L314 (1))
-repo_name: docling-project/docling-parse
-repo_url: https://github.com/docling-project/docling-parse
+# not-final: packaging | the repository links name docling-pdf, which exists only after the owner renames docling-parse (L353); set site_url with the deploy in the release step (L314 (1))
+repo_name: docling-project/docling-pdf
+repo_url: https://github.com/docling-project/docling-pdf
 edit_uri: edit/main/docs/
 
 theme:
@@ -127,4 +127,4 @@ extra:
   generator: false
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/docling-project/docling-parse
+      link: https://github.com/docling-project/docling-pdf

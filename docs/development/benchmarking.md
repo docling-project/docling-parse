@@ -5,7 +5,7 @@ on parsing and rendering, with the method and the commands to reproduce them. Th
 [quality benchmarks](../quality_benchmarks.md) compare the text and the rendered pixels.
 
 The tools behind them live under `scripts/benchmarking/`. Its
-[README](https://github.com/docling-project/docling-parse/blob/main/scripts/benchmarking/README.md) describes each
+[README](https://github.com/docling-project/docling-pdf/blob/main/scripts/benchmarking/README.md) describes each
 entry point, its inputs and its outputs. The main ones:
 
 - `run_performance_benchmarking.py`: measure: thread-scaling sweeps and the comparison across packages.

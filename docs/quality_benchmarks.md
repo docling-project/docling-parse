@@ -78,7 +78,7 @@ or extracting text again:
 ```
 
 Omit `--update-docs` to preview the publication. See
-[the benchmarking guide](https://github.com/docling-project/docling-parse/blob/main/scripts/benchmarking/README.md#quality-benchmarking)
+[the benchmarking guide](https://github.com/docling-project/docling-pdf/blob/main/scripts/benchmarking/README.md#quality-benchmarking)
 for more options.
 
 ## Detailed reports

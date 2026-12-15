@@ -3,7 +3,7 @@
 This section is for people who change docling-pdf itself. To use the library, see
 [Installation](../getting_started/installation.md).
 
-Read [CONTRIBUTING.md](https://github.com/docling-project/docling-parse/blob/main/CONTRIBUTING.md) before you open a
+Read [CONTRIBUTING.md](https://github.com/docling-project/docling-pdf/blob/main/CONTRIBUTING.md) before you open a
 pull request: it says what evidence a change needs and how to sign off your commits.
 
 The pages in this section:
@@ -27,14 +27,14 @@ Every system needs:
 Then clone the repository and build the package into a virtual environment, with every development tool:
 
 ```sh
-git clone https://github.com/docling-project/docling-parse.git
-cd docling-parse
+git clone https://github.com/docling-project/docling-pdf.git
+cd docling-pdf
 uv sync
 ```
 
 `uv sync` builds the native library, so the first run takes a few minutes.
 
-<!-- not-final: packaging | the repository address after docling-project/docling-parse#513 is merged (L305); recheck the clone command then -->
+<!-- not-final: packaging | the clone command names docling-pdf, which exists only after the owner renames docling-parse (L353); recheck it then -->
 
 ### macOS
 
