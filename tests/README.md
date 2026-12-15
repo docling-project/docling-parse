@@ -661,6 +661,9 @@ description. See "Ground truth" in
 
 Maintainers can push a regression dataset pin update into an existing pull
 request when the contributor has enabled maintainer edits.
+[The maintainer procedure](../docs/development/maintainers.md) does the same
+with `scripts/tools/checkout_pr.sh` and `scripts/tools/push_pr.sh`, and also
+covers publishing the dataset.
 
 Start with no uncommitted tracked changes. Replace the example fork owner,
 branch, and pull request number below with the pull request's actual values:
