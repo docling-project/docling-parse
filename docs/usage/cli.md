@@ -1,4 +1,4 @@
-> Preview for the next layer. The experimental CLI is not distributed in this library snapshot.
+> The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages. This page describes it ahead of that.
 
 # Command line
 

@@ -5,7 +5,7 @@
 [![Platforms](https://img.shields.io/badge/platform-linux%20|%20macos%20|%20windows-blue)](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
 [![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://github.com/docling-project/docling-pdf/blob/main/LICENSE)
 
-> This review snapshot contains the library. The experimental CLI and release archives described in the documentation arrive in the last layer.
+> This version contains the library only. The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages.
 
 docling-pdf is a standalone library for PDF files. It parses PDFs: the text, words, lines,
 shapes and images of each page, each with its coordinates. It renders pages to images, and it edits PDFs. Its
