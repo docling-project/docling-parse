@@ -145,89 +145,99 @@ namespace dpdf_write_path
       HANDLE handle = INVALID_HANDLE_VALUE;
       bool kept = false;
 
-      explicit temporary(const fs::path& parent)
-      {
-        HANDLE token = nullptr;
-        if(not ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) { raise("create failed", last_error(), parent); }
-        DWORD size = 0;
-        ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-        std::vector<std::uint8_t> user(size);
-        const bool got = ::GetTokenInformation(token, TokenUser, user.data(), size, &size);
-        const auto code = last_error();
-        ::CloseHandle(token);
-        if(not got) { raise("create failed", code, parent); }
-        LPWSTR sid = nullptr;
-        if(not ::ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid, &sid))
-          {
-            raise("create failed", last_error(), parent);
-          }
-        // SDDL, as _windows_temporary (pywin32's SetSecurityDescriptorControl fails on ARM64)
-        const std::wstring sddl = L"D:P(A;;FA;;;" + std::wstring(sid) + L")";
-        ::LocalFree(sid);
-        PSECURITY_DESCRIPTOR descriptor = nullptr;
-        if(not ::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr))
-          {
-            raise("create failed", last_error(), parent);
-          }
-        SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-        std::random_device random;
-        DWORD error = ERROR_FILE_EXISTS;
-        for(int attempt = 0; attempt < 10 and handle == INVALID_HANDLE_VALUE; ++attempt)
-          {
-            static const char digits[] = "0123456789abcdef";
-            std::string name = ".docling-";
-            for(int i = 0; i < 24; ++i) { name += digits[random() % 16]; }
-            path = parent / name;
-            handle = ::CreateFileW(path.c_str(), GENERIC_ALL, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-            error = ::GetLastError();
-            if(handle == INVALID_HANDLE_VALUE and error != ERROR_FILE_EXISTS and error != ERROR_ALREADY_EXISTS) { break; }
-          }
-        ::LocalFree(descriptor);
-        if(handle == INVALID_HANDLE_VALUE)
-          {
-            raise("create failed", {static_cast<int>(error), std::system_category()}, parent);
-          }
-      }
+      explicit temporary(const fs::path& parent);
       temporary(const temporary&) = delete;
       temporary& operator=(const temporary&) = delete;
-      ~temporary()
-      {
-        if(handle != INVALID_HANDLE_VALUE) { ::CloseHandle(handle); } // never throws here
-        if(not kept) { ::DeleteFileW(path.c_str()); }
-      }
+      ~temporary();
 
-      void close()
-      {
-        if(handle != INVALID_HANDLE_VALUE)
-          {
-            const bool closed = ::CloseHandle(handle);
-            handle = INVALID_HANDLE_VALUE;
-            if(not closed) { raise("close failed", last_error(), path); }
-          }
-      }
+      void close();
 
-      void write(const char* data, std::size_t size)
-      {
-        while(size > 0)
-          {
-            DWORD count = 0;
-            const DWORD chunk = static_cast<DWORD>(size < (1u << 30) ? size : (1u << 30));
-            const bool fake = injected("write");
-            if(fake or not ::WriteFile(handle, data, chunk, &count, nullptr) or count == 0)
-              {
-                raise("write failed", fake ? fault_code() : last_error(), path);
-              }
-            data += count;
-            size -= count;
-          }
-      }
+      void write(const char* data, std::size_t size);
 
-      void sync()
-      {
-        const bool fake = injected("fsync");
-        if(fake or not ::FlushFileBuffers(handle)) { raise("fsync failed", fake ? fault_code() : last_error(), path); }
-      }
+      void sync();
     };
+
+    inline temporary::temporary(const fs::path& parent)
+    {
+      HANDLE token = nullptr;
+      if(not ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) { raise("create failed", last_error(), parent); }
+      DWORD size = 0;
+      ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+      std::vector<std::uint8_t> user(size);
+      const bool got = ::GetTokenInformation(token, TokenUser, user.data(), size, &size);
+      const auto code = last_error();
+      ::CloseHandle(token);
+      if(not got) { raise("create failed", code, parent); }
+      LPWSTR sid = nullptr;
+      if(not ::ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid, &sid))
+        {
+          raise("create failed", last_error(), parent);
+        }
+      // SDDL, as _windows_temporary (pywin32's SetSecurityDescriptorControl fails on ARM64)
+      const std::wstring sddl = L"D:P(A;;FA;;;" + std::wstring(sid) + L")";
+      ::LocalFree(sid);
+      PSECURITY_DESCRIPTOR descriptor = nullptr;
+      if(not ::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &descriptor, nullptr))
+        {
+          raise("create failed", last_error(), parent);
+        }
+      SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
+      std::random_device random;
+      DWORD error = ERROR_FILE_EXISTS;
+      for(int attempt = 0; attempt < 10 and handle == INVALID_HANDLE_VALUE; ++attempt)
+        {
+          static const char digits[] = "0123456789abcdef";
+          std::string name = ".docling-";
+          for(int i = 0; i < 24; ++i) { name += digits[random() % 16]; }
+          path = parent / name;
+          handle = ::CreateFileW(path.c_str(), GENERIC_ALL, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+          error = ::GetLastError();
+          if(handle == INVALID_HANDLE_VALUE and error != ERROR_FILE_EXISTS and error != ERROR_ALREADY_EXISTS) { break; }
+        }
+      ::LocalFree(descriptor);
+      if(handle == INVALID_HANDLE_VALUE)
+        {
+          raise("create failed", {static_cast<int>(error), std::system_category()}, parent);
+        }
+    }
+
+    inline temporary::~temporary()
+    {
+      if(handle != INVALID_HANDLE_VALUE) { ::CloseHandle(handle); } // never throws here
+      if(not kept) { ::DeleteFileW(path.c_str()); }
+    }
+
+    inline void temporary::close()
+    {
+      if(handle != INVALID_HANDLE_VALUE)
+        {
+          const bool closed = ::CloseHandle(handle);
+          handle = INVALID_HANDLE_VALUE;
+          if(not closed) { raise("close failed", last_error(), path); }
+        }
+    }
+
+    inline void temporary::write(const char* data, std::size_t size)
+    {
+      while(size > 0)
+        {
+          DWORD count = 0;
+          const DWORD chunk = static_cast<DWORD>(size < (1u << 30) ? size : (1u << 30));
+          const bool fake = injected("write");
+          if(fake or not ::WriteFile(handle, data, chunk, &count, nullptr) or count == 0)
+            {
+              raise("write failed", fake ? fault_code() : last_error(), path);
+            }
+          data += count;
+          size -= count;
+        }
+    }
+
+    inline void temporary::sync()
+    {
+      const bool fake = injected("fsync");
+      if(fake or not ::FlushFileBuffers(handle)) { raise("fsync failed", fake ? fault_code() : last_error(), path); }
+    }
 
     inline bool same_sid(PSID a, PSID b) { return a != nullptr and b != nullptr and ::EqualSid(a, b); }
 
@@ -325,45 +335,55 @@ namespace dpdf_write_path
       int fd = -1;
       bool kept = false;
 
-      explicit temporary(const fs::path& parent)
-      {
-        std::string name = (parent / ".docling-XXXXXX").string();
-        fd = ::mkstemp(name.data()); // mode 0600, as tempfile.mkstemp
-        if(fd < 0) { raise("create failed", os_error(), parent); }
-        path = name;
-      }
+      explicit temporary(const fs::path& parent);
       temporary(const temporary&) = delete;
       temporary& operator=(const temporary&) = delete;
-      ~temporary()
-      {
-        if(fd >= 0) { ::close(fd); }
-        if(not kept) { ::unlink(path.c_str()); }
-      }
+      ~temporary();
 
-      void close()
-      {
-        const int closed = ::close(fd);
-        fd = -1;
-        if(closed != 0) { raise("close failed", os_error(), path); }
-      }
+      void close();
 
-      void write(const char* data, std::size_t size)
-      {
-        while(size > 0)
-          {
-            const ssize_t count = injected("write") ? (errno = EIO, -1) : ::write(fd, data, size);
-            if(count < 0 and errno == EINTR) { continue; }
-            if(count <= 0) { raise("write failed", os_error(count < 0 ? errno : EIO), path); }
-            data += count;
-            size -= static_cast<std::size_t>(count);
-          }
-      }
+      void write(const char* data, std::size_t size);
 
-      void sync()
-      {
-        if(injected("fsync") ? (errno = EIO, true) : ::fsync(fd) != 0) { raise("fsync failed", os_error(), path); }
-      }
+      void sync();
     };
+
+    inline temporary::temporary(const fs::path& parent)
+    {
+      std::string name = (parent / ".docling-XXXXXX").string();
+      fd = ::mkstemp(name.data()); // mode 0600, as tempfile.mkstemp
+      if(fd < 0) { raise("create failed", os_error(), parent); }
+      path = name;
+    }
+
+    inline temporary::~temporary()
+    {
+      if(fd >= 0) { ::close(fd); }
+      if(not kept) { ::unlink(path.c_str()); }
+    }
+
+    inline void temporary::close()
+    {
+      const int closed = ::close(fd);
+      fd = -1;
+      if(closed != 0) { raise("close failed", os_error(), path); }
+    }
+
+    inline void temporary::write(const char* data, std::size_t size)
+    {
+      while(size > 0)
+        {
+          const ssize_t count = injected("write") ? (errno = EIO, -1) : ::write(fd, data, size);
+          if(count < 0 and errno == EINTR) { continue; }
+          if(count <= 0) { raise("write failed", os_error(count < 0 ? errno : EIO), path); }
+          data += count;
+          size -= static_cast<std::size_t>(count);
+        }
+    }
+
+    inline void temporary::sync()
+    {
+      if(injected("fsync") ? (errno = EIO, true) : ::fsync(fd) != 0) { raise("fsync failed", os_error(), path); }
+    }
 
 #  if defined(__APPLE__)
     // _darwin_acl: the extended ACL of `source` (none: an empty one) on the temporary file.

@@ -47,10 +47,14 @@ namespace
   // A failure with its category; everything else becomes DPDF_ERR_INTERNAL.
   struct dpdf_failure : std::runtime_error
   {
-    dpdf_failure(dpdf_status status, const std::string& message):
-      std::runtime_error(message), status(status) {}
+    dpdf_failure(dpdf_status status, const std::string& message);
     dpdf_status status;
   };
+
+  dpdf_failure::dpdf_failure(dpdf_status status, const std::string& message):
+    std::runtime_error(message), status(status)
+  {
+  }
 
   [[noreturn]] void fail(dpdf_status status, const std::string& message)
   {
@@ -185,21 +189,21 @@ struct dpdf_run;
 
 struct dpdf_editor : refcounted
 {
-  explicit dpdf_editor(bool preserve_page_labels): engine("fatal", preserve_page_labels) {}
+  explicit dpdf_editor(bool preserve_page_labels);
 
   mutable docling::docling_editor engine; // every call takes the engine's lock (b3)
   bool read_only = false;                 // F7: set at open, immutable after
 };
 
+dpdf_editor::dpdf_editor(bool preserve_page_labels) : engine("fatal", preserve_page_labels)
+{
+}
+
 // Python's PdfEditorPage (4e.2b): a page of an editor by its index when taken and the page-list generation
 // of then; the engine's generation check makes every read of it STALE_HANDLE once the page list changed.
 struct dpdf_page_view : refcounted
 {
-  dpdf_page_view(dpdf_editor_t* editor, int index, std::int64_t generation):
-    editor(editor), index(index), generation(generation)
-  {
-    editor->refs.fetch_add(1, std::memory_order_relaxed); // retains its editor, as Python's view its owner
-  }
+  dpdf_page_view(dpdf_editor_t* editor, int index, std::int64_t generation);
   ~dpdf_page_view();
 
   dpdf_editor_t* const editor;
@@ -207,18 +211,17 @@ struct dpdf_page_view : refcounted
   const std::int64_t generation;
 };
 
+dpdf_page_view::dpdf_page_view(dpdf_editor_t* editor, int index, std::int64_t generation):
+  editor(editor), index(index), generation(generation)
+{
+  editor->refs.fetch_add(1, std::memory_order_relaxed); // retains its editor, as Python's view its owner
+}
+
 struct dpdf_parser : refcounted
 {
-  dpdf_parser(int threads, int max_pending_results, int release_every_n):
-    engine(std::nullopt, threads, max_pending_results, engine_config(release_every_n))
-  {}
+  dpdf_parser(int threads, int max_pending_results, int release_every_n);
 
-  static pdflib::decode_config engine_config(int release_every_n)
-  {
-    pdflib::decode_config config;
-    config.release_native_memory_every_n_pages = release_every_n;
-    return config;
-  }
+  static pdflib::decode_config engine_config(int release_every_n);
 
   docling::docling_threaded_parser engine;
 
@@ -228,6 +231,18 @@ struct dpdf_parser : refcounted
   std::vector<std::uint64_t> docs;
   dpdf_run* active = nullptr; // the attached run (not retained); NULL once it is detached or gone
 };
+
+dpdf_parser::dpdf_parser(int threads, int max_pending_results, int release_every_n):
+  engine(std::nullopt, threads, max_pending_results, engine_config(release_every_n))
+{
+}
+
+pdflib::decode_config dpdf_parser::engine_config(int release_every_n)
+{
+  pdflib::decode_config config;
+  config.release_native_memory_every_n_pages = release_every_n;
+  return config;
+}
 
 struct dpdf_request
 {
@@ -260,25 +275,27 @@ struct dpdf_run : refcounted
   docling::run_state final_state = docling::run_state::done;
   std::string fatal_message;
 
-  ~dpdf_run()
-  {
-    if(parser == nullptr) { return; }
-    try
-      {
-        std::lock_guard<std::mutex> guard(parser->mutex);
-        if(parser->active == this)
-          {
-            parser->active = nullptr;
-            parser->engine.end_run(); // cancel, wake, join: the parser takes a new run
-          }
-      }
-    catch(...)
-      {
-        // end_run throws only while an unload joins, which an attached run rules out
-      }
-    release(parser);
-  }
+  ~dpdf_run();
 };
+
+dpdf_run::~dpdf_run()
+{
+  if(parser == nullptr) { return; }
+  try
+    {
+      std::lock_guard<std::mutex> guard(parser->mutex);
+      if(parser->active == this)
+        {
+          parser->active = nullptr;
+          parser->engine.end_run(); // cancel, wake, join: the parser takes a new run
+        }
+    }
+  catch(...)
+    {
+      // end_run throws only while an unload joins, which an attached run rules out
+    }
+  release(parser);
+}
 
 struct dpdf_page : refcounted
 {
@@ -661,7 +678,7 @@ namespace
     *err = nullptr;
     try
       {
-        *err = new dpdf_error{category, message, page_number};
+        *err = std::make_unique<dpdf_error>(dpdf_error{category, message, page_number}).release();
       }
     catch(...)
       {
@@ -704,38 +721,49 @@ namespace
   dpdf_span_t span_of(const std::string& s) { return {s.data(), static_cast<int64_t>(s.size())}; }
   dpdf_span_t span_of(const std::vector<double>& v) { return {v.data(), static_cast<int64_t>(v.size())}; }
 
-  // A field of item type T: `expr` reads it from `r`, a const T&.
-#define DPDF_SCALAR(T, name, dtype, expr)                                                         \
-  field_def{name, dtype,                                                                          \
-            [](const void* p) -> const void* { const auto& r = *static_cast<const T*>(p); return &(expr); }, \
-            nullptr}
-#define DPDF_SPAN(T, name, dtype, expr)                                                           \
-  field_def{name, dtype, nullptr,                                                                 \
-            [](const void* p) { const auto& r = *static_cast<const T*>(p); return span_of(expr); }}
-#define DPDF_MEMBER(T, dtype, m) DPDF_SCALAR(T, #m, dtype, r.m)
-#define DPDF_BOX(T) DPDF_MEMBER(T, DPDF_DTYPE_F64, x0), DPDF_MEMBER(T, DPDF_DTYPE_F64, y0), \
-                    DPDF_MEMBER(T, DPDF_DTYPE_F64, x1), DPDF_MEMBER(T, DPDF_DTYPE_F64, y1)
+  // The item a field reads: `p` points at a T.
+  template<typename T>
+  const T& item(const void* p)
+  {
+    return *static_cast<const T*>(p);
+  }
 
   const field_def cell_fields[] = {
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x0), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y0),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x1), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y1),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x2), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y2),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_x3), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, r_y3),
-    DPDF_BOX(cell_type),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, rendering_mode),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_U8, left_to_right),
-    DPDF_SPAN(cell_type, "text", DPDF_DTYPE_SPAN_UTF8, r.text),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, space_width),
-    DPDF_SPAN(cell_type, "font_name", DPDF_DTYPE_SPAN_UTF8, r.font_name),
-    DPDF_SPAN(cell_type, "font_key", DPDF_DTYPE_SPAN_UTF8, r.font_key),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_U8, widget),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_U8, has_clip_bbox),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_x0), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_y0),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_x1), DPDF_MEMBER(cell_type, DPDF_DTYPE_F64, clip_y1),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, mcid),
-    DPDF_SPAN(cell_type, "artifact_type", DPDF_DTYPE_SPAN_UTF8, r.get_artifact_type()),
-    DPDF_SPAN(cell_type, "artifact_subtype", DPDF_DTYPE_SPAN_UTF8, r.get_artifact_subtype()),
-    DPDF_MEMBER(cell_type, DPDF_DTYPE_I32, visibility),
+    {"r_x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_x0; }, nullptr},
+    {"r_y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_y0; }, nullptr},
+    {"r_x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_x1; }, nullptr},
+    {"r_y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_y1; }, nullptr},
+    {"r_x2", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_x2; }, nullptr},
+    {"r_y2", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_y2; }, nullptr},
+    {"r_x3", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_x3; }, nullptr},
+    {"r_y3", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).r_y3; }, nullptr},
+    {"x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).x0; }, nullptr},
+    {"y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).y0; }, nullptr},
+    {"x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).x1; }, nullptr},
+    {"y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).y1; }, nullptr},
+    {"rendering_mode", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<cell_type>(p).rendering_mode; }, nullptr},
+    {"left_to_right", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<cell_type>(p).left_to_right; }, nullptr},
+    {"text", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<cell_type>(p).text); }},
+    {"space_width", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<cell_type>(p).space_width; }, nullptr},
+    {"font_name", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<cell_type>(p).font_name); }},
+    {"font_key", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<cell_type>(p).font_key); }},
+    {"widget", DPDF_DTYPE_U8, [](const void* p) -> const void* { return &item<cell_type>(p).widget; }, nullptr},
+    {"has_clip_bbox", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<cell_type>(p).has_clip_bbox; }, nullptr},
+    {"clip_x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).clip_x0; }, nullptr},
+    {"clip_y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).clip_y0; }, nullptr},
+    {"clip_x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).clip_x1; }, nullptr},
+    {"clip_y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<cell_type>(p).clip_y1; }, nullptr},
+    {"mcid", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<cell_type>(p).mcid; }, nullptr},
+    {"artifact_type", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<cell_type>(p).get_artifact_type()); }},
+    {"artifact_subtype", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<cell_type>(p).get_artifact_subtype()); }},
+    {"visibility", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<cell_type>(p).visibility; }, nullptr},
   };
   static_assert(sizeof(pdflib::text_visibility_name) == sizeof(std::int32_t), "visibility is read as I32");
   static_assert(pdflib::TEXT_VISIBILITY_PAINTED == DPDF_TEXT_VISIBILITY_PAINTED
@@ -745,115 +773,208 @@ namespace
   // x0 ... y1 of SHAPES are the computed bounds (dpdf_table::bounds), not in this list.
   const field_def shape_fields[] = {
     // the raw members: page_item<PAGE_SHAPE>::get() rounds them in place (B7)
-    DPDF_SPAN(shape_type, "x", DPDF_DTYPE_SPAN_F64, r.get_x()),
-    DPDF_SPAN(shape_type, "y", DPDF_DTYPE_SPAN_F64, r.get_y()),
-    DPDF_SCALAR(shape_type, "has_graphics_state", DPDF_DTYPE_U8, r.get_has_graphics_state()),
-    DPDF_SCALAR(shape_type, "line_width", DPDF_DTYPE_F64, r.get_line_width()),
-    DPDF_SCALAR(shape_type, "miter_limit", DPDF_DTYPE_F64, r.get_miter_limit()),
-    DPDF_SCALAR(shape_type, "line_cap", DPDF_DTYPE_I32, r.get_line_cap()),
-    DPDF_SCALAR(shape_type, "line_join", DPDF_DTYPE_I32, r.get_line_join()),
-    DPDF_SCALAR(shape_type, "dash_phase", DPDF_DTYPE_F64, r.get_dash_phase()),
-    DPDF_SPAN(shape_type, "dash_array", DPDF_DTYPE_SPAN_F64, r.get_dash_array()),
-    DPDF_SCALAR(shape_type, "flatness", DPDF_DTYPE_F64, r.get_flatness()),
-    DPDF_SCALAR(shape_type, "rgb_stroking_r", DPDF_DTYPE_I32, r.get_rgb_stroking_ops()[0]),
-    DPDF_SCALAR(shape_type, "rgb_stroking_g", DPDF_DTYPE_I32, r.get_rgb_stroking_ops()[1]),
-    DPDF_SCALAR(shape_type, "rgb_stroking_b", DPDF_DTYPE_I32, r.get_rgb_stroking_ops()[2]),
-    DPDF_SCALAR(shape_type, "rgb_filling_r", DPDF_DTYPE_I32, r.get_rgb_filling_ops()[0]),
-    DPDF_SCALAR(shape_type, "rgb_filling_g", DPDF_DTYPE_I32, r.get_rgb_filling_ops()[1]),
-    DPDF_SCALAR(shape_type, "rgb_filling_b", DPDF_DTYPE_I32, r.get_rgb_filling_ops()[2]),
+    {"x", DPDF_DTYPE_SPAN_F64, nullptr, [](const void* p) { return span_of(item<shape_type>(p).get_x()); }},
+    {"y", DPDF_DTYPE_SPAN_F64, nullptr, [](const void* p) { return span_of(item<shape_type>(p).get_y()); }},
+    {"has_graphics_state", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_has_graphics_state(); }, nullptr},
+    {"line_width", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_line_width(); }, nullptr},
+    {"miter_limit", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_miter_limit(); }, nullptr},
+    {"line_cap", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_line_cap(); }, nullptr},
+    {"line_join", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_line_join(); }, nullptr},
+    {"dash_phase", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_dash_phase(); }, nullptr},
+    {"dash_array", DPDF_DTYPE_SPAN_F64, nullptr,
+     [](const void* p) { return span_of(item<shape_type>(p).get_dash_array()); }},
+    {"flatness", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_flatness(); }, nullptr},
+    {"rgb_stroking_r", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_rgb_stroking_ops()[0]; }, nullptr},
+    {"rgb_stroking_g", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_rgb_stroking_ops()[1]; }, nullptr},
+    {"rgb_stroking_b", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_rgb_stroking_ops()[2]; }, nullptr},
+    {"rgb_filling_r", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_rgb_filling_ops()[0]; }, nullptr},
+    {"rgb_filling_g", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_rgb_filling_ops()[1]; }, nullptr},
+    {"rgb_filling_b", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<shape_type>(p).get_rgb_filling_ops()[2]; }, nullptr},
   };
 
   const field_def image_fields[] = {
-    DPDF_BOX(image_type),
-    DPDF_MEMBER(image_type, DPDF_DTYPE_U8, is_visible),
-    DPDF_MEMBER(image_type, DPDF_DTYPE_U8, has_visible_bbox),
-    DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_x0), DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_y0),
-    DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_x1), DPDF_MEMBER(image_type, DPDF_DTYPE_F64, visible_y1),
-    DPDF_MEMBER(image_type, DPDF_DTYPE_I32, image_width),
-    DPDF_MEMBER(image_type, DPDF_DTYPE_I32, image_height),
+    {"x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<image_type>(p).x0; }, nullptr},
+    {"y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<image_type>(p).y0; }, nullptr},
+    {"x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<image_type>(p).x1; }, nullptr},
+    {"y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<image_type>(p).y1; }, nullptr},
+    {"is_visible", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<image_type>(p).is_visible; }, nullptr},
+    {"has_visible_bbox", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<image_type>(p).has_visible_bbox; }, nullptr},
+    {"visible_x0", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<image_type>(p).visible_x0; }, nullptr},
+    {"visible_y0", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<image_type>(p).visible_y0; }, nullptr},
+    {"visible_x1", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<image_type>(p).visible_x1; }, nullptr},
+    {"visible_y1", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<image_type>(p).visible_y1; }, nullptr},
+    {"image_width", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<image_type>(p).image_width; }, nullptr},
+    {"image_height", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<image_type>(p).image_height; }, nullptr},
   };
 
   const field_def widget_fields[] = {
-    DPDF_BOX(widget_type),
-    DPDF_SPAN(widget_type, "text", DPDF_DTYPE_SPAN_UTF8, r.text),
-    DPDF_SPAN(widget_type, "description", DPDF_DTYPE_SPAN_UTF8, r.description),
-    DPDF_SPAN(widget_type, "field_name", DPDF_DTYPE_SPAN_UTF8, r.field_name),
-    DPDF_SPAN(widget_type, "field_type", DPDF_DTYPE_SPAN_UTF8, r.field_type),
-    DPDF_MEMBER(widget_type, DPDF_DTYPE_I32, field_flags), // a uint32_t; /Ff uses bits 1-28 (b5)
-    DPDF_SPAN(widget_type, "appearance_state", DPDF_DTYPE_SPAN_UTF8, r.appearance_state),
-    DPDF_MEMBER(widget_type, DPDF_DTYPE_I32, annotation),
+    {"x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<widget_type>(p).x0; }, nullptr},
+    {"y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<widget_type>(p).y0; }, nullptr},
+    {"x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<widget_type>(p).x1; }, nullptr},
+    {"y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<widget_type>(p).y1; }, nullptr},
+    {"text", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<widget_type>(p).text); }},
+    {"description", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<widget_type>(p).description); }},
+    {"field_name", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<widget_type>(p).field_name); }},
+    {"field_type", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<widget_type>(p).field_type); }},
+    // a uint32_t; /Ff uses bits 1-28 (b5)
+    {"field_flags", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<widget_type>(p).field_flags; }, nullptr},
+    {"appearance_state", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<widget_type>(p).appearance_state); }},
+    {"annotation", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<widget_type>(p).annotation; }, nullptr},
   };
 
   const field_def link_fields[] = {
-    DPDF_BOX(link_type),
-    DPDF_SPAN(link_type, "uri", DPDF_DTYPE_SPAN_UTF8, r.uri),
-    DPDF_MEMBER(link_type, DPDF_DTYPE_I32, annotation),
+    {"x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<link_type>(p).x0; }, nullptr},
+    {"y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<link_type>(p).y0; }, nullptr},
+    {"x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<link_type>(p).x1; }, nullptr},
+    {"y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<link_type>(p).y1; }, nullptr},
+    {"uri", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<link_type>(p).uri); }},
+    {"annotation", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<link_type>(p).annotation; }, nullptr},
   };
 
   // The editor view's ANNOTATIONS fields; the page table's add the page-frame box.
-#define DPDF_ANNOTATION_FIELDS                                                                               \
-    DPDF_MEMBER(annotation_type, DPDF_DTYPE_I32, index),                                                    \
-    DPDF_SPAN(annotation_type, "subtype", DPDF_DTYPE_SPAN_UTF8, r.subtype),                                 \
-    DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_x0), DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_y0), \
-    DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_x1), DPDF_MEMBER(annotation_type, DPDF_DTYPE_F64, rect_y1)
-  const field_def view_annotation_fields[] = {DPDF_ANNOTATION_FIELDS};
-  const field_def annotation_fields[] = {DPDF_ANNOTATION_FIELDS, DPDF_BOX(annotation_type)};
-
-  const field_def timing_fields[] = {
-    DPDF_SPAN(timing_row, "step", DPDF_DTYPE_SPAN_UTF8, r.step),
-    DPDF_MEMBER(timing_row, DPDF_DTYPE_F64, seconds),
+  const field_def view_annotation_fields[] = {
+    {"index", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<annotation_type>(p).index; }, nullptr},
+    {"subtype", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<annotation_type>(p).subtype); }},
+    {"rect_x0", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_x0; }, nullptr},
+    {"rect_y0", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_y0; }, nullptr},
+    {"rect_x1", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_x1; }, nullptr},
+    {"rect_y1", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_y1; }, nullptr},
+  };
+  const field_def annotation_fields[] = {
+    {"index", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<annotation_type>(p).index; }, nullptr},
+    {"subtype", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<annotation_type>(p).subtype); }},
+    {"rect_x0", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_x0; }, nullptr},
+    {"rect_y0", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_y0; }, nullptr},
+    {"rect_x1", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_x1; }, nullptr},
+    {"rect_y1", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<annotation_type>(p).rect_y1; }, nullptr},
+    {"x0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<annotation_type>(p).x0; }, nullptr},
+    {"y0", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<annotation_type>(p).y0; }, nullptr},
+    {"x1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<annotation_type>(p).x1; }, nullptr},
+    {"y1", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<annotation_type>(p).y1; }, nullptr},
   };
 
-  // The destination record's fields (b6), in every table that has one.
-#define DPDF_DESTINATION(T)                                                                           \
-    DPDF_MEMBER(T, DPDF_DTYPE_U8, has_page), DPDF_MEMBER(T, DPDF_DTYPE_I32, page),                      \
-    DPDF_MEMBER(T, DPDF_DTYPE_I32, kind), DPDF_MEMBER(T, DPDF_DTYPE_U8, has_point),                     \
-    DPDF_MEMBER(T, DPDF_DTYPE_F64, x), DPDF_MEMBER(T, DPDF_DTYPE_F64, y),                               \
-    DPDF_MEMBER(T, DPDF_DTYPE_F64, page_width), DPDF_MEMBER(T, DPDF_DTYPE_F64, page_height),           \
-    DPDF_SPAN(T, "arguments", DPDF_DTYPE_SPAN_F64, r.arguments)
+  const field_def timing_fields[] = {
+    {"step", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<timing_row>(p).step); }},
+    {"seconds", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<timing_row>(p).seconds; }, nullptr},
+  };
 
   const field_def outline_fields[] = {
-    DPDF_SPAN(outline_row, "title", DPDF_DTYPE_SPAN_UTF8, r.title),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, level),
-    DPDF_DESTINATION(outline_row),
-    DPDF_SPAN(outline_row, "url", DPDF_DTYPE_SPAN_UTF8, r.url),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_U8, open),
-    DPDF_MEMBER(outline_row, DPDF_DTYPE_I32, object),
+    {"title", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<outline_row>(p).title); }},
+    {"level", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<outline_row>(p).level; }, nullptr},
+    {"has_page", DPDF_DTYPE_U8, [](const void* p) -> const void* { return &item<outline_row>(p).has_page; }, nullptr},
+    {"page", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<outline_row>(p).page; }, nullptr},
+    {"kind", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<outline_row>(p).kind; }, nullptr},
+    {"has_point", DPDF_DTYPE_U8, [](const void* p) -> const void* { return &item<outline_row>(p).has_point; }, nullptr},
+    {"x", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<outline_row>(p).x; }, nullptr},
+    {"y", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<outline_row>(p).y; }, nullptr},
+    {"page_width", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<outline_row>(p).page_width; }, nullptr},
+    {"page_height", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<outline_row>(p).page_height; }, nullptr},
+    {"arguments", DPDF_DTYPE_SPAN_F64, nullptr, [](const void* p) { return span_of(item<outline_row>(p).arguments); }},
+    {"url", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<outline_row>(p).url); }},
+    {"open", DPDF_DTYPE_U8, [](const void* p) -> const void* { return &item<outline_row>(p).open; }, nullptr},
+    {"object", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<outline_row>(p).object; }, nullptr},
   };
 
   const field_def named_destination_fields[] = {
-    DPDF_SPAN(named_destination_row, "name", DPDF_DTYPE_SPAN_UTF8, r.name),
-    DPDF_DESTINATION(named_destination_row),
+    {"name", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<named_destination_row>(p).name); }},
+    {"has_page", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<named_destination_row>(p).has_page; }, nullptr},
+    {"page", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<named_destination_row>(p).page; }, nullptr},
+    {"kind", DPDF_DTYPE_I32,
+     [](const void* p) -> const void* { return &item<named_destination_row>(p).kind; }, nullptr},
+    {"has_point", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<named_destination_row>(p).has_point; }, nullptr},
+    {"x", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<named_destination_row>(p).x; }, nullptr},
+    {"y", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<named_destination_row>(p).y; }, nullptr},
+    {"page_width", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<named_destination_row>(p).page_width; }, nullptr},
+    {"page_height", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<named_destination_row>(p).page_height; }, nullptr},
+    {"arguments", DPDF_DTYPE_SPAN_F64, nullptr,
+     [](const void* p) { return span_of(item<named_destination_row>(p).arguments); }},
   };
 
-  const field_def open_destination_fields[] = {DPDF_DESTINATION(destination_record)};
+  const field_def open_destination_fields[] = {
+    {"has_page", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<destination_record>(p).has_page; }, nullptr},
+    {"page", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<destination_record>(p).page; }, nullptr},
+    {"kind", DPDF_DTYPE_I32, [](const void* p) -> const void* { return &item<destination_record>(p).kind; }, nullptr},
+    {"has_point", DPDF_DTYPE_U8,
+     [](const void* p) -> const void* { return &item<destination_record>(p).has_point; }, nullptr},
+    {"x", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<destination_record>(p).x; }, nullptr},
+    {"y", DPDF_DTYPE_F64, [](const void* p) -> const void* { return &item<destination_record>(p).y; }, nullptr},
+    {"page_width", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<destination_record>(p).page_width; }, nullptr},
+    {"page_height", DPDF_DTYPE_F64,
+     [](const void* p) -> const void* { return &item<destination_record>(p).page_height; }, nullptr},
+    {"arguments", DPDF_DTYPE_SPAN_F64, nullptr,
+     [](const void* p) { return span_of(item<destination_record>(p).arguments); }},
+  };
 
   const field_def info_fields[] = {
-    DPDF_SPAN(text_pair_row, "key", DPDF_DTYPE_SPAN_UTF8, r.key),
-    DPDF_SPAN(text_pair_row, "value", DPDF_DTYPE_SPAN_UTF8, r.value),
+    {"key", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<text_pair_row>(p).key); }},
+    {"value", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<text_pair_row>(p).value); }},
   };
 
   const field_def script_fields[] = {
-    DPDF_SPAN(text_pair_row, "name", DPDF_DTYPE_SPAN_UTF8, r.key),
-    DPDF_SPAN(text_pair_row, "script", DPDF_DTYPE_SPAN_UTF8, r.value),
+    {"name", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<text_pair_row>(p).key); }},
+    {"script", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<text_pair_row>(p).value); }},
   };
 
   const field_def attachment_fields[] = {
-    DPDF_SPAN(attachment_row, "name", DPDF_DTYPE_SPAN_UTF8, r.name),
-    DPDF_SPAN(attachment_row, "filename", DPDF_DTYPE_SPAN_UTF8, r.filename),
-    DPDF_SPAN(attachment_row, "description", DPDF_DTYPE_SPAN_UTF8, r.description),
-    DPDF_SPAN(attachment_row, "mime_type", DPDF_DTYPE_SPAN_UTF8, r.mime_type),
-    DPDF_SPAN(attachment_row, "creation_date", DPDF_DTYPE_SPAN_UTF8, r.creation_date),
-    DPDF_SPAN(attachment_row, "modification_date", DPDF_DTYPE_SPAN_UTF8, r.modification_date),
-    DPDF_MEMBER(attachment_row, DPDF_DTYPE_I64, file_size),
+    {"name", DPDF_DTYPE_SPAN_UTF8, nullptr, [](const void* p) { return span_of(item<attachment_row>(p).name); }},
+    {"filename", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<attachment_row>(p).filename); }},
+    {"description", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<attachment_row>(p).description); }},
+    {"mime_type", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<attachment_row>(p).mime_type); }},
+    {"creation_date", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<attachment_row>(p).creation_date); }},
+    {"modification_date", DPDF_DTYPE_SPAN_UTF8, nullptr,
+     [](const void* p) { return span_of(item<attachment_row>(p).modification_date); }},
+    {"file_size", DPDF_DTYPE_I64,
+     [](const void* p) -> const void* { return &item<attachment_row>(p).file_size; }, nullptr},
   };
-
-#undef DPDF_DESTINATION
-#undef DPDF_ANNOTATION_FIELDS
-#undef DPDF_BOX
-#undef DPDF_MEMBER
-#undef DPDF_SPAN
-#undef DPDF_SCALAR
 
   // Points the table at `rows` stored items of type T, starting at `first`.
   template<typename T, std::size_t N>
@@ -1434,7 +1555,7 @@ DPDF_API dpdf_status dpdf_parser_create(int32_t threads, int32_t max_pending_res
 
     require_assets();
 
-    *out = new dpdf_parser(threads, max_pending_results, release_native_memory_every_n_pages);
+    *out = std::make_unique<dpdf_parser>(threads, max_pending_results, release_native_memory_every_n_pages).release();
     return DPDF_OK;
   });
 }
@@ -1533,7 +1654,7 @@ DPDF_API dpdf_status dpdf_request_create(uint64_t doc, dpdf_request_t** out, dpd
 {
   return guarded(err, [&]() {
     require_out(out, "out");
-    *out = new dpdf_request{doc};
+    *out = std::make_unique<dpdf_request>(dpdf_request{doc}).release();
     return DPDF_OK;
   });
 }
@@ -1583,27 +1704,93 @@ DPDF_API dpdf_status dpdf_request_set_renderable(dpdf_request_t* request, bool r
   });
 }
 
-// One decode option of the request: `field` = the argument.
-#define DPDF_REQUEST_FLAG(name, type, field)                                                    \
-  DPDF_API dpdf_status dpdf_request_set_##name(dpdf_request_t* request, type value, dpdf_error_t** err) \
-  {                                                                                             \
-    return guarded(err, [&]() {                                                                 \
-      require(request, "request").config.field = value;                                         \
-      return DPDF_OK;                                                                           \
-    });                                                                                         \
-  }
-DPDF_REQUEST_FLAG(keep_shapes, bool, keep_shapes)
-DPDF_REQUEST_FLAG(keep_bitmaps, bool, keep_bitmaps)
-DPDF_REQUEST_FLAG(keep_clips, bool, keep_clips)
-DPDF_REQUEST_FLAG(keep_char_cells, bool, keep_char_cells)
-DPDF_REQUEST_FLAG(create_word_cells, bool, create_word_cells)
-DPDF_REQUEST_FLAG(create_line_cells, bool, create_line_cells)
-DPDF_REQUEST_FLAG(keep_glyphs, bool, keep_glyphs)
-DPDF_REQUEST_FLAG(char_normalization, bool, do_char_normalization)
-DPDF_REQUEST_FLAG(apply_actual_text, bool, apply_actual_text)
-DPDF_REQUEST_FLAG(detect_occluded_text, bool, do_detect_occluded_text)
-DPDF_REQUEST_FLAG(remove_duplicate_cells, bool, do_remove_duplicate_cells)
-#undef DPDF_REQUEST_FLAG
+DPDF_API dpdf_status dpdf_request_set_keep_shapes(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.keep_shapes = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_keep_bitmaps(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.keep_bitmaps = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_keep_clips(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.keep_clips = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_keep_char_cells(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.keep_char_cells = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_create_word_cells(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.create_word_cells = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_create_line_cells(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.create_line_cells = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_keep_glyphs(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.keep_glyphs = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_char_normalization(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.do_char_normalization = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_apply_actual_text(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.apply_actual_text = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_detect_occluded_text(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.do_detect_occluded_text = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_request_set_remove_duplicate_cells(dpdf_request_t* request, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(request, "request").config.do_remove_duplicate_cells = value;
+    return DPDF_OK;
+  });
+}
 
 DPDF_API dpdf_status dpdf_request_set_keep_image_bytes(dpdf_request_t* request, bool keep, dpdf_error_t** err)
 {
@@ -1690,7 +1877,7 @@ DPDF_API dpdf_status dpdf_render_config_create(dpdf_render_config_t** out, dpdf_
 {
   return guarded(err, [&]() {
     require_out(out, "out");
-    *out = new dpdf_render_config();
+    *out = std::make_unique<dpdf_render_config>().release();
     return DPDF_OK;
   });
 }
@@ -1744,28 +1931,100 @@ DPDF_API dpdf_status dpdf_render_config_set_format(dpdf_render_config_t* config,
   });
 }
 
-// One switch of the render config: `field` = the argument.
-#define DPDF_RENDER_FLAG(name)                                                                  \
-  DPDF_API dpdf_status dpdf_render_config_set_##name(dpdf_render_config_t* config, bool value,  \
-                                                     dpdf_error_t** err)                        \
-  {                                                                                             \
-    return guarded(err, [&]() {                                                                 \
-      require(config, "config").config.name = value;                                            \
-      return DPDF_OK;                                                                           \
-    });                                                                                         \
-  }
-DPDF_RENDER_FLAG(render_text)
-DPDF_RENDER_FLAG(render_shapes)
-DPDF_RENDER_FLAG(render_shadings)
-DPDF_RENDER_FLAG(render_non_rect_clip_masks)
-DPDF_RENDER_FLAG(render_soft_masks)
-DPDF_RENDER_FLAG(resolve_fonts)
-DPDF_RENDER_FLAG(use_embedded_fonts)
-DPDF_RENDER_FLAG(fit_glyph_bbox_to_target)
-DPDF_RENDER_FLAG(draw_text_bbox)
-DPDF_RENDER_FLAG(draw_text_basepoint)
-DPDF_RENDER_FLAG(display_widgets)
-#undef DPDF_RENDER_FLAG
+DPDF_API dpdf_status dpdf_render_config_set_render_text(dpdf_render_config_t* config, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.render_text = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_render_shapes(dpdf_render_config_t* config, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.render_shapes = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_render_shadings(dpdf_render_config_t* config, bool value,
+                                                            dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.render_shadings = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_render_non_rect_clip_masks(dpdf_render_config_t* config, bool value,
+                                                                       dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.render_non_rect_clip_masks = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_render_soft_masks(dpdf_render_config_t* config, bool value,
+                                                              dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.render_soft_masks = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_resolve_fonts(dpdf_render_config_t* config, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.resolve_fonts = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_use_embedded_fonts(dpdf_render_config_t* config, bool value,
+                                                               dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.use_embedded_fonts = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_fit_glyph_bbox_to_target(dpdf_render_config_t* config, bool value,
+                                                                     dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.fit_glyph_bbox_to_target = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_draw_text_bbox(dpdf_render_config_t* config, bool value, dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.draw_text_bbox = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_draw_text_basepoint(dpdf_render_config_t* config, bool value,
+                                                                dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.draw_text_basepoint = value;
+    return DPDF_OK;
+  });
+}
+
+DPDF_API dpdf_status dpdf_render_config_set_display_widgets(dpdf_render_config_t* config, bool value,
+                                                            dpdf_error_t** err)
+{
+  return guarded(err, [&]() {
+    require(config, "config").config.display_widgets = value;
+    return DPDF_OK;
+  });
+}
 
 DPDF_API dpdf_status dpdf_render_config_set_min_stroke_width(dpdf_render_config_t* config, double width,
                                                             dpdf_error_t** err)
@@ -2735,10 +2994,9 @@ namespace
   char* json_text(const nlohmann::json& json)
   {
     const std::string text = json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-    auto* out = new char[text.size() + 1];
-    std::copy(text.begin(), text.end(), out);
-    out[text.size()] = '\0';
-    return out;
+    auto out = std::make_unique<char[]>(text.size() + 1); // zeroed: the last byte is the terminator
+    std::copy(text.begin(), text.end(), out.get());
+    return out.release();
   }
 
   // The engine's object view: `id` is an object number, 0 the trailer, -1 the catalog.
@@ -3069,10 +3327,20 @@ namespace
     return {editor_call([&] { return v.editor->engine.get_source(v.generation); }, true), v.index};
   }
 
+  // Hands built views to the caller. The array is allocated first, so nothing can throw once a view is released.
+  void hand_over_views(std::vector<std::unique_ptr<dpdf_page_view>>& list, dpdf_page_view_t*** views,
+                       size_t* count)
+  {
+    auto out = std::make_unique<dpdf_page_view_t*[]>(list.size());
+    for(size_t i = 0; i < list.size(); ++i) { out[i] = list[i].release(); }
+    *count = list.size();
+    *views = out.release();
+  }
+
   // The view of an edit's new page, from the index and generation the engine returned under its lock.
   void new_view(dpdf_editor_t* editor, docling::docling_editor::page_handle handle, dpdf_page_view_t** out)
   {
-    *out = new dpdf_page_view(editor, handle.first, handle.second);
+    *out = std::make_unique<dpdf_page_view>(editor, handle.first, handle.second).release();
   }
 }
 
@@ -3544,9 +3812,9 @@ DPDF_API dpdf_status dpdf_editor_get_attachment(const dpdf_editor_t* editor, con
     *data = nullptr;
     *size = 0;
     const std::string bytes = editor_call([&] { return ed.engine.attachment_data(text_arg(name, "name")); }, true);
-    auto* out = new std::uint8_t[bytes.size() + 1]; // + 1: a valid pointer for an empty file
-    std::copy(bytes.begin(), bytes.end(), out);
-    *data = out;
+    auto out = std::make_unique<std::uint8_t[]>(bytes.size() + 1); // + 1: a valid pointer for an empty file
+    std::copy(bytes.begin(), bytes.end(), out.get());
+    *data = out.release();
     *size = bytes.size();
     return DPDF_OK;
   });
@@ -3705,7 +3973,7 @@ DPDF_API dpdf_status dpdf_editor_get_page(const dpdf_editor_t* editor, int32_t p
         fail(DPDF_ERR_INVALID_ARGUMENT, "page_no " + std::to_string(page_no) + " out of range; expected 1.."
              + std::to_string(count));
       }
-    *out = new dpdf_page_view(const_cast<dpdf_editor_t*>(editor), page_no - 1, generation);
+    *out = std::make_unique<dpdf_page_view>(const_cast<dpdf_editor_t*>(editor), page_no - 1, generation).release();
     return DPDF_OK;
   });
 }
@@ -3724,13 +3992,13 @@ DPDF_API dpdf_status dpdf_editor_get_pages_showing_field(const dpdf_editor_t* ed
     // the pages and the generation under one lock, as Python's _get_pages_showing_field
     const auto [pages, generation] = editor_call([&] { return ed.engine.field_pages(name); }, true);
     if(not pages) { fail(DPDF_ERR_INVALID_ARGUMENT, std::string("the form has no field named '") + name + "'"); }
-    auto list = std::make_unique<dpdf_page_view_t*[]>(pages->size());
-    for(std::size_t i = 0; i < pages->size(); ++i)
+    std::vector<std::unique_ptr<dpdf_page_view>> list;
+    list.reserve(pages->size());
+    for(int index : *pages)
       {
-        list[i] = new dpdf_page_view(const_cast<dpdf_editor_t*>(editor), (*pages)[i], generation);
+        list.push_back(std::make_unique<dpdf_page_view>(const_cast<dpdf_editor_t*>(editor), index, generation));
       }
-    *count = pages->size();
-    *views = list.release();
+    hand_over_views(list, views, count);
     return DPDF_OK;
   });
 }
@@ -4241,10 +4509,13 @@ namespace
                  dpdf_page_view_t*** views, size_t* count)
   {
     if(n == 0) { return; }
-    auto list = std::make_unique<dpdf_page_view_t*[]>(n);
-    for(size_t i = 0; i < n; ++i) { list[i] = new dpdf_page_view(editor, first.first + static_cast<int>(i), first.second); }
-    *count = n;
-    *views = list.release();
+    std::vector<std::unique_ptr<dpdf_page_view>> list;
+    list.reserve(n);
+    for(size_t i = 0; i < n; ++i)
+      {
+        list.push_back(std::make_unique<dpdf_page_view>(editor, first.first + static_cast<int>(i), first.second));
+      }
+    hand_over_views(list, views, count);
   }
 }
 
