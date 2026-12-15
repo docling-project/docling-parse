@@ -12,6 +12,7 @@ The pages in this section:
 - [Testing](testing.md): the Python tests, the native tests, the Rust tests and the style checks.
 - [Benchmarking](benchmarking.md): the speed and quality measurement tools.
 - [Releasing](releasing.md): how a release is made.
+- [Maintainers](maintainers.md): how maintainers update the regression references of a contributed pull request.
 - The rules for changing the C API are in [the API specification, §1.6](../api/spec.md#16-abi-evolution).
 
 ## Set up a developer machine
