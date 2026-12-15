@@ -169,38 +169,48 @@ namespace docling_pdf
     template<typename T, void (*Retain)(T*), void (*Release)(T*)>
     class handle
     {
+      struct releaser
+      {
+        void operator()(T* p) const noexcept { Release(p); }
+      };
+
     public:
       handle() = default;
       explicit handle(T* adopted) noexcept: ptr_(adopted) {}
-      handle(const handle& other) noexcept: ptr_(other.ptr_) { Retain(ptr_); }
-      handle(handle&& other) noexcept: ptr_(std::exchange(other.ptr_, nullptr)) {}
+      handle(const handle& other) noexcept: ptr_(retained(other.ptr_.get())) {}
+      handle(handle&& other) noexcept = default;
       handle& operator=(handle other) noexcept
       {
-        std::swap(ptr_, other.ptr_);
+        ptr_.swap(other.ptr_);
         return *this;
       }
-      ~handle() { Release(ptr_); }
 
-      void close() noexcept { Release(std::exchange(ptr_, nullptr)); }
+      void close() noexcept { ptr_.reset(); }
       bool is_closed() const noexcept { return ptr_ == nullptr; }
 
     protected:
+      // Non-owning: the handle keeps its reference.
       T* get() const
       {
         if(ptr_ == nullptr) { throw ClosedError("the object is closed"); }
-        return ptr_;
+        return ptr_.get();
       }
 
       // A retained reference for a view, released when the last copy of the view goes.
       std::shared_ptr<const void> share() const
       {
-        T* p = get();
-        Retain(p);
+        T* p = retained(get());
         return std::shared_ptr<const void>(p, [](const void* q) { Release(static_cast<T*>(const_cast<void*>(q))); });
       }
 
     private:
-      T* ptr_ = nullptr;
+      static T* retained(T* p) noexcept
+      {
+        if(p != nullptr) { Retain(p); }
+        return p;
+      }
+
+      std::unique_ptr<T, releaser> ptr_; // the deleter runs only on a non-null pointer
     };
 
     template<typename T> struct column_traits;
@@ -287,6 +297,8 @@ namespace docling_pdf
 
   namespace detail
   {
+    // The library calls this through a C function pointer. It has the C signature, turns
+    // `user_data` back into the stored LogCallback and calls it.
     // Takes no lock (scoping §3.1): the library holds its logger's lock during the call.
     inline void log_trampoline(void* user_data, std::int32_t level, const char* message) noexcept
     {
@@ -294,13 +306,22 @@ namespace docling_pdf
         {
           (*static_cast<const LogCallback*>(user_data))(static_cast<LogLevel>(level), message);
         }
+      // Every exception must stop here: this function is noexcept and is called from C code, and
+      // the user's callback can throw any type. An exception that left it would end the process.
+      // There is nowhere to send its message (the library holds its logger's lock), so it is dropped.
       catch(...)
         {
-          // no exception crosses into the library
         }
     }
     inline std::mutex log_setter_mutex; // serialises the setters only, never the trampoline
-    inline LogCallback* log_callback = nullptr;
+
+    // The current callback. The holder is never destroyed on purpose: the library may log during
+    // static destruction, so the last callback must outlive every other static object.
+    inline std::unique_ptr<LogCallback>& log_callback()
+    {
+      static auto* holder = new std::unique_ptr<LogCallback>();
+      return *holder;
+    }
   }
 
   // Process-global (spec §1.7). Records at or above the log level go to `callback`, serialised,
@@ -312,7 +333,7 @@ namespace docling_pdf
     std::lock_guard<std::mutex> guard(detail::log_setter_mutex);
     dpdf_error_t* err = nullptr;
     detail::check(dpdf_set_log_callback(box ? &detail::log_trampoline : nullptr, box.get(), &err), err);
-    delete std::exchange(detail::log_callback, box.release()); // the library no longer calls it
+    detail::log_callback() = std::move(box); // frees the previous one: the library no longer calls it
   }
 
   // ---- columns -------------------------------------------------------------
