@@ -274,6 +274,12 @@ if(DOCLING_PDF_BUILD_THREADED_TESTS)
     set_tests_properties(locale_numeric PROPERTIES
         TIMEOUT 60 SKIP_RETURN_CODE 77 ENVIRONMENT "DOCLING_PDF_RESOURCES=${CMAKE_PDF_DATA_DIR}")
 
+    # A JPEG decode error after the pixel buffer exists: an empty result, and no leak under the leak check.
+    add_executable(jpeg_decode_error tests/cpp/test_jpeg_decode_error.cpp)
+    target_link_libraries(jpeg_decode_error PRIVATE docling_pdf_core)
+    add_test(NAME jpeg_decode_error COMMAND jpeg_decode_error)
+    set_tests_properties(jpeg_decode_error PROPERTIES TIMEOUT 30)
+
     # Plan §8 item 5 on the corpus slice pages; skips without tests/data.
     add_executable(page_finalization tests/cpp/test_page_finalization.cpp)
     target_link_libraries(page_finalization PRIVATE docling_pdf_core)
