@@ -21,13 +21,19 @@ A publication updates only its dataset/setup; results from other setups remain a
 | Python scaling with Docling settings | Per-document parser construction/loading, processing, word/line cell table and page-image consumption, separator queries, JSONL output and unloading. |
 | Cross-package comparison, when collected | Each selected package's corpus workload, including document loading. The Docling row uses the native `Parser`: every document is loaded before the run, and one untimed warm-up render precedes the first measured render series. |
 
-From step 3a.1 (8.0.0-dev) to step 5b the native and replay drivers ran the same workload
-through the C++ engine and through the Python binding; the
-[Python-binding gate spec](performance_benchmarks/python-binding-gate.md) fixes
-every element. Since 5b the replay runs on the native `Parser`, which has no
-memory-release setting, while the native driver still releases every 128 pages. Pages measured before it (7.25.0, 7.26.0) used an earlier native
+The native driver (`run_scaling`, on the C++ SDK) and the Python replay (on the
+native `Parser`) run the same workload: one parser per document, loaded from
+memory, every page rendered and the same content read, then unloaded. The native
+driver releases native memory every 128 pages; the Python `Parser` has no such
+setting and keeps the engine default (no release).
+
+Every published page predates these drivers, and each says so at its top. Three
+pages measure `docling-parse` 7.25.0 and 7.26.0. Their native rows used an earlier
 workload: all documents preloaded and pipelined through one pool, no memory
 release and no content read, so their native and replay rows are not comparable.
+One page measures an in-development `docling-pdf` 8.0.0 build of 2026-11-27,
+which ran this workload on the engine and Python binding that `docling-pdf` has
+since replaced.
 
 Native profiles produce page-images in native RGBA canvases. `render-only` disables
 word/line cell construction; `render-with-text` enables both. Both decode character
@@ -38,11 +44,10 @@ native word/line cell tables and bitmap bounds, and queries separator geometry. 
 from pinned Docling revision `07154cdc82500058ad9377bac92beed3de820458`.
 It excludes OCR, layout/table inference and Docling framework construction.
 Exact parity with the full Docling backend has not been independently established.
-The published replay rows are historical: they were measured before step 5b,
-when the replay built docling-core page models and released native memory every
-128 pages. The ported replay runs on the native `Parser`, builds no docling-core
-models and uses the engine-default memory release (none), so new replay runs are
-not comparable with them.
+The published replay rows are older: they were measured when the replay built
+docling-core page models and released native memory every 128 pages. The current
+replay builds no docling-core models and keeps the engine-default memory release
+(none), so new replay runs are not comparable with them.
 PDFium renders at 1.5 times the requested scale and resizes; docling-pdf renders
 at the requested scale and converts to RGB. Equal dimensions do not establish
 equal pixels or text segmentation.

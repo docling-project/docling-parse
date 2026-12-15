@@ -378,8 +378,7 @@ errors still fail validation. Original CSVs, checkpoints and metadata are retain
 Native stage timers and CSV output are enabled. Every repetition runs both
 `render-only` (word/line cell construction disabled) and `render-with-text`
 (both enabled), with separate fresh processes for each profile/thread count.
-`run_scaling` runs on the public C++ SDK (`include/docling_pdf.hpp`; step 5c
-part 3): one `Parser` per document, each PDF loaded from memory (read before its
+`run_scaling` runs on the public C++ SDK (`include/docling_pdf.hpp`): one `Parser` per document, each PDF loaded from memory (read before its
 timer), a page range per request for `--max-pages`, the render mode as an eager
 render, the same queue bound, and the same content read as the replay (word and
 line cells, bitmap bounds, both shape queries and an RGB copy of the canvas).
@@ -389,12 +388,11 @@ their stages against the engine-based runs: `decode_page_s` and
 `create_word_cells_s` / `create_line_cells_s` are the decoder's own timer of that
 step, not the engine's timer around the call (a little shorter), and
 `render_page_s` now includes the canvas copy, which the engine's value left out.
-A failed page has no timings, so its `make_page_decoder_s` is 0. The ported
-replay runs on the native `Parser`
+A failed page has no timings, so its `make_page_decoder_s` is 0. The replay
+runs on the native `Parser`
 with the engine-default memory release (none); `run_scaling` releases every 128
 pages. Native and replay wall times are both
-sums of document timers from parser construction through unload. The frozen
-comparison is [the Python-binding gate spec](../../docs/performance_benchmarks/python-binding-gate.md). Comparison wall time comes from the exact completed-series checkpoint,
+sums of document timers from parser construction through unload. Comparison wall time comes from the exact completed-series checkpoint,
 including document loading. Older bundles without checkpoints use rounded console
 wall times. The report checks console rounding against checkpoint timings,
 including older tables rounded to six significant digits. These remain separate
@@ -506,7 +504,7 @@ create_word_cells_s,create_line_cells_s,render_page_s,error_message
 
 docling-pdf rows of `run_performance_benchmarking.py` take `elapsed_s` from the
 wall clock between results and report `make_page_decoder_s` as 0: the C ABI
-passes neither the per-page total nor that stage (B58).
+passes neither the per-page total nor that stage.
 
 ```sh
 uv run --group perf python scripts/benchmarking/run_performance_eval.py \
