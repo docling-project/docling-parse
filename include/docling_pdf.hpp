@@ -464,43 +464,40 @@ namespace docling_pdf
     }
   };
 
-  // A typed accessor: `type name()` reads the field of that name (spec §8).
-#define DOCLING_PDF_FIELD(type, name) \
-  type name() const { return column<typename type::value_type>(#name); }
-#define DOCLING_PDF_BOX_FIELDS                                                         \
-  DOCLING_PDF_FIELD(Column<double>, x0) DOCLING_PDF_FIELD(Column<double>, y0)          \
-  DOCLING_PDF_FIELD(Column<double>, x1) DOCLING_PDF_FIELD(Column<double>, y1)
-
+  // Each typed accessor `name()` reads the field of that name (spec §8).
   class CellTable : public Table
   {
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(Column<double>, r_x0)
-    DOCLING_PDF_FIELD(Column<double>, r_y0)
-    DOCLING_PDF_FIELD(Column<double>, r_x1)
-    DOCLING_PDF_FIELD(Column<double>, r_y1)
-    DOCLING_PDF_FIELD(Column<double>, r_x2)
-    DOCLING_PDF_FIELD(Column<double>, r_y2)
-    DOCLING_PDF_FIELD(Column<double>, r_x3)
-    DOCLING_PDF_FIELD(Column<double>, r_y3)
-    DOCLING_PDF_BOX_FIELDS
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rendering_mode)
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, left_to_right)
-    DOCLING_PDF_FIELD(TextColumn, text)
-    DOCLING_PDF_FIELD(Column<double>, space_width)
-    DOCLING_PDF_FIELD(TextColumn, font_name)
-    DOCLING_PDF_FIELD(TextColumn, font_key)
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, widget)
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, has_clip_bbox)
-    DOCLING_PDF_FIELD(Column<double>, clip_x0)
-    DOCLING_PDF_FIELD(Column<double>, clip_y0)
-    DOCLING_PDF_FIELD(Column<double>, clip_x1)
-    DOCLING_PDF_FIELD(Column<double>, clip_y1)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, mcid)
-    DOCLING_PDF_FIELD(TextColumn, artifact_type)
-    DOCLING_PDF_FIELD(TextColumn, artifact_subtype)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, visibility) // a TextVisibility
+    Column<double> r_x0() const { return column<double>("r_x0"); }
+    Column<double> r_y0() const { return column<double>("r_y0"); }
+    Column<double> r_x1() const { return column<double>("r_x1"); }
+    Column<double> r_y1() const { return column<double>("r_y1"); }
+    Column<double> r_x2() const { return column<double>("r_x2"); }
+    Column<double> r_y2() const { return column<double>("r_y2"); }
+    Column<double> r_x3() const { return column<double>("r_x3"); }
+    Column<double> r_y3() const { return column<double>("r_y3"); }
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
+    Column<std::int32_t> rendering_mode() const { return column<std::int32_t>("rendering_mode"); }
+    Column<std::uint8_t> left_to_right() const { return column<std::uint8_t>("left_to_right"); }
+    TextColumn text() const { return column<std::string_view>("text"); }
+    Column<double> space_width() const { return column<double>("space_width"); }
+    TextColumn font_name() const { return column<std::string_view>("font_name"); }
+    TextColumn font_key() const { return column<std::string_view>("font_key"); }
+    Column<std::uint8_t> widget() const { return column<std::uint8_t>("widget"); }
+    Column<std::uint8_t> has_clip_bbox() const { return column<std::uint8_t>("has_clip_bbox"); }
+    Column<double> clip_x0() const { return column<double>("clip_x0"); }
+    Column<double> clip_y0() const { return column<double>("clip_y0"); }
+    Column<double> clip_x1() const { return column<double>("clip_x1"); }
+    Column<double> clip_y1() const { return column<double>("clip_y1"); }
+    Column<std::int32_t> mcid() const { return column<std::int32_t>("mcid"); }
+    TextColumn artifact_type() const { return column<std::string_view>("artifact_type"); }
+    TextColumn artifact_subtype() const { return column<std::string_view>("artifact_subtype"); }
+    Column<std::int32_t> visibility() const { return column<std::int32_t>("visibility"); } // a TextVisibility
   };
 
   class ShapeTable : public Table
@@ -508,23 +505,27 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(SpanColumn<double>, x)
-    DOCLING_PDF_FIELD(SpanColumn<double>, y)
-    DOCLING_PDF_BOX_FIELDS // the bounds of the points; contiguous
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, has_graphics_state)
-    DOCLING_PDF_FIELD(Column<double>, line_width)
-    DOCLING_PDF_FIELD(Column<double>, miter_limit)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, line_cap)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, line_join)
-    DOCLING_PDF_FIELD(Column<double>, dash_phase)
-    DOCLING_PDF_FIELD(SpanColumn<double>, dash_array)
-    DOCLING_PDF_FIELD(Column<double>, flatness)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_stroking_r)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_stroking_g)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_stroking_b)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_filling_r)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_filling_g)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, rgb_filling_b)
+    SpanColumn<double> x() const { return column<std::span<const double>>("x"); }
+    SpanColumn<double> y() const { return column<std::span<const double>>("y"); }
+    // the bounds of the points; contiguous
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
+    Column<std::uint8_t> has_graphics_state() const { return column<std::uint8_t>("has_graphics_state"); }
+    Column<double> line_width() const { return column<double>("line_width"); }
+    Column<double> miter_limit() const { return column<double>("miter_limit"); }
+    Column<std::int32_t> line_cap() const { return column<std::int32_t>("line_cap"); }
+    Column<std::int32_t> line_join() const { return column<std::int32_t>("line_join"); }
+    Column<double> dash_phase() const { return column<double>("dash_phase"); }
+    SpanColumn<double> dash_array() const { return column<std::span<const double>>("dash_array"); }
+    Column<double> flatness() const { return column<double>("flatness"); }
+    Column<std::int32_t> rgb_stroking_r() const { return column<std::int32_t>("rgb_stroking_r"); }
+    Column<std::int32_t> rgb_stroking_g() const { return column<std::int32_t>("rgb_stroking_g"); }
+    Column<std::int32_t> rgb_stroking_b() const { return column<std::int32_t>("rgb_stroking_b"); }
+    Column<std::int32_t> rgb_filling_r() const { return column<std::int32_t>("rgb_filling_r"); }
+    Column<std::int32_t> rgb_filling_g() const { return column<std::int32_t>("rgb_filling_g"); }
+    Column<std::int32_t> rgb_filling_b() const { return column<std::int32_t>("rgb_filling_b"); }
   };
 
   class ImageTable : public Table
@@ -532,15 +533,18 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_BOX_FIELDS
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, is_visible)
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, has_visible_bbox)
-    DOCLING_PDF_FIELD(Column<double>, visible_x0)
-    DOCLING_PDF_FIELD(Column<double>, visible_y0)
-    DOCLING_PDF_FIELD(Column<double>, visible_x1)
-    DOCLING_PDF_FIELD(Column<double>, visible_y1)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, image_width)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, image_height)
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
+    Column<std::uint8_t> is_visible() const { return column<std::uint8_t>("is_visible"); }
+    Column<std::uint8_t> has_visible_bbox() const { return column<std::uint8_t>("has_visible_bbox"); }
+    Column<double> visible_x0() const { return column<double>("visible_x0"); }
+    Column<double> visible_y0() const { return column<double>("visible_y0"); }
+    Column<double> visible_x1() const { return column<double>("visible_x1"); }
+    Column<double> visible_y1() const { return column<double>("visible_y1"); }
+    Column<std::int32_t> image_width() const { return column<std::int32_t>("image_width"); }
+    Column<std::int32_t> image_height() const { return column<std::int32_t>("image_height"); }
   };
 
   class WidgetTable : public Table
@@ -548,14 +552,17 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_BOX_FIELDS
-    DOCLING_PDF_FIELD(TextColumn, text)
-    DOCLING_PDF_FIELD(TextColumn, description)
-    DOCLING_PDF_FIELD(TextColumn, field_name)
-    DOCLING_PDF_FIELD(TextColumn, field_type)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, field_flags)
-    DOCLING_PDF_FIELD(TextColumn, appearance_state)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, annotation) // the index of its AnnotationTable row; -1: /Annot
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
+    TextColumn text() const { return column<std::string_view>("text"); }
+    TextColumn description() const { return column<std::string_view>("description"); }
+    TextColumn field_name() const { return column<std::string_view>("field_name"); }
+    TextColumn field_type() const { return column<std::string_view>("field_type"); }
+    Column<std::int32_t> field_flags() const { return column<std::int32_t>("field_flags"); }
+    TextColumn appearance_state() const { return column<std::string_view>("appearance_state"); }
+    Column<std::int32_t> annotation() const { return column<std::int32_t>("annotation"); } // the index of its AnnotationTable row; -1: /Annot
   };
 
   class LinkTable : public Table
@@ -563,9 +570,12 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_BOX_FIELDS
-    DOCLING_PDF_FIELD(TextColumn, uri)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, annotation) // the index of its AnnotationTable row; -1: /Annot
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
+    TextColumn uri() const { return column<std::string_view>("uri"); }
+    Column<std::int32_t> annotation() const { return column<std::int32_t>("annotation"); } // the index of its AnnotationTable row; -1: /Annot
   };
 
   // PdfEditorPage::annotation_table(): one row per dictionary of the page's /Annots, `index` its position;
@@ -575,12 +585,12 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(Column<std::int32_t>, index)
-    DOCLING_PDF_FIELD(TextColumn, subtype)
-    DOCLING_PDF_FIELD(Column<double>, rect_x0)
-    DOCLING_PDF_FIELD(Column<double>, rect_y0)
-    DOCLING_PDF_FIELD(Column<double>, rect_x1)
-    DOCLING_PDF_FIELD(Column<double>, rect_y1)
+    Column<std::int32_t> index() const { return column<std::int32_t>("index"); }
+    TextColumn subtype() const { return column<std::string_view>("subtype"); }
+    Column<double> rect_x0() const { return column<double>("rect_x0"); }
+    Column<double> rect_y0() const { return column<double>("rect_y0"); }
+    Column<double> rect_x1() const { return column<double>("rect_x1"); }
+    Column<double> rect_y1() const { return column<double>("rect_y1"); }
   };
 
   // Page::annotations(): the same rows, plus x0 ... y1, the /Rect in the page frame, ordered (NaN with no rect).
@@ -589,7 +599,10 @@ namespace docling_pdf
   public:
     using PdfEditorAnnotationTable::PdfEditorAnnotationTable;
 
-    DOCLING_PDF_BOX_FIELDS
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
   };
 
   // Seconds summed per step; a parser page also has make_page_decoder and page_total (the worker's whole time on the
@@ -599,8 +612,8 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, step)
-    DOCLING_PDF_FIELD(Column<double>, seconds)
+    TextColumn step() const { return column<std::string_view>("step"); }
+    Column<double> seconds() const { return column<double>("seconds"); }
   };
 
   // The boxes of a shape query (Page::shape_lines, Page::connected_shape_bounds); contiguous.
@@ -609,7 +622,10 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_BOX_FIELDS
+    Column<double> x0() const { return column<double>("x0"); }
+    Column<double> y0() const { return column<double>("y0"); }
+    Column<double> x1() const { return column<double>("x1"); }
+    Column<double> y1() const { return column<double>("y1"); }
   };
 
   // How a destination positions its page; `none`: no destination array (spec §8.7).
@@ -629,12 +645,6 @@ namespace docling_pdf
 
   // The destination record's fields (b6); `kind` holds DestinationKind values. x, y: the point in the page frame on
   // the target page's crop box (L202); arguments: the stored array, in PDF user space.
-#define DOCLING_PDF_DESTINATION_FIELDS                                                             \
-  DOCLING_PDF_FIELD(Column<std::uint8_t>, has_page) DOCLING_PDF_FIELD(Column<std::int32_t>, page)    \
-  DOCLING_PDF_FIELD(Column<std::int32_t>, kind) DOCLING_PDF_FIELD(Column<std::uint8_t>, has_point)   \
-  DOCLING_PDF_FIELD(Column<double>, x) DOCLING_PDF_FIELD(Column<double>, y)                          \
-  DOCLING_PDF_FIELD(Column<double>, page_width) DOCLING_PDF_FIELD(Column<double>, page_height)       \
-  DOCLING_PDF_FIELD(SpanColumn<double>, arguments)
 
   // DocumentInfo::outline(): one row per item, depth-first.
   class OutlineTable : public Table
@@ -642,12 +652,20 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, title)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, level)
-    DOCLING_PDF_DESTINATION_FIELDS
-    DOCLING_PDF_FIELD(TextColumn, url)
-    DOCLING_PDF_FIELD(Column<std::uint8_t>, open)
-    DOCLING_PDF_FIELD(Column<std::int32_t>, object)
+    TextColumn title() const { return column<std::string_view>("title"); }
+    Column<std::int32_t> level() const { return column<std::int32_t>("level"); }
+    Column<std::uint8_t> has_page() const { return column<std::uint8_t>("has_page"); }
+    Column<std::int32_t> page() const { return column<std::int32_t>("page"); }
+    Column<std::int32_t> kind() const { return column<std::int32_t>("kind"); }
+    Column<std::uint8_t> has_point() const { return column<std::uint8_t>("has_point"); }
+    Column<double> x() const { return column<double>("x"); }
+    Column<double> y() const { return column<double>("y"); }
+    Column<double> page_width() const { return column<double>("page_width"); }
+    Column<double> page_height() const { return column<double>("page_height"); }
+    SpanColumn<double> arguments() const { return column<std::span<const double>>("arguments"); }
+    TextColumn url() const { return column<std::string_view>("url"); }
+    Column<std::uint8_t> open() const { return column<std::uint8_t>("open"); }
+    Column<std::int32_t> object() const { return column<std::int32_t>("object"); }
   };
 
   // DocumentInfo::named_destinations(): one row per name, sorted by name.
@@ -656,8 +674,16 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, name)
-    DOCLING_PDF_DESTINATION_FIELDS
+    TextColumn name() const { return column<std::string_view>("name"); }
+    Column<std::uint8_t> has_page() const { return column<std::uint8_t>("has_page"); }
+    Column<std::int32_t> page() const { return column<std::int32_t>("page"); }
+    Column<std::int32_t> kind() const { return column<std::int32_t>("kind"); }
+    Column<std::uint8_t> has_point() const { return column<std::uint8_t>("has_point"); }
+    Column<double> x() const { return column<double>("x"); }
+    Column<double> y() const { return column<double>("y"); }
+    Column<double> page_width() const { return column<double>("page_width"); }
+    Column<double> page_height() const { return column<double>("page_height"); }
+    SpanColumn<double> arguments() const { return column<std::span<const double>>("arguments"); }
   };
 
   // DocumentInfo::open_destination(): no row, or one.
@@ -666,7 +692,15 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_DESTINATION_FIELDS
+    Column<std::uint8_t> has_page() const { return column<std::uint8_t>("has_page"); }
+    Column<std::int32_t> page() const { return column<std::int32_t>("page"); }
+    Column<std::int32_t> kind() const { return column<std::int32_t>("kind"); }
+    Column<std::uint8_t> has_point() const { return column<std::uint8_t>("has_point"); }
+    Column<double> x() const { return column<double>("x"); }
+    Column<double> y() const { return column<double>("y"); }
+    Column<double> page_width() const { return column<double>("page_width"); }
+    Column<double> page_height() const { return column<double>("page_height"); }
+    SpanColumn<double> arguments() const { return column<std::span<const double>>("arguments"); }
   };
 
   // DocumentInfo::info(): the /Info string entries, sorted by key.
@@ -675,8 +709,8 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, key)
-    DOCLING_PDF_FIELD(TextColumn, value)
+    TextColumn key() const { return column<std::string_view>("key"); }
+    TextColumn value() const { return column<std::string_view>("value"); }
   };
 
   // DocumentInfo::attachments(): one row per embedded file, sorted by name.
@@ -685,13 +719,13 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, name)
-    DOCLING_PDF_FIELD(TextColumn, filename)
-    DOCLING_PDF_FIELD(TextColumn, description)
-    DOCLING_PDF_FIELD(TextColumn, mime_type)
-    DOCLING_PDF_FIELD(TextColumn, creation_date)
-    DOCLING_PDF_FIELD(TextColumn, modification_date)
-    DOCLING_PDF_FIELD(Column<std::int64_t>, file_size) // not `size`: Table::size() is the row count
+    TextColumn name() const { return column<std::string_view>("name"); }
+    TextColumn filename() const { return column<std::string_view>("filename"); }
+    TextColumn description() const { return column<std::string_view>("description"); }
+    TextColumn mime_type() const { return column<std::string_view>("mime_type"); }
+    TextColumn creation_date() const { return column<std::string_view>("creation_date"); }
+    TextColumn modification_date() const { return column<std::string_view>("modification_date"); }
+    Column<std::int64_t> file_size() const { return column<std::int64_t>("file_size"); } // not `size`: Table::size() is the row count
   };
 
   // DocumentInfo::scripts(): the document-level JavaScript, sorted by name.
@@ -700,13 +734,9 @@ namespace docling_pdf
   public:
     using Table::Table;
 
-    DOCLING_PDF_FIELD(TextColumn, name)
-    DOCLING_PDF_FIELD(TextColumn, script)
+    TextColumn name() const { return column<std::string_view>("name"); }
+    TextColumn script() const { return column<std::string_view>("script"); }
   };
-
-#undef DOCLING_PDF_DESTINATION_FIELDS
-#undef DOCLING_PDF_BOX_FIELDS
-#undef DOCLING_PDF_FIELD
 
   // ---- image ---------------------------------------------------------------
 
