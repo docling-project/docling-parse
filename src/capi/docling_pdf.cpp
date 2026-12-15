@@ -36,7 +36,7 @@
 #include <capi/xmp_text.h>
 #include <engine/docling_editor.h>
 #include <engine/docling_threaded_parser.h>
-#include <parse/page_items/render_instructions_export.h>
+#include <parse/utils/render_instructions_export.h>
 #include <render/blend2d_renderer.h>
 
 static_assert(sizeof(int) == 4 and sizeof(bool) == 1 and sizeof(std::uint32_t) == 4,
