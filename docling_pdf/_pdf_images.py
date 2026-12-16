@@ -16,6 +16,7 @@ from io import BytesIO
 from typing import Any, BinaryIO, NamedTuple, Union
 
 from docling_pdf._native import Colorspace
+from docling_pdf._pillow import require
 
 ImageSource = Union[
     str, "os.PathLike[str]", bytes, bytearray, memoryview, BinaryIO, Any
@@ -154,6 +155,7 @@ def pictures(source: ImageSource) -> Iterator[Picture]:
     multi-page TIFF and animated GIF files."""
     content = read_source(source)
 
+    require("Image import")
     from PIL import Image, ImageOps, ImageSequence
 
     with (

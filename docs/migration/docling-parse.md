@@ -54,7 +54,8 @@ most of their calls.
 ### The editor
 
 - `PdfEditor` is the native editor plus a few Python conveniences (source forms, `open`, `write`, Pillow
-  images, `encrypt`'s `allow_*` names, `"#rrggbb"` colours, `add_uri`, `remove_links`, `get_form_text_fields`).
+  images (extra `pil`), `encrypt`'s `allow_*` names, `"#rrggbb"` colours, `add_uri`, `remove_links`,
+  `get_form_text_fields`).
   Page numbers are 1-based and may be positional.
 - Its reads are typed: `info()` tables (metadata, outline, destinations, page labels, attachments, encryption),
   JSON text (`get_fields()`, `get_object()`, `trailer`, `root_object`, a page view's `annotations`,

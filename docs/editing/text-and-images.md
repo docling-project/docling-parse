@@ -63,8 +63,8 @@ it does not convert their format. Formats include:
 | `raw` | Uncompressed samples described by `mode`, `width` and `height` |
 
 Raw samples saved directly with `save` are not a PNG or JPEG. Use `to_pil()`
-and Pillow's save methods to encode them. `to_pil()` supports JPEG, JP2 and raw
-samples; unsupported formats raise `UnsupportedError`.
+and Pillow's save methods (extra `pil`) to encode them. `to_pil()` supports
+JPEG, JP2 and raw samples; unsupported formats raise `UnsupportedError`.
 Failed decoding can produce an empty `data` value.
 
 ## Create PDFs from images
@@ -80,7 +80,8 @@ with PdfEditor.from_images(
 ```
 
 An image source can be a path, bytes, a binary stream or a PIL image, in a
-format Pillow can read. Pillow is imported when image operations need it.
+format Pillow can read. Pillow is imported when image operations need it; it
+comes with the extra `pil`.
 
 - Suitable 8-bit JPEG files are embedded without re-encoding. Mirrored EXIF
   orientations and unsupported JPEG sample formats take the decoded path.
