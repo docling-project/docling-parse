@@ -10,6 +10,7 @@ read needs an ASan build, which CI does not run.
 import copy
 import gc
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -1912,7 +1913,8 @@ def test_conformance_row(row: Row) -> None:
         assert dp.abi_version() == int(row.exp[0])
         return
     if v == "version":
-        assert dp.version() == want
+        # The build's own version; the row's is the version the fixtures were recorded at.
+        assert dp.version() == importlib.metadata.version("docling-pdf")
         return
     if v == "log_level":
         # A level outside the enum cannot reach the library: the binding refuses it (TypeError).
