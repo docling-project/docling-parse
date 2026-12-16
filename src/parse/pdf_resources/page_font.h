@@ -2925,7 +2925,7 @@ namespace pdflib
 	  }
 	catch(const std::exception& exc)
 	  {
-	    LOG_S(INFO) << "could not dump the descendant font with error: " 
+	    LOG_S(WARNING) << "could not dump the descendant font with error: " 
 			 << exc.what();
 	  }
 
@@ -2956,7 +2956,7 @@ namespace pdflib
 	  }
 	catch(const std::exception& exc)
 	  {
-	    LOG_S(INFO) << "could not dump the descendant font with error: " 
+	    LOG_S(WARNING) << "could not dump the descendant font with error: " 
 			 << exc.what();
 	  }
 

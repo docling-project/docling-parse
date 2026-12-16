@@ -217,12 +217,12 @@ namespace pdflib
 
     if(urx<llx)
       {
-	LOG_S(INFO) << "we have a malformed page-boundary for " << name << "-> llx: "<< llx << ", urx: "<< urx;
+	LOG_S(WARNING) << "we have a malformed page-boundary for " << name << "-> llx: "<< llx << ", urx: "<< urx;
       }
 
     if(ury<lly)
       {
-	LOG_S(INFO) << "we have a malformed page-boundary for " << name << "-> lly: "<< lly << ", ury: "<< ury;
+	LOG_S(WARNING) << "we have a malformed page-boundary for " << name << "-> lly: "<< lly << ", ury: "<< ury;
       }    
     
     bbox[0] = llx;
@@ -416,7 +416,7 @@ namespace pdflib
        crop_bbox[1]<media_bbox[1] or
        crop_bbox[3]>media_bbox[3])
       {
-        LOG_S(INFO) << "The crop-box is larger than the media-box, \n"
+        LOG_S(WARNING) << "The crop-box is larger than the media-box, \n"
 		     << "crop-box: {"
 		     << crop_bbox[0] << ", "
 		     << crop_bbox[1] << ", "
