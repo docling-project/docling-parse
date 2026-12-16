@@ -17,7 +17,9 @@ findings 6 to 10 came from the full branch and were left open there (L369). Thei
   page or check only a positive count, so a missing or duplicated result passes (a test gap; the engine lost no
   page). Fix: compare the delivered (document, page) multiset, errors included, with the selection (L369).
 - **8. The release workflow can publish inconsistent versions.** Resolved: releases are tagged `dpdf-v<version>`,
-  and the release script writes every manifest and checks they agree (L378).
+  the release script writes every manifest and checks they agree, and the installed-package check requests the
+  build's own minor, so a new minor's release passes it (L378). Publishing does not yet check the tag against the
+  manifests (B171).
 - **9. Public links assume the repository rename.** Open. The README and the `pyproject.toml` URLs point to
   `docling-project/docling-pdf`, which exists only after the rename, and the README shows `pip install docling-pdf`
   before the package is on PyPI. The README's not-final note marks it (L369).
