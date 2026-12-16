@@ -9,8 +9,9 @@ Every test file declares in its name what it needs to run:
 
 - `test_unit_*.py` — self-contained. The document under test is built in the
   file (see `pdf_builder.py`) or in memory, and the assertions are about the
-  parser's own output. These need nothing but the extension module, so they
-  run on a bare checkout in seconds.
+  parser's own output. These need the extension module and the conformance
+  fixtures (`cmake -P cmake/conformance_fixtures.cmake`, once), and run in
+  seconds.
 - `test_regression_*.py` — driven by the regression corpus under
   `tests/data/regression`, and mostly compared against the stored references.
   These need the Hugging Face dataset, which the suite downloads at session
