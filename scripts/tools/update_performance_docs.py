@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -169,7 +169,7 @@ def measured_at(bundle: Path) -> str:
     if match:
         return datetime.strptime(match[1], "%Y%m%d-%H%M%S").isoformat()
     return (
-        datetime.fromtimestamp((bundle / "metadata.json").stat().st_mtime, timezone.utc)
+        datetime.fromtimestamp((bundle / "metadata.json").stat().st_mtime, UTC)
         .replace(tzinfo=None)
         .isoformat()
     )

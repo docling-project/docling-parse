@@ -103,7 +103,7 @@ _INVISIBLE_RENDERING_MODES = frozenset({3, 7})
 
 # The few docling-core geometry operations the backends use, without docling-core
 # (L163). Their semantics follow docling-core's BoundingBox.
-class CoordOrigin(str, enum.Enum):
+class CoordOrigin(str, enum.Enum):  # noqa: UP042 (as docling-core defines it)
     TOPLEFT = "TOPLEFT"
     BOTTOMLEFT = "BOTTOMLEFT"
 
