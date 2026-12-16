@@ -1,7 +1,7 @@
 from tests.regression_page_selection import REGRESSION_PAGE_SELECTION
 
 HF_DATASET_REPO_ID = "docling-project/regression-dataset-for-docling-parse"
-HF_DATASET_REVISION = "d62dc6a4b613ec9e524895f77b557c236d50ab7e"
+HF_DATASET_REVISION = "c9f8189867bc2ecb68169040155d4e92583f6400"
 
 REGRESSION_DIR = "tests/data/regression"
 
