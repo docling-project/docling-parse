@@ -139,7 +139,7 @@ See also the [design record](design-record.md), the [open findings](open-finding
 | L285 | The first release is 0.x, because the ABI is not final; the CLI ships in the system packages. | Supersedes L21's 8.0.0; L290 |
 | L287 | A PDF with no pages fails alike in the CLI's single-file and batch routes. | |
 | L288 | Distribution: an offline source release that needs only distribution tools; GitHub release archives; self-contained wheels that fit on PyPI. | Wheel count: L332 (Q160) |
-| L290 | (a) First release 0.1.0; (b) ABI number 0 during 0.x, library file named per 0.x minor; (b') 0.1.x patches keep the ABI; full freeze at 1.0.0; (c) tag `v0.1.0`. | (b) start-up check: L312; (c) README: L313 |
+| L290 | (a) First release 0.1.0; (b) ABI number 0 during 0.x, library file named per 0.x minor; (b') 0.1.x patches keep the ABI; full freeze at 1.0.0; (c) tag `v0.1.0`. | (b) start-up check: L312; (c) README: L313; tag `dpdf-v0.1.0`: L378 |
 | L291 | 5d checks the CLI: `--version` and one text call from every shipped artifact. | (4) refined by L313 |
 | L292 | A last upstream port before packaging takes all three new upstream commits (Q153). | |
 | L299 | CLI output-path checks ask the file system; the Windows device `NUL` is named explicitly. | |
@@ -174,6 +174,7 @@ See also the [design record](design-record.md), the [open findings](open-finding
 | L375 | With Auto-fix on, review work only reports and proposes; nothing changes without the owner's approval. | |
 | L376 | Conformance fixtures live on the Hugging Face regression dataset at one pin; only `make_fixtures.py` stays in git; output-only rows run in C only. | |
 | L377 | Recoverable fallbacks (malformed page box, crop box beyond media box) log at WARNING; lost-glyph fonts are kept in a hash set. The descendant-font dump stays an INFO line with no catch: `qpdf_object::debug` returns a text on error. | |
+| L378 | 2026-12-16 owner decisions: (1) the final-pass review of the stack (Codex gpt-6.3-astra and a Claude pass) is done; its findings are fixed on A, B and C; (2) the upstream ruleset no longer requires `run-checks (3.10)` and `rhel-build / run-checks`; `code-checks / rhel10-system-deps` is added once the stack is merged; (3) releases are tagged `dpdf-v{version}` (old tags stay; CD keeps only these in its clone and refuses to run until `dpdf-v0.1.0` exists); the release script writes the version into every manifest and `check_versions.sh` checks they agree; the conformance `version` row compares with the build's own version; (4) tracked files call PR reviewers "the maintainers"; (5) ruff targets Python 3.11. | Refines L290 (c) |
 
 ## Questions
 
@@ -331,6 +332,15 @@ Post-v1 items (L42). Rows cited in code first, then other open items still relev
 | B159 | Windows zlib paths with backslashes break the bundled qpdf's configure. | Open |
 | B160 | An Identity-H font without `/ToUnicode` logs "Unknown CIDSystemInfo" at ERROR; could be WARNING. | Open |
 | B161 | The undefined-behaviour checker flags two places in the bundled Blend2D (suppressed for the runs). | Open, upstream |
+| B162 | An interrupted fixture fetch followed by a return to the old pin can leave `.hf_revision` beside the other pin's `.listing.json`, so the fetch skips the listing (`cmake/conformance_fixtures.cmake` lines 20–37, 75–76). | Open |
+| B163 | `CMakeLists.txt` (~475) takes a tree with `tests/conformance/slice.tsv` and no `.git` for the offline source release, so a half-fetched unpacked tree never fetches again. | Open |
+| B164 | `cmake/source_release.cmake` accepts locally edited fixtures (the hash mismatch is kept) into a release built locally. | Open |
+| B165 | `tests/c/c_consumer.c` `read_fixture()` accepts an empty second table (`nrows` is cumulative) and does not check `ferror()`. | Open |
+| B166 | The sdist ships `tests/test_unit_public_names.py` and `tests/test_unit_performance_docs.py` without the files they read (`MANIFEST.in`). | Open |
+| B167 | The regression job configures the C API tests and downloads conformance fixtures it does not need (`regression.yml` ~74–80; fix: `-DDOCLING_PDF_BUILD_C_API=OFF`). | Open |
+| B168 | `tests/README.md` (~126) and L363 name `f6556eca` as the dataset pin; `tests/constants.py` has `c9f81898` (L376). | Open |
+| B169 | The Intel macOS wheel step in `wheels.yml` (~149–198) is unreachable: no matrix entry is `macosx_x86_64`. | Open, upstream |
+| B170 | `pyproject.toml` (~132) copies `docs/migration/docling-parse.md` into the wheel tests, which do not read it. | Open |
 
 ## Idioms
 
