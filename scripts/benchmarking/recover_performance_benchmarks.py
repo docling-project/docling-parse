@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -251,7 +251,7 @@ def prepare_recovery(
         metadata["comparison_provenance"] = provenance
     metadata["recovery"] = {
         "source_bundle": str(source),
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "core_results": "completed configurations reused; missing/incomplete configurations resumed",
         "pending_core": [str(j.artifact) for j in pending],
         "comparisons": "current provenance; compatible checkpoints only"
