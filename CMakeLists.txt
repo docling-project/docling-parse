@@ -440,8 +440,8 @@ endif()
 # The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).
 if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     # Their inputs, tests/conformance/, from the regression dataset at the pin (a new pin configures and fetches
-    # again). The offline source release has no .git and carries the files.
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    # again). The offline source release carries the files and has no .git; any other tree without them fetches.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git" OR NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/slice.tsv")
         include(cmake/conformance_fixtures.cmake)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/constants.py)
     endif()
