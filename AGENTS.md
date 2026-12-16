@@ -26,7 +26,7 @@ These are the commands of `docs/development/` and the automated checks (`.github
 
 ```sh
 uv sync                                              # build the package in place, with every development tool
-uv pip install --force-reinstall --no-deps -e .      # build again after a C++ change
+uv run --no-sync python local_build.py               # build again after a C++ change (incremental)
 uv run pytest tests/test_unit_*.py -q                # the self-contained tests
 uv run pytest -v -n 2 --dist loadfile tests/test_regression_*.py   # the regression tests (download a pinned corpus)
 uv run pre-commit run --all-files                    # formatting, lint, type checks, lock file

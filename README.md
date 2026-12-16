@@ -1,9 +1,11 @@
+<!-- not-final: packaging | every repository link, image and badge below points at docling-project/docling-pdf on GitHub, which exists only after the owner renames docling-parse (L353): recheck them then, and switch to the docs site once it is deployed -->
 # docling-pdf
 
 <!-- not-final: packaging | add the PyPI badges once 0.1.0 is on PyPI: [![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/) [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/) -->
-<!-- not-final: packaging | every repository link and badge below points at docling-project/docling-pdf on GitHub, which exists only after the owner renames docling-parse (L353): recheck them then, and switch to the docs site once it is deployed -->
+[![arXiv](https://img.shields.io/badge/arXiv-2408.09869-b31b1b.svg)](https://arxiv.org/abs/2408.09869)
 [![Platforms](https://img.shields.io/badge/platform-linux%20|%20macos%20|%20windows-blue)](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
 [![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://github.com/docling-project/docling-pdf/blob/main/LICENSE)
+[![LF AI & Data](https://img.shields.io/badge/LF%20AI%20%26%20Data-003778?logo=linuxfoundation&logoColor=fff&color=0094ff&labelColor=003778)](https://lfaidata.foundation/projects/)
 
 > This version contains the library only. The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages.
 
@@ -15,19 +17,43 @@ docling-pdf is the successor of docling-parse; the
 [migration guide](https://github.com/docling-project/docling-pdf/blob/main/docs/migration/docling-parse.md)
 shows how to move your code.
 
-## Key features
+<p align="center">
+  <img loading="lazy" alt="Part of a paper's first page as docling-pdf parses it: each text line, vector shape and image outlined, the rotated arXiv note at the margin included" src="https://github.com/docling-project/docling-pdf/raw/main/docs/assets/readme_page.png" width="100%"/>
+</p>
 
-- **Very fast**: pages are parsed on worker threads, many documents at once.
-- **High-quality text extraction and rendering**: every glyph, word and line with its box, font, clip and
-  visibility.
-- **Thread-safe and multi-threaded**: pages, tables and images may be read and rendered from many threads at once.
-- **A permissive license**: MIT.
-- **Usable today from Python, C, C++ and Rust**, and from the shell.
+## Features
+
+- ⚡ **Very fast**: pages are parsed on worker threads, many documents at once.
+- 🔤 **High-quality text extraction**: every character, word and line with its box, font, clip and visibility,
+  rotated and right-to-left text included.
+- 📐 **The rest of the page as well**: vector shapes, images, hyperlinks, annotations and form fields, each with
+  its coordinates.
+- 🖼️ **High-quality rendering**, of a whole page or a part of it, at any scale.
+- ✏️ **Editing from Python**: assemble pages, draw text and images, fill forms, add bookmarks, links and
+  annotations, encrypt; with a [pypdf-compatible](https://github.com/docling-project/docling-pdf/blob/main/docs/editing.md#migrate-from-pypdf)
+  reader and writer for existing code.
+- 🧵 **Thread-safe and multi-threaded**: pages, tables and images may be read and rendered from many threads at once.
+- 🧩 **Usable today from Python, C, C++ and Rust**, and from the shell.
+- ⚖️ **A permissive license**: MIT.
 
 **Scope:** docling-pdf reads PDFs that contain text. It does no text recognition (OCR), so a scanned page gives no
 text.
 
+### What a page gives you
+
+Text comes at three levels: characters, words and text lines. Each cell has its four corners in PDF points, so a
+rotated word keeps its shape, and it carries its font, clip and whether it is visible.
+
+<p align="center">
+  <img loading="lazy" alt="The heading and first lines of an abstract, three times: each character outlined, each word outlined, each text line outlined" src="https://github.com/docling-project/docling-pdf/raw/main/docs/assets/readme_text_levels.png" width="100%"/>
+</p>
+
+The [concepts](https://github.com/docling-project/docling-pdf/blob/main/docs/concepts/index.md) explain the cell
+kinds, coordinates, hidden and clipped text, and rendering.
+
 ## Install
+
+### Python
 
 <!-- not-final: packaging | 0.1.0 is not on PyPI yet: this line works once the first release is published; recheck then, with the platforms badge -->
 ```sh
@@ -36,8 +62,23 @@ pip install docling-pdf
 
 `pip install "docling-pdf[pil]"` also installs Pillow, which `to_pil()` and the image import of `PdfEditor` need.
 
+### C, C++ and Rust
+
+<!-- not-final: packaging | the native install is shown as the source build; recheck at the 0.1.0 release whether the release archives (Q150) belong here, and again when the crates reach crates.io -->
+docling-pdf is a native library at heart: its C and C++ interfaces need no Python at all. In a checkout of the
+repository, CMake builds and installs it:
+
+```sh
+cmake -S . -B build-native -DDOCLING_PDF_BUILD_PYTHON=OFF
+cmake --build build-native --config Release --parallel
+cmake --install build-native --config Release --prefix <prefix>
+```
+
+`find_package(DoclingPdf)` then gives `DoclingPdf::docling_pdf` (C) and `DoclingPdf::sdk` (C++). The Rust crates in
+`rust/` link this library.
+
 The [installation guide](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
-lists the platforms and covers C, C++, Rust and the system fonts.
+lists the platforms and the build's requirements, and covers the system libraries, Rust and the system fonts.
 
 ## Quick start
 
