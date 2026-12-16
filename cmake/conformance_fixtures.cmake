@@ -32,7 +32,6 @@ if(NOT dpdf_fixtures_saved STREQUAL dpdf_fixtures_revision)
         message(FATAL_ERROR "the conformance listing ${dpdf_fixtures_url} failed: ${dpdf_fixtures_status}")
     endif()
     file(RENAME "${dpdf_fixtures_dir}/.listing.json.part" "${dpdf_fixtures_dir}/.listing.json")
-    file(WRITE "${dpdf_fixtures_dir}/.hf_revision" "${dpdf_fixtures_revision}")
 endif()
 
 file(READ "${dpdf_fixtures_dir}/.listing.json" dpdf_fixtures_listing)
@@ -73,3 +72,5 @@ foreach(dpdf_fixtures_i RANGE ${dpdf_fixtures_last})
          EXPECTED_HASH SHA256=${dpdf_fixtures_hash} TLS_VERIFY ON)
     file(RENAME "${dpdf_fixtures_file}.part" "${dpdf_fixtures_file}")
 endforeach()
+# Written last: an interrupted update keeps the old revision, so the next run replaces the files it did not reach.
+file(WRITE "${dpdf_fixtures_dir}/.hf_revision" "${dpdf_fixtures_revision}")
