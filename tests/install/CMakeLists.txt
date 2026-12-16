@@ -1,8 +1,9 @@
-# Consumers of an installed prefix (check_install.cmake builds this with CMAKE_PREFIX_PATH and PKG_CONFIG_PATH set).
+# Consumers of an installed prefix (check_install.cmake builds this with CMAKE_PREFIX_PATH and PKG_CONFIG_PATH set,
+# and EXPECTED_VERSION, the build's <x.y>: the package accepts only its own minor).
 cmake_minimum_required(VERSION 3.12)
 project(docling_pdf_install_consumers C CXX)
 
-find_package(DoclingPdf 0.1 CONFIG REQUIRED)
+find_package(DoclingPdf ${EXPECTED_VERSION} CONFIG REQUIRED)
 add_executable(cpp_consumer consumer.cpp)
 target_link_libraries(cpp_consumer PRIVATE DoclingPdf::sdk)
 
