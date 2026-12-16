@@ -6,7 +6,15 @@ commands.
 
 ## Python tests
 
-The self-contained tests need no downloaded data and run in a few minutes at most:
+The self-contained tests read the conformance fixtures in `tests/conformance/`, which live in the regression
+dataset on Hugging Face. Fetch them once, and again after a change of `HF_DATASET_REVISION` in `tests/constants.py`;
+pytest names this command when a fixture is missing or the pin has changed:
+
+```sh
+cmake -P cmake/conformance_fixtures.cmake
+```
+
+They need no other downloaded data and run in a few minutes at most:
 
 ```sh
 uv run pytest tests/test_unit_*.py -q
@@ -47,6 +55,8 @@ ctest --test-dir build-native-tests -C Release --output-on-failure
 
 They include the plain C program `tests/c/c_consumer.c`, the C++ SDK conformance test, the thread and
 cancellation tests, the export check (the library exports `dpdf_*` and nothing else) and the command-line tests.
+The configure fetches the conformance fixtures itself (with network on the first run); the sanitizer, fuzz and
+Rust commands below read the same folder.
 
 ## Memory, data-race and fuzz checks
 
@@ -131,8 +141,10 @@ the header, run `rust/docling-pdf-sys/bindgen.sh` with the generator version it 
 
 ## Conformance tests
 
-The same conformance cases run in every language. They are the PDFs and the table `slice.tsv` in
-`tests/conformance/`, and the specification describes them in [§10](../api/spec.md#10-conformance). They run in:
+The same conformance cases run in every language. They are the PDFs and the tables `slice.tsv`, `docinfo.tsv`,
+`editor.tsv` and `editor4f.tsv` in `tests/conformance/`, and the specification describes them in
+[§10](../api/spec.md#10-conformance). Each table has an output table (`slice_output.tsv` and so on) with the rows
+that check only what the engine computes; only C runs those. They run in:
 
 - Python: `tests/test_unit_native_conformance.py`, part of the unit tests,
 - C: `tests/c/c_consumer.c`, and C++: `tests/cpp/test_sdk_conformance.cpp`, both in `ctest`,

@@ -32,9 +32,12 @@ Run the full test suite:
 uv run pytest
 ```
 
-Run only the self-contained tests (no corpus download, a few seconds):
+Run only the self-contained tests (no corpus download, a few seconds). They
+read the conformance fixtures in `tests/conformance/`, fetched once from the
+dataset (pytest names the command when one is missing or the pin changed):
 
 ```bash
+cmake -P cmake/conformance_fixtures.cmake
 uv run pytest tests/test_unit_*.py -q
 ```
 
@@ -657,7 +660,25 @@ truth changes, and give the reason for each page in the pull request
 description. See "Ground truth" in
 [CONTRIBUTING.md](../CONTRIBUTING.md#ground-truth).
 
-### Updating a Pull Request From a Contributor's Fork
+### Conformance Fixtures
+
+The conformance fixtures are the files of the dataset's `conformance/` folder:
+the PDFs written by `tests/conformance/make_fixtures.py` and the row tables
+(`*.tsv`). Only the generator is in this repository.
+`cmake -P cmake/conformance_fixtures.cmake` fetches them into
+`tests/conformance/` at `HF_DATASET_REVISION` and checks each file against
+the SHA-256 of the dataset's listing, which it saves there for offline runs.
+While the pin stays, it keeps a file that differs (a local edit) and warns;
+after a pin change it replaces it.
+
+A change of a row, an API change with new rows and a version bump (the
+`version` row) each need a new dataset revision: run the generator if a PDF
+changes, review, copy with
+`python scripts/tools/update_regression_dataset.py --conformance`, publish,
+and pin `HF_DATASET_REVISION` in the same pull request. "Change a conformance
+fixture" in [the maintainer procedure](../docs/development/maintainers.md)
+has the steps.
+
 
 Maintainers can push a regression dataset pin update into an existing pull
 request when the contributor has enabled maintainer edits.

@@ -1,6 +1,7 @@
-//! Every row of tests/conformance/slice.tsv, then docinfo.tsv (L91 D1), then editor.tsv (4e.4),
+//! The shared rows of tests/conformance/slice.tsv, then docinfo.tsv (L91 D1), then editor.tsv (4e.4),
 //! then editor4f.tsv (4f.5), through the Rust crate (docs/api/spec.md §10), as
-//! tests/c/c_consumer.c runs them through C. One test: the rows share process state (log level,
+//! tests/c/c_consumer.c runs them through C; the output tables (slice_output.tsv and so on) run in C
+//! only. One test: the rows share process state (log level,
 //! log callback, asset folder) and run in file order. An editor row reads its document through a
 //! `PdfEditor` (its pages by `page(n)`, its info by `info()`), as
 //! tests/cpp/test_sdk_conformance.cpp does.

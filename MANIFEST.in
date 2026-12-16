@@ -11,6 +11,9 @@ recursive-include include *.h *.hpp
 recursive-include src *
 recursive-include tests *
 prune tests/data
+# The conformance fixtures live in the regression dataset (cmake/conformance_fixtures.cmake fetches them).
+prune tests/conformance
+include tests/conformance/make_fixtures.py
 
 recursive-include docling_pdf/pdf_resources *
 # Written by the build (CMakeLists.txt), not source.
