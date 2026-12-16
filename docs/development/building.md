@@ -59,7 +59,7 @@ cmake --build build-native --config Release --parallel
 This builds `libdocling_pdf` and the thread-scaling benchmark `run_scaling.exe`.
 
 `cmake --install build-native --config Release --prefix <prefix>` installs the library, the headers, its
-`pdf_resources`, the command, the CMake package, the pkg-config file and the licence files, as described in
+`pdf_resources`, the CMake package, the pkg-config file and the licence files, as described in
 [Installation](../getting_started/installation.md#native-build-with-cmake). The benchmark stays in the build folder.
 
 ### Options

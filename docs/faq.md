@@ -21,17 +21,13 @@ font files with `DOCLING_PDF_FALLBACK_FONT`, `DOCLING_PDF_CJK_FALLBACK_FONT` and
 
 ## An encrypted PDF fails to open
 
-<!-- not-final: cli | the command line's --password option; recheck when the command line is declared stable (1.0) -->
-
 Pass the password when you open it: `Source.from_file(path, password="...")` in Python, `PdfEditor(path,
-password="...")` for the editor, or `--password` on the command line. Without the right password the call fails
-with a password error.
+password="...")` for the editor. Without the right password the call fails with a password
+error.
 
 ## Page 0 does not exist
 
-<!-- not-final: cli | the command line's page numbers; recheck when the command line is declared stable (1.0) -->
-
-Pages are numbered from 1 in every language and on the command line. Page 0 is an invalid-argument error.
+Pages are numbered from 1 in every language. Page 0 is an invalid-argument error.
 
 ## The pages of a run come back out of order
 

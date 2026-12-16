@@ -15,9 +15,8 @@ Releases are made from `main` by GitHub Actions:
    `CHANGELOG.md`, commits and pushes to `main`, and creates the GitHub release with its tag `v<version>`.
 2. **Build and publish package** (`.github/workflows/release.yml`) runs when the GitHub release is published. It
    builds the source package and the wheels for every platform (`.github/workflows/wheels.yml`), signs them, adds
-   them to the GitHub release and publishes them to PyPI. It also adds the release archives (the native install
-   with the command, one per platform), the offline source release `docling-pdf-<version>.tar.xz` and their
-   `SHA256SUMS`. Pull requests build and check all of them but publish nothing.
+   them to the GitHub release and publishes them to PyPI. Pull requests build and check all of
+   them but publish nothing.
 
 Before a release whose C header changed, compare its ABI with the record of 0.1 (`docs/api/abi/README.md`, "How
 to compare a later build with it"): `abidiff` over the two dumps, and `diff` over the export lists. Within 0.1.x
