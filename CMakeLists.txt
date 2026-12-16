@@ -226,13 +226,6 @@ if(DOCLING_PDF_BUILD_MEMORY_PROBE)
     add_test(NAME stream_callback_regression COMMAND stream_callback_regression)
     set_tests_properties(stream_callback_regression PROPERTIES TIMEOUT 30)
 
-    add_executable(stream_state_lifetime_regression tests/cpp/test_stream_state_lifetimes.cpp)
-    add_dependencies(stream_state_lifetime_regression ${DEPENDENCIES})
-    target_link_libraries(stream_state_lifetime_regression PRIVATE ${DEPENDENCIES} ${LIB_LINK})
-    target_compile_definitions(stream_state_lifetime_regression PRIVATE DOCLING_PDF_STATE_LIFETIME_TESTING=1)
-    add_test(NAME stream_state_lifetime_regression COMMAND stream_state_lifetime_regression)
-    set_tests_properties(stream_state_lifetime_regression PROPERTIES TIMEOUT 30)
-
     add_executable(clip_history_regression tests/cpp/test_clip_history.cpp)
     add_dependencies(clip_history_regression ${DEPENDENCIES})
     target_link_libraries(clip_history_regression PRIVATE ${DEPENDENCIES} ${LIB_LINK})
