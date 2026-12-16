@@ -4,7 +4,8 @@
 
 `PdfEditor` renders a page through the parser's renderer: `editor.page(n, True)`
 decodes the page with what rendering needs, and `page.render(scale)` returns its
-pixels as a `docling_pdf.Image` (RGBA, 8 bits per channel).
+pixels as a `docling_pdf.Image` (RGBA, 8 bits per channel). The example saves
+it with Pillow (`pip install "docling-pdf[pil]"`).
 
 ```python
 from PIL import Image

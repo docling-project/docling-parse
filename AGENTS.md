@@ -5,7 +5,7 @@ A short guide for coding agents that work on docling-pdf. Humans: read [CONTRIBU
 
 ## What docling-pdf is
 
-A standalone native library and command-line tool that parses PDFs, renders pages to images and edits PDFs. It has
+A standalone native library that parses PDFs, renders pages to images and edits PDFs. It has
 a C interface, a header-only C++ SDK, a Python package and Rust crates. Docling is its biggest user.
 
 The layers:
@@ -17,7 +17,7 @@ The layers:
 4. the Python module on the C++ SDK (nanobind, `src/python/`), and the Python package `docling_pdf/`;
 5. the Rust crates on the C interface (`rust/docling-pdf-sys/`, `rust/docling-pdf/`).
 
-Also: the command line in `app/`, the tests in `tests/`, the user docs in `docs/`, and the API specification in
+Also: the scaling benchmark in `app/`, the tests in `tests/`, the user docs in `docs/`, and the API specification in
 `docs/api/spec.md`.
 
 ## Build and test
