@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-// The CLI's per-file writer (app/cli/output.h) with synthetic pages, no engine (scoping review/cli-scoping.md §5,
-// rev 4.1): pages put late and out of order across runs into a slow sink come out in page order, with at most two
+// The CLI's per-file writer (app/cli/output.h) with synthetic pages, no engine (docs/reference/cli.md):
+// pages put late and out of order across runs into a slow sink come out in page order, with at most two
 // runs' pages outstanding; a sink that fails after writing has started stops the file and leaves no temporary file.
-// The same through the writer pool (§2.6): two files across slices, and a batch that stops on a failing sink.
+// The same through the writer pool: two files across slices, and a batch that stops on a failing sink.
 
 #include "cli/output.h"
 

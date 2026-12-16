@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The CLI's PNG writer (scoping review/cli-scoping.md §5): an RGBA8 image (straight alpha, rows top to bottom) as
+// The CLI's PNG writer (docs/reference/cli.md): an RGBA8 image (straight alpha, rows top to bottom) as
 // an 8-bit RGBA PNG over zlib. Filter 0 on every row, one zlib stream split into IDAT chunks.
 
 #ifndef DOCLING_PDF_CLI_PNG_H

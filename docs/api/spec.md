@@ -1252,7 +1252,7 @@ Nothing is cached.
 
 The colours differ from 7.28.0's Pillow path (its `PdfBitmapResource.image`) where that path decoded differently
 (L195 (5), L139): the classes and counts measured on a regression sample are in
-`review/step5c-part2-implementation-report.md` ("Agent 4").
+`review/step5c-part2-implementation-report.md` ("Agent 4") in `docs/plans/archive/planning-archive.zip`.
 
 ## 10. Conformance
 
