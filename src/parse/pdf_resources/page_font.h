@@ -2919,15 +2919,7 @@ namespace pdflib
     if(subtype==TYPE_0 and not qpdf_desc_font.isNull() and
        cids.has(encoding_name) )
       {
-	try
-	  {
-	    LOG_S(INFO) << "descendant-font: " << qpdf_object::debug(qpdf_desc_font);
-	  }
-	catch(const std::exception& exc)
-	  {
-	    LOG_S(WARNING) << "could not dump the descendant font with error: " 
-			 << exc.what();
-	  }
+	LOG_S(INFO) << "descendant-font: " << qpdf_object::debug(qpdf_desc_font);
 
 	LOG_S(INFO) << "encoding-name: " << encoding_name;
 
@@ -2950,15 +2942,7 @@ namespace pdflib
       }
     else if(subtype==TYPE_0 and not qpdf_desc_font.isNull())
       {
-	try
-	  {
-	    LOG_S(INFO) << "descendant-font: " << qpdf_object::debug(qpdf_desc_font);
-	  }
-	catch(const std::exception& exc)
-	  {
-	    LOG_S(WARNING) << "could not dump the descendant font with error: " 
-			 << exc.what();
-	  }
+	LOG_S(INFO) << "descendant-font: " << qpdf_object::debug(qpdf_desc_font);
 
 	LOG_S(INFO) << "encoding-type: " << to_string(encoding);
 	LOG_S(INFO) << "encoding-name: " << encoding_name;
