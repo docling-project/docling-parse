@@ -174,7 +174,7 @@ See also the [design record](design-record.md), the [open findings](open-finding
 | L375 | With Auto-fix on, review work only reports and proposes; nothing changes without the owner's approval. | |
 | L376 | Conformance fixtures live on the Hugging Face regression dataset at one pin; only `make_fixtures.py` stays in git; output-only rows run in C only. | |
 | L377 | Recoverable fallbacks (malformed page box, crop box beyond media box) log at WARNING; lost-glyph fonts are kept in a hash set. The descendant-font dump stays an INFO line with no catch: `qpdf_object::debug` returns a text on error. | |
-| L378 | 2026-12-16 owner decisions: (1) the final-pass review of the stack (Codex gpt-6.3-astra and a Claude pass) is done; its findings are fixed on A, B and C; (2) the upstream ruleset no longer requires `run-checks (3.10)` and `rhel-build / run-checks`; `code-checks / rhel10-system-deps` is added once the stack is merged; (3) releases are tagged `dpdf-v{version}` (old tags stay; CD keeps only these in its clone and refuses to run until `dpdf-v0.1.0` exists); the release script writes the version into every manifest and `check_versions.sh` checks they agree; the conformance `version` row compares with the build's own version; (4) tracked files call PR reviewers "the maintainers"; (5) ruff targets Python 3.11. | Refines L290 (c) |
+| L378 | 2026-12-16 owner decisions: (1) the final-pass review of the stack (Codex gpt-6.3-astra and a Claude pass) is done; A, B and C fix its findings except nine, deferred as B162–B170; the follow-up review of those fixes found more, fixed on A and C: the installed consumer requests the build's own minor (`check_install.cmake`), `release.sh` tags the version commit (`--target`), CD checks the last `dpdf-v` tag against `project.version` before it computes or writes a release, the publishers run only for `dpdf-v` tags, the C API releases the new log-callback box only after it is registered, and `building.md`, `releasing.md`, the FAQ, the error concepts page and the README stability note promise no command line on A and B; it deferred B171 and B172; (2) the upstream ruleset no longer requires `run-checks (3.10)` and `rhel-build / run-checks`; `code-checks / rhel10-system-deps` is added once the stack is merged; (3) releases are tagged `dpdf-v{version}` (old tags stay; CD keeps only these in its clone and refuses to run until `dpdf-v0.1.0` exists); the release script writes the version into every manifest and `check_versions.sh` checks they agree; the conformance `version` row compares with the build's own version; (4) tracked files call PR reviewers "the maintainers"; (5) ruff targets Python 3.11. | Refines L290 (c) |
 
 ## Questions
 
@@ -341,6 +341,8 @@ Post-v1 items (L42). Rows cited in code first, then other open items still relev
 | B168 | `tests/README.md` (~126) and L363 name `f6556eca` as the dataset pin; `tests/constants.py` has `c9f81898` (L376). | Open |
 | B169 | The Intel macOS wheel step in `wheels.yml` (~149–198) is unreachable: no matrix entry is `macosx_x86_64`. | Open, upstream |
 | B170 | `pyproject.toml` (~132) copies `docs/migration/docling-parse.md` into the wheel tests, which do not read it. | Open |
+| B171 | Publishing does not check that the release tag is `dpdf-v` plus the manifest version, and a release made by hand (the first one) bypasses `check_versions.sh` (`wheels.yml`, `release.yml`). | Open |
+| B172 | No test makes the first log-callback registration fail on allocation, in the C++ SDK or the C API (needs fault injection; L378). | Open |
 
 ## Idioms
 
