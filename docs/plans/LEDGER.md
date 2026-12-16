@@ -46,6 +46,7 @@ See also the [design record](design-record.md), the [open findings](open-finding
 | L46 | The Python-vs-C++ throughput investigation waits until the new path is complete. | After 0.1.0: B156 |
 | L53 | Tests set the log level first; a comma-decimal locale gives identical rows, so no locale guard. | Default level: L60 A2 |
 | L54 | The C++ SDK forbids borrowing from temporaries (`&&` overloads deleted); views borrow from columns the caller holds. | |
+| L56 | 3c: (A1) columns and `Image.pixels` are `memoryview`s with an owner that retains the page or table; (A2) linked per-version wheels; nanobind's split mode (abi3) is built once per route as a probe only. | A2's "adopt split at 5b": superseded by L62 (linked per-version wheels for v1) |
 | L57 | Columns are strided views over the existing cell structs; no second contiguous store, no text arena. | |
 | L60 | 4a: A1 no ABI freeze yet; A2 default log level ERROR; A3 Python log records delivered on the calling thread when a call returns; A4 a cancelled run ends quietly (`CANCELLED`, status OK). | A5 superseded by L184 (3), L195 (1); split: L189 |
 | L62 | No random page access in the parser: (1) pages arrive in completion order, one consumer per run; editor `page(n)` excepted. (d) `PathLike` sources; (f) a missing reference fails. | (5) wheels: L332; (6) Q14 closed, B25 |
@@ -172,7 +173,7 @@ See also the [design record](design-record.md), the [open findings](open-finding
 | L374 | (1) Pillow is the optional extra `pil`; (2) `native_memory.h` stays; (4) the stream-state lifetime hooks are removed; (5) dead font-program code is removed. | (1) supersedes L162 |
 | L375 | With Auto-fix on, review work only reports and proposes; nothing changes without the owner's approval. | |
 | L376 | Conformance fixtures live on the Hugging Face regression dataset at one pin; only `make_fixtures.py` stays in git; output-only rows run in C only. | |
-| L377 | Recoverable fallbacks (malformed page box, crop box beyond media box, failed descendant-font dump) log at WARNING; lost-glyph fonts are kept in a hash set. | |
+| L377 | Recoverable fallbacks (malformed page box, crop box beyond media box) log at WARNING; lost-glyph fonts are kept in a hash set. The descendant-font dump stays an INFO line with no catch: `qpdf_object::debug` returns a text on error. | |
 
 ## Questions
 
@@ -218,6 +219,7 @@ See also the [design record](design-record.md), the [open findings](open-finding
 | Q150 | How do C, C++ and Rust users get docling-pdf? | Offline source release and GitHub archives (L288); no crates.io for 0.1.0 (L356). |
 | Q158 | An `__all__` for `docling_pdf`? | Yes, matching `docs/reference/python.md` (L356). |
 | Q159 | Log level for a code without Unicode? | WARNING; ERROR only when a visible character is lost (L356; refined by Q180). |
+| Q175 | A fuzz program for the C interface? | Yes, behind a build switch that is off by default (L356). |
 | Q160 | How many wheels per release? | One `cp312-abi3` wheel for 3.12+ plus one 3.11 wheel per platform (L332). |
 | Q161 | When is packaging green on CI? | All unit, native and Rust tests, the RHEL build, every wheel, archives, offline build and docs; abi3 tested on 3.12 and the newest Python (L332). |
 | Q162 | Regression CI jobs before the dataset is published? | They stay failing, no skip (L332); moot since L363. |
@@ -308,6 +310,7 @@ Post-v1 items (L42). Rows cited in code first, then other open items still relev
 | B120 | Exported CMYK JPEGs carry an Adobe marker, so Adobe-aware viewers invert them. | Open, upstream |
 | B122 | A zero-area filled path counts as an opaque cover in the occlusion tracker. | Open, upstream |
 | B123 | A fully transparent paint makes clip-only text count as painted. | Open, upstream |
+| B124 | `c_consumer`, `c_consumer_comma_locale` and `sdk_conformance` all write `dpdf-write-row.pdf` in the build folder, so they collided under `ctest -j`. | Fixed: one `RESOURCE_LOCK` |
 | B125 | An unreadable sub-folder in a CLI batch aborted the batch. | Fixed: reported and skipped |
 | B127 | The same edit gave different bytes (random trailer `/ID`). | Closed by Q163 (L332) |
 | B128 | A wrong password reported the engine's internal text and document key. | Fixed in packaging |
