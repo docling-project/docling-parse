@@ -1,4 +1,4 @@
-"""The docling-pdf command-line tool against the Python API (docs/plans/review/cli-scoping.md §5).
+"""The docling-pdf command-line tool against the Python API (docs/reference/cli.md).
 
 Set DOCLING_PDF_CLI to the binary (the CMake target `docling-pdf`), or have `docling-pdf` on PATH (the wheel's
 console script); otherwise the module is skipped.
@@ -399,7 +399,7 @@ def test_info(name: str) -> None:
     )
 
 
-# ---- refusals (§1.8) -----------------------------------------------------------
+# ---- refusals ------------------------------------------------------------------
 
 
 def test_passwords(tmp_path: Path) -> None:
@@ -454,7 +454,7 @@ def test_bad_selection(selection: str) -> None:
 
 
 def test_no_page_fails_alike(tmp_path: Path) -> None:
-    # a selection of no page (a PDF without pages) is invalid_argument in both routes (§2.6, L287)
+    # a selection of no page (a PDF without pages) is invalid_argument in both routes (L287)
     empty = tmp_path / "empty.pdf"
     dp.PdfEditor().write_to_path(empty)
     for command in (["text"], ["geometry"], ["page"], ["table", "--kind", "shapes"]):
@@ -627,7 +627,7 @@ def test_syntax_errors() -> None:
 
 
 def test_message_is_one_line() -> None:
-    # control characters in a value or a file name are escaped (§1.8, review finding 8)
+    # control characters in a value or a file name are escaped
     run = cli("text", HERE / "pages.pdf", "--mode", "x\nFORGED: y", check=20)
     assert (
         run.stderr
@@ -914,7 +914,7 @@ def test_log_level_default_fatal() -> None:
     assert b"ERR|" in loud.stderr
 
 
-# ---- the batch mode (§2.6) ----------------------------------------------------
+# ---- the batch mode -----------------------------------------------------------
 
 BATCH_FILES = [
     "pages.pdf",
@@ -1284,7 +1284,7 @@ def test_batch_timings_rows(tmp_path: Path) -> None:
             assert g == w
 
 
-# ---- edits (§2.2) ------------------------------------------------------------------
+# ---- edits -------------------------------------------------------------------------
 
 UNCOMPRESSED = ["--no-compress-streams", "--object-streams", "disable"]
 
@@ -1399,7 +1399,7 @@ EDITS: dict[str, tuple[list, str, Any, dict[str, Any]]] = {
 
 @pytest.mark.parametrize("case", list(EDITS))
 def test_edit(tmp_path: Path, case: str) -> None:
-    # each edit by page count and digest against the Python editor on the same input (§5)
+    # each edit by page count and digest against the Python editor on the same input
     args, name, edit, options = EDITS[case]
     options = dict(options)
     out = tmp_path / "out.pdf"
@@ -1463,7 +1463,7 @@ def test_edit_refusals(tmp_path: Path) -> None:
     cli("remove-encryption", pages, check=20)
     cli("remove-encryption", pages, "-o", "-", check=20)
     cli("remove-encryption", pages, "-o", out, "--in-place", check=20)
-    # a page past a source is the API's refusal, in its category (§1.8)
+    # a page past a source is the API's refusal, in its category
     cli("append", pages, HERE / "rotated.pdf", "--pages", "9", "-o", out, check=10)
     # a wrong password, for IN or a source
     cli(

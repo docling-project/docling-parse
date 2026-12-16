@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// docling-pdf, the command-line tool (docs/plans/review/cli-scoping.md): one command per API call or object, options
+// docling-pdf, the command-line tool (docs/reference/cli.md): one command per API call or object, options
 // named as the API's parameters, values as its enum members. Written against the C++ SDK only (include/).
 
 #include <docling_pdf.hpp>
@@ -47,7 +47,7 @@ namespace
   constexpr const char* experimental =
     "Experimental: commands, options and output names may change. Names follow docs/api/spec.md.";
 
-  // ---- errors (§1.8) --------------------------------------------------------
+  // ---- errors ---------------------------------------------------------------
 
   std::string category_name(dp::ErrorCategory c)
   {
@@ -79,7 +79,7 @@ namespace
     if(not page) { page = e.page_number(); }
     if(page) { at += (at.empty() ? "page " : ", page ") + std::to_string(*page) + (image >= 0 ? ", image " + std::to_string(image) : ""); }
     if(not at.empty()) { line += " (" + at + ")"; }
-    std::string escaped; // one line (§1.8): control characters in a value or a file name are escaped
+    std::string escaped; // one line: control characters in a value or a file name are escaped
     for(const char ch : line)
       {
         const auto c = static_cast<unsigned char>(ch);
@@ -99,7 +99,7 @@ namespace
 
   int status_of(const dp::Error& e) { return static_cast<int>(e.category()); }
 
-  // ---- option groups (§1.3) ---------------------------------------------------
+  // ---- option groups ----------------------------------------------------------
 
   // A bool option: the form that changes the API's default is documented, the other is accepted (hidden).
   void add_switch(cxxopts::Options& o, const std::string& group, const std::string& name, bool api_default,
@@ -144,7 +144,7 @@ namespace
 
   void apply_global(const cxxopts::ParseResult& r)
   {
-    // Q149 (L284): fatal by default, the one stated exception to "defaults are the API's" (§1.2).
+    // Q149 (L284): fatal by default, the one stated exception to "defaults are the API's".
     const std::map<std::string, dp::LogLevel> levels = {{"info", dp::LogLevel::info}, {"warning", dp::LogLevel::warning},
                                                         {"error", dp::LogLevel::error}, {"fatal", dp::LogLevel::fatal}};
     dp::set_log_level(get_enum(r, "log-level", levels, dp::LogLevel::fatal));
@@ -158,7 +158,7 @@ namespace
       ("password-file", "the password from a file (its bytes, less one trailing newline)", cxxopts::value<std::string>(), "PATH");
   }
 
-  // §1.6: the file's bytes less one trailing \n or \r\n. Never echoed.
+  // The file's bytes less one trailing \n or \r\n. Never echoed.
   std::string read_password_file(const std::string& path)
   {
     std::ifstream f(utf8_path(path), std::ios::binary);
@@ -237,7 +237,7 @@ namespace
       ("max-num-bitmaps", "max_num_bitmaps (default: no cap)", cxxopts::value<int>(), "N");
   }
 
-  // A comma list of exactly n numbers (a rect x0,y0,x1,y1, a colour r,g,b; §1.2); anything else is status 20.
+  // A comma list of exactly n numbers (a rect x0,y0,x1,y1, a colour r,g,b); anything else is status 20.
   std::vector<double> number_list(const std::string& option, const std::string& text, std::size_t n)
   {
     std::vector<double> out;
@@ -285,7 +285,7 @@ namespace
     return d;
   }
 
-  // §2.6, shown by the five commands with a batch mode.
+  // The batch mode notes, shown by the five commands with a batch mode.
   constexpr const char* batch_notes =
     "\nBatch mode: several PDF files, or one or more folders (their .pdf files; with --recursive their sub-folders'\n"
     "too; folder links are not followed), never both, write one file per input under -o DIR, which mirrors the input\n"
@@ -383,14 +383,14 @@ namespace
     dp::DecodeOptions decode;
     std::optional<Selection> pages;
     std::string output = "-";
-    std::vector<std::string> inputs; // a batch's (§2.6): several files, or folders
+    std::vector<std::string> inputs; // a batch's inputs: several files, or folders
     bool batch = false, recursive = false;
   };
 
-  // A page's serialized output; a dp::Error fails that page only (§1.8).
+  // A page's serialized output; a dp::Error fails that page only.
   using PageSerializer = std::function<std::string(const dp::Page&, int page_number)>;
 
-  // A read's failures by (page, IMAGES row index or -1 for the page), reported in this order (§1.8).
+  // A read's failures by (page, IMAGES row index or -1 for the page), reported in this order.
   using Failures = std::map<std::pair<int, int>, dp::Error>;
 
   // Where a page's serialized output goes, nullopt for a failed page: the page-order writer (text, table, page,
@@ -400,14 +400,14 @@ namespace
   // Opens the outputs once the document is loaded, from its page count and the sorted selected pages.
   using OpenOutputs = std::function<PagePut(int count, const std::vector<int>& pages)>;
 
-  // Writer threads beside the parser's (§2.6): the cores the parser leaves free, at least 1 and at most --threads.
+  // Writer threads beside the parser's: the cores the parser leaves free, at least 1 and at most --threads.
   unsigned writer_threads(const dp::ParserOptions& p)
   {
     const unsigned threads = static_cast<unsigned>(std::max(p.threads, 1)), cores = std::thread::hardware_concurrency();
     return std::clamp(cores > threads ? cores - threads : 1u, 1u, threads);
   }
 
-  // One page's work on the writer pool (§2.6): serialize it, release it, put it, count it done in the run window. A
+  // One page's work on the writer pool: serialize it, release it, put it, count it done in the run window. A
   // page failure goes to `fail`; anything else (a write error) fails the pool and stops the window, so the reader stops.
   void post_page(WriterPool& pool, RunWindow& window, std::size_t run, dp::PageResult result, const PageSerializer& serialize,
                  PagePut put, std::function<void(int, const dp::Error&)> fail)
@@ -460,7 +460,7 @@ namespace
     const int count = parser.page_count(doc);
     const std::vector<int> pages = docling_pdf_cli::read_pages(read.pages, count);
     // Checked here, not left to dpdf_run_create: a later slice's refusal would come after earlier pages are written.
-    // No page (a PDF without pages) fails as in a batch (§2.6, L287).
+    // No page (a PDF without pages) fails as in a batch (L287).
     if(pages.empty() or pages.back() > count)
       {
         throw dp::InvalidArgumentError(pages.empty() ? std::string("no page is selected")
@@ -500,7 +500,7 @@ namespace
     return failures.empty() ? 0 : status_of(failures.begin()->second);
   }
 
-  // The reads with one output in page order: `header` first, `separator` between pages (§1.7).
+  // The reads with one output in page order: `header` first, `separator` between pages.
   int read_pages_to_output(const Read& read, const std::string& header, const std::string& separator, const PageSerializer& serialize)
   {
     std::unique_ptr<PageOrderWriter> writer;
@@ -537,7 +537,7 @@ namespace
     return c;
   }
 
-  // `batch`: the command has a batch mode, taken for several inputs or a folder (§2.6).
+  // `batch`: the command has a batch mode, taken for several inputs or a folder.
   Read get_read(const cxxopts::ParseResult& r, bool batch = false)
   {
     Read read;
@@ -554,7 +554,7 @@ namespace
     return read;
   }
 
-  // What a page read writes per input (§1.7, §2.6): one file of the pages in page order (header first, separator
+  // What a page read writes per input: one file of the pages in page order (header first, separator
   // between pages), or for render one PNG file per page. `extension` names a batch's files.
   struct ReadOutput
   {
@@ -664,7 +664,7 @@ namespace
 
   // ---- page -----------------------------------------------------------------
 
-  // The page JSON's sections in the spec's order (§8).
+  // The page JSON's sections in the spec's order (spec §8).
   const std::vector<std::string>& page_kinds()
   {
     static const std::vector<std::string> k = {"char_cells", "word_cells", "line_cells", "shapes", "images",
@@ -775,7 +775,7 @@ namespace
     }});
   }
 
-  // ---- render and images: files in -o DIR (§1.7) ------------------------------
+  // ---- render and images: files in -o DIR -------------------------------------
 
   struct RenderSwitch
   {
@@ -886,7 +886,7 @@ namespace
     return false;
   }
 
-  // -o DIR, required. A file there that this input's outputs could replace must not be the input (§1.7, a link or a
+  // -o DIR, required. A file there that this input's outputs could replace must not be the input (a link or a
   // hard link to it); checked before the load, so before anything is written. write_file() checks each output again.
   fs::path output_folder(const Read& read)
   {
@@ -909,7 +909,7 @@ namespace
     if(not fs::is_directory(dir, ec)) { throw dp::WriteError("cannot make the folder " + path_utf8(dir)); }
   }
 
-  // <stem>-<page number, zero-padded to the width of the page count> (§1.7).
+  // <stem>-<page number, zero-padded to the width of the page count>.
   std::string page_file_stem(const std::string& input, int count, int page_number)
   {
     std::string n = std::to_string(page_number);
@@ -924,7 +924,7 @@ namespace
     return encode_png(image.width(), image.height(), image.stride(), pixels.as_span());
   }
 
-  // ---- run_read: one input, or the batch (§2.6) -------------------------------
+  // ---- run_read: one input, or the batch --------------------------------------
 
   int run_batch(const Read& read, const ReadOutput& out);
 
@@ -965,7 +965,7 @@ namespace
     return not rel.empty() and *rel.begin() != "..";
   }
 
-  // The inputs by file size, so the same-file check (§1.7) compares only files of one size.
+  // The inputs by file size, so the same-file check compares only files of one size.
   class InputIndex
   {
   public:
@@ -998,7 +998,7 @@ namespace
     std::multimap<std::uintmax_t, std::size_t> by_size_;
   };
 
-  // The complete input list (§2.6), checked before anything is written: files or folders, not both; a folder's .pdf
+  // The complete input list, checked before anything is written: files or folders, not both; a folder's .pdf
   // files in path order (sub-folders with --recursive, folder links not followed); no file reached twice, no two
   // inputs writing one output, no -o inside an input folder, no output that is an input.
   // A sub-folder that cannot be read is reported and skipped, like a file (B125); `skipped` is the first one's status.
@@ -1075,7 +1075,7 @@ namespace
                                            " would write the same output " + path_utf8(stem) + (out.file_per_page ? "-N.png" : out.extension));
           }
       }
-    // §1.7: an existing file a batch output would replace must not be an input.
+    // An existing file a batch output would replace must not be an input.
     const auto refuse = [&](const fs::path& target) {
       if(const std::size_t j = index.find(target); j != InputIndex::npos)
         {
@@ -1122,7 +1122,7 @@ namespace
   // guard, since a loaded file keeps its bytes; high enough that a large file shares its group with others.
   constexpr std::uintmax_t group_bytes = std::uintmax_t(1) << 30;
 
-  // §2.6: groups of files loaded on one parser, one group at a time (load, run, unload; loading is a small share),
+  // Groups of files loaded on one parser, one group at a time (load, run, unload; loading is a small share),
   // each group read in runs of at most 64 x threads pages, pages serialized and written on the writer pool, at most two
   // runs outstanding. A file that fails is reported and skipped; a failure of the batch itself (a run, a write) stops
   // it: no new run, the running one cancelled, the writers joined, unfinished files removed, finished files kept.
@@ -1131,7 +1131,7 @@ namespace
     if(read.output == "-") { throw dp::InvalidArgumentError("-o DIR is required with several inputs or a folder"); }
     int skipped = 0;
     const std::vector<BatchInput> inputs = batch_inputs(read, out, utf8_path(read.output), skipped);
-    InputIndex index(inputs); // render: each page file against every input, not only its own (§1.7)
+    InputIndex index(inputs); // render: each page file against every input, not only its own
     for(std::size_t i = 0; i < inputs.size(); ++i) { index.add(i); }
     const std::size_t bound = 64 * static_cast<std::size_t>(std::max(read.parser.threads, 1));
 
@@ -1177,7 +1177,7 @@ namespace
           }
         catch(const dp::Error& e)
           {
-            fail(input, 0, e); // a file that cannot be written stops the batch (§2.6)
+            fail(input, 0, e); // a file that cannot be written stops the batch
             throw Stopped{};
           }
       };
@@ -1388,7 +1388,7 @@ namespace
     if(not list) { refuse_file_type_but_png(*r); }
     const FileType type = list ? get_file_type(*r) : FileType::tsv;
     Read read = get_read(*r);
-    read.decode.keep_image_bytes = true; // enough for both the encoded and the decoded images (§2.4)
+    read.decode.keep_image_bytes = true; // enough for both the encoded and the decoded images
     if(list)
       {
         const std::vector<std::string> fields = {"index", "name", "format", "color_model", "width", "height",
@@ -1465,7 +1465,7 @@ namespace
               }
             catch(const dp::Error& e)
               {
-                failures.emplace(std::pair(page_number, static_cast<int>(i)), e); // this image only (§1.8)
+                failures.emplace(std::pair(page_number, static_cast<int>(i)), e); // this image only
                 continue;
               }
             write_file(dir / utf8_path(stem + "-" + std::to_string(i) + "." + extension), bytes, utf8_path(read.input));
@@ -1588,7 +1588,7 @@ namespace
     return 0;
   }
 
-  // ---- the edits (§2.2) ---------------------------------------------------------
+  // ---- the edits ----------------------------------------------------------------
 
   // The command line of an edit: its own options, then the Editor, Output, Source and Global groups.
   CommandLine edit_command_line(const std::string& command, const std::string& summary, const std::string& positional)
@@ -1633,11 +1633,11 @@ namespace
     return std::nullopt;
   }
 
-  // An edit's output (§1.7): -o OUT or --in-place, exactly one; -o is never an input or an append source. Checked
+  // An edit's output: -o OUT or --in-place, exactly one; -o is never an input or an append source. Checked
   // before any file is opened.
   std::string get_edit_output(const cxxopts::ParseResult& r, const std::string& input, const std::vector<std::string>& sources)
   {
-    edit_output_options(r); // a malformed Output option is status 20 before any file is opened (§1.8)
+    edit_output_options(r); // a malformed Output option is status 20 before any file is opened
     const bool in_place = r.count("in-place") > 0;
     if(in_place == (r.count("output") > 0)) { throw dp::InvalidArgumentError("give exactly one of -o OUT and --in-place"); }
     if(in_place) { return input; }
@@ -1729,13 +1729,13 @@ namespace
       {
         throw dp::InvalidArgumentError("the selection removes every page");
       }
-    // From the highest down: the API resolves each number against the current page list (§1.4), and a page past
+    // From the highest down: the API resolves each number against the current page list, and a page past
     // the document is the API's to refuse before anything is removed.
     for(auto p = remove.rbegin(); p != remove.rend(); ++p) { editor.remove_page(*p, clean, detach); }
     return write_edit(editor, *r, output);
   }
 
-  // append's source options (§2.2), each for the nearest source before it; true: the option takes a value.
+  // append's source options, each for the nearest source before it; true: the option takes a value.
   const std::map<std::string, bool> append_source_options = {{"pages", true},          {"password", true},
                                                              {"password-file", true},  {"before-page-no", true},
                                                              {"outline-item", true},   {"import-outline", false},
@@ -1747,7 +1747,7 @@ namespace
     std::vector<std::string> args; // its source options
   };
 
-  // Splits append's arguments by hand, before cxxopts reads each part (§5): the command-wide arguments (IN last, after
+  // Splits append's arguments by hand, before cxxopts reads each part: the command-wide arguments (IN last, after
   // "--"; IN's --password before the first source) and each source with its options. A source option before the first
   // source, other than --password or --password-file, is refused.
   std::vector<std::string> split_append(const cxxopts::Options& options, int argc, char** argv, std::vector<AppendSource>& sources)
@@ -1828,7 +1828,7 @@ namespace
     a.import_outline = get_switch(r, "import-outline", true);
     if(r.count("before-page-no")) { a.before_page_no = r["before-page-no"].as<int>(); }
     if(r.count("outline-item")) { a.outline_item = r["outline-item"].as<std::string>(); }
-    // the given order, repeats kept (§1.4); a page past the source is the API's to refuse
+    // the given order, repeats kept; a page past the source is the API's to refuse
     if(r.count("pages")) { a.page_nos = expand_selection(parse_selection(r["pages"].as<std::string>()), dp::page_count(source)); }
     return a;
   }

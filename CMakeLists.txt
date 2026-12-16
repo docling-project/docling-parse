@@ -435,7 +435,7 @@ if(DOCLING_PDF_BUILD_C_API)
     target_link_libraries(run_scaling.exe PRIVATE docling_pdf_sdk cxxopts json loguru ${CMAKE_DL_LIBS})
     find_package(Threads REQUIRED)
 
-    # The command-line tool (docs/plans/review/cli-scoping.md), experimental: the C++ SDK, cxxopts, and zlib for
+    # The command-line tool (docs/reference/cli.md), experimental: the C++ SDK, cxxopts, and zlib for
     # its PNG files (libdocling_pdf links zlib privately, so the tool links it itself).
     add_executable(docling-pdf app/docling_pdf_cli.cpp)
     set_target_properties(docling-pdf PROPERTIES INCLUDE_DIRECTORIES "")
