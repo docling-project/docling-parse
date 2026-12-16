@@ -8,6 +8,8 @@
 pip install docling-pdf
 ```
 
+`pip install "docling-pdf[pil]"` also installs Pillow, which `to_pil()` and the image import of `PdfEditor` need.
+
 <!-- not-final: packaging | workaround: install from a checkout until 0.1.0 is on PyPI; remove this note when it is published -->
 !!! warning "Workaround"
     The first release, `0.1.0`, is not published on PyPI yet, so `pip install docling-pdf` does not work today.

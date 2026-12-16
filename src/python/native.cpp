@@ -1256,6 +1256,7 @@ NB_MODULE(_native, m)
       "to_pil",
       [](nb::handle self) {
         const auto& img = nb::cast<const dp::Image&>(self);
+        nb::module_::import_("docling_pdf._pillow").attr("require")("Image.to_pil()");
         return nb::module_::import_("PIL.Image")
           .attr("frombuffer")("RGBA", nb::make_tuple(img.width(), img.height()), self.attr("pixels"), "raw", "RGBA",
                               img.stride(), 1);
