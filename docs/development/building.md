@@ -9,11 +9,14 @@ release, made by `cmake -P cmake/source_release.cmake`).
 ## The Python build
 
 `uv sync` builds the package in place (an editable install) the first time. After a change to the C++ code, build
-it again:
+it again with `local_build.py`, the script that `uv sync` runs:
 
 ```sh
-uv pip install --force-reinstall --no-deps -e .
+uv run --no-sync python local_build.py
 ```
+
+It reuses `build/`, so only the changed files compile again. `--no-sync` keeps `uv run` from installing the package
+again first. `uv pip install --force-reinstall --no-deps -e .` also works, but it builds everything again each time.
 
 <!-- not-final: packaging | where the Python build puts its files; recheck with the packaging step (Q150) -->
 
@@ -31,7 +34,7 @@ files into `build/`. These environment variables change it:
 For example:
 
 ```sh
-BUILD_THREADS=8 uv pip install --force-reinstall --no-deps -e .
+BUILD_THREADS=8 uv run --no-sync python local_build.py
 ```
 
 <!-- not-final: packaging | workaround: remove build/ after a Python switch, because the build folder keeps the Python it was configured for; remove this note when the build detects the switch itself (packaging step) -->

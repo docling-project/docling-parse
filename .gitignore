@@ -29,6 +29,8 @@ tests/data/**
 scratch*
 docs/performance_benchmarks/*.csv
 
+# The README figures.
+!docs/assets/*.png
 # Published benchmark figures and compact provenance.
 !docs/quality_benchmarks/rendering-examples/*.png
 !docs/quality_benchmarks/text/histogram-f1-layout.pdf
