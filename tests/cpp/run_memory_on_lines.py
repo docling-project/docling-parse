@@ -674,7 +674,6 @@ def main() -> None:
         "tests/test_unit_type3_streaming.py",
         "tests/test_unit_soft_mask_streaming.py",
         "tests/test_unit_pattern_replay.py",
-        "tests/cpp/test_stream_state_lifetimes.cpp",
         "tests/cpp/test_clip_history.cpp",
         "tests/test_unit_clipping.py",
     ):
