@@ -16,10 +16,8 @@ findings 6 to 10 came from the full branch and were left open there (L369). Thei
 - **7. The render regression tests do not check the exact pages delivered.** Open. The tests collect results by
   page or check only a positive count, so a missing or duplicated result passes (a test gap; the engine lost no
   page). Fix: compare the delivered (document, page) multiset, errors included, with the selection (L369).
-- **8. The release workflow can publish inconsistent versions.** Open, held back by the release freeze.
-  `.github/scripts/release.sh` sets only the Python package version; the CMake version (which names the library and
-  gives `__version__`) and the Rust versions stay `0.1.0`, and the version comes from tags that include the 7.x
-  history. Fix before the first release (L369).
+- **8. The release workflow can publish inconsistent versions.** Resolved: releases are tagged `dpdf-v<version>`,
+  and the release script writes every manifest and checks they agree (L378).
 - **9. Public links assume the repository rename.** Open. The README and the `pyproject.toml` URLs point to
   `docling-project/docling-pdf`, which exists only after the rename, and the README shows `pip install docling-pdf`
   before the package is on PyPI. The README's not-final note marks it (L369).
