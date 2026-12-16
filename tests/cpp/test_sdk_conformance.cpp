@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-// C++ SDK conformance (plan §15.1): every row of <conformance>/slice.tsv, docinfo.tsv and editor.tsv
-// (4e.1: through a PdfEditor) through include/docling_pdf.hpp, plus the C++-only `closed` case. Compiled against
+// C++ SDK conformance (plan §15.1): the shared rows of <conformance>/slice.tsv, docinfo.tsv, editor.tsv and
+// editor4f.tsv (4e.1: through a PdfEditor) through include/docling_pdf.hpp, plus the C++-only `closed` case. The
+// output tables (slice_output.tsv and so on) run in C only (tests/c/c_consumer.c). Compiled against
 // include/ only, linked against the shared library.
 //
 //   sdk_conformance <conformance dir> <asset dir>
@@ -67,6 +68,7 @@ namespace
 {
   struct row_t
   {
+    std::string table = "case"; // the table's file name
     int line = 0;
     std::string file, verb, exp_raw;
     std::vector<std::string> args, exp;
@@ -122,6 +124,7 @@ namespace
             return {};
           }
         row_t r;
+        r.table = path.substr(path.rfind('/') + 1);
         r.line = lineno;
         r.editor = editor;
         r.file = f[0];
@@ -144,7 +147,8 @@ namespace
 
   void fail(const row_t& r, const std::string& what)
   {
-    std::fprintf(stderr, "FAIL line %d (%s %s): %s\n", r.line, r.file.c_str(), r.verb.c_str(), what.c_str());
+    std::fprintf(stderr, "FAIL %s:%d (%s %s): %s\n", r.table.c_str(), r.line, r.file.c_str(), r.verb.c_str(),
+                 what.c_str());
     ++failures;
   }
 
@@ -2275,9 +2279,9 @@ int main(int argc, char** argv)
   conformance_dir = argv[1];
   asset_dir = argv[2];
   auto rows = read_fixture(conformance_dir + "/slice.tsv");
-  const auto docinfo = read_fixture(conformance_dir + "/docinfo.tsv"); // 4d.1: C and C++ only until 4d.3, 4d.4
-  const auto editor = read_fixture(conformance_dir + "/editor.tsv", true); // 4e.1: C and C++ only until 4e.3, 4e.4
-  const auto editor4f = read_fixture(conformance_dir + "/editor4f.tsv", true); // 4f.1: C and C++ only until 4f.4, 4f.5
+  const auto docinfo = read_fixture(conformance_dir + "/docinfo.tsv");
+  const auto editor = read_fixture(conformance_dir + "/editor.tsv", true);
+  const auto editor4f = read_fixture(conformance_dir + "/editor4f.tsv", true);
   if(rows.empty() or docinfo.empty() or editor.empty() or editor4f.empty()) { return 1; }
   rows.insert(rows.end(), docinfo.begin(), docinfo.end());
   rows.insert(rows.end(), editor.begin(), editor.end());
@@ -2299,7 +2303,8 @@ int main(int argc, char** argv)
     {
       if(qpdf11_cannot(r))
         {
-          std::printf("skip line %d (%s %s): qpdf 11 cannot process it (L338)\n", r.line, r.file.c_str(), r.verb.c_str());
+          std::printf("skip %s:%d (%s %s): qpdf 11 cannot process it (L338)\n", r.table.c_str(), r.line, r.file.c_str(),
+                      r.verb.c_str());
           ++skipped;
           continue;
         }

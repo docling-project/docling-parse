@@ -99,6 +99,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Fetch the conformance fixtures
+        # cibuildwheel's test step copies tests/, so the wheel tests find them.
+        run: cmake -P cmake/conformance_fixtures.cmake
+
       - name: Install uv and set the python version
         uses: astral-sh/setup-uv@v10.3.0
         id: py

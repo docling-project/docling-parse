@@ -380,7 +380,7 @@ DESTINATIONS = Path(__file__).parent / "conformance" / "destinations.pdf"
 def test_integer_destination_page_is_a_zero_based_index():
     # L114: a bare integer in a destination's page slot is a page index, so
     # compat reports that page 0-based (pypdf would read an object number);
-    # the fixture's rows are in tests/conformance/editor4f.tsv
+    # the fixture's rows are in tests/conformance/editor4f.tsv and editor4f_output.tsv
     with PdfReader(DESTINATIONS) as reader:
         assert [(item["title"], item["page"]) for item in reader.outline] == [
             ("Index", 1),
