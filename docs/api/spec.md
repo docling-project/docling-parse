@@ -1261,7 +1261,7 @@ Python: `tests/test_unit_native_conformance.py`; Rust: `rust/docling-pdf/tests/c
 an output table beside it, in the same format: `slice_output.tsv`, `docinfo_output.tsv`, `editor_output.tsv` and
 `editor4f_output.tsv`. Only C runs them, each right after its table. A row stays in the shared table when it checks
 the interface: an interface verb, a status or a password, or the first row of its shape (a verb with the same options
-and kind of value). The output table holds the other rows, which check only what the engine computes. Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
+and kind of value). The output table holds the other rows, which check only what the engine computes. Inputs are in the `conformance/` folder of the regression dataset at `HF_DATASET_REVISION` (`cmake -P cmake/conformance_fixtures.cmake` fetches them): `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
 black rectangle and a stroked line; page 2 `/Rotate 90` with one word), `pages.pdf` (five pages, one word each),
 `damaged_page.pdf` (two pages; the file ends inside page 2's content stream), `encrypted.pdf` (one page, user
 password `secret`, written with the dev-only pypdf), `content.pdf` (4b.1; page 1 an en dash, text under a clip, a
