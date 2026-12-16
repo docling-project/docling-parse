@@ -791,7 +791,9 @@ name = "docling-pdf"
 version = "0.1.0"
 source = { editable = "." }
 default-groups = "all"
-dependencies = [
+
+[package.optional-dependencies]
+pil = [
     { name = "pillow" },
 ]
 
@@ -809,6 +811,7 @@ dev = [
     { name = "huggingface-hub" },
     { name = "jsonschema" },
     { name = "mypy" },
+    { name = "pillow" },
     { name = "pre-commit" },
     { name = "pypdf" },
     { name = "pypdfium2" },
@@ -837,7 +840,8 @@ perf = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pillow", specifier = ">=10.0.0,<14.0.0" }]
+requires-dist = [{ name = "pillow", marker = "extra == 'pil'", specifier = ">=10.0.0,<14.0.0" }]
+provides-extras = ["pil"]
 
 [package.metadata.requires-dev]
 build = [
@@ -854,6 +858,7 @@ dev = [
     { name = "huggingface-hub", specifier = ">=1.11.0" },
     { name = "jsonschema", specifier = ">=4.0.0" },
     { name = "mypy", specifier = ">=1.13.0,<2.0.0" },
+    { name = "pillow", specifier = ">=10.0.0,<14.0.0" },
     { name = "pre-commit", specifier = ">=3.7.1,<4.0.0" },
     { name = "pypdf", specifier = "==6.21.4" },
     { name = "pypdfium2", specifier = "==5.14.0" },

@@ -1248,7 +1248,7 @@ Nothing is cached.
 | C | C++ | Python | Rust | Parameters | Errors |
 |---|---|---|---|---|---|
 | `dpdf_page_decoded_image(const dpdf_page_t*, size_t index, dpdf_image_t** out, err)` | `Image Page::decoded_image(std::size_t) const` | `Page.decoded_image(index: int) -> Image` (GIL released) | `decoded_image(&self, usize) -> Result<Image>` | `IMAGES` row `index`; needs `keep_bitmaps` and `renderable` or `keep_image_bytes`. The indices run to the `IMAGES` table's row count (`dpdf_table_row_count`, C++ `images().size()`, Python `len(page.images())`, Rust `images()?.len()`), not `encoded_image_count`, which is `MISSING_CONTENT` without `keep_image_bytes` on a page whose images decode here (L244, IC7) | `INVALID_ARGUMENT` (NULL; `index` past the last row), `MISSING_CONTENT` (no samples kept), `UNSUPPORTED` (16 bits per component until B95 is fixed, Q71; `/Lab`, B94), `DAMAGED` (the samples do not decode), `INTERNAL` (out of memory) |
-| — | — | `Image.to_pil() -> PIL.Image.Image` | — | mode `RGBA` over the image's pixels, no copy (`PIL.Image.frombuffer`); the PIL image retains the native image. For rendered pages and decoded images alike; Pillow is a required dependency (L162) | |
+| — | — | `Image.to_pil() -> PIL.Image.Image` | — | mode `RGBA` over the image's pixels, no copy (`PIL.Image.frombuffer`); the PIL image retains the native image. For rendered pages and decoded images alike; it needs Pillow, from the extra `pil` | |
 
 The colours differ from 7.28.0's Pillow path (its `PdfBitmapResource.image`) where that path decoded differently
 (L195 (5), L139): the classes and counts measured on a regression sample are in

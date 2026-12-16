@@ -28,6 +28,7 @@ from docling_pdf import (
     TextMode,
     UnsupportedError,
 )
+from docling_pdf._pillow import require
 
 _IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
@@ -91,6 +92,7 @@ class PdfImage(NamedTuple):
         nowhere else in this module."""
         from io import BytesIO
 
+        require("to_pil()")
         from PIL import Image
 
         if self.format in ("jpeg", "jp2"):

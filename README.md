@@ -32,6 +32,8 @@ text.
 pip install docling-pdf
 ```
 
+`pip install "docling-pdf[pil]"` also installs Pillow, which `to_pil()` and the image import of `PdfEditor` need.
+
 The [installation guide](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
 lists the platforms and covers C, C++, Rust and the system fonts.
 

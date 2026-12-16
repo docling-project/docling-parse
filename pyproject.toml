@@ -28,9 +28,12 @@ authors = [
     {name = "Maxim Lysak", email = "mly@zurich.ibm.com"},
 ]
 requires-python = ">=3.11"
-dependencies = [
-    "pillow>=10.0.0,<14.0.0",
-]
+dependencies = []
+
+[project.optional-dependencies]
+# Pillow, for Image.to_pil(), the editor's image import (add_image, from_images) and compat.pypdf's to_pil()
+pil = ["pillow>=10.0.0,<14.0.0"]
+
 [project.scripts]
 docling-pdf = "docling_pdf._cli:main"
 
@@ -61,6 +64,7 @@ build = [
     "cmake>=4.2.0,<5.0.0; sys_platform == 'win32'"
 ]
 dev = [
+    "pillow>=10.0.0,<14.0.0",
     "pytest>=9.0.3,<10.0.0",
     "pytest-xdist>=3.8.0,<4.0.0",
     "pypdf==6.21.4",
@@ -124,6 +128,7 @@ include = ["docling_pdf*"]
 # unit tests that need no dataset; the CLI tests through the wheel's console script, found on the venv's PATH.
 [tool.cibuildwheel]
 test-requires = ["pytest>=9.0.3,<10.0.0", "pypdf==6.21.4"]
+test-extras = ["pil"]
 test-sources = ["tests", "docs/migration/docling-parse.md"]
 test-environment = { DOCLING_PDF_CLI = "docling-pdf" }
 test-command = "docling-pdf --version && docling-pdf text tests/conformance/slice.pdf && python -m pytest -p no:cacheprovider -ra tests/test_unit_cli.py tests/test_unit_cli_entry_point.py tests/test_unit_native_conformance.py"

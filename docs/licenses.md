@@ -34,8 +34,8 @@ The Python module adds [nanobind](https://github.com/wjakob/nanobind) 3.1.0 (BSD
 `robin_map` (MIT). The Windows wheels also carry Microsoft's C++ runtime `MSVCP140.dll`, under the Visual C++
 redistributable terms.
 
-The one Python dependency, [Pillow](https://python-pillow.github.io), is installed by pip and is not bundled
-(MIT-CMU license).
+The one optional Python dependency, [Pillow](https://python-pillow.github.io) in the extra `pil`, is installed by
+pip and is not bundled (MIT-CMU license).
 
 Portions of this software are copyright © The FreeType Project (https://freetype.org). All rights reserved.
 

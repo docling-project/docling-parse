@@ -226,7 +226,7 @@ the spec ([§8](../api/spec.md#8-tables-and-columns)).
 
 A page renders only when its request was `renderable`. `page.render(scale)` renders the whole page; scale 1 is
 72 pixels per inch. The result is an `Image`: `width`, `height`, `pixels` (a `(height, width, 4)` RGBA
-`memoryview`) and `to_pil()`, a Pillow image over the same pixels:
+`memoryview`) and `to_pil()`, a Pillow image over the same pixels (Pillow comes with the extra `pil`):
 
 ```python
 import docling_pdf as dp
