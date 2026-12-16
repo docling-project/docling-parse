@@ -121,7 +121,7 @@ with dp.Parser() as parser:
         page = result.page
         for word in page.cells(dp.CellKind.word_cells):
             print(f"{word.text:12} {word.x0:7.2f} {word.y0:7.2f} {word.x1:7.2f} {word.y1:7.2f}")
-        page.render(2.0).to_pil().save("page-1.png")  # scale 2: 144 pixels per inch
+        page.render(2.0).to_pil().save("page-1.png")  # scale 2: 144 pixels per inch; needs docling-pdf[pil]
 ```
 
 ```text

@@ -464,7 +464,7 @@ The programs print the image size in pixels:
 1190 1588
 ```
 
-Python saves a PNG file through Pillow. C, C++ and Rust have no image encoder of their own here, so the examples
+Python saves a PNG file through Pillow (`pip install "docling-pdf[pil]"`). C, C++ and Rust have no image encoder of their own here, so the examples
 write the pixels as a PAM file: a short header and the raw RGBA rows. ImageMagick, for example, converts it
 (`magick page-1.pam page-1.png`).
 

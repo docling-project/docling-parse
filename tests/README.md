@@ -27,9 +27,11 @@ change must also be shown on a real document. See "Submitting pull requests" in
 
 ## Running Tests
 
-Run the full test suite:
+Run the full test suite (the first command fetches the conformance fixtures
+once per pin):
 
 ```bash
+cmake -P cmake/conformance_fixtures.cmake
 uv run pytest
 ```
 
@@ -712,9 +714,9 @@ uv run pytest -v tests/test_regression_*.py
 If the output changes are intended, refresh the affected groundtruth using
 the procedure above and review the content differences. Publish the dataset
 changes and a new dataset tag if needed, then set `HF_DATASET_REVISION` in
-`tests/constants.py` to the published revision or tag. This is a maintainer
-step coordinated with merging; do not use an unmerged dataset pull request
-as the pin.
+`tests/constants.py` to the published revision's full commit SHA (not a tag
+name). This is a maintainer step coordinated with merging; do not use an
+unmerged dataset pull request as the pin.
 
 Review and commit the pin update, then push to the contributor's original
 branch to update the existing pull request:

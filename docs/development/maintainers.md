@@ -70,10 +70,12 @@ git rev-parse "$DATASET_TAG^{commit}"
 ```
 
 In the code checkout, set `HF_DATASET_REVISION` to the printed commit SHA.
-Run pytest without the update flag against the published revision before
-committing. The test helper downloads the pinned revision when it changes.
+Fetch the conformance fixtures at the new pin, then run pytest without the
+update flag against the published revision before committing. The test helper
+downloads the pinned revision when it changes.
 
 ```bash
+cmake -P cmake/conformance_fixtures.cmake
 uv run pytest
 git diff --check
 git diff -- tests/constants.py
