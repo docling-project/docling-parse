@@ -1649,7 +1649,6 @@ namespace pdflib
                     << " kind=" << to_string(font_program.kind)
                     << " source=" << font_program.source_path
                     << " declared-subtype=" << font_program.declared_subtype
-                    << " raw-size=" << font_program.raw_size
                     << " decoded-size=" << font_program.decoded_size
                     << " length=" << font_program.length
                     << " length1=" << font_program.length1
@@ -1828,39 +1827,6 @@ namespace pdflib
     update_length("/Length1", font_program.length1);
     update_length("/Length2", font_program.length2);
     update_length("/Length3", font_program.length3);
-
-    // Disabled: a font program is binary data, not a content stream —
-    // running the instruction decoder over it is meaningless work.
-    // try
-    //   {
-    //     LOG_S(INFO) << __FUNCTION__ << ": decoding font stream with qpdf_stream_decoder";
-    //     qpdf_stream_decoder decoder(font_program.decoded_stream);
-    //     decoder.decode(stream_obj);
-    //     LOG_S(INFO) << __FUNCTION__
-    //                 << ": decoded stream instruction count="
-    //                 << font_program.decoded_stream.size();
-    //     decoder.print();
-    //   }
-    // catch(const std::exception& e)
-    //   {
-    //     LOG_S(INFO) << __FUNCTION__ << ": failed to decode stream instructions: " << e.what();
-    //   }
-
-    // Disabled: keeping raw (compressed) bytes next to the decoded bytes
-    // doubles the memory per font; the renderer only needs decoded bytes.
-    // try
-    //   {
-    //     font_program.raw_data = stream_obj.getRawStreamData();
-    //     if(font_program.raw_data)
-    //       {
-    //         font_program.raw_size = font_program.raw_data->getSize();
-    //       }
-    //     LOG_S(INFO) << __FUNCTION__ << ": raw_size=" << font_program.raw_size;
-    //   }
-    // catch(const std::exception& e)
-    //   {
-    //     LOG_S(INFO) << __FUNCTION__ << ": failed to read raw stream data: " << e.what();
-    //   }
 
     try
       {

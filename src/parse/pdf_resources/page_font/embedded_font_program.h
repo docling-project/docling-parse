@@ -21,17 +21,14 @@ namespace pdflib
 
     nlohmann::json descriptor_json;
     nlohmann::json stream_dict_json;
-    std::vector<qpdf_stream_instruction> decoded_stream;
 
     int length  = -1;
     int length1 = -1;
     int length2 = -1;
     int length3 = -1;
 
-    std::shared_ptr<Buffer> raw_data;
     std::shared_ptr<Buffer> decoded_data;
 
-    size_t raw_size = 0;
     size_t decoded_size = 0;
   };
 
