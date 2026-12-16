@@ -162,7 +162,7 @@ def write_groundtruth_bytes(path: StrPath, data: bytes) -> Path:
     regeneration produce different bytes for unchanged content and defeat Git
     LFS deduplication in the dataset repo. `mtime=0` keeps the output a pure
     function of the input. (CPython only defaults to mtime=0 from 3.13; this
-    project supports >=3.10, so it has to be explicit.)
+    project supports >=3.11, so it has to be explicit.)
     """
     gz_path, plain_path = _pair(path)
     compress = compresses(path)

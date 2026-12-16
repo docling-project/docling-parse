@@ -11,7 +11,7 @@ import platform
 import signal
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -170,7 +170,7 @@ class BenchmarkCheckpoints:
                 "schema_version": 1,
                 "fingerprint": self.fingerprint,
                 "provenance": self.provenance,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
                 "csv_sha256": digest(csv_path),
                 "complete": run.doc_errors == 0
                 and len(run.samples) == self.total_pages
