@@ -438,6 +438,7 @@ jobs:
     if: inputs.publish && startsWith(github.ref, 'refs/tags/')  # only publish to PyPI on tag pushes
     needs:
       - build_sdist
+      - source_release
       - build_wheels
     runs-on: ubuntu-24.04
     environment:
