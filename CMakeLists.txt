@@ -485,6 +485,8 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
         target_compile_options(c_consumer PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
     target_link_libraries(c_consumer PRIVATE docling_pdf)
+    # The version row compares with the build's own version, not the fixture's.
+    target_compile_definitions(c_consumer PRIVATE DPDF_TEST_VERSION="${PROJECT_VERSION}")
     if(UNIX AND NOT APPLE)
         target_link_libraries(c_consumer PRIVATE m)  # fmin, fmax: glibc keeps them in libm
     endif()
@@ -512,6 +514,7 @@ if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
     add_executable(sdk_conformance tests/cpp/test_sdk_conformance.cpp)
     set_target_properties(sdk_conformance PROPERTIES INCLUDE_DIRECTORIES "")
     target_link_libraries(sdk_conformance PRIVATE docling_pdf_sdk)
+    target_compile_definitions(sdk_conformance PRIVATE DPDF_TEST_VERSION="${PROJECT_VERSION}")
     add_test(NAME sdk_conformance
         COMMAND sdk_conformance "${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance" "${CMAKE_PDF_DATA_DIR}")
     set_tests_properties(sdk_conformance PROPERTIES TIMEOUT 120 ENVIRONMENT "DOCLING_PDF_RESOURCES=")
