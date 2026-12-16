@@ -5,7 +5,7 @@
 # <OUT_DIR>/docling-pdf-<version>.tar.xz (default OUT_DIR: ./dist), with the conformance fixtures of the regression
 # dataset (cmake/conformance_fixtures.cmake). That tarball builds with only a C/C++ compiler, make, CMake and zlib:
 # no network, no Python.
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.19)
 
 get_filename_component(repo "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 include("${repo}/cmake/vendor.cmake")
