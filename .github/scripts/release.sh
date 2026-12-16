@@ -41,5 +41,5 @@ COMMIT_MSG="chore: bump version to ${TARGET_VERSION} [skip ci]"
 git commit -m "${COMMIT_MSG}"
 git push origin main
 
-# create GitHub release (incl. Git tag)
-gh release create "${TARGET_TAG_NAME}" -F "${REL_NOTES}"
+# create GitHub release (incl. Git tag) on the version commit, not on whatever main is by now
+gh release create "${TARGET_TAG_NAME}" --target "$(git rev-parse HEAD)" -F "${REL_NOTES}"

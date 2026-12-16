@@ -31,7 +31,11 @@ version-like tag.
 
 The first release is tagged by hand: `git tag dpdf-v0.1.0 <merge commit>`, `git push origin dpdf-v0.1.0`, then
 `gh release create dpdf-v0.1.0`, which publishes 0.1.0. CD refuses to run until that tag exists; the release tool
-counts on from there.
+counts on from there. The release script tags its own version commit (`--target`), and only `dpdf-v` tags publish.
+
+CD also refuses to run when `project.version` in `pyproject.toml` differs from the last tag: a run pushed its version
+commit but did not create its release. Create that release by hand on that commit:
+`gh release create dpdf-v<version> --target <version commit>`.
 
 The version is written in `pyproject.toml`, `uv.lock`, `CMakeLists.txt` and the Rust manifests (`rust/Cargo.toml`,
 `rust/docling-pdf/Cargo.toml`, `rust/Cargo.lock`). The release script writes all of them and runs
