@@ -54,7 +54,7 @@ ctest --test-dir build-native-tests -C Release --output-on-failure
 ```
 
 They include the plain C program `tests/c/c_consumer.c`, the C++ SDK conformance test, the thread and
-cancellation tests, the export check (the library exports `dpdf_*` and nothing else) and the command-line tests.
+cancellation tests, and the export check (the library exports `dpdf_*` and nothing else).
 The configure fetches the conformance fixtures itself (with network on the first run); the sanitizer, fuzz and
 Rust commands below read the same folder.
 

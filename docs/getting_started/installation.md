@@ -36,6 +36,8 @@ In a clone of the repository:
 pip install .
 ```
 
+`pip install ".[pil]"` also installs Pillow, for `to_pil()` and saving images.
+
 This builds the library from source, so it needs what the [native build](#native-build-with-cmake) needs: a C++20
 compiler, git and network access. pip fetches CMake and the other build tools itself. The build takes a few
 minutes.

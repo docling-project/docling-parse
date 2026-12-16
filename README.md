@@ -33,7 +33,7 @@ shows how to move your code.
   annotations, encrypt; with a [pypdf-compatible](https://github.com/docling-project/docling-pdf/blob/main/docs/editing.md#migrate-from-pypdf)
   reader and writer for existing code.
 - 🧵 **Thread-safe and multi-threaded**: pages, tables and images may be read and rendered from many threads at once.
-- 🧩 **Usable today from Python, C, C++ and Rust**, and from the shell.
+- 🧩 **Usable today from Python, C, C++ and Rust**.
 - ⚖️ **A permissive license**: MIT.
 
 **Scope:** docling-pdf reads PDFs that contain text. It does no text recognition (OCR), so a scanned page gives no
@@ -123,7 +123,7 @@ with dp.Parser() as parser:
         page = result.page
         for word in page.cells(dp.CellKind.word_cells):
             print(f"{word.text:12} {word.x0:7.2f} {word.y0:7.2f} {word.x1:7.2f} {word.y1:7.2f}")
-        page.render(2.0).to_pil().save("page-1.png")  # scale 2: 144 pixels per inch
+        page.render(2.0).to_pil().save("page-1.png")  # scale 2: 144 pixels per inch; needs docling-pdf[pil]
 ```
 
 ```text
