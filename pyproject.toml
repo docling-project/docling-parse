@@ -206,6 +206,7 @@ ignore_missing_imports = true
 
 [tool.semantic_release]
 version_source = "tag_only"
+tag_format = "dpdf-v{version}"
 branch = "main"
 parser_angular_allowed_types = "build,chore,ci,docs,feat,fix,perf,style,refactor,test"
 parser_angular_minor_types = "feat"
