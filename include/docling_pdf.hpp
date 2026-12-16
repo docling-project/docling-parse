@@ -433,9 +433,10 @@ namespace docling_pdf
     detail::require_abi();
     auto box = callback ? std::make_unique<LogCallback>(std::move(callback)) : nullptr;
     std::lock_guard<std::mutex> guard(detail::log_setter_mutex);
+    auto& current = detail::log_callback(); // its first-use new may throw: before the library holds box
     dpdf_error_t* err = nullptr;
     detail::check(dpdf_set_log_callback(box ? &detail::log_trampoline : nullptr, box.get(), &err), err);
-    detail::log_callback() = std::move(box); // frees the previous one: the library no longer calls it
+    current = std::move(box); // frees the previous one: the library no longer calls it
   }
 
   // ---- columns -------------------------------------------------------------
