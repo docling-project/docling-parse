@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The CLI's table writers (scoping review/cli-scoping.md §1.7, §2.5): TSV and JSON lines by the API's field names.
+// The CLI's table writers (docs/reference/cli.md): TSV and JSON lines by the API's field names.
 
 #ifndef DOCLING_PDF_CLI_TABLES_H
 #define DOCLING_PDF_CLI_TABLES_H
@@ -195,7 +195,7 @@ namespace docling_pdf_cli
         case DPDF_DTYPE_F64: put_number(out, *reinterpret_cast<const double*>(at), type); break;
         case DPDF_DTYPE_I32: put_integer(out, *reinterpret_cast<const std::int32_t*>(at)); break;
         case DPDF_DTYPE_I64: put_integer(out, *reinterpret_cast<const std::int64_t*>(at)); break;
-        case DPDF_DTYPE_U8: // flags: 0/1 as the column holds them in TSV, true/false in JSON (§2.5)
+        case DPDF_DTYPE_U8: // flags: 0/1 as the column holds them in TSV, true/false in JSON
           {
             const auto v = *reinterpret_cast<const std::uint8_t*>(at);
             if(type == FileType::jsonl) { out += v ? "true" : "false"; }

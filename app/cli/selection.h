@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The CLI's page selection (scoping review/cli-scoping.md §1.4): a comma list of N, A-B and A-, 1-based.
+// The CLI's page selection (docs/reference/cli.md): a comma list of N, A-B and A-, 1-based.
 
 #ifndef DOCLING_PDF_CLI_SELECTION_H
 #define DOCLING_PDF_CLI_SELECTION_H

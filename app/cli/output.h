@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The CLI's outputs (scoping review/cli-scoping.md §1.7, §2.6): the output-path check, sinks that write through a
+// The CLI's outputs (docs/reference/cli.md): the output-path check, sinks that write through a
 // temporary file and a rename, the per-file page-order writer, the run window that bounds output in memory, and the
 // writer pool.
 
@@ -66,7 +66,7 @@ namespace docling_pdf_cli
     return not ec and ra == rb;
   }
 
-  // §1.7: no output is an input. "-" (stdout) is never one. InvalidArgumentError (status 20), before anything is written.
+  // No output is an input. "-" (stdout) is never one. InvalidArgumentError (status 20), before anything is written.
   inline void refuse_output_over_inputs(const std::string& output, const std::vector<std::string>& inputs)
   {
     if(output == "-") { return; }
@@ -191,7 +191,7 @@ namespace docling_pdf_cli
   }
 
   // One whole file through a FileSink: render's and images' file per page. `input` is checked by the file system's own
-  // lookup, so a link the name-based preflight missed (another letter case or Unicode form) cannot replace it (§1.7).
+  // lookup, so a link the name-based preflight missed (another letter case or Unicode form) cannot replace it.
   inline void write_file(const fs::path& target, std::string_view bytes, const fs::path& input)
   {
     if(same_file(target, input))
@@ -205,7 +205,7 @@ namespace docling_pdf_cli
 
   // ---- the per-file writer ----------------------------------------------------
 
-  // The pages of one output in page order (text, table, page, geometry; §1.7, §2.6). Pages are put as they are
+  // The pages of one output in page order (text, table, page, geometry). Pages are put as they are
   // serialized, in any order and from any thread; each is written once every page before it is put, the ones that
   // came early wait here. A failed page (nullopt) counts as done and writes nothing. `header` goes first,
   // `separator` between two written pages; the sink is committed when the last page is put.
@@ -313,7 +313,7 @@ namespace docling_pdf_cli
 
   // ---- the run window -----------------------------------------------------------
 
-  // The output in memory is bounded by runs (§2.6, rev 4.1): run r (0, 1, 2, … in order) is admitted only when every
+  // The output in memory is bounded by runs: run r (0, 1, 2, … in order) is admitted only when every
   // page of the runs before r - 1 is done (written or failed), so queued, serializing and held pages never exceed two
   // runs. A run is a group of files or one slice of a large file; the single-file reads run their slices through it too.
   class RunWindow
@@ -372,7 +372,7 @@ namespace docling_pdf_cli
 
   // ---- the writer pool ------------------------------------------------------------
 
-  // Serializing and writing off the reading thread (§2.6): tasks run on `threads` threads as they are posted, in no
+  // Serializing and writing off the reading thread: tasks run on `threads` threads as they are posted, in no
   // order, and never wait for the engine. The first task that throws fails the pool: the tasks still queued are
   // dropped, later posts are ignored, and finish() rethrows it. With 0 threads a task runs inline in post().
   class WriterPool
