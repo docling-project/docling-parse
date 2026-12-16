@@ -433,6 +433,12 @@ endif()
 
 # The C ABI's tests; not in a wheel build (MSVC would compile c_consumer as C there too).
 if(DOCLING_PDF_BUILD_C_API AND DOCLING_PDF_BUILD_THREADED_TESTS)
+    # Their inputs, tests/conformance/, from the regression dataset at the pin (a new pin configures and fetches
+    # again). The offline source release has no .git and carries the files.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+        include(cmake/conformance_fixtures.cmake)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/constants.py)
+    endif()
     # The plain-C consumer (plan §9.1): C99, include/ only, the shared library only.
     add_executable(c_consumer tests/c/c_consumer.c)
     set_target_properties(c_consumer PROPERTIES

@@ -6,7 +6,15 @@ commands.
 
 ## Python tests
 
-The self-contained tests need no downloaded data and run in a few minutes at most:
+The self-contained tests read the conformance fixtures in `tests/conformance/`, which live in the regression
+dataset on Hugging Face. Fetch them once, and again after a change of `HF_DATASET_REVISION` in `tests/constants.py`;
+pytest names this command when a fixture is missing or the pin has changed:
+
+```sh
+cmake -P cmake/conformance_fixtures.cmake
+```
+
+They need no other downloaded data and run in a few minutes at most:
 
 ```sh
 uv run pytest tests/test_unit_*.py -q
@@ -47,6 +55,8 @@ ctest --test-dir build-native-tests -C Release --output-on-failure
 
 They include the plain C program `tests/c/c_consumer.c`, the C++ SDK conformance test, the thread and
 cancellation tests, the export check (the library exports `dpdf_*` and nothing else) and the command-line tests.
+The configure fetches the conformance fixtures itself (with network on the first run); the sanitizer, fuzz and
+Rust commands below read the same folder.
 
 ## Memory, data-race and fuzz checks
 

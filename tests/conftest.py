@@ -1,7 +1,10 @@
+import json
 import os
 from pathlib import Path
 
 import pytest
+
+from tests.constants import HF_DATASET_REVISION
 
 
 def pytest_addoption(parser) -> None:
@@ -44,6 +47,41 @@ def render_visualizations(request) -> str:
     return request.config.getoption("--render-visualizations")
 
 
+CONFORMANCE = Path(__file__).parent / "conformance"
+
+
+def _selected_files(config) -> list[str]:
+    return [
+        Path(arg.split("::")[0]).name for arg in config.args if not arg.startswith("-")
+    ]
+
+
+def _check_conformance_fixtures(config) -> None:
+    """Stop with the fetch command unless tests/conformance/ holds the pinned listing's files.
+
+    Only a selection naming `test_regression_*` files exclusively is known not
+    to read the folder. The fixtures live in the regression dataset; the unit
+    tests run without huggingface_hub, so this names the fetch instead of doing it.
+    """
+    files = _selected_files(config)
+    if files and all(name.startswith("test_regression_") for name in files):
+        return
+    fetch = "run: cmake -P cmake/conformance_fixtures.cmake"
+    revision = CONFORMANCE / ".hf_revision"
+    listing = CONFORMANCE / ".listing.json"
+    if (
+        not listing.is_file()
+        or not revision.is_file()
+        or revision.read_text() != HF_DATASET_REVISION
+    ):
+        pytest.exit(f"tests/conformance/ is not at HF_DATASET_REVISION; {fetch}", 4)
+    # presence only: a maintainer tests edited rows before publishing them
+    for entry in json.loads(listing.read_text()):
+        path = CONFORMANCE / Path(entry["path"]).name
+        if not path.is_file():
+            pytest.exit(f"tests/conformance/{path.name} is missing; {fetch}", 4)
+
+
 def _selection_needs_corpus(config) -> bool:
     """Whether the selected tests can reach the regression corpus.
 
@@ -53,16 +91,15 @@ def _selection_needs_corpus(config) -> bool:
     so the cheap case has to prove itself and a mistake here costs a download
     rather than a confusing failure.
     """
-    paths = [arg for arg in config.args if not arg.startswith("-")]
-    if not paths:
+    files = _selected_files(config)
+    if not files:
         return True
 
-    return not all(
-        Path(path.split("::")[0]).name.startswith("test_unit_") for path in paths
-    )
+    return not all(name.startswith("test_unit_") for name in files)
 
 
 def pytest_sessionstart(session) -> None:
+    _check_conformance_fixtures(session.config)
     if not _selection_needs_corpus(session.config):
         return
 

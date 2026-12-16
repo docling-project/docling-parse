@@ -79,6 +79,9 @@ jobs:
         run: |
           uv run python -m nanobind.stubgen -q -m docling_pdf._native -o docling_pdf/_native.pyi
           git diff --exit-code docling_pdf/_native.pyi
+      - name: Fetch the conformance fixtures
+        # tests/conformance/ from the regression dataset; the native configure below reuses them.
+        run: cmake -P cmake/conformance_fixtures.cmake
       - name: Testing
         env:
           # Pin the substituted CJK face. Which file the resolver would pick on
@@ -157,6 +160,8 @@ jobs:
           done
           # utf8proc: libdocling_pdf only (password preparation, 4f.1).
           ldd "$pkg"/libdocling_pdf.so | grep -q 'libutf8proc\.so' || { echo "libutf8proc is not linked into libdocling_pdf.so"; exit 1; }
+      - name: Fetch the conformance fixtures
+        run: cmake -P cmake/conformance_fixtures.cmake
       - name: Unit tests
         env:
           DOCLING_PDF_CJK_FALLBACK_FONT: /usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc

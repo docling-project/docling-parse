@@ -87,3 +87,37 @@ committing. Run the push script from your local PR branch with the same
 `owner:branch` (or `owner/repository:branch`) used for checkout. It pushes the
 current commit to the fork's PR branch. Confirm that the fork branch points to
 the new commit and check CI on the updated pull request.
+
+## Change a conformance fixture
+
+The conformance fixtures are not in this repository: the PDFs written by
+`tests/conformance/make_fixtures.py` and the row tables (`slice.tsv`,
+`docinfo.tsv`, `editor.tsv`, `editor4f.tsv` and their `*_output.tsv`) live in
+the `conformance/` folder of the dataset. `cmake -P cmake/conformance_fixtures.cmake`
+fetches them into `tests/conformance/` at `HF_DATASET_REVISION`. Every change of
+a row needs a new dataset revision, so does an API change with new rows and a
+version bump (the `version` row).
+
+1. Edit the rows in `tests/conformance/`, or change the generator and run it:
+   `uv run python tests/conformance/make_fixtures.py`. `password_aes256.pdf` and
+   `password_raw.pdf` come out different on every run (random AES-256 salts);
+   publish them only when their generator changes.
+2. Run the conformance tests on the changed files: the unit tests, `ctest` and
+   `cargo test` (see [Testing](testing.md)). While the pin stays, the fetcher
+   keeps your changed files and warns about each one.
+3. Preview the copy into the dataset checkout:
+   `python scripts/tools/update_regression_dataset.py --conformance`. With
+   `--update-groundtruth` added, it copies new files and shows each changed file
+   (a text diff for the tables, sizes and SHA-256 otherwise) before it asks to
+   replace it. It never deletes, commits or pushes. Answer `n` for the two
+   password files unless their generator changed.
+4. Publish the dataset commit and its tag as in
+   [Publish the dataset and update the pull request](#publish-the-dataset-and-update-the-pull-request).
+   The dataset's `.gitattributes` keeps `conformance/**` in Git LFS; the fetcher
+   needs the SHA-256 that LFS records for every file.
+5. Set `HF_DATASET_REVISION` in `tests/constants.py` to the new commit, run
+   `cmake -P cmake/conformance_fixtures.cmake` and the tests again, and commit
+   the pin in the same pull request as the code change.
+
+In the code pull request, a fixture change shows only as the pin change.
+Reviewers read the dataset commit's diff.
