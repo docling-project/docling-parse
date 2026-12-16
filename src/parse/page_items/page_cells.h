@@ -39,7 +39,7 @@ namespace pdflib
 
     // The fonts that have logged a lost visible glyph on this page: the first loss of a font logs ERROR, the rest
     // WARNING (Q180). One container per page decoder, so no page shares it with another.
-    std::set<std::string> fonts_with_lost_glyph;
+    std::unordered_set<std::string> fonts_with_lost_glyph;
     
   private:
 
