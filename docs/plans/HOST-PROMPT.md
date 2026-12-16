@@ -14,7 +14,7 @@ You continue it.
 ## Start here (read these yourself, they are small enough)
 
 1. `docs/plans/LEDGER.md`: the single source of truth. It holds the user's directives (U1–U9), the decisions
-   (L1–L300; L21's `8.0.0` superseded by L285 (the first release is 0.x); "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
+   (L1–L377; L305's merge of #513 and L353's "#513 is applied" superseded by L367 (the four-PR stack), L162 by L374 (Pillow is the extra `pil`); L21's `8.0.0` superseded by L285 (the first release is 0.x); "5c" before L197 means the release step, now 5d (L198 (2)); L2 superseded by L6, L60 A5 and L163's Q51 by L184 (3), L144 by L147, L113's Q18 clause by L160, the plan's §2 version row superseded by L21, L14's opencode half superseded by L28, the plan's §15.2 thresholds by L45/L46, L56 A2's split-at-5b by L62, L74 D1 by L188, L80's crop b8/b17 by L194, L182 (3) by L195, L195 (4)'s "same frame" refined by L199, L197 (1) for document-level destination points by L202 (the crop box), U7's "`main`" by L200 (`docling-pdf`); the plan carries inline "(L62)" and "(L80)" amendments and an "Amendments after step 5b" section), the step log, the open
    questions, and the review history. If the ledger and any other document disagree, the ledger wins. Tell the
    user about the conflict.
 2. `docs/plans/standalone-multilanguage-bindings.md`: the master plan, **rev 3 final, approved (L13)**. §14 is
@@ -58,12 +58,15 @@ an agent that writes tracked files carries this rule. The list of private names 
 git ignores; never commit it.
 
 1. **At most two subagents running at a time.** Check before you launch one.
-2. **No branches and no worktrees for parallel work.** They cost tokens later on conflict and merge
-   management. All work lands on the branch **`docling-pdf`** as **serial commits** (L200; it was `main`
-   before). Do not touch `main` (the fork's `main` stays as it is) and never push to `upstream`. Push only when
-   the user asks, only `git push origin docling-pdf`, fast-forward only, never force, and only after the commits
-   not yet on `origin/docling-pdf` pass the scan for local paths and personal data (L186, L200). The upstream
-   draft PR docling-project/docling-parse#513 shows the diff; it will be merged into upstream `main` (L305), and upstream takes no new PRs until then.
+2. **No branches and no worktrees for parallel work,** with one exception: the PR stack (L368). They cost tokens
+   later on conflict and merge management. All work lands on **`docling-pdf`** as **serial commits** (L200) and,
+   for the stack, on the lowest `pr513-stack/*` layer that needs it, merged up (`git merge --no-ff --signoff`), in
+   the worktree `.claude/worktrees/pr513-stack`. Do not touch `main`. Push only when the owner approves, fast-forward
+   only, never force: `git push origin docling-pdf`, and `git push --atomic upstream pr513-stack/p pr513-stack/a
+   pr513-stack/b pr513-stack/c` for the changed layers, after the scan of `git log -p origin/docling-pdf..docling-pdf`
+   and `git log -p upstream/pr513-stack/<x>..pr513-stack/<x>` (L186, L200, L368). Never push to upstream `main` or
+   any other upstream branch. The four PRs 525–528 are squash-merged into upstream `main` bottom-up; draft PR #513
+   only tracks the full branch and is not merged (L367).
 3. **Commit identity.** Always commit as the user's own git identity (Christoph Auer, as configured in git),
    with Signed-off-by for the user only: `git commit -s`. **No Claude attribution** (L249, superseding L15's trailer):
    no `Co-Authored-By` trailer on commits, no "Generated with Claude Code" in PR texts; briefs say so. Never use
@@ -105,7 +108,7 @@ git ignores; never commit it.
    5. Only then does the next step start, and only on the user's go.
 5. **The ledger is kept current at every step.** Anyone must be able to resume, and a neutral reviewer must be
    able to judge every choice, from the ledger and the files it points to alone. Record each decision with
-   its date, reasoning, and source. Continue the numbering: next decision **L317**, next question **Q154**, next backlog **B131**.
+   its date, reasoning, and source. Continue the numbering: the next free numbers are at the end of this file.
    Mark superseded decisions; never silently rewrite them. Update the step log row for each step.
 6. **Ask the user only for genuine decisions.** Give a recommendation with each question. Record the answer in
    the ledger before you act on it. The user's answers can override a validator's or reviewer's
@@ -216,7 +219,56 @@ git ignores; never commit it.
 
 You start cold. Read the ledger and the plan amendment first (above), then do the next action below.
 
+### Review of the PR stack: hand-over (2026-12-16) — read this first
+
+The port is delivered as four upstream PRs in a GitHub stack, not through #513 (L367–L377). The record is
+`review/pr513-stack-handoff.md` (checkpoints 1–11 and the handover; untracked, with the other `review/pr513-*` and
+`review/pr526-*` notes). The sections below this one are older; where they disagree, this one and the ledger win.
+
+- **Where things stand.** PRs 525 (1/4, P: prepare upstream), 526 (2/4, A: the port), 527 (3/4, B: runtime fixes),
+  528 (4/4, C: CLI, distribution, planning archive), GitHub stack 529. They are squash-merged into upstream `main`
+  bottom-up. Release and CD are frozen until 4/4 is merged (L369). #513 only tracks `docling-pdf`; it is not merged.
+  Done: the Codex review and its doc fix (L369), Peter's review of 1/4 (L370), the 2/4 docs decisions (L371), Peter's
+  first review of 2/4 (L372). Peter's second review of 2/4: five decisions approved (L374);
+  Peter then asked to remove the lifetime test hooks (`2229ba40`). Then the README figures (`56d8d518`), the
+  `local_build.py` rebuild docs (`bc50fd45`) and the conformance move (`f4426d8a`, `816e5a23`, dataset pin
+  `d62dc6a4`), its fixes `6a639c93` and `b0b73c81` (pin `c9f81898`, L376), and Peter's review of 3/4 (`afdb197f`,
+  L377). Tips A `b0b73c81`, B `afdb197f`, C `89dfc8ee`, `docling-pdf` `a01ceb34`; trees C = `docling-pdf`
+  `ac9dbf84`. All pushed; hosted CI green on 526–528. 1/4 and 2/4 are approved; 4/4 has no review comments. **The conformance fixtures are no longer in git:** run
+  `cmake -P cmake/conformance_fixtures.cmake` in a checkout before pytest, ctest or cargo. Rebuild the Python
+  extension with `uv run --no-sync python local_build.py` (incremental), not `--force-reinstall`.
+- **Stack mechanics (L368).** Worktree `.claude/worktrees/pr513-stack`, branches `pr513-stack/{p,a,b,c}` on remote
+  `upstream`. Commit on the lowest layer that needs the change, then `git merge --no-ff --signoff` into each layer
+  above, and apply the same diff to `docling-pdf` in the main checkout. Check that `pr513-stack/c^{tree}` equals
+  `docling-pdf^{tree}`, and the ancestry `upstream/main` ≤ P ≤ A ≤ B ≤ C. A conflicted merge needs its sign-off and
+  a one-line note added before the push (checkpoint 10). Fast-forward pushes only, the upstream layers in one atomic
+  push; check `git ls-remote` and the PR heads after.
+- **Owner's standing rules.**
+  - **Approval first (L370, L375):** no source change, commit, push or GitHub post (reply, issue, body edit) prompted
+    by review without the owner's approval of the concrete text or diff. Auto-fix is on for 526–528; it does not
+    change this.
+  - Scan before every commit (staged diff) and every push (the push ranges, rule 2). Stage named files only;
+    check `git diff --cached --stat`.
+  - Commit as the owner with one sign-off; no attribution trailers; no ledger or plan numbers in stack commit
+    messages.
+  - Nothing private in tracked files, commit messages or GitHub texts (the privacy rule above).
+  - GitHub texts name #513 only in a code span (no cross-reference). Plain ASD-STE100-style English, base-SHA
+    permalinks, no insider terms.
+  - Naming in the interface layer (L372): snake_case for functions, members, parameters and locals; types stay
+    CamelCase; the core is not touched by style work.
+- **Open.**
+  1. Codex findings 6–10, inherited from #513 (L369 (6)): fix on the full branch, then re-split by merging forward.
+  2. Issue #531's follow-up PR (geometry helpers, named namespace), after the stack (L374 (3)).
+  3. Proposed, not decided: remove ledger and step IDs from about 130 public files.
+  4. Remove the worktree (`git worktree remove .claude/worktrees/pr513-stack`) once the stack is final.
+  5. The plans compression (`review/plans-compression-plan.md`), only after all four PRs are approved, all other
+     work is done and the owner confirms (L373).
+  6. Q182: when the lock of new upstream PRs ends.
+- **Not handled here:** release step 5d stays on hold (L365).
+
 ### Packaging step: hand-over (2026-12-14) — read this first
+
+_Done: the packaging step was approved on 2026-12-14 (L357). Kept as history; its push rule is replaced by rule 2 (L368)._
 
 The packaging step (L327) runs on the upstream draft PR docling-project/docling-parse#513; its decisions are **L327–L346**
 (newest first in the ledger), the scoping `review/packaging-scoping.md`, the parts' report
@@ -451,4 +503,4 @@ in doubt.
 
 ### Next free numbers
 
-Decision **L367**, question **Q182**, backlog **B162**.
+Decision **L378**, question **Q183**, backlog **B162**.
