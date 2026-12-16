@@ -1353,7 +1353,8 @@ DPDF_API dpdf_status dpdf_set_log_callback(dpdf_log_fn fn_or_null, void* user_da
   return guarded(err, [&]() {
     auto box = fn_or_null ? std::make_unique<log_target>(log_target{fn_or_null, user_data}) : nullptr;
     std::lock_guard<std::mutex> guard(log_mutex);
-    apply_log_state(box.release());
+    apply_log_state(box.get());
+    box.release(); // log_box owns it now; released only once add_callback has not thrown
     return DPDF_OK;
   });
 }
