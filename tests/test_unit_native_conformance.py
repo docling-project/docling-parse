@@ -1,8 +1,8 @@
 """docling_pdf._native (steps 3c, 4a.3, 4d.3, 4e.3, 4f.4): the conformance rows and the lifetime rules.
 
-Every row of tests/conformance/slice.tsv, docinfo.tsv, editor.tsv and editor4f.tsv runs through the nanobind
-binding, as tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them
-through C and C++ (docs/api/spec.md §10). test_view_after_release reads a column after its page is closed and
+The shared rows of tests/conformance/slice.tsv, docinfo.tsv, editor.tsv and editor4f.tsv run through the
+nanobind binding, as tests/c/c_consumer.c and tests/cpp/test_sdk_conformance.cpp run them through C and C++
+(docs/api/spec.md §10); the output tables (slice_output.tsv and so on) run in C only. test_view_after_release reads a column after its page is closed and
 every other wrapper is gone: a plain run checks that the values are unchanged; proving that no freed memory is
 read needs an ASan build, which CI does not run.
 """

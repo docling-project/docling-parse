@@ -1,13 +1,18 @@
 #!/usr/bin/env python
-"""Writes the committed conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
+"""Writes the conformance inputs (slice.pdf, pages.pdf, damaged_page.pdf,
 encrypted.pdf, password_aes256.pdf, password_rc4.pdf, password_raw.pdf, content.pdf, images.pdf, jpx.pdf, docinfo.pdf, docinfo_damaged.pdf, editor.pdf, destinations.pdf,
 image_name.pdf, rotated.pdf, form_self.pdf, form_cycle.pdf, form_deep.pdf,
 form_appearance_deep.pdf, form_smask_deep.pdf, inverted_rect.pdf, offset_crop.pdf, annotations.pdf, decoded.pdf,
 shape_lines.pdf, fractional.pdf, pattern_image.pdf, pattern_nested.pdf, visibility.pdf, not_a_pdf.bin).
 
 Run from the repository root: `uv run python tests/conformance/make_fixtures.py`.
-The files are committed so the conformance rows need neither Python nor the
-regression corpus; rerun this only to change them, then update slice.tsv.
+The files are not in git: they live in the conformance/ folder of the regression
+dataset with the row tables (slice.tsv, docinfo.tsv, editor.tsv, editor4f.tsv and
+their *_output.tsv), and cmake/conformance_fixtures.cmake fetches them. Rerun this
+only to change a file, then update the rows that read it; review and publish as in
+"Change a conformance fixture" in docs/development/maintainers.md.
+password_aes256.pdf and password_raw.pdf come out different on every run (random
+AES-256 salts): publish them only when their generator changes.
 """
 
 from __future__ import annotations

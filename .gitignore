@@ -13,6 +13,9 @@ perf/viz*
 perf/*.html
 perf/*.bin
 tests/data/**
+# The conformance fixtures and their saved listing, from the regression dataset (cmake/conformance_fixtures.cmake).
+tests/conformance/*
+!tests/conformance/make_fixtures.py
 *.pdf
 *.json
 !docs/api/schemas/*.json
@@ -35,7 +38,6 @@ docs/performance_benchmarks/*.csv
 !docs/quality_benchmarks/rendering-examples/*.png
 !docs/quality_benchmarks/text/histogram-f1-layout.pdf
 !docs/quality_benchmarks/text/histogram-f1-plain.pdf
-!tests/conformance/*.pdf
 !docs/quality_benchmarks/latest/*.png
 !docs/quality_benchmarks/bo[0-9]*/*.png
 !docs/performance_benchmarks/*/*/assets/*.png

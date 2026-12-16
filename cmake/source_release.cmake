@@ -2,8 +2,9 @@
 #
 # Needs network and git (run it in a checkout). Downloads GitHub's archive of every pin of cmake/vendor.cmake,
 # checks its SHA-256, and packs the build's files of this repository plus vendor/ (the archives, unmodified) into
-# <OUT_DIR>/docling-pdf-<version>.tar.xz (default OUT_DIR: ./dist). That tarball builds with only a C/C++
-# compiler, make, CMake and zlib: no network, no Python.
+# <OUT_DIR>/docling-pdf-<version>.tar.xz (default OUT_DIR: ./dist), with the conformance fixtures of the regression
+# dataset (cmake/conformance_fixtures.cmake). That tarball builds with only a C/C++ compiler, make, CMake and zlib:
+# no network, no Python.
 cmake_minimum_required(VERSION 3.18)
 
 get_filename_component(repo "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -50,12 +51,17 @@ if(mismatches)
                         "the new value there (after checking the download):${mismatches}")
 endif()
 
-# 2. The picked files git tracks (no build folders or local files), staged under <name>/ with vendor/.
+# 2. The picked files git tracks (no build folders or local files), and the conformance fixtures, which live in
+# the regression dataset (fetched here, so the release's ctests run offline), staged under <name>/ with vendor/.
+include("${repo}/cmake/conformance_fixtures.cmake")
 execute_process(COMMAND git ls-files -- ${picked} WORKING_DIRECTORY "${repo}"
                 OUTPUT_FILE "${OUT_DIR}/files.txt" RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "git ls-files failed in ${repo}")
 endif()
+foreach(fixture IN LISTS dpdf_fixtures_names)
+    file(APPEND "${OUT_DIR}/files.txt" "tests/conformance/${fixture}\n")
+endforeach()
 set(stage "${OUT_DIR}/stage")
 file(REMOVE_RECURSE "${stage}")
 file(MAKE_DIRECTORY "${stage}/${name}/vendor")

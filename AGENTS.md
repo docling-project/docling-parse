@@ -27,6 +27,7 @@ These are the commands of `docs/development/` and the automated checks (`.github
 ```sh
 uv sync                                              # build the package in place, with every development tool
 uv run --no-sync python local_build.py               # build again after a C++ change (incremental)
+cmake -P cmake/conformance_fixtures.cmake            # fetch tests/conformance/ (the unit tests, ctest and cargo read it)
 uv run pytest tests/test_unit_*.py -q                # the self-contained tests
 uv run pytest -v -n 2 --dist loadfile tests/test_regression_*.py   # the regression tests (download a pinned corpus)
 uv run pre-commit run --all-files                    # formatting, lint, type checks, lock file
@@ -54,7 +55,8 @@ stubgen command in `docs/development/building.md`). After a change to `include/d
   minor (and within ABI 1 from 1.0 on), the surface grows only by added functions and by members appended to the
   input structs.
 - **Every API change reaches all four languages**: C, C++, Python and Rust, with the specification and the
-  conformance cases in `tests/conformance/`, which every language runs.
+  conformance cases in `tests/conformance/`. Every language runs the shared tables; the `*_output.tsv` tables
+  run in C only.
 - **One way per operation.** Validate arguments once, at the C interface.
 - **PDF input is not trusted.** Limit each number a document declares (sizes, counts, depths) before you allocate
   or loop on it. An input over a limit is a typed error, never a crash. Each guard gets a small hostile test file

@@ -68,7 +68,7 @@ This builds `libdocling_pdf`, the `docling-pdf` command and the thread-scaling b
 |---|---|---|
 | `DOCLING_PDF_BUILD_PYTHON` | `OFF` | build the Python module (needs Python and nanobind); `local_build.py`, which the wheel and `uv sync` run, passes `ON` |
 | `DOCLING_PDF_BUILD_C_API` | `ON` | build the library, the C++ SDK target and the command line |
-| `DOCLING_PDF_BUILD_THREADED_TESTS` | `OFF` | build the native tests that `ctest` runs (see [Testing](testing.md#native-tests)) |
+| `DOCLING_PDF_BUILD_THREADED_TESTS` | `OFF` | build the native tests that `ctest` runs (see [Testing](testing.md#native-tests)); in a checkout, the configure fetches their conformance fixtures |
 | `DOCLING_PDF_BUILD_BLEND2D_TESTS` | `OFF` | build the tests of the patched renderer library |
 | `DOCLING_PDF_BUILD_STRUCTURE_TESTS` | `OFF` | build the structure concurrency test |
 | `DOCLING_PDF_BUILD_MEMORY_PROBE` | `OFF` | build the line-memory probe and its tests |
