@@ -1,0 +1,63 @@
+# The output rows of editor.tsv (docs/api/spec.md §10): rows that check what the engine computes after an
+# edit and not how a language passes it. Only C runs them (tests/c/c_consumer.c, right after editor.tsv);
+# C++, Python and Rust run the shared rows of editor.tsv. The format of slice.tsv, tab-separated: file verb
+# args expected tolerance. Every row reads its document through an editor: the source is opened by
+# PdfEditor (dpdf_editor_open) and the pages are page(n) of the editor, with the row's decode options.
+# Editor options (name=value, besides the decode options): strict, read_only, preserve_page_labels (default
+# 1), password (the source's), edited=1 (set_output_options(1, preserve, 0) after the open: the editor is
+# then in edit mode, it reads and writes its own copy of the document). The content and info rows repeat
+# rows of slice.tsv and docinfo.tsv, or of their output tables, with the same expected values, on the read
+# and the edit route; in edit mode, info() reports the output's encryption: none until set_encryption (4f)
+# (b7).
+# 4e.2: do=op:arg:... (repeatable) applies an edit after the open, in order, so every verb reads the edited
+# document; the ops and their args are those of the edit verb (tests/c/c_consumer.c apply_edit; "-" is the
+# default). The file "-" is an empty document (create_empty).
+# page content through the editor (slice.tsv's values)
+content.pdf	rows	1 word	6	-
+# info() through the editor (docinfo.tsv's values), read and edit mode
+docinfo.pdf	info	page_label 2	p-1	-
+slice.pdf	info	marked	0	-
+# 4e.2a page edits, through every verb with do= (1-based page numbers; pages.pdf: P1 ... P5, 200 x 200)
+pages.pdf	text	do=move_page:1:5 1 word 0	P2	-
+pages.pdf	text	do=move_page:5:1 1 word 0	P5	-
+slice.pdf	geometry	do=rotate_page:2:90 2 rotation	180	0
+# the parser page's boxes are in the page frame (5c part 2, L197): the crop box set to 10 10 300 400 reads 0 0 290 390
+slice.pdf	geometry	do=set_page_box:1:crop:10:10:300:400 1 media	-10 -10 602 782	0
+pages.pdf	text	do=duplicate_page:2:1 3 word 0	P2	-
+pages.pdf	geometry	do=duplicate_page:1:- do=rotate_page:6:90 6 rotation	90	0
+pages.pdf	geometry	do=duplicate_page:1:- do=rotate_page:6:90 1 rotation	0	0
+-	geometry	do=insert_blank_page:1:300:400 1 media	0 0 300 400	0
+# append: file before import_outline outline_item [pages | none] (F2); the source's bookmarks to copied pages
+# (L118 (1): docinfo.pdf's integer "Index" bookmark is imported too, as L114 reads it)
+-	rows	do=append:docinfo.pdf:-:1:Appendix doc outline	7	-
+-	rows	do=append:docinfo.pdf:-:0:Appendix doc outline	1	-
+-	i32	do=append:pages.pdf:-:0:- do=append:docinfo.pdf:-:1:Appendix doc outline 1 page	7	-
+# 4e.2b document edits, read through the existing verbs with do= (L99 Q24: plain values)
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 2	i	-
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 3	ii	-
+pages.pdf	info	do=set_page_label:2:3:/r:-:- page_label 4	4	-
+pages.pdf	info	do=set_page_label:1:1:-:Cover:- page_label 1	Cover	-
+docinfo.pdf	text	do=move_outline_item:11:-:- doc outline 7 title	Fit child	-
+docinfo.pdf	text	do=move_outline_item:12:13:0 doc outline 3 title	Link	-
+# forms (editor.pdf: "name" on pages 1 and 2, "agree" on page 1)
+editor.pdf	read	get_fields	"rects":[[20.0,100.0,120.0,120.0],[20.0,100.0,120.0,120.0]],"states":[],"type":"/Tx","value":"Value"}	-
+editor.pdf	read	do=update_form_field_values:0:agree:true get_fields	"value":"/Yes"	-
+editor.pdf	read	do=update_form_field_values:1:name:Flat get_fields	{}	-
+# annotations; the second link's destination is [0 /Fit], the 0-based page index (L114)
+editor.pdf	view	2 annotations	"/Rect":[100,20,180,40],"/Subtype":"/Link","/Type":"/Annot","index":2,"page":1}	-
+content.pdf	view	1 annotations	"/URI":"https://example.com/a"	-
+# 5c part 2: "index", the position in /Annots (the annotation table's index); an integer entry has none
+content.pdf	view	1 annotations	"/V":"Value","index":1}	-
+annotations.pdf	view	1 annotations	"/Subtype":"/Square","/Type":"/Annot","index":2}	-
+# page views
+content.pdf	view	1 user_unit	1	0
+# 4e.2c: get_pages_showing_field (the views read after the editor is released)
+editor.pdf	read	get_pages_showing_field agree	1	-
+# insert_page file source_page before ("-": add_page); file self: this editor, !file: a stale view
+pages.pdf	text	do=insert_page:slice.pdf:1:1 2 word 0	P1	-
+pages.pdf	text	do=insert_page:self:3:1 4 word 0	P3	-
+pages.pdf	geometry	do=rotate_page:1:90 do=insert_page:self:1:- 6 rotation	90	0
+# 5c part 2 (L197 (2), L202, Q73): the editor stays in PDF user space (its page view's boxes), but info()'s
+# destination points are in the page frame on the crop box, as the parser's (docinfo.tsv); offset_crop.pdf page
+# 2 is /Rotate 90 with crop box 50 60 550 700, the destinations at user (100, 500)
+offset_crop.pdf	view	2 box crop	50 60 550 700	0

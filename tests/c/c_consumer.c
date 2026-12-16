@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 
 /* Plain-C consumer of the C ABI (plan §9.1): C99, include/ only, linked
- * against the shared library. Runs every row of <conformance>/slice.tsv, docinfo.tsv and
- * editor.tsv (4e.1: each of its rows reads the document through a dpdf_editor_t).
+ * against the shared library. Runs every row of <conformance>/slice.tsv, docinfo.tsv, editor.tsv and
+ * editor4f.tsv (4e.1: each editor row reads the document through a dpdf_editor_t), and of their output
+ * tables (slice_output.tsv and so on), which only C runs.
  *
  *   c_consumer <conformance dir> <asset dir> [locale]
  *
@@ -37,6 +38,7 @@ typedef struct {
 } edit_t;
 
 typedef struct {
+    const char* table; /* the table's file name; NULL in the code cases */
     int line;
     char file[TOKEN_LEN];
     char verb[TOKEN_LEN];
@@ -131,7 +133,7 @@ static void take_options(row_t* r)
     r->nargs = n;
 }
 
-static int read_fixture(const char* path, int editor)
+static int read_fixture(const char* path, const char* table, int editor)
 {
     char line[4096];
     int lineno = 0;
@@ -173,6 +175,7 @@ static int read_fixture(const char* path, int editor)
         }
         r = &rows[nrows++];
         memset(r, 0, sizeof *r);
+        r->table = table;
         r->line = lineno;
         r->editor = editor;
         copy_token(r->file, fields[0]);
@@ -191,7 +194,7 @@ static int read_fixture(const char* path, int editor)
 
 static void row_fail(const row_t* r, const char* what)
 {
-    fprintf(stderr, "FAIL line %d (%s %s): %s\n", r->line, r->file, r->verb, what);
+    fprintf(stderr, "FAIL %s:%d (%s %s): %s\n", r->table ? r->table : "case", r->line, r->file, r->verb, what);
     ++failures;
 }
 
@@ -3808,6 +3811,11 @@ static void render_export_case(void)
 
 int main(int argc, char** argv)
 {
+    static const struct {
+        const char* name;
+        int editor;
+    } tables[] = {{"slice.tsv", 0},  {"slice_output.tsv", 0},  {"docinfo.tsv", 0},  {"docinfo_output.tsv", 0},
+                  {"editor.tsv", 1}, {"editor_output.tsv", 1}, {"editor4f.tsv", 1}, {"editor4f_output.tsv", 1}};
     char fixture[2048];
     char saved_locale[256] = "";
     dpdf_error_t* err = NULL;
@@ -3819,24 +3827,12 @@ int main(int argc, char** argv)
     }
     snprintf(conformance_dir, sizeof conformance_dir, "%s", argv[1]);
     snprintf(asset_dir, sizeof asset_dir, "%s", argv[2]);
-    snprintf(fixture, sizeof fixture, "%s/slice.tsv", conformance_dir);
-    if (!read_fixture(fixture, 0)) {
-        return 1;
-    }
-    /* the DocumentInfo rows (4d.1): C and C++ only, until Python and Rust run them (4d.3, 4d.4) */
-    snprintf(fixture, sizeof fixture, "%s/docinfo.tsv", conformance_dir);
-    if (!read_fixture(fixture, 0)) {
-        return 1;
-    }
-    /* the editor rows (4e.1): C and C++ only, until Python and Rust run them (4e.3, 4e.4) */
-    snprintf(fixture, sizeof fixture, "%s/editor.tsv", conformance_dir);
-    if (!read_fixture(fixture, 1)) {
-        return 1;
-    }
-    /* the 4f editor rows (4f.1): C and C++ only, until Python and Rust run them (4f.4, 4f.5) */
-    snprintf(fixture, sizeof fixture, "%s/editor4f.tsv", conformance_dir);
-    if (!read_fixture(fixture, 1)) {
-        return 1;
+    /* each output table right after its shared table, in the same mode (1: read through an editor) */
+    for (i = 0; i < (int)(sizeof tables / sizeof tables[0]); ++i) {
+        snprintf(fixture, sizeof fixture, "%s/%s", conformance_dir, tables[i].name);
+        if (!read_fixture(fixture, tables[i].name, tables[i].editor)) {
+            return 1;
+        }
     }
 
     if (argc > 3 && strcmp(argv[3], "locale") == 0) {
@@ -3858,8 +3854,8 @@ int main(int argc, char** argv)
 
     for (i = 0; i < nrows; ++i) {
         if (qpdf11_cannot(&rows[i])) {
-            printf("skip line %d (%s %s): qpdf 11 cannot process it (L338)\n", rows[i].line, rows[i].file,
-                   rows[i].verb);
+            printf("skip %s:%d (%s %s): qpdf 11 cannot process it (L338)\n", rows[i].table, rows[i].line,
+                   rows[i].file, rows[i].verb);
             ++skipped;
             continue;
         }

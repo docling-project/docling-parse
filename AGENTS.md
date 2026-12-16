@@ -54,7 +54,8 @@ stubgen command in `docs/development/building.md`). After a change to `include/d
   minor (and within ABI 1 from 1.0 on), the surface grows only by added functions and by members appended to the
   input structs.
 - **Every API change reaches all four languages**: C, C++, Python and Rust, with the specification and the
-  conformance cases in `tests/conformance/`, which every language runs.
+  conformance cases in `tests/conformance/`. Every language runs the shared tables; the `*_output.tsv` tables
+  run in C only.
 - **One way per operation.** Validate arguments once, at the C interface.
 - **PDF input is not trusted.** Limit each number a document declares (sizes, counts, depths) before you allocate
   or loop on it. An input over a limit is a typed error, never a crash. Each guard gets a small hostile test file

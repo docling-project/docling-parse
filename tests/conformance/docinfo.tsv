@@ -1,7 +1,7 @@
-# DocumentInfo rows (4d.1, docs/api/spec.md §5.1, §8.7, §10), the format of slice.tsv. C and C++ run them;
-# Python and Rust join in 4d.3 and 4d.4. "doc" in the page column reads the DocumentInfo table of the
-# loaded document. Expected values were cross-checked against the legacy get_annotations() and the
-# legacy editor outline on the same file (review/step4d1-implementation-report.md).
+# DocumentInfo rows (4d.1, docs/api/spec.md §5.1, §8.7, §10), the format of slice.tsv. Every language
+# runs them; the output rows, run by C only, are in docinfo_output.tsv. "doc" in the page column reads
+# the DocumentInfo table of the loaded document. Expected values were cross-checked against the legacy
+# get_annotations() and the legacy editor outline on the same file (review/step4d1-implementation-report.md).
 # docinfo.pdf (make_fixtures.py docinfo_pdf): /Lang (en-US), a 342-byte XMP packet with line breaks,
 # /MarkInfo /Marked with a structure tree, and eight outline items, depth-first: 0 Rotated (/XYZ 100 500
 # on page 2, /Rotate 90), 1 its child Fit child (/Fit, page 1), 2 Link (a URI action), 3 Closed
@@ -22,7 +22,6 @@ docinfo.pdf	info	xmp	342 3c3f7870	-
 docinfo.pdf	info	marked	1	-
 slice.pdf	info	language	absent	-
 slice.pdf	info	xmp	absent	-
-slice.pdf	info	marked	0	-
 # 5b.1 (L159): the structure tree as JSON text in the legacy get_structure shape, keys sorted: the byte count,
 # then the first 48 bytes (as xmp_text); the whole text is {"elements":[{"id":"18 0","kids":[{"kind":"mcid","mcid":0,"page_no":1}],"order":0,"page_no":1,"type":"/P"}],"marked":true,"role_map":{}}
 docinfo.pdf	info	structure_tree	136 {"elements":[{"id":"18 0","kids":[{"kind":"mcid"	-
@@ -34,10 +33,8 @@ docinfo_damaged.pdf	info	call	unsupported	-
 slice.pdf	rows	doc outline	0	-
 docinfo.pdf	rows	doc outline	8	-
 docinfo.pdf	text	doc outline 0 title	Rotated	-
-docinfo.pdf	text	doc outline 4 title	Named	-
 docinfo.pdf	i32	doc outline 0 level	0	-
 docinfo.pdf	i32	doc outline 1 level	1	-
-docinfo.pdf	i32	doc outline 4 level	1	-
 docinfo.pdf	u8	doc outline 0 has_page	1	-
 docinfo.pdf	i32	doc outline 0 page	2	-
 docinfo.pdf	i32	doc outline 0 kind	1	-
@@ -50,33 +47,13 @@ docinfo.pdf	points	doc outline 0 arguments	100,500,0	0
 docinfo.pdf	i32	doc outline 0 object	10	-
 docinfo.pdf	u8	doc outline 0 open	1	-
 docinfo.pdf	text	doc outline 0 url	-	-
-docinfo.pdf	i32	doc outline 1 page	1	-
 docinfo.pdf	i32	doc outline 1 kind	2	-
 docinfo.pdf	u8	doc outline 1 has_point	0	-
-docinfo.pdf	f64	doc outline 1 page_height	792	0
 docinfo.pdf	points	doc outline 1 arguments	-	0
 docinfo.pdf	u8	doc outline 2 has_page	0	-
-docinfo.pdf	i32	doc outline 2 kind	0	-
 docinfo.pdf	text	doc outline 2 url	https://example.com/docinfo	-
 docinfo.pdf	u8	doc outline 3 open	0	-
-docinfo.pdf	u8	doc outline 3 has_page	0	-
-docinfo.pdf	i32	doc outline 4 page	1	-
-docinfo.pdf	i32	doc outline 4 kind	3	-
-docinfo.pdf	f64	doc outline 4 y	600	0
-docinfo.pdf	points	doc outline 4 arguments	600	0
-docinfo.pdf	i32	doc outline 5 page	2	-
 docinfo.pdf	points	doc outline 5 arguments	nan,700,nan	0
-docinfo.pdf	f64	doc outline 5 x	700	0
-docinfo.pdf	f64	doc outline 5 y	612	0
-docinfo.pdf	i32	doc outline 6 page	1	-
-docinfo.pdf	i32	doc outline 6 kind	5	-
-docinfo.pdf	f64	doc outline 6 y	40	0
-docinfo.pdf	points	doc outline 6 arguments	10,20,30,40	0
-docinfo.pdf	u8	doc outline 7 has_page	0	-
-docinfo.pdf	i32	doc outline 7 page	0	-
-docinfo.pdf	i32	doc outline 7 kind	3	-
-docinfo.pdf	points	doc outline 7 arguments	100	0
-docinfo.pdf	u8	doc outline 7 has_point	0	-
 # a table kind of the other owner is refused, and so is a field of the other owner
 # (C++ cannot ask for the kind: its typed calls rule it out, so it checks the expectation only)
 docinfo.pdf	rows	doc char	invalid_argument	-
@@ -92,8 +69,6 @@ docinfo.pdf	info	version	1.7 0	-
 docinfo.pdf	info	encryption -	0 0 0 0 0 0 0	-
 encrypted.pdf	info	encryption secret	1 3 2 -4 0 0 0	-
 docinfo.pdf	info	page_label 1	i	-
-docinfo.pdf	info	page_label 2	p-1	-
-slice.pdf	info	page_label 2	2	-
 docinfo.pdf	info	page_label 0	invalid_argument	-
 docinfo.pdf	info	page_label 3	invalid_argument	-
 docinfo.pdf	info	page_layout	/TwoColumnLeft	-
@@ -107,8 +82,6 @@ docinfo.pdf	rows	doc info	2	-
 slice.pdf	rows	doc info	0	-
 docinfo.pdf	text	doc info 0 key	Author	-
 docinfo.pdf	text	doc info 0 value	Äs	-
-docinfo.pdf	text	doc info 1 key	Title	-
-docinfo.pdf	text	doc info 1 value	Document info	-
 # named destinations, sorted by name: 0 chapter, 1 index, 2 legacy, 3 wrapped; the destination record
 docinfo.pdf	rows	doc named_destinations	4	-
 slice.pdf	rows	doc named_destinations	0	-
@@ -117,22 +90,13 @@ docinfo.pdf	i32	doc named_destinations 0 page	1	-
 docinfo.pdf	i32	doc named_destinations 0 kind	3	-
 docinfo.pdf	f64	doc named_destinations 0 y	600	0
 docinfo.pdf	points	doc named_destinations 0 arguments	600	0
-docinfo.pdf	text	doc named_destinations 1 name	index	-
 docinfo.pdf	u8	doc named_destinations 1 has_page	1	-
 docinfo.pdf	i32	doc named_destinations 1 page	2	-
-docinfo.pdf	i32	doc named_destinations 1 kind	2	-
 docinfo.pdf	u8	doc named_destinations 1 has_point	0	-
 docinfo.pdf	f64	doc named_destinations 1 page_width	792	0
 docinfo.pdf	points	doc named_destinations 1 arguments	-	0
-docinfo.pdf	text	doc named_destinations 2 name	legacy	-
-docinfo.pdf	i32	doc named_destinations 2 kind	5	-
-docinfo.pdf	points	doc named_destinations 2 arguments	10,20,30,40	0
-docinfo.pdf	text	doc named_destinations 3 name	wrapped	-
-docinfo.pdf	i32	doc named_destinations 3 page	2	-
-docinfo.pdf	i32	doc named_destinations 3 kind	3	-
 docinfo.pdf	u8	doc named_destinations 3 has_point	1	-
 docinfo.pdf	f64	doc named_destinations 3 x	400	0
-docinfo.pdf	f64	doc named_destinations 3 y	612	0
 # the open destination: no row, or one
 docinfo.pdf	rows	doc open_destination	1	-
 slice.pdf	rows	doc open_destination	0	-
@@ -167,12 +131,4 @@ docinfo.pdf	bad_field	doc attachments size	invalid_argument	-
 # named destination "offset" and the open action are [page 2 /XYZ 100 500 0]. Turned: (500, 512); less the
 # turned crop box's origin (60, 62): (440, 450); Docling's top-left y, page_height - y, is 50 (not -12, B97).
 # The arguments stay as stored, in PDF user space
-offset_crop.pdf	f64	doc outline 0 x	440	1e-9
-offset_crop.pdf	f64	doc outline 0 y	450	1e-9
-offset_crop.pdf	f64	doc outline 0 page_height	500	1e-9
-offset_crop.pdf	points	doc outline 0 arguments	100 500 0	0
-offset_crop.pdf	f64	doc named_destinations 0 x	440	1e-9
-offset_crop.pdf	f64	doc named_destinations 0 y	450	1e-9
-offset_crop.pdf	f64	doc open_destination 0 x	440	1e-9
-offset_crop.pdf	f64	doc open_destination 0 y	450	1e-9
 offset_crop.pdf	points	doc open_destination 0 arguments	100 500 0	0

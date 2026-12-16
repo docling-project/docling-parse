@@ -131,8 +131,10 @@ the header, run `rust/docling-pdf-sys/bindgen.sh` with the generator version it 
 
 ## Conformance tests
 
-The same conformance cases run in every language. They are the PDFs and the table `slice.tsv` in
-`tests/conformance/`, and the specification describes them in [§10](../api/spec.md#10-conformance). They run in:
+The same conformance cases run in every language. They are the PDFs and the tables `slice.tsv`, `docinfo.tsv`,
+`editor.tsv` and `editor4f.tsv` in `tests/conformance/`, and the specification describes them in
+[§10](../api/spec.md#10-conformance). Each table has an output table (`slice_output.tsv` and so on) with the rows
+that check only what the engine computes; only C runs those. They run in:
 
 - Python: `tests/test_unit_native_conformance.py`, part of the unit tests,
 - C: `tests/c/c_consumer.c`, and C++: `tests/cpp/test_sdk_conformance.cpp`, both in `ctest`,

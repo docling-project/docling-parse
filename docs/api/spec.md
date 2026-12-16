@@ -1257,7 +1257,11 @@ The colours differ from 7.28.0's Pillow path (its `PdfBitmapResource.image`) whe
 ## 10. Conformance
 
 `tests/conformance/slice.tsv` runs through every language (C: `tests/c/c_consumer.c`; C++: `tests/cpp/test_sdk_conformance.cpp`;
-Python: `tests/test_unit_native_conformance.py`; Rust: `rust/docling-pdf/tests/conformance.rs`). Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
+Python: `tests/test_unit_native_conformance.py`; Rust: `rust/docling-pdf/tests/conformance.rs`). Each table of rows has
+an output table beside it, in the same format: `slice_output.tsv`, `docinfo_output.tsv`, `editor_output.tsv` and
+`editor4f_output.tsv`. Only C runs them, each right after its table. A row stays in the shared table when it checks
+the interface: an interface verb, a status or a password, or the first row of its shape (a verb with the same options
+and kind of value). The output table holds the other rows, which check only what the engine computes. Inputs are committed: `slice.pdf` (two pages; page 1 "Hello world" in Helvetica 12, a filled
 black rectangle and a stroked line; page 2 `/Rotate 90` with one word), `pages.pdf` (five pages, one word each),
 `damaged_page.pdf` (two pages; the file ends inside page 2's content stream), `encrypted.pdf` (one page, user
 password `secret`, written with the dev-only pypdf), `content.pdf` (4b.1; page 1 an en dash, text under a clip, a
@@ -1370,7 +1374,7 @@ Tables are `char`, `word`, `line`, `shapes`, `images`, `widgets`, `hyperlinks`, 
 the generic column path; a page table kind with `doc` and a DocumentInfo kind with a page number are
 `invalid_argument` (the C++ SDK cannot ask for either, so C++ checks only that the row expects it). An expected `nan`
 matches a NaN. The DocumentInfo rows are in `tests/conformance/docinfo.tsv`, run by C, C++ and (4d.3) Python after
-`slice.tsv`, and (4d.4) Rust. As C++, Python and Rust cannot ask for a table kind of the other owner through their
+`slice.tsv`, and (4d.4) Rust; its output rows are in `docinfo_output.tsv` (C only). As C++, Python and Rust cannot ask for a table kind of the other owner through their
 typed calls and check only that the row expects `invalid_argument`. C++ also checks the DocumentInfo tables' accessors' dtypes (no row).
 `tests/cpp/test_run_lifecycle.cpp` also has three threads call `document_info` while the owner consumes a run (4d.2);
 and (4e.1) `editor_page_after_release`, the proof of b5 under ASan/UBSan: every page of `slice.pdf`, `content.pdf` and
@@ -1379,11 +1383,11 @@ and (4e.1) `editor_page_after_release`, the proof of b5 under ASan/UBSan: every 
 `editor_pages_detached`, the TSan proof of §1.4's editor rule. `run_lifecycle <dirs> [iterations] [case]` runs one case.
 
 The editor rows (4e.1) are in `tests/conformance/editor.tsv`, run by C, C++, Python (4e.3) and Rust (4e.4) after
-`docinfo.tsv`. Every row reads its document through an editor: the source is opened by `dpdf_editor_open` and the
+`docinfo.tsv`; its output rows are in `editor_output.tsv` (C only). Every row reads its document through an editor: the source is opened by `dpdf_editor_open` and the
 pages are `dpdf_editor_page` of every page with the row's decode options; `info` and the `doc` tables read
 `dpdf_editor_info`. Editor options are `name=value` args too: `strict`, `read_only`, `preserve_page_labels`
 (default 1), `password` (the source's), and `edited=1` (`set_output_options(1, preserve, 0)` after the open: the
-row reads the editor's copy). The content and info rows repeat rows of `slice.tsv` and `docinfo.tsv` with their
+row reads the editor's copy). The content and info rows repeat rows of `slice.tsv` and `docinfo.tsv` (or their output tables) with their
 values, on both routes. 4e.2a: `do=op:arg:…` (repeatable) applies an edit after the open, in order, so every verb
 reads the edited document (the ops and args of `edit`, `-` for a default, `tests/c/c_consumer.c` `apply_edit`); the
 file `-` is an empty document (`create_empty`). 4e.2b: `then=op:arg:…` (repeatable, `view` only) applies an edit after
@@ -1395,7 +1399,7 @@ the same view made stale (a blank page inserted before its page 1); an op that r
 4f.5; Python passes a row's input that it cannot express, a `str` that is not UTF-8, an algorithm outside the enum,
 JSON that is not a `dict`, as a value the binding refuses with `TypeError`, and repeated radio states not at all; Rust
 refuses a `t+` token that is not UTF-8 (a `&str`) and an algorithm outside `EncryptionAlgorithm` as
-`invalid_argument` in its runner, which counts them (6 inputs)); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
+`invalid_argument` in its runner, which counts them (6 inputs)); its output rows are in `editor4f_output.tsv` (C only); a password (`password=`, `reopen`, `encrypt`) is a token: plain text, `t+HEX` (text by its UTF-8 bytes) or
 `x+HEX` (bytes); the ops `encrypt algorithm user owner permissions` (owner `-`: none; permissions decimal, `-`:
 all), `remove_encryption`, `set_xmp_metadata x+HEX` (the packet's bytes) and `set_xmp_metadata_text` token. The
 editor verbs:
