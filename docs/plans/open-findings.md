@@ -20,9 +20,8 @@ findings 6 to 10 came from the full branch and were left open there (L369). Thei
   the release script writes every manifest and checks they agree, and the installed-package check requests the
   build's own minor, so a new minor's release passes it (L378). Publishing does not yet check the tag against the
   manifests (B171).
-- **9. Public links assume the repository rename.** Open. The README and the `pyproject.toml` URLs point to
-  `docling-project/docling-pdf`, which exists only after the rename, and the README shows `pip install docling-pdf`
-  before the package is on PyPI. The README's not-final note marks it (L369).
+- **9. Public links assume the repository rename.** Partly resolved: the repository is renamed, so the README and
+  `pyproject.toml` links work. The README still shows `pip install docling-pdf` before the package is on PyPI (L369).
 - **10. Machine and account details in the planning archive.** Resolved by this compression's scrub.
 
 ## Open questions

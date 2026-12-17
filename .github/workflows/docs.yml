@@ -6,8 +6,8 @@ on:
   push:
     branches:
       - "**"
-      - "!main"
       - "!gh-pages"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -27,3 +27,27 @@ jobs:
         run: uv sync --frozen --only-group docs
       - name: Build the docs
         run: uv run --no-sync zensical build
+      - name: Upload the site for GitHub Pages
+        if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./site
+
+  # Only main deploys; the permissions to deploy live on this job alone.
+  deploy-docs:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    needs: build-docs
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
