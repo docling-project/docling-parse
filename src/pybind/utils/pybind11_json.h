@@ -27,7 +27,8 @@
 
 namespace pyjson
 {
-    inline pybind11::object from_json(const nlohmann::json& j)
+    template<typename BasicJsonType> // also nlohmann::ordered_json (5b.1)
+    inline pybind11::object from_json(const BasicJsonType& j)
     {
         if (j.is_null())
         {
@@ -35,23 +36,23 @@ namespace pyjson
         }
         else if (j.is_boolean())
         {
-            return pybind11::bool_(j.get<bool>());
+            return pybind11::bool_(j.template get<bool>());
         }
         else if (j.is_number_unsigned())
         {
-            return pybind11::int_(j.get<nlohmann::json::number_unsigned_t>());
+            return pybind11::int_(j.template get<typename BasicJsonType::number_unsigned_t>());
         }
         else if (j.is_number_integer())
         {
-            return pybind11::int_(j.get<nlohmann::json::number_integer_t>());
+            return pybind11::int_(j.template get<typename BasicJsonType::number_integer_t>());
         }
         else if (j.is_number_float())
         {
-            return pybind11::float_(j.get<double>());
+            return pybind11::float_(j.template get<double>());
         }
         else if (j.is_string())
         {
-            return pybind11::str(j.get<std::string>());
+            return pybind11::str(j.template get<std::string>());
         }
         else if (j.is_array())
         {
@@ -65,7 +66,7 @@ namespace pyjson
         else // Object
         {
             pybind11::dict obj;
-            for (nlohmann::json::const_iterator it = j.cbegin(); it != j.cend(); ++it)
+            for (auto it = j.cbegin(); it != j.cend(); ++it)
             {
                 obj[pybind11::str(it.key())] = from_json(it.value());
             }
