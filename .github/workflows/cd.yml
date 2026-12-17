@@ -22,10 +22,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # for fetching tags, required for semantic-release
+      - name: Keep only the docling-pdf release tags
+        # semantic-release 7 reads every version-like tag; this only touches the runner's clone.
+        run: git tag -l | grep -v '^dpdf-v' | xargs -r git tag -d >/dev/null
       - name: Install uv and set the python version
         uses: astral-sh/setup-uv@v10.3.0
       - name: Install dependencies
         run: uv sync --only-dev
+      - name: Check the current release has its tag and is the checkout's version
+        run: |
+            CURRENT=$(uv run --no-sync semantic-release print-version --current)
+            git rev-parse -q --verify "refs/tags/dpdf-v$CURRENT" >/dev/null || { echo "::error::no tag dpdf-v$CURRENT; tag the first release by hand (docs/development/releasing.md)"; exit 1; }
+            PROJECT=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+            [ "$CURRENT" = "$PROJECT" ] || { echo "::error::tag dpdf-v$CURRENT but pyproject.toml has $PROJECT; a release run pushed its version commit without its release: create it with gh release create dpdf-v$PROJECT --target <that commit> (docs/development/releasing.md)"; exit 1; }
       - name: Check version of potential release
         id: version_check
         run: |
@@ -50,10 +59,19 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0  # for fetching tags, required for semantic-release
+      - name: Keep only the docling-pdf release tags
+        # semantic-release 7 reads every version-like tag; this only touches the runner's clone.
+        run: git tag -l | grep -v '^dpdf-v' | xargs -r git tag -d >/dev/null
       - name: Install uv and set the python version
         uses: astral-sh/setup-uv@v10.3.0
       - name: Install dependencies
         run: uv sync --only-dev
+      - name: Check the current release has its tag and is the checkout's version
+        run: |
+            CURRENT=$(uv run --no-sync semantic-release print-version --current)
+            git rev-parse -q --verify "refs/tags/dpdf-v$CURRENT" >/dev/null || { echo "::error::no tag dpdf-v$CURRENT; tag the first release by hand (docs/development/releasing.md)"; exit 1; }
+            PROJECT=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -n 1)
+            [ "$CURRENT" = "$PROJECT" ] || { echo "::error::tag dpdf-v$CURRENT but pyproject.toml has $PROJECT; a release run pushed its version commit without its release: create it with gh release create dpdf-v$PROJECT --target <that commit> (docs/development/releasing.md)"; exit 1; }
       - name: Run release script
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}

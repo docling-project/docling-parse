@@ -1485,7 +1485,8 @@ namespace
       }
     if(v == "version")
       {
-        expect(r, dp::version() == want, "version " + std::string(dp::version()));
+        // The build's own version; the row's is the version the fixtures were recorded at.
+        expect(r, dp::version() == DPDF_TEST_VERSION, "version " + std::string(dp::version()));
         return;
       }
     if(v == "log_level")

@@ -12,19 +12,31 @@ Releases are made from `main` by GitHub Actions:
    python-semantic-release for the next version from the commit messages since the last tag: a `feat` commit
    raises the minor version, a `fix` or `perf` commit the patch version. If there is a new version, the release
    script (`.github/scripts/release.sh`) sets it in `pyproject.toml`, writes the release notes into
-   `CHANGELOG.md`, commits and pushes to `main`, and creates the GitHub release with its tag `v<version>`.
+   `CHANGELOG.md`, commits and pushes to `main`, and creates the GitHub release with its tag `dpdf-v<version>`.
 2. **Build and publish package** (`.github/workflows/release.yml`) runs when the GitHub release is published. It
    builds the source package and the wheels for every platform (`.github/workflows/wheels.yml`), signs them, adds
-   them to the GitHub release and publishes them to PyPI. Pull requests build and check all of
-   them but publish nothing.
+   them to the GitHub release and publishes them to PyPI. It also adds the release archives (the native install
+   with the command, one per platform), the offline source release `docling-pdf-<version>.tar.xz` and their
+   `SHA256SUMS`. Pull requests build and check all of them but publish nothing.
 
 Before a release whose C header changed, compare its ABI with the record of 0.1 (`docs/api/abi/README.md`, "How
 to compare a later build with it"): `abidiff` over the two dumps, and `diff` over the export lists. Within 0.1.x
 both must report no change; for a new 0.x minor, list the changes in the release notes and add the new minor's
 record beside the old one.
 
-The version comes from the tags only (`version_source = "tag_only"` in `pyproject.toml`). The first release,
-`v0.1.0`, is tagged by hand; the release tool counts on from there.
+The version comes from the tags only (`version_source = "tag_only"` in `pyproject.toml`). docling-pdf releases
+are tagged `dpdf-v<version>` (`tag_format`); the older docling-parse tags (`v0.1.0` to `v7.x`) stay. CD deletes
+every other tag in its own clone before it asks python-semantic-release, because version 7 reads every
+version-like tag.
 
-The version is also written in `CMakeLists.txt`, the Rust manifests (`rust/Cargo.toml`, `rust/docling-pdf/Cargo.toml`,
-`rust/Cargo.lock`). The release script sets only `pyproject.toml` today.
+The first release is tagged by hand: `git tag dpdf-v0.1.0 <merge commit>`, `git push origin dpdf-v0.1.0`, then
+`gh release create dpdf-v0.1.0`, which publishes 0.1.0. CD refuses to run until that tag exists; the release tool
+counts on from there. The release script tags its own version commit (`--target`), and only `dpdf-v` tags publish.
+
+CD also refuses to run when `project.version` in `pyproject.toml` differs from the last tag: a run pushed its version
+commit but did not create its release. Create that release by hand on that commit:
+`gh release create dpdf-v<version> --target <version commit>`.
+
+The version is written in `pyproject.toml`, `uv.lock`, `CMakeLists.txt` and the Rust manifests (`rust/Cargo.toml`,
+`rust/docling-pdf/Cargo.toml`, `rust/Cargo.lock`). The release script writes all of them and runs
+`.github/scripts/check_versions.sh`, which fails if any differs, before it commits.

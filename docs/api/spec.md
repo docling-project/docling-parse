@@ -1252,7 +1252,7 @@ Nothing is cached.
 
 The colours differ from 7.28.0's Pillow path (its `PdfBitmapResource.image`) where that path decoded differently
 (L195 (5), L139): the classes and counts measured on a regression sample are in
-`review/step5c-part2-implementation-report.md` ("Agent 4").
+`review/step5c-part2-implementation-report.md` ("Agent 4") in `docs/plans/archive/planning-archive.zip`.
 
 ## 10. Conformance
 
@@ -1303,7 +1303,7 @@ to the row's parser. `c_consumer` also counts the releases through the log callb
 | Verb | Args | Expected | Checks |
 |---|---|---|---|
 | `abi_version` | — | version | `dpdf_abi_version()` equals the header's |
-| `version` | — | version text | `dpdf_version()` (C++/Rust `version()`, Python `_native.version()`) equals it |
+| `version` | — | version text | `dpdf_version()` (C++/Rust `version()`, Python `_native.version()`) equals the build's own declared version; the expected value is the version the fixtures were recorded at and is not compared |
 | `log_level` | level | status | the level is validated |
 | `resources_dir` | a folder below the fixture dir, or `late` | status | a non-directory is `io`; any call once a parser exists is `invalid_argument` |
 | `parser_create` | threads, max_pending_results, release_native_memory_every_n_pages | status | boundary validation |

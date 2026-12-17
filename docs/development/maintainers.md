@@ -97,8 +97,8 @@ The conformance fixtures are not in this repository: the PDFs written by
 `docinfo.tsv`, `editor.tsv`, `editor4f.tsv` and their `*_output.tsv`) live in
 the `conformance/` folder of the dataset. `cmake -P cmake/conformance_fixtures.cmake`
 fetches them into `tests/conformance/` at `HF_DATASET_REVISION`. Every change of
-a row needs a new dataset revision, so does an API change with new rows and a
-version bump (the `version` row).
+a row needs a new dataset revision, so does an API change with new rows. A
+version bump does not: the `version` row compares with the build's own version.
 
 1. Edit the rows in `tests/conformance/`, or change the generator and run it:
    `uv run python tests/conformance/make_fixtures.py`. `password_aes256.pdf` and

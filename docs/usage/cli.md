@@ -1,5 +1,3 @@
-> The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages. This page describes it ahead of that.
-
 # Command line
 
 <!-- not-final: cli | the whole page: the command line is experimental; recheck every command, option, output name and message when it is declared stable (1.0) -->

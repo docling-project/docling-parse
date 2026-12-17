@@ -34,6 +34,9 @@ dependencies = []
 # Pillow, for Image.to_pil(), the editor's image import (add_image, from_images) and compat.pypdf's to_pil()
 pil = ["pillow>=10.0.0,<14.0.0"]
 
+[project.scripts]
+docling-pdf = "docling_pdf._cli:main"
+
 [project.urls]
 Homepage = "https://github.com/docling-project/docling-pdf"
 Repository = "https://github.com/docling-project/docling-pdf"
@@ -110,7 +113,7 @@ include = ["docling_pdf*"]
 
 [tool.setuptools.package-data]
 "docling_pdf" = [
-    "*.so", "*.pyd", "*.dll", "*.dylib",
+    "*.so", "*.pyd", "*.dll", "*.dylib", "docling-pdf", "docling-pdf.exe",
     "*.pyi", "py.typed",
     "pdf_resources/*",
     # The licence files the build installs (CMakeLists.txt): ours and the bundled libraries'.
@@ -122,12 +125,13 @@ include = ["docling_pdf*"]
 
 # The wheel test step (Q161): cibuildwheel installs each repaired wheel in a clean venv and runs, from a copy of
 # tests/ (not the checkout, so the installed package is the one imported) and with no DOCLING_PDF_RESOURCES, the
-# unit tests that need no dataset
+# unit tests that need no dataset; the CLI tests through the wheel's console script, found on the venv's PATH.
 [tool.cibuildwheel]
 test-requires = ["pytest>=9.0.3,<10.0.0", "pypdf==6.21.4"]
 test-extras = ["pil"]
 test-sources = ["tests", "docs/migration/docling-parse.md"]
-test-command = "python -m pytest -p no:cacheprovider -ra tests/test_unit_native_conformance.py"
+test-environment = { DOCLING_PDF_CLI = "docling-pdf" }
+test-command = "docling-pdf --version && docling-pdf text tests/conformance/slice.pdf && python -m pytest -p no:cacheprovider -ra tests/test_unit_cli.py tests/test_unit_cli_entry_point.py tests/test_unit_native_conformance.py"
 
 [tool.cibuildwheel.linux]
 # The manylinux image has only DejaVu Sans; the render tests need the faces the other Linux test jobs
@@ -202,6 +206,7 @@ ignore_missing_imports = true
 
 [tool.semantic_release]
 version_source = "tag_only"
+tag_format = "dpdf-v{version}"
 branch = "main"
 parser_angular_allowed_types = "build,chore,ci,docs,feat,fix,perf,style,refactor,test"
 parser_angular_minor_types = "feat"

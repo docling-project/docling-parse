@@ -54,7 +54,7 @@ ctest --test-dir build-native-tests -C Release --output-on-failure
 ```
 
 They include the plain C program `tests/c/c_consumer.c`, the C++ SDK conformance test, the thread and
-cancellation tests, and the export check (the library exports `dpdf_*` and nothing else).
+cancellation tests, the export check (the library exports `dpdf_*` and nothing else) and the command-line tests.
 The configure fetches the conformance fixtures itself (with network on the first run); the sanitizer, fuzz and
 Rust commands below read the same folder.
 
@@ -100,8 +100,8 @@ ctest --test-dir build-tsan --output-on-failure
 build-tsan/run_lifecycle tests/conformance docling_pdf/pdf_resources 200
 ```
 
-The `docling-pdf` command is not included yet; it is added later, together with the release packages. Then, in
-both builds (shown for the data-race one), a batch command of it runs its writer pool and its threads:
+In both builds (shown for the data-race one), a batch command of the command-line tool runs its writer pool and
+its threads:
 
 ```sh
 DOCLING_PDF_RESOURCES=$PWD/docling_pdf/pdf_resources build-tsan/docling-pdf text tests/conformance --recursive \

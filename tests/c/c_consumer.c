@@ -2639,8 +2639,8 @@ static void run_row(const row_t* r)
         }
         return;
     }
-    if (strcmp(v, "version") == 0) {
-        if (strcmp(dpdf_version(), r->exp[0]) != 0) {
+    if (strcmp(v, "version") == 0) { /* the build's own version; the row's is the recording's */
+        if (strcmp(dpdf_version(), DPDF_TEST_VERSION) != 0) {
             row_fail(r, dpdf_version());
         }
         return;

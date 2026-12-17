@@ -24,9 +24,9 @@ They are built for CPython 3.11, 3.12, 3.13, 3.14 and 3.15 on:
 | macOS 14 or newer | Apple silicon (ARM64) |
 | Windows | x86-64, ARM64 |
 
-<!-- not-final: cli | the experimental command is not included yet; recheck this note when it is added -->
+<!-- not-final: cli | the package installs the experimental command; recheck the command and its status when it is declared stable (1.0) -->
 
-The experimental `docling-pdf` command ([the command line](../usage/cli.md)) is not included yet. It is added later, together with the release packages.
+The package also puts the experimental `docling-pdf` command on `PATH` (see [the command line](../usage/cli.md)).
 
 ### From a checkout
 
@@ -44,7 +44,7 @@ minutes.
 
 ## Native build with CMake
 
-The library and the C and C++ headers build without Python. You need:
+The library, the C and C++ headers and the `docling-pdf` command build without Python. You need:
 
 - CMake 3.27 or newer (4.2 or newer on Windows),
 - a C++20 compiler: Clang, GCC, or Visual Studio (MSVC) on Windows,
@@ -72,6 +72,7 @@ The install puts these files under `<prefix>`:
 
 | Path | What it is |
 |---|---|
+| `bin/docling-pdf` | the command-line tool (experimental) |
 | `include/docling_pdf.h` | the C header |
 | `include/docling_pdf.hpp` | the C++ SDK, header-only |
 | `lib/libdocling_pdf.so.0.1.0` (Linux), `lib/libdocling_pdf.0.1.0.dylib` (macOS) | the library, with the links `libdocling_pdf.so.0.1` and `libdocling_pdf.so` (macOS: `libdocling_pdf.0.1.dylib`, `libdocling_pdf.dylib`) |

@@ -80,7 +80,9 @@ number.
 | 24 | fatal | a run failed outside a page and is over |
 | 25 | internal | anything else, including out of memory |
 
-The spec lists the names in each language
+<!-- not-final: cli | the command line's exit status; recheck when the command line is declared stable (1.0) -->
+
+The command line uses the same numbers as its exit status. The spec lists the names in each language
 ([§1.3](../api/spec.md#13-errors)).
 
 ### Page errors

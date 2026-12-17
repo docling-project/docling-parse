@@ -7,9 +7,7 @@
 [![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://github.com/docling-project/docling-pdf/blob/main/LICENSE)
 [![LF AI & Data](https://img.shields.io/badge/LF%20AI%20%26%20Data-003778?logo=linuxfoundation&logoColor=fff&color=0094ff&labelColor=003778)](https://lfaidata.foundation/projects/)
 
-> This version contains the library only. The experimental `docling-pdf` command is not included yet. It is added later, together with the release packages.
-
-docling-pdf is a standalone library for PDF files. It parses PDFs: the text, words, lines,
+docling-pdf is a standalone library and command-line tool for PDF files. It parses PDFs: the text, words, lines,
 shapes and images of each page, each with its coordinates. It renders pages to images, and it edits PDFs. Its
 biggest user is [Docling](https://github.com/docling-project/docling), the document conversion toolkit.
 
@@ -33,7 +31,7 @@ shows how to move your code.
   annotations, encrypt; with a [pypdf-compatible](https://github.com/docling-project/docling-pdf/blob/main/docs/editing.md#migrate-from-pypdf)
   reader and writer for existing code.
 - 🧵 **Thread-safe and multi-threaded**: pages, tables and images may be read and rendered from many threads at once.
-- 🧩 **Usable today from Python, C, C++ and Rust**.
+- 🧩 **Usable today from Python, C, C++ and Rust**, and from the shell.
 - ⚖️ **A permissive license**: MIT.
 
 **Scope:** docling-pdf reads PDFs that contain text. It does no text recognition (OCR), so a scanned page gives no
@@ -218,6 +216,33 @@ fn main() -> docling_pdf::Result<()> {
 
 </details>
 
+### Command line (experimental)
+
+<!-- not-final: cli | the command line is experimental; recheck the commands and output when it is declared stable (1.0) -->
+```console
+$ docling-pdf text report.pdf --pages 1 | head -3
+Whitesides' Group: Writing a Paper**
+By George M. Whitesides*
+1. What is a Scientific Paper?
+```
+
+<details>
+<summary>Tables and renders</summary>
+
+```console
+$ docling-pdf table report.pdf --pages 1 --kind word_cells --fields text,x0,y0,x1,y1 | head -3
+page_number	text	x0	y0	x1	y1
+1	Whitesides'	49.6063	697.8629877999999	175.40953660000008	715.9202727999999
+1	Group:	183.7183783600001	692.5080687999999	261.53905006000014	715.9202727999999
+$ docling-pdf render report.pdf --scale 2 -o pages/
+$ ls pages
+report-1.png
+report-2.png
+report-3.png
+```
+
+</details>
+
 ## Documentation
 
 The [documentation](https://github.com/docling-project/docling-pdf/blob/main/docs/index.md) has the quick start,
@@ -225,8 +250,9 @@ the concepts, a usage guide per language, the Python editing guide and the
 [API specification](https://github.com/docling-project/docling-pdf/blob/main/docs/api/spec.md).
 
 <!-- not-final: versioning | the 0.x note; recheck at each 0.x minor and at 1.0.0 -->
+<!-- not-final: cli | "the command line is experimental"; recheck when it is declared stable (1.0) -->
 **Stability:** docling-pdf is released as 0.x versions until 1.0. A patch release keeps the interface; a new minor
-version may change it. See
+version may change it. The command line is experimental. See
 [versions and stability](https://github.com/docling-project/docling-pdf/blob/main/docs/stability.md).
 
 ## Contributing
