@@ -1,3 +1,7 @@
+<p align="center">
+  <img loading="lazy" alt="docling-pdf" src="assets/docling_pdf.png" width="30%" />
+</p>
+
 # docling-pdf
 
 docling-pdf is a library and a command-line tool for PDF files. It parses PDFs: it gives the text, words, lines,
