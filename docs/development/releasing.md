@@ -27,7 +27,8 @@ record beside the old one.
 The version comes from the tags only (`version_source = "tag_only"` in `pyproject.toml`). docling-pdf releases
 are tagged `dpdf-v<version>` (`tag_format`); the older docling-parse tags (`v0.1.0` to `v7.x`) stay. CD deletes
 every other tag in its own clone before it asks python-semantic-release, because version 7 reads every
-version-like tag.
+version-like tag. During 0.x a breaking change raises the minor version, not the major (`major_on_zero = false`);
+1.0.0 is made on purpose.
 
 The first release is tagged by hand: `git tag dpdf-v0.1.0 <merge commit>`, `git push origin dpdf-v0.1.0`, then
 `gh release create dpdf-v0.1.0`, which publishes 0.1.0. CD refuses to run until that tag exists; the release tool

@@ -1,3 +1,23 @@
+## [dpdf-v0.1.0](https://github.com/docling-project/docling-pdf/releases/tag/dpdf-v0.1.0) - 2026-12-17
+
+The first release of docling-pdf, the successor of docling-parse 7.x. The
+[migration guide](https://github.com/docling-project/docling-pdf/blob/main/docs/migration/docling-parse.md) shows how
+to move code from docling-parse.
+
+### Feature
+
+* Prepare the existing parser for the port and share render exports ([#525](https://github.com/docling-project/docling-pdf/issues/525)) ([`f4f50da`](https://github.com/docling-project/docling-pdf/commit/f4f50da61caa5f0d59f6fcc085207a508d69ba93))
+* Port docling-parse to the standalone docling-pdf library: a C interface, a header-only C++ SDK, Python bindings and Rust crates ([#526](https://github.com/docling-project/docling-pdf/issues/526)) ([`eb7e34e`](https://github.com/docling-project/docling-pdf/commit/eb7e34e024af35652c04df737a7ff9b6d3a9712d))
+* Fix JPEG error cleanup, improve text visibility scaling and refine diagnostics ([#527](https://github.com/docling-project/docling-pdf/issues/527)) ([`219d066`](https://github.com/docling-project/docling-pdf/commit/219d066f66018accb9484ea9cd3539d401899459))
+* Deliver the `docling-pdf` command-line tool, the release archives and the offline source release ([#528](https://github.com/docling-project/docling-pdf/issues/528)) ([`becb0d1`](https://github.com/docling-project/docling-pdf/commit/becb0d1d6484c7e5cf46d16efb896d8a96e22f0d))
+
+### Breaking
+
+* The package is `docling-pdf` and the module `docling_pdf`; there is no `docling_parse` alias
+* The parser is new: pages come as column tables, not docling-core `SegmentedPdfPage` objects; docling-core and pydantic are no longer dependencies
+* Python 3.11 or newer is required
+* The version starts again at 0.1.0; a 0.x minor may change the C ABI, and 1.0.0 freezes it
+
 ## [v7.28.0](https://github.com/docling-project/docling-parse/releases/tag/v7.28.0) - 2026-11-24
 
 ### Feature

@@ -208,6 +208,7 @@ ignore_missing_imports = true
 version_source = "tag_only"
 tag_format = "dpdf-v{version}"
 branch = "main"
+major_on_zero = false  # during 0.x a breaking change raises the minor version (L290)
 parser_angular_allowed_types = "build,chore,ci,docs,feat,fix,perf,style,refactor,test"
 parser_angular_minor_types = "feat"
 parser_angular_patch_types = "fix,perf"
