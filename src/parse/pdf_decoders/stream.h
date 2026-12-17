@@ -564,7 +564,7 @@ namespace pdflib
     finish_interpretation();
     if(not parameters.empty())
       {
-        LOG_S(ERROR) << "Finishing a pattern replay with nonzero number of parameters!";
+        LOG_S(WARNING) << "Finishing a pattern replay with nonzero number of parameters!";
       }
   }
 
@@ -593,7 +593,7 @@ namespace pdflib
           {
             if(itr->key=="null" and itr->val=="null") // this can happen if you have an empty array/dict
               {
-                LOG_S(ERROR) << "\t" << std::setw(12) << itr->key << " | " << itr->val << " => erasing ...";
+                LOG_S(WARNING) << "\t" << std::setw(12) << itr->key << " | " << itr->val << " => erasing ...";
                 itr = parameters.erase(itr);
               }
             else
@@ -648,7 +648,7 @@ namespace pdflib
   {
     if(stack.size()==0)
       {
-        LOG_S(ERROR) << "graphics state stack is empty: starting from a fresh state";
+        LOG_S(WARNING) << "graphics state stack is empty: starting from a fresh state";
         ensure_stack();
       }
 
@@ -734,7 +734,7 @@ namespace pdflib
       }
     else
       {
-        LOG_S(ERROR) << "invoking 'Q' without a matching 'q': keeping the base state";
+        LOG_S(WARNING) << "invoking 'Q' without a matching 'q': keeping the base state";
       }
   }
 
@@ -2212,7 +2212,7 @@ namespace pdflib
 
           if(not parameters.empty())
             {
-              LOG_S(ERROR) << "Finishing a `Do` with nonzero number of parameters!";
+              LOG_S(WARNING) << "Finishing a `Do` with nonzero number of parameters!";
             }
         }
 
@@ -3154,7 +3154,7 @@ namespace pdflib
 
           if(not page_xobjects->has(xobj_name))
             {
-              LOG_S(ERROR) << "unknown xobject with name `" << xobj_name << "`";
+              LOG_S(WARNING) << "unknown xobject with name `" << xobj_name << "`";
               return;
             }
 

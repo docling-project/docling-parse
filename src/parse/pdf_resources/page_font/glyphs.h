@@ -205,7 +205,7 @@ namespace pdflib
               }
             else if(name_to_utf8.count(key)==1) // already present
               {
-                LOG_S(ERROR) << "key [" << key << "] is defined twice";               
+                LOG_S(WARNING) << "key [" << key << "] is defined twice";               
               }
             else
               {
@@ -215,7 +215,7 @@ namespace pdflib
           }
         else
           {
-            LOG_S(ERROR) << "ignoring " << line;
+            LOG_S(WARNING) << "ignoring " << line;
           }
       }
   }
@@ -282,7 +282,7 @@ namespace pdflib
               }
             else
               {
-                LOG_S(ERROR) << "key [" << key << "] is defined twice";               
+                LOG_S(WARNING) << "key [" << key << "] is defined twice";               
               }
           }
       }

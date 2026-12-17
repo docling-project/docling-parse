@@ -130,6 +130,25 @@ inline void jpeg_error_exit_longjmp(j_common_ptr cinfo)
   std::longjmp(myerr->jmp, 1);
 }
 
+// Reads every scanline of a started decompress into `pixels` and finishes it; false on a libjpeg error. It arms
+// libjpeg's longjmp itself, and nothing in it has a destructor, so the jump skips none: a caller's pixel buffer,
+// made after the caller's own setjmp, would leak if the error jumped back there.
+inline bool read_jpeg_scanlines(jpeg_decompress_struct& dinfo, jpeg_error_longjmp& jerr,
+                                unsigned char* pixels, std::size_t stride)
+{
+  if(setjmp(jerr.jmp))
+    {
+      return false;
+    }
+  while(dinfo.output_scanline < dinfo.output_height)
+    {
+      JSAMPROW rows[1] = { pixels + dinfo.output_scanline * stride };
+      jpeg_read_scanlines(&dinfo, rows, 1);
+    }
+  jpeg_finish_decompress(&dinfo);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Locate the JPEG SOI marker (0xFF 0xD8).
 // ---------------------------------------------------------------------------
@@ -356,14 +375,11 @@ inline bool write_corrected_jpeg_from_memory(
 
   std::vector<unsigned char> image(h * stride);
 
-  while(dinfo.output_scanline < dinfo.output_height)
+  if(not read_jpeg_scanlines(dinfo, jerr, image.data(), stride))
   {
-    unsigned char* row = &image[dinfo.output_scanline * stride];
-    JSAMPROW rows[1] = { row };
-    jpeg_read_scanlines(&dinfo, rows, 1);
+    jpeg_destroy_decompress(&dinfo);
+    return false;
   }
-
-  jpeg_finish_decompress(&dinfo);
   jpeg_destroy_decompress(&dinfo);
 
   // Log a few sample pixels from the top-left corner (before /Decode)
@@ -568,14 +584,11 @@ inline std::vector<unsigned char> write_corrected_jpeg_to_memory(
 
   std::vector<unsigned char> image(h * stride);
 
-  while(dinfo.output_scanline < dinfo.output_height)
+  if(not read_jpeg_scanlines(dinfo, jerr, image.data(), stride))
   {
-    unsigned char* row = &image[dinfo.output_scanline * stride];
-    JSAMPROW rows[1] = { row };
-    jpeg_read_scanlines(&dinfo, rows, 1);
+    jpeg_destroy_decompress(&dinfo);
+    return {};
   }
-
-  jpeg_finish_decompress(&dinfo);
   jpeg_destroy_decompress(&dinfo);
 
   // --- Apply /Decode mapping ---------------------------------------------
@@ -1011,14 +1024,13 @@ inline decoded_jpeg_result decode_jpeg_to_raw_pixels(
 
     result.pixels.resize(static_cast<std::size_t>(result.height) * stride);
 
-    while(dinfo.output_scanline < dinfo.output_height)
+    if(not read_jpeg_scanlines(dinfo, jerr, result.pixels.data(), stride))
       {
-        unsigned char* row = &result.pixels[dinfo.output_scanline * stride];
-        JSAMPROW rows[1] = { row };
-        jpeg_read_scanlines(&dinfo, rows, 1);
+        LOG_S(WARNING) << "decode_jpeg_to_raw_pixels"
+                       << ": decode attempt failed: " << attempt_name;
+        jpeg_destroy_decompress(&dinfo);
+        return {};
       }
-
-    jpeg_finish_decompress(&dinfo);
     jpeg_destroy_decompress(&dinfo);
 
     if(params.has_decode and not params.decode.empty() and

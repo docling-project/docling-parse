@@ -594,7 +594,7 @@ namespace pdflib
     const int num_params = 3*bf_cnt;
     if(parameters.size()==0)
       {
-	LOG_S(ERROR) << "skipping " << __FUNCTION__;
+	LOG_S(WARNING) << "skipping " << __FUNCTION__;
 	return;
       }
     else if(parameters.size()<num_params)
@@ -683,12 +683,12 @@ namespace pdflib
 
     if(not in_codespace(c))
       {
-        LOG_S(ERROR) << c << " is outside the codespace ranges";
+        LOG_S(WARNING) << c << " is outside the codespace ranges";
       }
 
     if(_map.count(c)==1)
       {
-        LOG_S(ERROR) << "overwriting number cmap[" << c << "]: " << _map.at(c) << " with " << tgt;
+        LOG_S(WARNING) << "overwriting number cmap[" << c << "]: " << _map.at(c) << " with " << tgt;
       }
 
     LOG_S(INFO) << "cmap-ind:" << c << " -> target: " << tgt;
@@ -847,7 +847,7 @@ namespace pdflib
       {
         if(2*i>=parameters.size())
           {
-            LOG_S(ERROR) << "going out of bounds: skipping parse_endbfchar";
+            LOG_S(WARNING) << "going out of bounds: skipping parse_endbfchar";
             continue;
           }
 

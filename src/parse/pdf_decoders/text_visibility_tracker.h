@@ -20,34 +20,31 @@ namespace pdflib
   {
   public:
 
-    text_clip_region(int order_begin, int order_end, std::size_t depth);
+    // `first_paint`: the number of paints the tracker has logged at its ET.
+    text_clip_region(int order_begin, int order_end, std::size_t depth, std::size_t first_paint);
 
     bool contains(int order) const;
+    int get_order_end() const;
     std::size_t get_depth() const;
 
     bool is_active() const;
-    void deactivate();
+    // The clip is gone once the tracker has logged `paint_count` paints.
+    void deactivate(std::size_t paint_count);
 
-    // A paint inside the clip, over `box` (page space), or over the whole
-    // clip when its extent is not known.
-    void add_paint(const std::array<double, 4>& box);
-    void add_paint_everywhere();
-
-    // Whether a paint inside the clip reached this glyph box.
-    bool shows(const std::array<double, 4>& glyph_box) const;
+    // The paints made while it was in force: the tracker's log from
+    // `first_paint` up to `end_paint` (the whole rest while active).
+    std::size_t get_first_paint() const;
+    std::size_t get_end_paint(std::size_t paint_count) const;
 
   private:
-
-    // Beyond this many paints, the region counts as painted everywhere.
-    static constexpr std::size_t max_paint_boxes = 64;
 
     int order_begin;  // exclusive: the count before the text object
     int order_end;    // inclusive: the count at its ET
     std::size_t depth;
     bool active;
 
-    bool painted_everywhere;
-    std::vector<std::array<double, 4>> paint_boxes;
+    std::size_t first_paint;
+    std::size_t end_paint;
   };
 
   /**
@@ -123,6 +120,12 @@ namespace pdflib
 
     static std::array<double, 4> glyph_box(const page_item<PAGE_CELL>& cell);
 
+    // Whether a paint inside the region's clip reached this glyph box.
+    bool shows(const text_clip_region& region, const std::array<double, 4>& glyph_box) const;
+
+    // Beyond this many paints inside a clip, it counts as painted everywhere.
+    static constexpr std::size_t max_paint_boxes = 64;
+
     // A page that paints more opaque boxes than this keeps the first ones.
     static constexpr std::size_t max_opaque_covers = 16384;
 
@@ -132,9 +135,20 @@ namespace pdflib
     int text_object_begin;
     bool text_object_clips;
 
+    // In drawing order. Text objects do not nest and the count only grows,
+    // so the regions do not overlap and their ends increase: a glyph's
+    // region is found by binary search (no scan over all regions per glyph).
     std::vector<text_clip_region> text_clips;
-    // Indices into text_clips of the regions still in force.
+    bool text_clips_ordered;  // false: a stream broke the order; scan them all
+    // Indices into text_clips of the regions still in force. A region is made
+    // at the depth in force, after the deeper ones are gone (restore_to runs
+    // first), so their depths never decrease along the list.
     std::vector<std::size_t> active_clips;
+    // Every paint made while a text clip was in force, logged once and
+    // shared by the regions in force then; `paint_everywhere_count[i]` is the
+    // number of paints over the whole clip among the first i.
+    std::vector<std::array<double, 4>> paints;
+    std::vector<std::size_t> paint_everywhere_count;
     std::vector<opaque_cover> opaque_covers;
   };
 
@@ -142,18 +156,24 @@ namespace pdflib
    ***  text_clip_region
    ******************************/
 
-  inline text_clip_region::text_clip_region(int order_begin_, int order_end_, std::size_t depth_):
+  inline text_clip_region::text_clip_region(int order_begin_, int order_end_, std::size_t depth_,
+                                            std::size_t first_paint_):
     order_begin(order_begin_),
     order_end(order_end_),
     depth(depth_),
     active(true),
-    painted_everywhere(false),
-    paint_boxes()
+    first_paint(first_paint_),
+    end_paint(first_paint_)
   {}
 
   inline bool text_clip_region::contains(int order) const
   {
     return order_begin < order and order <= order_end;
+  }
+
+  inline int text_clip_region::get_order_end() const
+  {
+    return order_end;
   }
 
   inline std::size_t text_clip_region::get_depth() const
@@ -166,42 +186,20 @@ namespace pdflib
     return active;
   }
 
-  inline void text_clip_region::deactivate()
+  inline void text_clip_region::deactivate(std::size_t paint_count)
   {
     active = false;
+    end_paint = paint_count;
   }
 
-  inline void text_clip_region::add_paint(const std::array<double, 4>& box)
+  inline std::size_t text_clip_region::get_first_paint() const
   {
-    if(painted_everywhere) { return; }
-
-    if(paint_boxes.size() >= max_paint_boxes)
-      {
-        add_paint_everywhere();
-        return;
-      }
-    paint_boxes.push_back(box);
+    return first_paint;
   }
 
-  inline void text_clip_region::add_paint_everywhere()
+  inline std::size_t text_clip_region::get_end_paint(std::size_t paint_count) const
   {
-    painted_everywhere = true;
-    paint_boxes.clear();
-  }
-
-  inline bool text_clip_region::shows(const std::array<double, 4>& glyph_box) const
-  {
-    if(painted_everywhere) { return true; }
-
-    for(const auto& box : paint_boxes)
-      {
-        if(box[0] <= glyph_box[2] and glyph_box[0] <= box[2] and
-           box[1] <= glyph_box[3] and glyph_box[1] <= box[3])
-          {
-            return true;
-          }
-      }
-    return false;
+    return active ? paint_count : end_paint;
   }
 
   /******************************
@@ -237,7 +235,10 @@ namespace pdflib
     text_object_begin(first_order_),
     text_object_clips(false),
     text_clips(),
+    text_clips_ordered(true),
     active_clips(),
+    paints(),
+    paint_everywhere_count(1, 0),
     opaque_covers()
   {}
 
@@ -257,8 +258,12 @@ namespace pdflib
   {
     if(in_text_object and text_object_clips and order > text_object_begin)
       {
+        if(not text_clips.empty() and text_clips.back().get_order_end() > text_object_begin)
+          {
+            text_clips_ordered = false;
+          }
         active_clips.push_back(text_clips.size());
-        text_clips.emplace_back(text_object_begin, order, depth);
+        text_clips.emplace_back(text_object_begin, order, depth, paints.size());
       }
     in_text_object = false;
     text_object_clips = false;
@@ -266,15 +271,12 @@ namespace pdflib
 
   inline void text_visibility_tracker::restore_to(std::size_t depth)
   {
-    auto gone = std::remove_if(active_clips.begin(), active_clips.end(),
-                               [&](std::size_t index)
-                               {
-                                 text_clip_region& region = text_clips[index];
-                                 if(region.get_depth() <= depth) { return false; }
-                                 region.deactivate();
-                                 return true;
-                               });
-    active_clips.erase(gone, active_clips.end());
+    // the deeper regions are the tail of the list (its depths never decrease)
+    while(not active_clips.empty() and text_clips[active_clips.back()].get_depth() > depth)
+      {
+        text_clips[active_clips.back()].deactivate(paints.size());
+        active_clips.pop_back();
+      }
   }
 
   inline bool text_visibility_tracker::has_active_text_clip() const
@@ -284,18 +286,38 @@ namespace pdflib
 
   inline void text_visibility_tracker::paint(const std::array<double, 4>& box)
   {
-    for(std::size_t index : active_clips)
-      {
-        text_clips[index].add_paint(box);
-      }
+    if(active_clips.empty()) { return; }
+    paints.push_back(box);
+    paint_everywhere_count.push_back(paint_everywhere_count.back());
   }
 
   inline void text_visibility_tracker::paint_everywhere()
   {
-    for(std::size_t index : active_clips)
+    if(active_clips.empty()) { return; }
+    paints.push_back({0.0, 0.0, 0.0, 0.0});
+    paint_everywhere_count.push_back(paint_everywhere_count.back() + 1);
+  }
+
+  inline bool text_visibility_tracker::shows(const text_clip_region& region,
+                                             const std::array<double, 4>& glyph_box) const
+  {
+    const std::size_t first = region.get_first_paint();
+    const std::size_t end = region.get_end_paint(paints.size());
+
+    // a paint over the whole clip, or more paints than are kept per clip
+    if(paint_everywhere_count[end] > paint_everywhere_count[first]) { return true; }
+    if(end - first > max_paint_boxes) { return true; }
+
+    for(std::size_t i = first; i < end; i++)
       {
-        text_clips[index].add_paint_everywhere();
+        const auto& box = paints[i];
+        if(box[0] <= glyph_box[2] and glyph_box[0] <= box[2] and
+           box[1] <= glyph_box[3] and glyph_box[1] <= box[3])
+          {
+            return true;
+          }
       }
+    return false;
   }
 
   inline void text_visibility_tracker::add_opaque_cover(int order,
@@ -332,9 +354,21 @@ namespace pdflib
             if(cell.visibility != TEXT_VISIBILITY_CLIP_ONLY) { continue; }
 
             const std::array<double, 4> box = glyph_box(cell);
+            if(text_clips_ordered)
+              {
+                // the only region that can hold the glyph: the first one ending at or after it
+                auto region = std::lower_bound(
+                  text_clips.begin(), text_clips.end(), cell.instr_count,
+                  [](const text_clip_region& r, int order) { return r.get_order_end() < order; });
+                if(region != text_clips.end() and region->contains(cell.instr_count) and shows(*region, box))
+                  {
+                    cell.visibility = TEXT_VISIBILITY_PAINTED;
+                  }
+                continue;
+              }
             for(const auto& region : text_clips)
               {
-                if(region.contains(cell.instr_count) and region.shows(box))
+                if(region.contains(cell.instr_count) and shows(region, box))
                   {
                     cell.visibility = TEXT_VISIBILITY_PAINTED;
                     break;
