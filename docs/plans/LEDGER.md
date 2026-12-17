@@ -1,6 +1,6 @@
 # docling-pdf: decision log
 
-This is the condensed decision log of the docling-parse → docling-pdf port, 2026-11-25 to 2026-12-16.
+This is the condensed decision log of the docling-parse → docling-pdf port, 2026-11-25 to 2026-12-17.
 The full ledger, the host prompt, plan revisions 1 and 2 and the step reports are in
 `archive/planning-archive.zip`; the other working records (scoping notes, review outputs, prompts) are only in the
 git history before this compression. Every ID keeps its original number, so the tags in code, docs and tests
@@ -388,5 +388,21 @@ From the part 3 idiom check (L206, answered in L244).
 | 0.x version | Version 0.1.0 everywhere; the full freeze moves to 1.0.0 (L290, L312). |
 | Log levels | Engine log levels sorted into ERROR, WARNING and INFO (L318). |
 | Packaging | Install tree, offline source release, archives, abi3 wheels; W1–W4 (L327–L357). |
-| 5d | Release: part 1 (dataset cleanup, licence notices, leak, race and fuzz runs, ABI record, `AGENTS.md`); part 2 waits for the merge. |
+| 5d | Release: part 1 (dataset cleanup, licence notices, leak, race and fuzz runs, ABI record, `AGENTS.md`); part 2 waits for the merge (M1 to M6 below). |
 | PR stack | Delivery as four upstream PRs P → A → B → C (L367–L377). |
+
+## After the merge
+
+State on 2026-12-17: the four PRs pass every required check on heads P `68c8e793`, A `d3b3facb`, B `cf7355d6` and
+C (the commit that adds this section); 525 is approved, 526 to 528 need a maintainer's approval again (the push of the final-pass
+fixes dismissed the earlier ones). The release and CD freeze holds until step M5. Do the steps in order; each names
+the entries it rests on.
+
+| Step | What to do |
+|------|------------|
+| M1 | **Merge** 525 → 526 → 527 → 528 into upstream `main`, bottom-up, by squash merge: four commits titled with the PR titles, each keeping its `Signed-off-by` lines for DCO (L367, L369). Merging a PR of a GitHub stack also merges the ones below it; one at a time lets CI on `main` be checked after each. Then close #513 unmerged; it only tracks the full branch. Not yet checked: how the stack merge treats squash under the ruleset's linear history and extra-approval rules. |
+| M2 | **Clean up.** In the `main` ruleset (repository ruleset "main") make `code-checks / rhel10-system-deps` required, optionally also `run-checks (3.13)` to `(3.15)` (L378 (2)). Delete the upstream branches `pr513-stack/p`, `/a`, `/b`, `/c`; move the fork's `docling-pdf` branch and the local `main` to the new upstream `main`; remove the local stack worktree. Decide Q182 (when new upstream pull requests are taken again) and, when the lock ends, revert the "paused" note of #524. |
+| M3 | **Rename** the repository to `docling-pdf` before the release (L353): the README and the `pyproject.toml` URLs already point there (open finding 9), and PyPI trusted publishing checks the repository name. |
+| M4 | **Prepare PyPI.** The `docling-pdf` project holds only the placeholder `0.0.0.dev0`. Add a trusted publisher for the renamed repository, workflow `release.yml`, environment `pypi` (the publish job in `wheels.yml` uses it), after M3; check that the `pypi` environment exists in the renamed repository. Not yet checked: whether the docs site deploys from `main` on its own. |
+| M5 | **First release, by hand** (L290 (c), L378 (3), `docs/development/releasing.md`). On 528's merge commit run `.github/scripts/check_versions.sh` (a release made by hand skips it, B171), compare the ABI with the 0.1 record in `docs/api/abi/`, and write the 0.1.0 entry of `CHANGELOG.md` by hand (only CD writes entries). Then `git tag dpdf-v0.1.0 <merge commit>`, push the tag, `gh release create dpdf-v0.1.0`. The published release starts `release.yml`: wheels, sdist, release archives and the offline source release; PyPI only after the source release job passes. From then on CD counts on from `dpdf-v0.1.0`. |
+| M6 | **5d part 2** and the rest: the remainder of step 5d's release list, then the Post-v1 backlog (to B172) and the open findings; none blocks the release. |
