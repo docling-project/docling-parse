@@ -35,8 +35,6 @@ uv sync
 
 `uv sync` builds the native library, so the first run takes a few minutes.
 
-<!-- not-final: packaging | the clone command names docling-pdf, which exists only after the owner renames docling-parse (L353); recheck it then -->
-
 ### macOS
 
 Install the command line tools of Xcode, which bring Clang and git, and CMake, for example from Homebrew:

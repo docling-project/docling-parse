@@ -1,4 +1,4 @@
-<!-- not-final: packaging | every repository link, image and badge below points at docling-project/docling-pdf on GitHub, which exists only after the owner renames docling-parse (L353): recheck them then, and switch to the docs site once it is deployed -->
+<!-- not-final: packaging | every repository link, image and badge below points at docling-project/docling-pdf on GitHub (renamed from docling-parse, L353); switch them to the docs site once its first deploy is checked (L379) -->
 # docling-pdf
 
 <!-- not-final: packaging | add the PyPI badges once 0.1.0 is on PyPI: [![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/) [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/) -->
