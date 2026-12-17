@@ -7,9 +7,9 @@ on:
   pull_request:
     types: [opened, reopened, synchronize]
   push:
-    # not-final: ci | main is included only until the first run on main after the merge passes; then add "!main" back (L379 (1))
     branches:
       - "**"
+      - "!main"
       - "!gh-pages"
   workflow_dispatch:
 
