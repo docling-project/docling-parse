@@ -205,7 +205,7 @@ namespace pdflib
             for(int d = 0; d < 4; d++)
               {
                 bbox_[static_cast<std::size_t>(d)] =
-                  qpdf_bbox.getArrayItem(d).getNumericValue();
+                  utils::numeric::locale_safe_numeric_value(qpdf_bbox.getArrayItem(d));
               }
             has_bbox_ = true;
           }
@@ -234,8 +234,8 @@ namespace pdflib
         QPDFObjectHandle qpdf_domain = dict.getKey("/Domain");
         if(qpdf_domain.isArray() and qpdf_domain.getArrayNItems() >= 2)
           {
-            domain_[0] = qpdf_domain.getArrayItem(0).getNumericValue();
-            domain_[1] = qpdf_domain.getArrayItem(1).getNumericValue();
+            domain_[0] = utils::numeric::locale_safe_numeric_value(qpdf_domain.getArrayItem(0));
+            domain_[1] = utils::numeric::locale_safe_numeric_value(qpdf_domain.getArrayItem(1));
           }
       }
 
@@ -305,15 +305,15 @@ namespace pdflib
     for(int i = 0; i < decode_array.getArrayNItems(); ++i)
       {
         auto value = decode_array.getArrayItem(i);
-        if(not value.isNumber() or not std::isfinite(value.getNumericValue()))
+        if(not value.isNumber() or not std::isfinite(utils::numeric::locale_safe_numeric_value(value)))
           {
             reject("Type 7 shading has a nonnumeric /Decode value");
             return false;
           }
-        decode.push_back(value.getNumericValue());
+        decode.push_back(utils::numeric::locale_safe_numeric_value(value));
       }
 
-    const auto buffer = to_shared_ptr(stream.getStreamData(qpdf_dl_all));
+    const auto buffer = stream.getStreamData(qpdf_dl_all);
     const auto* bytes = buffer->getBuffer();
     const std::size_t bit_size = buffer->getSize() * 8;
     std::size_t bit_offset = 0;
@@ -489,7 +489,7 @@ namespace pdflib
 
     for(std::size_t d = 0; d < expected; d++)
       {
-        coords_.push_back(qpdf_coords.getArrayItem(static_cast<int>(d)).getNumericValue());
+        coords_.push_back(utils::numeric::locale_safe_numeric_value(qpdf_coords.getArrayItem(static_cast<int>(d))));
       }
 
     return true;

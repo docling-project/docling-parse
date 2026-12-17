@@ -14,22 +14,29 @@ structure frames read before any page was decoded. The parsers decode a page of
 a longer document from a one-page copy, and qpdf makes that copy by first
 moving every inherited value onto the pages of the source document itself. So
 once one page of such a document is decoded, the whole document reads right.
+
+Ported from docling-parse (#510) onto docling-pdf's public API: the page size is
+`Page.geometry`'s, the editor is `docling_pdf.PdfEditor`, the outline and the
+structure tree are `Parser.document_info`'s.
 """
 
-from io import BytesIO
 from pathlib import Path
 
 import pytest
-from docling_core.types.doc.page import SegmentedPdfPage
 
-from docling_parse.pdf_editor import PdfEditor, PdfExtractionMode
-from docling_parse.pdf_parser import DoclingPdfParser
+import docling_pdf as dp
+from docling_pdf import PdfEditor
+from tests import editor_reads
 from tests.pdf_builder import (
+    as_source,
     build_pdf,
     content_stream,
     parse_page,
     render_page,
     stream_object,
+    structure_elements,
+    structure_tree,
+    visible_image_boxes,
 )
 from tests.rendering_regression import (
     flatten_on_white,
@@ -141,15 +148,15 @@ def _pdf(
     return build_pdf(filled)
 
 
-def _layout(page: SegmentedPdfPage) -> Layout:
+def _layout(page: dp.Page) -> Layout:
     words = {}
-    for cell in page.word_cells:
-        r = cell.rect
-        words[cell.text] = tuple(
+    for r in page.cells(dp.CellKind.word_cells):
+        words[r.text] = tuple(
             round(v, 3)
             for v in (r.r_x0, r.r_y0, r.r_x1, r.r_y1, r.r_x2, r.r_y2, r.r_x3, r.r_y3)
         )
-    size = (round(page.dimension.width, 3), round(page.dimension.height, 3))
+    geometry = page.geometry
+    size = (round(geometry.width, 3), round(geometry.height, 3))
     return size, words
 
 
@@ -160,15 +167,13 @@ def _parsed(pdf_bytes: bytes, page_no: int = 1) -> Layout:
 def _rendered(pdf_bytes: bytes) -> tuple[Layout, tuple[int, int]]:
     result = render_page(pdf_bytes, scale=1.0)
     image = result.get_image()
-    return _layout(result.get_page()), (image.width, image.height)
+    return _layout(result.page), (image.width, image.height)
 
 
 def _edited(pdf_bytes: bytes, page_no: int) -> tuple[tuple[int, int], str]:
-    with PdfEditor(source=BytesIO(pdf_bytes)) as editor:
-        image = editor.render_page(page_no=page_no, scale=1.0)
-        text = editor.extract_text(
-            page_no=page_no, extraction_mode=PdfExtractionMode.LAYOUT
-        )
+    with PdfEditor(source=pdf_bytes) as editor:
+        image = editor_reads.rendered_page(editor, page_no, scale=1.0)
+        text = editor_reads.text(editor, page_no, layout=True)
     return (image.width, image.height), text
 
 
@@ -242,14 +247,9 @@ def test_the_page_s_own_value_wins_over_an_inherited_one():
 def test_an_inherited_trim_box_is_not_applied():
     pdf_bytes = _pdf(parent="/TrimBox [50 50 250 350]")
 
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(BytesIO(pdf_bytes))
-    try:
-        trim = doc.get_page(1).dimension.trim_bbox
-    finally:
-        doc.unload()
+    trim = parse_page(pdf_bytes).geometry.trim
 
-    assert (trim.l, trim.b, trim.r, trim.t) == (0.0, 0.0, 300.0, 400.0)
+    assert (trim.x0, trim.y0, trim.x1, trim.y1) == (0.0, 0.0, 300.0, 400.0)
     assert _parsed(pdf_bytes) == _parsed(_pdf())
 
 
@@ -311,7 +311,7 @@ def _image_counts(pdf_bytes: bytes) -> tuple[int, int]:
         for obj in pdfium_page.get_objects()
         if obj.type == pdfium_raw.FPDF_PAGEOBJ_IMAGE
     ]
-    return len(page.bitmap_resources), len(pdfium_images)
+    return len(visible_image_boxes(page)), len(pdfium_images)
 
 
 def test_an_ancestor_above_the_parent_adds_no_image_to_a_page_with_resources():
@@ -406,16 +406,16 @@ def test_editor_reads_inherited_resources(pages):
 
 
 def _first_destination(pdf_bytes: bytes) -> dict:
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(BytesIO(pdf_bytes))
-    try:
-        toc = doc.get_table_of_contents()
-        assert toc is not None
-        destination = toc.children[0].destination
-        assert destination is not None
-        return destination.model_dump()
-    finally:
-        doc.unload()
+    parser = dp.Parser(threads=1)
+    with parser.document_info(parser.load(as_source(pdf_bytes))) as info:
+        item = info.outline()[0]
+        assert item.has_page
+        return {
+            "page": item.page,
+            "kind": item.kind,
+            "point": (item.x, item.y) if item.has_point else None,
+            "page_size": {"width": item.page_width, "height": item.page_height},
+        }
 
 
 @pytest.mark.parametrize("pages", [1, 2])
@@ -429,17 +429,12 @@ def test_outline_destinations_follow_inherited_attributes(pages):
 
 
 def _structure_bbox(pdf_bytes: bytes) -> tuple[float, float, float, float]:
-    parser = DoclingPdfParser(loglevel="fatal")
-    doc = parser.load(BytesIO(pdf_bytes))
-    try:
-        structure = doc.get_structure()
-        assert structure is not None
-        (element,) = [e for e in structure.iter_elements() if e.type == "/P"]
-        assert element.bbox is not None
-        bbox = element.bbox
-        return (bbox.l, bbox.b, bbox.r, bbox.t)
-    finally:
-        doc.unload()
+    structure = structure_tree(pdf_bytes)
+    assert structure is not None
+    (element,) = [e for e in structure_elements(structure) if e["type"] == "/P"]
+    bbox = element.get("bbox")
+    assert bbox is not None
+    return (bbox["l"], bbox["b"], bbox["r"], bbox["t"])
 
 
 @pytest.mark.parametrize("pages", [1, 2])

@@ -5,6 +5,9 @@ Run with:
     python scripts/tools/update_regression_dataset.py                       # preview
     python scripts/tools/update_regression_dataset.py --update-groundtruth  # apply
 
+With --conformance, the same for the conformance fixtures: the files of
+tests/conformance/ (not make_fixtures.py) into the dataset's conformance/.
+
 Dry-run mode is the default. With --update-groundtruth, existing groundtruth
 changes require [y/n/a] approval. No files are deleted, committed, or pushed.
 """
@@ -25,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATASET = ROOT / ".references/regression-dataset-for-docling-parse"
+CONFORMANCE_SUFFIXES = {".pdf", ".bin", ".tsv"}
 DATASET_URL = (
     "https://huggingface.co/datasets/"
     "docling-project/regression-dataset-for-docling-parse"
@@ -184,6 +188,18 @@ def sync_groundtruth(
 ) -> None:
     local = selected_groundtruth(source, selection)
     remote = selected_groundtruth(destination, selection)
+    sync_changed(local, destination, remote, "groundtruth", dry_run=dry_run)
+
+
+def sync_changed(
+    local: dict[Path, Path],
+    destination: Path,
+    remote: dict[Path, Path],
+    kind: str,
+    *,
+    dry_run: bool = False,
+) -> None:
+    """Copy new files; prompt before replacing changed ones."""
     accept_all = False
     for relative, incoming in local.items():
         existing = destination / relative
@@ -196,7 +212,7 @@ def sync_groundtruth(
             warn(f"Would replace (requires approval): {existing} with {incoming}")
             continue
         if not accept_all:
-            print(f"\nChanged groundtruth: {relative}")
+            print(f"\nChanged {kind}: {relative}")
             show_diff(existing, incoming)
             answer = ask_replace(relative)
             if answer == "n":
@@ -205,7 +221,21 @@ def sync_groundtruth(
             accept_all = answer == "a"
         copy_file(incoming, existing)
     for relative in remote.keys() - local.keys():
-        warn(f"Dataset groundtruth has no local counterpart: {destination / relative}")
+        warn(f"Dataset {kind} has no local counterpart: {destination / relative}")
+
+
+def conformance_fixtures(directory: Path) -> dict[Path, Path]:
+    return {
+        relative: path
+        for relative, path in files_under(directory).items()
+        if len(relative.parts) == 1 and relative.suffix in CONFORMANCE_SUFFIXES
+    }
+
+
+def sync_conformance(source: Path, destination: Path, *, dry_run: bool = False) -> None:
+    local = conformance_fixtures(source)
+    remote = conformance_fixtures(destination)
+    sync_changed(local, destination, remote, "fixture", dry_run=dry_run)
 
 
 def main() -> int:
@@ -224,8 +254,21 @@ def main() -> int:
         action="store_false",
         help="Copy files into the dataset; prompt before replacing existing groundtruth.",
     )
+    parser.add_argument(
+        "--conformance",
+        action="store_true",
+        help="Copy the conformance fixtures (tests/conformance/) instead.",
+    )
     args = parser.parse_args()
     try:
+        if args.conformance:
+            if ensure_dataset(dry_run=args.dry_run):
+                sync_conformance(
+                    ROOT / "tests/conformance",
+                    DATASET / "conformance",
+                    dry_run=args.dry_run,
+                )
+            return 0
         regression = ROOT / "tests/data/regression"
         groundtruth = ROOT / "tests/data/groundtruth"
         for directory in (regression, groundtruth):

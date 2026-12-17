@@ -419,10 +419,10 @@ namespace pdflib
                   }
                 else if(toks.size() >= 5 and toks[0] == "B")
                   {
-                    bbox[0] = std::stod(toks[1]);
-                    bbox[1] = std::stod(toks[2]);
-                    bbox[2] = std::stod(toks[3]);
-                    bbox[3] = std::stod(toks[4]);
+                    bbox[0] = utils::numeric::locale_safe_stod(toks[1]);
+                    bbox[1] = utils::numeric::locale_safe_stod(toks[2]);
+                    bbox[2] = utils::numeric::locale_safe_stod(toks[3]);
+                    bbox[3] = utils::numeric::locale_safe_stod(toks[4]);
                     have_bbox = true;
                   }
               }

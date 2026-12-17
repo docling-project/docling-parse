@@ -17,7 +17,7 @@ namespace pdflib
 {
   class pdf_permissions;
   // The /Encrypt parameters of a document (ISO 32000-1, 7.6). The permission
-  // flags are reported as stored; nothing in docling-parse enforces them.
+  // flags are reported as stored; nothing in docling-pdf enforces them.
   class pdf_encryption_info
   {
   public:

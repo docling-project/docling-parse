@@ -14,10 +14,10 @@ so the plots sit beside the report they belong to:
      shared log-log axis
   2) `hist_pages_per_document.png` --- corpus shape
   3) `scaling_<task>_logy.png` and `scaling_<task>_linear.png` ---
-     docling-parse throughput against thread count
+     docling-pdf throughput against thread count
   4) `parallel_efficiency_<task>.png` --- Docling parallel efficiency by
      thread count
-  5) `hex_loglog_*.png` --- per-page time of docling-parse at one thread
+  5) `hex_loglog_*.png` --- per-page time of docling-pdf at one thread
      against each other package, log-log, one plot per package and task
   6) a per-document statistics table and CSV
 
@@ -321,17 +321,17 @@ def plot_histograms_stacked(
     plt.close(fig)
 
 
-REFERENCE_BACKEND = "docling-parse"
+REFERENCE_BACKEND = "docling-pdf"
 
 
 def _hex_pairs_to_plot(
     per_series_rows: Dict[str, List[PageRow]],
 ) -> List[Tuple[str, str]]:
-    """docling-parse against every other package, per task.
+    """docling-pdf against every other package, per task.
 
     Pairs never cross tasks --- a `parse` time against a `parse+render` time is
-    not a like-for-like page.  Prefer docling-parse at one thread when present;
-    otherwise fall back to the lowest available docling-parse thread count for
+    not a like-for-like page.  Prefer docling-pdf at one thread when present;
+    otherwise fall back to the lowest available docling-pdf thread count for
     that task.
     """
     by_task: Dict[str, List[str]] = defaultdict(list)
@@ -369,7 +369,7 @@ def _hex_pairs_to_plot(
 def plot_thread_scaling(
     per_series_rows: Dict[str, List[PageRow]], viz_dir: Path
 ) -> None:
-    """Throughput of docling-parse against its thread count, one plot per task.
+    """Throughput of docling-pdf against its thread count, one plot per task.
 
     Total time is reconstructed as the sum of `wall_gap_s`, which tiles the
     interval from the end of loading to the last result and so is the wall
@@ -407,7 +407,7 @@ def plot_thread_scaling(
             )
             if yscale == "log":
                 ax.set_yscale("log")
-            ax.set_xlabel("docling-parse threads")
+            ax.set_xlabel("docling-pdf threads")
             ax.set_ylabel(
                 f"Seconds per page{' (log)' if yscale == 'log' else ''}",
                 color="black",
@@ -433,7 +433,7 @@ def plot_thread_scaling(
             )
             ax_rate.tick_params(axis="y", labelcolor="red")
 
-            ax.set_title(f"Thread scaling — docling-parse, {task}")
+            ax.set_title(f"Thread scaling — docling-pdf, {task}")
             ax.legend(handles=[line_time, line_rate], loc="center right")
             fig.tight_layout()
             fig.savefig(viz_dir / f"scaling_{safe_name(task)}_{suffix}.png", dpi=150)
@@ -448,10 +448,10 @@ def plot_thread_scaling(
         fig, ax = plt.subplots(figsize=(8, 5))
         ax.plot(threads, efficiency, "-o", color="black")
         ax.axhline(100.0, color="gray", linestyle="--", linewidth=1)
-        ax.set_xlabel("docling-parse threads")
+        ax.set_xlabel("docling-pdf threads")
         ax.set_ylabel("Parallel efficiency (%)")
         ax.set_title(
-            f"Parallel efficiency — docling-parse, {task} (vs {baseline_threads}t)"
+            f"Parallel efficiency — docling-pdf, {task} (vs {baseline_threads}t)"
         )
         ax.set_xticks(threads)
         ax.set_ylim(bottom=0, top=max(105.0, max(efficiency) * 1.1))
@@ -462,7 +462,7 @@ def plot_thread_scaling(
 
 
 def plot_hex_pairs(per_series_rows: Dict[str, List[PageRow]], viz_dir: Path) -> None:
-    """Log-log hexbin of per-page times, docling-parse (1t) vs each package."""
+    """Log-log hexbin of per-page times, docling-pdf (1t) vs each package."""
     for pa, pb in _hex_pairs_to_plot(per_series_rows):
         xa, yb = pairwise_common_page_times(per_series_rows[pa], per_series_rows[pb])
         mask = (xa > 0) & (yb > 0)

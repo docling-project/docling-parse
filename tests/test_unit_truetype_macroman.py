@@ -2,7 +2,7 @@
 """A declared /MacRomanEncoding decides the meaning of the codes of a text font.
 
 Quartz (macOS PDFContext) writes subsetted TrueType fonts such as ArialMT with
-/Encoding /MacRomanEncoding. The metrics resources of docling-parse carry the
+/Encoding /MacRomanEncoding. The metrics resources of docling-pdf carry the
 Microsoft text fonts (Arial, Times New Roman, Georgia, ...) with the AFM label
 `EncodingScheme FontSpecific`, although their codes are laid out in WinAnsi
 order. That label made the curated table win over the declared encoding, so
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import pytest
 
+import docling_pdf as dp
 from tests.pdf_builder import parse_page, simple_page_pdf, stream_object
 
 TEXT = "Büro Fläche Straße ÄÖÜ äöü é è"
@@ -39,7 +40,7 @@ def _page_text(
         extra_objects=[font_dict, *(extra_objects or [])],
     )
     page = parse_page(pdf)
-    return "".join(cell.text for cell in page.char_cells)
+    return "".join(page.cells(dp.CellKind.char_cells).text())
 
 
 def _squash(text: str) -> str:

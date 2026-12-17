@@ -1,5 +1,9 @@
 # Pages with the lowest text F1
 
+> **Legacy results from docling-parse.** These BO767 results were measured on
+> `docling-parse` 7.28.0 before the port to `docling-pdf` and have not been
+> re-measured on `docling-pdf` yet.
+
 Each backend is scored against Docling. Pages are ranked by the lowest available token F1. Layout ties use position F1 for the lowest-scoring comparison.
 
 Each excerpt shows up to 800 characters.

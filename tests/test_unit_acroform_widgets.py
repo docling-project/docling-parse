@@ -1,18 +1,19 @@
 #!/usr/bin/env python
-"""AcroForm widget extraction across sequential and threaded parsers."""
-
-from io import BytesIO
+"""AcroForm widget extraction by the threaded parser."""
 
 import pytest
-from docling_core.types.doc.page import PdfPageBoundaryType, PdfWidget
 
-from docling_parse.pdf_parser import (
-    DecodeConfig,
-    DoclingPdfParser,
-    DoclingThreadedPdfParser,
-    ThreadedPdfParserConfig,
+import docling_pdf as dp
+from docling_pdf import PdfEditor
+from tests import editor_reads as er
+from tests.pdf_builder import (
+    Box,
+    build_pdf,
+    cell_box,
+    content_stream,
+    parse_page,
+    parse_results,
 )
-from tests.pdf_builder import build_pdf, content_stream, parse_page
 
 
 def _form_pdf() -> bytes:
@@ -40,43 +41,25 @@ def _form_pdf() -> bytes:
     )
 
 
-def _widget_data(widget: PdfWidget) -> dict[str, object]:
+def _widget_data(widget: dp.Widget) -> dict[str, object]:
+    # an absent string is "", where docling-core's widget held None
     return {
-        "rect": (
-            widget.rect.r_x0,
-            widget.rect.r_y0,
-            widget.rect.r_x2,
-            widget.rect.r_y2,
-        ),
-        "text": widget.widget_text,
-        "description": widget.widget_description,
-        "field_name": widget.widget_field_name,
-        "field_type": widget.widget_field_type,
-        "field_flags": widget.widget_field_flags,
-        "appearance_state": widget.widget_appearance_state,
+        "rect": (widget.x0, widget.y0, widget.x1, widget.y1),
+        "text": widget.text or None,
+        "description": widget.description or None,
+        "field_name": widget.field_name or None,
+        "field_type": widget.field_type or None,
+        "field_flags": widget.field_flags,
+        "appearance_state": widget.appearance_state or None,
     }
 
 
 def test_acroform_widget_contract_matches_threaded_parser():
     pdf = _form_pdf()
-    decode_config = DecodeConfig(keep_qpdf_warnings=False)
 
-    document = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(pdf), decode_config=decode_config
-    )
-    sequential = document.get_page(1).widgets
-
-    threaded_parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal", threads=1, max_concurrent_results=2
-        ),
-        decode_config=decode_config,
-    )
-    threaded_parser.load(BytesIO(pdf), page_numbers=[1])
-    result = next(threaded_parser.iterate_results())
-    assert result.success, result.error_message
-    threaded = result.get_page().widgets
-    threaded_parser.unload_all()
+    result = parse_results(pdf, page_numbers=[1])[1]
+    assert result, result.error
+    threaded = result.page.widgets()
 
     expected = [
         {
@@ -117,7 +100,6 @@ def test_acroform_widget_contract_matches_threaded_parser():
         },
     ]
 
-    assert [_widget_data(widget) for widget in sequential] == expected
     assert [_widget_data(widget) for widget in threaded] == expected
 
 
@@ -143,26 +125,29 @@ def _shifted_crop_box_pdf(rotate: int) -> bytes:
 
 
 @pytest.mark.parametrize("rotate", [0, 90, 180, 270])
-@pytest.mark.parametrize(
-    "boundary_type", [PdfPageBoundaryType.CROP_BOX, PdfPageBoundaryType.MEDIA_BOX]
-)
+@pytest.mark.parametrize("boundary_type", [dp.PageBoundary.crop, dp.PageBoundary.media])
 def test_widgets_and_hyperlinks_share_the_text_cells_boundary_frame(
-    rotate: int, boundary_type: PdfPageBoundaryType
+    rotate: int, boundary_type: dp.PageBoundary
 ):
-    document = DoclingPdfParser(loglevel="fatal").load(
-        BytesIO(_shifted_crop_box_pdf(rotate)),
-        boundary_type=boundary_type,
-        decode_config=DecodeConfig(keep_qpdf_warnings=False),
-    )
-    page = document.get_page(1)
+    page = parse_results(_shifted_crop_box_pdf(rotate), page_boundary=boundary_type)[
+        1
+    ].page
 
-    word = next(c for c in page.word_cells if c.text == "Hello").rect.to_bounding_box()
-    (widget,) = page.widgets
-    (hyperlink,) = page.hyperlinks
+    word = cell_box(
+        next(c for c in page.cells(dp.CellKind.word_cells) if c.text == "Hello")
+    )
+    (widget,) = page.widgets()
+    (hyperlink,) = page.hyperlinks()
 
     for annot in (widget, hyperlink):
-        box = annot.rect.to_bounding_box()
-        assert (annot.rect.r_x0, annot.rect.r_y0) == pytest.approx((box.l, box.b))
+        # docling-core's box over the corners (x0, y0), (x1, y0), (x1, y1), (x0, y1)
+        box = Box(
+            min(annot.x0, annot.x1),
+            min(annot.y0, annot.y1),
+            max(annot.x0, annot.x1),
+            max(annot.y0, annot.y1),
+        )
+        assert (annot.x0, annot.y0) == pytest.approx((box.l, box.b))
         assert sorted((box.width, box.height)) == pytest.approx([30.0, 50.0])
         assert box.l <= word.l and word.r <= box.r
         assert box.b <= min(word.b, word.t) and max(word.b, word.t) <= box.t
@@ -202,11 +187,8 @@ def test_non_ascii_option_name_is_transcoded_and_keeps_the_page(option):
     # to abort the whole page (issue #391).
     page = parse_page(_radio_group_pdf(option))
 
-    assert [cell.text for cell in page.textline_cells] == ["page text"]
-    assert [
-        (w.widget_field_name, w.widget_text, w.widget_appearance_state)
-        for w in page.widgets
-    ] == [
+    assert [cell.text for cell in page.cells(dp.CellKind.line_cells)] == ["page text"]
+    assert [(w.field_name, w.text, w.appearance_state) for w in page.widgets()] == [
         ("zurück", "/Rückfahrt", "/Rückfahrt"),
         ("zurück", "/Rückfahrt", "/Off"),
     ]
@@ -233,20 +215,11 @@ def _form_with_gbk_font_keys() -> bytes:
 
 
 def test_dictionary_keys_that_are_not_utf8_keep_the_form():
-    # The export cannot know the code page of a name, so the keys come out
-    # transcoded from PDFDocEncoding like every other name it cannot read as
-    # UTF-8. What matters is that the form loads and the keys stay distinct:
-    # replacing the bytes with U+FFFD would merge the two font entries.
-    doc = DoclingPdfParser(loglevel="fatal").load(
-        path_or_stream=BytesIO(_form_with_gbk_font_keys()), lazy=True
-    )
-    annotations = doc.get_annotations()
-    assert annotations is not None and annotations.form is not None
-
-    fonts = annotations.form["/DR"]["/Font"]
-    assert sorted(fonts) == [
-        "/Helv",
-        "/" + bytes.fromhex("cbcecce5").decode("latin-1"),
-        "/" + bytes.fromhex("cce5cbce").decode("latin-1"),
-    ]
-    doc.unload()
+    # The default-resources keys were only visible in the form dump, which is
+    # gone (L161): the field still reads from the page widgets and the editor's
+    # fields, so the non-UTF-8 keys do not cost the form (L165).
+    pdf = _form_with_gbk_font_keys()
+    page = parse_results(pdf)[1].page
+    assert [(w.field_name, w.field_type) for w in page.widgets()] == [("name", "/Tx")]
+    with PdfEditor(source=pdf) as editor:
+        assert {n: f["type"] for n, f in er.fields(editor).items()} == {"name": "/Tx"}

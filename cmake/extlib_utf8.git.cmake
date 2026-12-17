@@ -3,14 +3,10 @@ message(STATUS "entering in extlib_utf8.cmake")
 
 set(ext_name "utf8")
 
-if(USE_SYSTEM_DEPS)
-    message(STATUS "using system-deps in extlib_utf8.cmake")
-
-    # this will define the utf8cpp target
-    find_package(utf8cpp REQUIRED)
-
-    add_library(${ext_name} INTERFACE IMPORTED)
-    add_dependencies(${ext_name} utf8cpp)
+if(DOCLING_PDF_SYSTEM_UTF8CPP)
+    # EPEL 10's utf8cpp 4.0.5 package reports 4.0.4 in its CMake config.
+    find_package(utf8cpp 4.0.4 CONFIG REQUIRED)
+    add_library(${ext_name} ALIAS utf8cpp::utf8cpp)
 
 else()
     message(STATUS "ignoring system-deps extlib_utf8.cmake")
@@ -18,14 +14,11 @@ else()
     include(ExternalProject)
     include(CMakeParseArguments)
 
-    set(UTF8_URL https://github.com/nemtrif/utfcpp.git)
-    # set(UTF8_TAG v4.0.5)
-    set(UTF8_TAG v4.0.6)
+    dpdf_source(utf8 UTF8_SOURCE)
     ExternalProject_Add(extlib_utf8
         PREFIX extlib_utf8
 
-        GIT_REPOSITORY ${UTF8_URL}
-        GIT_TAG ${UTF8_TAG}
+        ${UTF8_SOURCE}
 
         UPDATE_COMMAND ""
         CONFIGURE_COMMAND ""

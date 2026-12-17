@@ -28,6 +28,17 @@ namespace pdflib
                               const std::vector<int>& lengths,
                               const std::vector<double>& space_widths);
 
+    // The page text of the parser and the editor (one implementation, b7).
+    // Plain: the line cells' text, one line per cell.
+    template<typename cells_type>
+    static std::string plain(cells_type& line_cells);
+
+    // Layout: the word cells on the character grid of render(). Words, not
+    // lines: a line cell may already join runs that sit far apart on the page,
+    // and the distance between them is exactly what the grid is meant to keep.
+    template<typename cells_type>
+    static std::string layout(cells_type& word_cells);
+
   private:
 
     // More blank lines than this between two rows say nothing more about the
@@ -174,6 +185,43 @@ namespace pdflib
       }
 
     return result;
+  }
+
+  template<typename cells_type>
+  std::string pdf_text_layout::plain(cells_type& line_cells)
+  {
+    std::string text;
+
+    for(auto itr = line_cells.begin(); itr != line_cells.end(); ++itr)
+      {
+        if(not text.empty())
+          {
+            text += "\n";
+          }
+        text += itr->text;
+      }
+
+    return text;
+  }
+
+  template<typename cells_type>
+  std::string pdf_text_layout::layout(cells_type& word_cells)
+  {
+    std::vector<std::string> texts;
+    std::vector<box_type> boxes;
+    std::vector<int> lengths;
+    std::vector<double> space_widths;
+
+    for(auto itr = word_cells.begin(); itr != word_cells.end(); ++itr)
+      {
+        texts.push_back(itr->text);
+        boxes.push_back({std::min(itr->x0, itr->x1), std::min(itr->y0, itr->y1),
+                         std::max(itr->x0, itr->x1), std::max(itr->y0, itr->y1)});
+        lengths.push_back(itr->number_of_chars());
+        space_widths.push_back(itr->space_width);
+      }
+
+    return render(texts, boxes, lengths, space_widths);
   }
 
 }

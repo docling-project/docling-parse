@@ -110,7 +110,7 @@ adding dataset documents.
 - Synchronized source base requires corpus revision bc46a476692b0b035112d2e47a64843fdfb6337b;
   previous local marker was 6d3458e2a6a729defd700a7b91e57b6cb2ce0290.
   Dataset synchronization is in progress; pins and ground truth are unchanged.
-- Downloaded original public documents into /private/tmp only:
+- Downloaded original public documents into /tmp only:
   Honda 31ZH7600.pdf SHA-256 cf9ddf8f0890ed28082d9c5dfbea383635755dbbc56d56c0c6c68d15e64c6141;
   Nagra NAB 22-29 SHA-256 63529beba9c6b430ddd7e2e94153232f2c638a4fcc5eea8305ba84f2bb778ad8.
   Nagra source: https://www.drbg.ch/erkunden/vertiefte-recherche-in-der-pdf-bibliothek/rbg-beva/stufe-4-beva/241-nab-22-29-verpackungsanlagen-bei-der-zwilag-umweltvertraeglichkeitsbericht-uvb-1-stufe-voruntersuchung-und-pflichtenheft-fuer-die-hauptuntersuchung/file
@@ -123,7 +123,7 @@ adding dataset documents.
 - Controlled baseline built from e90fee2 with pristine pinned Blend2D, reusing
   installed external dependencies after an unnecessary full QPDF clone was
   interrupted. Same installed dependencies are used for the patched build.
-  Baseline package saved at /private/tmp/blend2d-baseline-e90fee2.
+  Baseline package saved at /tmp/blend2d-baseline-e90fee2.
 - Baseline Honda page 7 at scale 3 exits with SIGSEGV (-11); patched page
   renders and matches pypdfium2 within MAE 5.01737105 / changed ratio 0.07087159.
   Added an enforced test with a hash-verified source PDF. Initially supplied

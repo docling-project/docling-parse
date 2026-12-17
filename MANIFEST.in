@@ -3,11 +3,21 @@ include local_build.py
 include *.md
 include uv.lock
 include LICENSE
+include docs/licenses.md
 
 recursive-include app *
 recursive-include cmake *
+recursive-include include *.h *.hpp
 recursive-include src *
 recursive-include tests *
+prune tests/data
+# The conformance fixtures live in the regression dataset (cmake/conformance_fixtures.cmake fetches them).
+prune tests/conformance
+include tests/conformance/make_fixtures.py
 
-recursive-include docling_parse *.so *.pyd *.dll
-recursive-include docling_parse/pdf_resources *
+recursive-include docling_pdf/pdf_resources *
+# Written by the build (CMakeLists.txt), not source.
+prune docling_pdf/licenses
+# A local build's binaries and caches (B13): the wheel build makes the binaries, from source.
+global-exclude *.so *.pyd *.dll *.dylib *.py[cod] .DS_Store
+exclude docling_pdf/docling-pdf docling_pdf/docling-pdf.exe

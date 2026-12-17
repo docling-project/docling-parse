@@ -20,7 +20,12 @@ import pytest
 from PIL import Image
 
 from tests.pdf_builder import render_page, simple_page_pdf, stream_object
-from tests.rendering_regression import assert_color_near, center_color, region_image
+from tests.rendering_regression import (
+    assert_color_near,
+    center_color,
+    region_image,
+    render_export,
+)
 
 # three vertical bands, sampled away from the boundaries
 LEFT_BAND = (55.0, 60.0, 75.0, 140.0)
@@ -195,7 +200,7 @@ def test_image_soft_mask_removes_the_matte(
     pixel = result.get_image().convert("RGB").getpixel((100, 100))
 
     assert pixel == pytest.approx(expected, abs=2)
-    assert bytes(result._export_bitmap_artifacts()[0]["raw_data"]) == sample * 4
+    assert bytes(render_export(result.page)[1][0]["raw_data"]) == sample * 4
 
 
 @pytest.mark.parametrize(

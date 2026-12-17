@@ -39,7 +39,7 @@ namespace pdflib
 
   inline void pdf_navigation_ops::drop_destinations_to(QPDF& qpdf, QPDFObjGen page)
   {
-    QPDFOutlineDocumentHelper resolver(qpdf);
+    QPDFOutlineDocumentHelper resolver = make_outline_helper(qpdf);
 
     auto drop_target = [&](QPDFObjectHandle object) {
         if(points_at(object.getKey("/Dest"), page, resolver))

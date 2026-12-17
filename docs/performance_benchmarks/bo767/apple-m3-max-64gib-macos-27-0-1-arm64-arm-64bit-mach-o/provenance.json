@@ -1,0 +1,90 @@
+{
+  "build_mode": "clean",
+  "canvas_checks": [],
+  "comparison_memory": {
+    "interval_ms": 50,
+    "mode": "profile"
+  },
+  "dataset": {
+    "repository": "docling-project/performance-dataset-bo767",
+    "requested_revision": "221c19e716d6ede5d18fd1560bc938ab19cc1a70",
+    "revision": "221c19e716d6ede5d18fd1560bc938ab19cc1a70"
+  },
+  "documents": 767,
+  "excluded_comparisons": [],
+  "extension_sha256": "0fff365525c4f59302332e7e261d68c8822a00f56b6020ad47ae1e62b29c4f36",
+  "identity_serialization": "UTF-8 JSON list in dataset order; name/pages/sha256; sort_keys=True; separators=(comma,colon)",
+  "launcher_sha256": "691d2bbdbe19a93589017a0c06f1aa2a4aa0fb135b7d1a6a1c4daaf37664e24a",
+  "machine": {
+    "cpu": "Apple M3 Max",
+    "machine": "arm64",
+    "memory_bytes": "68719476736",
+    "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O"
+  },
+  "max_concurrent_results": 32,
+  "measured_at": "2026-11-27T10:31:04",
+  "memory_collection": {
+    "interval_ms": 50,
+    "mode": "profile"
+  },
+  "memory_methods": [
+    [
+      "profile",
+      "wait4.ru_maxrss",
+      "process lifetime including startup and teardown"
+    ]
+  ],
+  "native_profiles": {
+    "render-only": {
+      "create_line_cells": false,
+      "create_word_cells": false
+    },
+    "render-with-text": {
+      "create_line_cells": true,
+      "create_word_cells": true
+    }
+  },
+  "native_sha256": "c451cf720da51f5f6e55e835d299d8b93b4b424f7fb4c01bfc85b14eda3e9ac7",
+  "ordered_file_identity_sha256": "2599f474f8475ac9e51c14c22e2b6d946e99fc57d84fa3ce690e52942f0d601a",
+  "packages": {
+    "docling-core": "2.103.1",
+    "docling-pdf": "8.0.0",
+    "matplotlib": "3.11.2",
+    "pdfminer.six": "20260107",
+    "pdfplumber": "0.11.10",
+    "pillow": "12.3.0",
+    "pymupdf": "1.27.2.3",
+    "pypdf": "6.21.1",
+    "pypdfium2": "5.14.0",
+    "rtree": "1.4.1"
+  },
+  "pages": 54730,
+  "python": "3.15.0 (main, Oct  9 2026, 11:16:41) [Clang 21.0.0 (clang-2100.3.34.2)]",
+  "qpdf": "12.4.2",
+  "repeats": 3,
+  "run": "scratch-performance-refresh-20261127-103104-3a1",
+  "scale": 1.0,
+  "schema_version": 1,
+  "script_sha256": {
+    "scripts/benchmarking/_common.py": "56c2fcf9e53c4d0ae7def5253030e63242dbbc9169f1c0385c9c0812302ab1eb",
+    "scripts/benchmarking/_performance_memory.py": "1b9b2cfe76d44872916470c40999940782e7ea35ce7f4e165c6365130ce33baa",
+    "scripts/benchmarking/_performance_memory_report.py": "c426c404042658333201900081cd5525ebe1d45e2e41ae6ab3fe5510c005a65f",
+    "scripts/benchmarking/_performance_runtime.py": "3139c53851c77db8a032dc40f7372f52ab47a8412d31970117f78168f75ff21a",
+    "scripts/benchmarking/_performance_worker.py": "a3e272eaca78b35b68839a32d3b049cb63d0c3afdd7484a9f228aff87f0d2453",
+    "scripts/benchmarking/recover_performance_benchmarks.py": "f84a4fd2c54552ba6992819a4577f3dc1e34c213ce94a694e7031d199c2f9136",
+    "scripts/benchmarking/run_editing_benchmark.py": "8255c91b38365bf7cf460ee568dff467d5ca15cf128b950dd77cab75f2cb9365",
+    "scripts/benchmarking/run_performance_analysis.py": "1454971b72e456f29daea2d92f2e5f1e4257bcf5f249c9c6125057c942b4b892",
+    "scripts/benchmarking/run_performance_benchmarking.py": "5475374cbd50e84970ddccf19dc7c8d15a93095f56cc412bb3071ed4e43b95ee",
+    "scripts/benchmarking/run_performance_benchmarking_with_docling_settings.py": "998581114981387ce6a4457f8ddc4529418be16106d8f13b1c72b24828ee7c67",
+    "scripts/benchmarking/run_performance_eval.py": "ea2aa2bfa97ffd3c3d15d129683107e084d2a56cdf3753d8c26ce0795b64e00d",
+    "scripts/benchmarking/run_performance_report.py": "8bc4a13b5a4185a4e1ddd499d633df68e184ea2fb82edbac6b1f14784394e129",
+    "scripts/benchmarking/run_quality_benchmarking.py": "fd9518114dd29580b000304bdc1dd12645c1a6674276de42219bd211b3aeae19",
+    "scripts/benchmarking/run_text_extraction_quality.py": "ac343dd0e0bdbc6edb09e7967e816704f1ec842db7d3c6c3f9a0e78123f8c87f"
+  },
+  "source_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "source_revision": "783518989908893319a47d1e70ffef85ae6ff34e",
+  "threads": [
+    12
+  ],
+  "uv_lock_sha256": "d91d1be82ab2acfaa2365f57dcb8af8d3cf889ecd70c9456b1db4b58dd99b637"
+}

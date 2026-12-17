@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -94,7 +94,8 @@ def snapshot(root: Path) -> dict[Path, bytes]:
 
 def checked_relative(value: str) -> Path:
     path = Path(value)
-    if path.is_absolute() or ".." in path.parts or not path.parts:
+    # anchor, not is_absolute(): on Windows "/x" and "C:x" are not absolute but leave the folder
+    if path.anchor or ".." in path.parts or not path.parts:
         raise ValueError(f"Unsafe publication path: {value}")
     return path
 
@@ -168,7 +169,7 @@ def measured_at(bundle: Path) -> str:
     if match:
         return datetime.strptime(match[1], "%Y%m%d-%H%M%S").isoformat()
     return (
-        datetime.fromtimestamp((bundle / "metadata.json").stat().st_mtime, timezone.utc)
+        datetime.fromtimestamp((bundle / "metadata.json").stat().st_mtime, UTC)
         .replace(tzinfo=None)
         .isoformat()
     )
@@ -189,6 +190,7 @@ def provenance(
         "python",
         "script_sha256",
         "launcher_sha256",
+        "uv_lock_sha256",
         "threads",
         "repeats",
         "scale",

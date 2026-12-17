@@ -22,14 +22,18 @@ three queries must all agree with it.
 
 from __future__ import annotations
 
-from io import BytesIO
-
 import pytest
-from docling_core.types.doc.base import BoundingBox, CoordOrigin
-from docling_core.types.doc.page import TextCellUnit
 
-from docling_parse.pdf_parser import DoclingThreadedPdfParser, ThreadedPdfParserConfig
-from tests.pdf_builder import build_pdf, content_stream, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import (
+    build_pdf,
+    cell_box,
+    content_stream,
+    parse_results,
+    stream_object,
+    table_boxes,
+    visible_image_boxes,
+)
 
 MEDIA_BOX = (0.0, 0.0, 400.0, 300.0)
 CROP_BOX = (50.0, 40.0, 350.0, 240.0)
@@ -103,7 +107,7 @@ def _expected(rotate: int, box: Box) -> Box:
     return (min(ax, bx) - ox, min(ay, by) - oy, max(ax, bx) - ox, max(ay, by) - oy)
 
 
-def _box(b: BoundingBox) -> Box:
+def _box(b) -> Box:
     return (b.l, b.b, b.r, b.t)
 
 
@@ -115,140 +119,101 @@ def _assert_one_close(boxes: list[Box], want: Box, tol: float, what: str) -> Non
     assert any(_close(got, want, tol) for got in boxes), (what, want, boxes)
 
 
-def _probe(box: Box, pad: float = 1.0) -> BoundingBox:
-    return BoundingBox(
-        l=box[0] - pad,
-        b=box[1] - pad,
-        r=box[2] + pad,
-        t=box[3] + pad,
-        coord_origin=CoordOrigin.BOTTOMLEFT,
-    )
+def _probe(box: Box, pad: float = 1.0) -> dp.Rect:
+    return dp.Rect(box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad)
 
 
 @pytest.mark.parametrize("rotate", [0, 90, 180, 270])
 def test_text_shapes_and_bitmaps_share_one_frame(rotate: int) -> None:
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
+    (result,) = parse_results(_page(rotate)).values()
+    assert result, result.error
+    page = result.page
+    expected_size = (300.0, 200.0) if rotate % 180 == 0 else (200.0, 300.0)
+    assert (page.geometry.width, page.geometry.height) == pytest.approx(
+        expected_size, abs=1e-6
     )
-    parser.load(BytesIO(_page(rotate)))
-    try:
-        (result,) = list(parser.iterate_results())
-        assert result.success, result.error_message
 
-        expected_size = (300.0, 200.0) if rotate % 180 == 0 else (200.0, 300.0)
-        assert (result.page_width, result.page_height) == pytest.approx(
-            expected_size, abs=1e-6
-        )
+    # the text cell contains the start of its baseline and shares an edge
+    # with the underline, which starts at the same raw x
+    word = next(
+        cell for cell in page.cells(dp.CellKind.word_cells) if cell.text == "Hello"
+    )
+    word_box = _box(cell_box(word))
+    bx, by, _, _ = _expected(rotate, (WORD_X, WORD_Y, WORD_X, WORD_Y))
+    assert word_box[0] - 1 <= bx <= word_box[2] + 1, (rotate, word_box, bx)
+    assert word_box[1] - 1 <= by <= word_box[3] + 1, (rotate, word_box, by)
+    underline = _expected(rotate, UNDERLINE)
+    assert min(abs(w - u) for w in word_box for u in underline) < 0.5, (
+        rotate,
+        word_box,
+    )
 
-        page = result.get_page()
+    # the sanitized shapes of the segmented page
+    sanitized = [
+        (min(shape.x), min(shape.y), max(shape.x), max(shape.y))
+        for shape in page.shapes()
+    ]
+    assert len(sanitized) == 2
+    _assert_one_close(sanitized, _expected(rotate, UNDERLINE), 1e-6, "underline")
+    _assert_one_close(sanitized, _expected(rotate, LINE), 1e-6, "line")
 
-        # the text cell contains the start of its baseline and shares an edge
-        # with the underline, which starts at the same raw x
-        word = next(
-            cell
-            for cell in page.iterate_cells(TextCellUnit.WORD)
-            if cell.text == "Hello"
-        )
-        word_box = _box(word.rect.to_bounding_box())
-        bx, by, _, _ = _expected(rotate, (WORD_X, WORD_Y, WORD_X, WORD_Y))
-        assert word_box[0] - 1 <= bx <= word_box[2] + 1, (rotate, word_box, bx)
-        assert word_box[1] - 1 <= by <= word_box[3] + 1, (rotate, word_box, by)
-        underline = _expected(rotate, UNDERLINE)
-        assert min(abs(w - u) for w in word_box for u in underline) < 0.5, (
+    # the bitmap of the segmented page
+    bitmaps = [_box(b) for b in visible_image_boxes(page)]
+    assert len(bitmaps) == 1
+    _assert_one_close(bitmaps, _expected(rotate, IMAGE), 1e-6, "bitmap")
+
+    # the shape queries; the stroked line is padded by half its width
+    connected = [_box(b) for b in table_boxes(page.connected_shape_bounds())]
+    assert len(connected) == 2
+    _assert_one_close(
+        connected, _expected(rotate, UNDERLINE), 1e-6, "connected underline"
+    )
+    _assert_one_close(
+        connected, _expected(rotate, LINE), LINE_WIDTH / 2 + 1e-6, "connected line"
+    )
+
+    (line,) = table_boxes(
+        page.shape_lines(horizontal=(rotate % 180 == 0), vertical=(rotate % 180 != 0))
+    )
+    assert _close(_box(line), _expected(rotate, LINE), 1e-6), (rotate, _box(line))
+
+    # has_content_in(): the frame of the query is the frame of the page
+    for raw, kind in ((UNDERLINE, "shapes"), (LINE, "shapes"), (IMAGE, "bitmaps")):
+        mask = dp.ContentMask.shapes if kind == "shapes" else dp.ContentMask.bitmaps
+        assert page.intersects(_probe(_expected(rotate, raw)), mask), (
             rotate,
-            word_box,
+            kind,
         )
-
-        # the sanitized shapes of the segmented page
-        sanitized = [
-            (
-                min(p.x for p in shape.points),
-                min(p.y for p in shape.points),
-                max(p.x for p in shape.points),
-                max(p.y for p in shape.points),
-            )
-            for shape in page.shapes
-        ]
-        assert len(sanitized) == 2
-        _assert_one_close(sanitized, _expected(rotate, UNDERLINE), 1e-6, "underline")
-        _assert_one_close(sanitized, _expected(rotate, LINE), 1e-6, "line")
-
-        # the bitmap of the segmented page
-        bitmaps = [_box(b.rect.to_bounding_box()) for b in page.bitmap_resources]
-        assert len(bitmaps) == 1
-        _assert_one_close(bitmaps, _expected(rotate, IMAGE), 1e-6, "bitmap")
-
-        # the shape queries; the stroked line is padded by half its width
-        connected = [_box(b) for b in result.get_connected_shape_bounding_boxes()]
-        assert len(connected) == 2
-        _assert_one_close(
-            connected, _expected(rotate, UNDERLINE), 1e-6, "connected underline"
+        # ... and nothing of that kind is left at the raw user-space location
+        assert not page.intersects(_probe(raw, pad=0.0), mask), (
+            rotate,
+            kind,
         )
-        _assert_one_close(
-            connected, _expected(rotate, LINE), LINE_WIDTH / 2 + 1e-6, "connected line"
-        )
-
-        (line,) = result.get_shape_lines(
-            horizontal=(rotate % 180 == 0), vertical=(rotate % 180 != 0)
-        )
-        assert _close(_box(line), _expected(rotate, LINE), 1e-6), (rotate, _box(line))
-
-        # has_content_in(): the frame of the query is the frame of the page
-        for raw, kind in ((UNDERLINE, "shapes"), (LINE, "shapes"), (IMAGE, "bitmaps")):
-            flags = {
-                "chars": False,
-                "shapes": kind == "shapes",
-                "bitmaps": kind == "bitmaps",
-            }
-            assert result.intersects_with(
-                bbox=_probe(_expected(rotate, raw)), **flags
-            ), (
-                rotate,
-                kind,
-            )
-            # ... and nothing of that kind is left at the raw user-space location
-            assert not result.intersects_with(bbox=_probe(raw, pad=0.0), **flags), (
-                rotate,
-                kind,
-            )
-    finally:
-        parser.unload_all()
 
 
 def test_underline_sits_under_its_word() -> None:
     """The readable version of the check above, for the unrotated page."""
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
+    (result,) = parse_results(_page(0)).values()
+    assert result, result.error
+    page = result.page
+    word = next(
+        cell for cell in page.cells(dp.CellKind.word_cells) if cell.text == "Hello"
     )
-    parser.load(BytesIO(_page(0)))
-    try:
-        (result,) = list(parser.iterate_results())
-        assert result.success, result.error_message
+    word_box = cell_box(word)
+    # user-space x=100 relative to the crop box at x=50
+    assert abs(word_box.l - 50.0) < 1.0
 
-        page = result.get_page()
-        word = next(
-            cell
-            for cell in page.iterate_cells(TextCellUnit.WORD)
-            if cell.text == "Hello"
-        )
-        word_box = word.rect.to_bounding_box()
-        # user-space x=100 relative to the crop box at x=50
-        assert abs(word_box.l - 50.0) < 1.0
+    shapes = table_boxes(page.connected_shape_bounds())
+    assert len(shapes) == 2
+    underline = max(shapes, key=lambda box: box.t)
+    assert abs(underline.l - word_box.l) < 0.5
+    assert abs(underline.r - (word_box.l + 40.0)) < 0.5
+    assert word_box.b - 2.0 <= underline.t <= word_box.b
 
-        shapes = result.get_connected_shape_bounding_boxes()
-        assert len(shapes) == 2
-        underline = max(shapes, key=lambda box: box.t)
-        assert abs(underline.l - word_box.l) < 0.5
-        assert abs(underline.r - (word_box.l + 40.0)) < 0.5
-        assert word_box.b - 2.0 <= underline.t <= word_box.b
+    (line,) = table_boxes(page.shape_lines(horizontal=True, vertical=False))
+    assert abs(line.l - word_box.l) < 0.5
+    assert abs(line.t - (underline.b - 6.0)) < 1.0
 
-        (line,) = result.get_shape_lines(horizontal=True, vertical=False)
-        assert abs(line.l - word_box.l) < 0.5
-        assert abs(line.t - (underline.b - 6.0)) < 1.0
-
-        (bitmap,) = page.bitmap_resources
-        image = bitmap.rect.to_bounding_box()
-        assert abs(image.l - (word_box.l + 50.0)) < 0.5  # 50 pt right of the word
-        assert abs(image.b - underline.b) < 0.5  # on the underline's baseline
-    finally:
-        parser.unload_all()
+    (image,) = visible_image_boxes(page)
+    assert abs(image.l - (word_box.l + 50.0)) < 0.5  # 50 pt right of the word
+    assert abs(image.b - underline.b) < 0.5  # on the underline's baseline

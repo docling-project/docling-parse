@@ -15,9 +15,16 @@ take over.
 from base64 import b64decode
 
 import pytest
-from docling_core.types.doc.page import TextCellUnit
 
-from tests.pdf_builder import parse_page, render_page, simple_page_pdf, stream_object
+import docling_pdf as dp
+from tests.pdf_builder import (
+    cell_box,
+    parse_page,
+    render_page,
+    simple_page_pdf,
+    stream_object,
+    visible_image_boxes,
+)
 
 # An original, synthetic OpenType/CFF font with two rectangular outlines:
 # summation spans y=-400..0, while parenleft spans y=-900..100. Keeping the
@@ -65,9 +72,9 @@ def test_positive_descent_falls_back_to_font_bbox() -> None:
         )
     )
 
-    cells = list(page.iterate_cells(TextCellUnit.CHAR))
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert len(cells) == 1
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
 
     assert box.b == pytest.approx(70.41)
     assert box.t == pytest.approx(100.40)
@@ -97,10 +104,10 @@ def test_invalid_metrics_use_embedded_glyph_vertical_bounds() -> None:
         )
     )
 
-    cells = list(page.iterate_cells(TextCellUnit.CHAR))
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert len(cells) == 2
-    summation = cells[0].rect.to_bounding_box()
-    parenthesis = cells[1].rect.to_bounding_box()
+    summation = cell_box(cells[0])
+    parenthesis = cell_box(cells[1])
 
     # Vertical bounds come from each outline. Horizontal bounds deliberately
     # remain the PDF advance boxes: 700 units at 10 pt equals 7 pt.
@@ -154,12 +161,9 @@ def test_embedded_glyph_clip_bounds_an_image_until_graphics_restore(
     assert result.getpixel((80, 110)) == (255, 255, 255)
     assert result.getpixel((150, 45)) == (0, 0, 255)
 
-    parsed_rect = parse_page(pdf).bitmap_resources[0].rect
-    rendered_rect = rendered.get_page().bitmap_resources[0].rect
-    for actual, expected in zip(
-        rendered_rect.to_polygon(), parsed_rect.to_polygon(), strict=True
-    ):
-        assert actual == pytest.approx(expected)
+    parsed_box = visible_image_boxes(parse_page(pdf))[0]
+    rendered_box = visible_image_boxes(rendered.page)[0]
+    assert rendered_box == pytest.approx(parsed_box)
 
 
 @pytest.mark.parametrize(
@@ -194,9 +198,9 @@ def test_implausible_ascent_keeps_the_text(font_bbox: str, expected_top: float) 
         )
     )
 
-    cells = list(page.iterate_cells(TextCellUnit.CHAR))
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert [cell.text for cell in cells] == ["A", "B"]
-    box = cells[0].rect.to_bounding_box()
+    box = cell_box(cells[0])
 
     # The plausible /Descent -180 is kept; the cell spans the advance width.
     assert (box.l, box.r) == pytest.approx((50.0, 57.0))
@@ -228,10 +232,10 @@ def test_implausible_ascent_uses_embedded_glyph_vertical_bounds() -> None:
         )
     )
 
-    cells = list(page.iterate_cells(TextCellUnit.CHAR))
+    cells = list(page.cells(dp.CellKind.char_cells))
     assert len(cells) == 2
-    summation = cells[0].rect.to_bounding_box()
-    parenthesis = cells[1].rect.to_bounding_box()
+    summation = cell_box(cells[0])
+    parenthesis = cell_box(cells[1])
 
     assert (summation.b, summation.t) == pytest.approx((96.0, 100.0))
     assert (parenthesis.b, parenthesis.t) == pytest.approx((91.0, 101.0))

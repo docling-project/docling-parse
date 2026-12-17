@@ -24,6 +24,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import platform
 import statistics
 import subprocess
@@ -642,6 +643,10 @@ def compare_layout_images(
 
 def main() -> None:
     args = arguments()
+    # The native executables find the assets only through this variable.
+    os.environ.setdefault(
+        "DOCLING_PDF_RESOURCES", str(ROOT / "docling_pdf/pdf_resources")
+    )
     sizes = args.sizes
     baseline = baseline_data(args.baseline.resolve(), args) if args.baseline else None
     exe = args.exe.resolve()
@@ -669,7 +674,6 @@ def main() -> None:
         "tests/test_unit_type3_streaming.py",
         "tests/test_unit_soft_mask_streaming.py",
         "tests/test_unit_pattern_replay.py",
-        "tests/cpp/test_stream_state_lifetimes.cpp",
         "tests/cpp/test_clip_history.cpp",
         "tests/test_unit_clipping.py",
     ):
@@ -723,7 +727,7 @@ def main() -> None:
         "pattern_repeats": args.pattern_repeats,
         "baseline": str(args.baseline.resolve()) if args.baseline else None,
         "slowdown_review_limit_pct": args.slowdown_limit_pct,
-        "probe": {"do_thread_safe": False, "render_scale": 1.0, "pause_seconds": 0},
+        "probe": {"render_scale": 1.0, "pause_seconds": 0},
         "raw_token_scope": "one page, Form leaf, appearance, CharProc, mask or pattern source; not execution",
         "note": "No compilation or PDF Python bindings; each child is a fresh process.",
     }

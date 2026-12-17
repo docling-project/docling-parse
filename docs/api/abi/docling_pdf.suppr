@@ -1,0 +1,11 @@
+[suppress_type]
+  source_location_not_regexp = /include/docling_pdf\.h$
+  drop = yes
+
+[suppress_function]
+  symbol_name_not_regexp = ^dpdf_
+  drop = yes
+
+[suppress_variable]
+  symbol_name_not_regexp = ^dpdf_
+  drop = yes

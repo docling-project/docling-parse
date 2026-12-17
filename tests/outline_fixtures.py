@@ -5,8 +5,7 @@ Hugging Face snapshot rather than repository content, so these fixtures are
 assembled here from raw objects and handed to the parser as bytes. Every construct
 comes from ISO 32000-1: destinations from 12.3.2, the outline hierarchy from 12.3.3.
 
-The builders return `bytes`; `tests.test_regression_parse` wraps them in a
-`BytesIO`, which `DoclingPdfParser.load()` accepts directly.
+The builders return `bytes`, which the tests open as a `docling_pdf.Source`.
 """
 
 from __future__ import annotations
@@ -301,6 +300,40 @@ def build_malformed_outline() -> bytes:
     pdf.put(
         outlines_ref,
         f"<< /Type /Outlines /First {first_ref} 0 R /Last {third_ref} 0 R /Count 3 >>",
+    )
+    _finish_catalog(pdf, pages_ref, outlines_ref)
+
+    return pdf.build()
+
+
+def build_deep_outline_cycle() -> bytes:
+    """A /First chain 50 items deep whose depth-51 item's /Next points to itself.
+
+    qpdf 11 lists the children of a depth-50 item without expanding them, so a
+    /Next cycle there is followed forever unless it is cut.
+    """
+    pdf = PdfBuilder()
+    pdf.reserve()  # catalog is object 1
+
+    pages_ref, page_refs = _add_pages(pdf, titles=["Alpha"])
+    outlines_ref = pdf.reserve()
+    refs = [pdf.reserve() for _ in range(51)]
+
+    for depth, ref in enumerate(refs, start=1):
+        parent = outlines_ref if depth == 1 else refs[depth - 2]
+        if depth < 51:
+            links = f"/First {refs[depth]} 0 R /Last {refs[depth]} 0 R /Count 1"
+        else:
+            links = f"/Next {ref} 0 R"
+        pdf.put(
+            ref,
+            f"<< /Title (depth {depth}) /Parent {parent} 0 R "
+            f"/Dest [{page_refs[0]} 0 R /Fit] {links} >>",
+        )
+
+    pdf.put(
+        outlines_ref,
+        f"<< /Type /Outlines /First {refs[0]} 0 R /Last {refs[0]} 0 R /Count 1 >>",
     )
     _finish_catalog(pdf, pages_ref, outlines_ref)
 

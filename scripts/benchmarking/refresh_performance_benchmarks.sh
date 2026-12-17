@@ -72,6 +72,8 @@ fi
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$REPO_ROOT"
+# The native executables find the assets only through this variable.
+export DOCLING_PDF_RESOURCES="${DOCLING_PDF_RESOURCES:-$REPO_ROOT/docling_pdf/pdf_resources}"
 if [[ -n ${RECOVER_FROM:-} ]]; then
   if [[ $native_render_only == 1 ]]; then
     echo "--native-render-only cannot be combined with RECOVER_FROM." >&2
@@ -223,15 +225,14 @@ problems = []
 source = cache.get("CMAKE_HOME_DIRECTORY")
 if not source or Path(source).resolve() != root:
     problems.append(f"cached source directory is {source!r}, expected {str(root)!r}")
-for key in ("PYTHON_EXECUTABLE", "Python_EXECUTABLE"):
-    cached = cache.get(key)
-    if cached:
-        path = Path(cached)
-        current = Path(sys.executable)
-        if (not path.is_file() or path.resolve() != current.resolve()
-                or path.parent.resolve() != current.parent.resolve()):
-            problems.append(f"{key} is {cached!r}, expected this virtualenv's Python {sys.executable!r}")
-if not any(cache.get(key) for key in ("PYTHON_EXECUTABLE", "Python_EXECUTABLE")):
+cached = cache.get("Python_EXECUTABLE")
+if cached:
+    path = Path(cached)
+    current = Path(sys.executable)
+    if (not path.is_file() or path.resolve() != current.resolve()
+            or path.parent.resolve() != current.parent.resolve()):
+        problems.append(f"Python_EXECUTABLE is {cached!r}, expected this virtualenv's Python {sys.executable!r}")
+else:
     problems.append("cached Python executable is missing")
 cached_version = cache.get("PYTHON_VERSION") or cache.get("PYTHON_VERSION_STRING")
 if cached_version:
@@ -319,20 +320,20 @@ snapshot = Path(snapshot_download(
 root = snapshot / "pdf"
 docling_only = sys.argv[5] == "-1"
 if docling_only:
-    from docling_parse.pdf_parser import DoclingPdfParser
+    import docling_pdf as dp
 
-    parser = DoclingPdfParser()
+    dp.set_log_level(dp.LogLevel.fatal)
 else:
     import pypdfium2
 
 files = []
 for path in tqdm(sorted(root.rglob("*.pdf")), desc="Verify PDFs and count pages", unit="PDF"):
     if docling_only:
-        document = parser.load(path)
+        # -1 for an unreadable PDF, which the check below rejects
         try:
-            pages = document.number_of_pages()
-        finally:
-            document.unload()
+            pages = dp.page_count(dp.Source.from_file(str(path)))
+        except dp.Error:
+            pages = -1
     else:
         with pypdfium2.PdfDocument(path) as document:
             pages = len(document)
@@ -360,7 +361,7 @@ def git(*args):
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
-extension = importlib.util.find_spec("docling_parse.pdf_parsers").origin
+extension = importlib.util.find_spec("docling_pdf._native").origin
 header = Path("externals/include/qpdf/DLL.h").read_text()
 qpdf = re.search(r'^#\s*define QPDF_VERSION "([^"+]+)"', header, re.M).group(1)
 metadata = {
@@ -377,8 +378,8 @@ metadata = {
     },
     "platform": platform.platform(), "machine": platform.machine(), "python": sys.version,
     "environment": {key: os.environ.get(key) for key in (
-        "SDKROOT", "OMP_NUM_THREADS", "DOCLING_NUM_THREADS", "DOCLING_PARSE_FALLBACK_FONT",
-        "DOCLING_PARSE_CJK_FALLBACK_FONT", "DOCLING_PARSE_ARABIC_FALLBACK_FONT",
+        "SDKROOT", "OMP_NUM_THREADS", "DOCLING_NUM_THREADS", "DOCLING_PDF_FALLBACK_FONT",
+        "DOCLING_PDF_CJK_FALLBACK_FONT", "DOCLING_PDF_ARABIC_FALLBACK_FONT",
     )},
     "source_revision": git("rev-parse", "HEAD"),
     "source_diff_sha256": hashlib.sha256(git("diff", "HEAD").encode()).hexdigest(),
@@ -386,10 +387,11 @@ metadata = {
     "native_sha256": digest("build/run_scaling.exe"),
     "extension": extension, "extension_sha256": digest(extension),
     "packages": {name: importlib.metadata.version(name) for name in
-                 ["docling-parse", "docling-core", "pypdfium2", "pillow", "rtree",
+                 ["docling-pdf", "pypdfium2", "pillow", "rtree",
                   "pymupdf", "pdfplumber", "pdfminer.six", "pypdf", "matplotlib"]},
     "script_sha256": {str(p): digest(p) for p in Path("scripts/benchmarking").glob("*.py")},
     "launcher_sha256": digest("scripts/benchmarking/refresh_performance_benchmarks.sh"),
+    "uv_lock_sha256": digest("uv.lock"),
     "memory_collection": {"mode": os.environ.get("MEMORY_MODE", "off"),
         "interval_ms": int(os.environ.get("MEMORY_INTERVAL_MS", "50")) if os.environ.get("MEMORY_MODE") == "profile" else None},
 }
@@ -494,7 +496,7 @@ for (( repetition=1; repetition<=REPEATS; repetition++ )); do
   fi
   for count in "${thread_counts[@]}"; do
     run_experiment "$replay_dir/t$count.log" \
-      "Repetition $repetition/$REPEATS: Python backend replay, docling-parse, $count thread(s)" \
+      "Repetition $repetition/$REPEATS: Python backend replay, docling-pdf, $count thread(s)" \
       "${replay_runner[@]}" \
       "$PDF_ROOT" --backend threaded --threads "$count" \
       --dataset-revision "$DATASET_REVISION" --output-dir "$replay_dir/t$count"

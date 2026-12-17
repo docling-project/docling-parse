@@ -3,17 +3,17 @@
 
 """Class-defined tagged-PDF attributes use the same public view as direct /A."""
 
-from io import BytesIO
-
 import pytest
 
-from docling_parse.pdf_parser import (
-    DoclingPdfParser,
-    DoclingThreadedPdfParser,
-    PdfStructure,
-    ThreadedPdfParserConfig,
+from tests.pdf_builder import (
+    Object,
+    build_pdf,
+    content_stream,
+    marked_content,
+    parse_results,
+    structure_bbox,
+    structure_tree,
 )
-from tests.pdf_builder import Object, build_pdf, content_stream
 
 
 def _tagged_pdf(
@@ -48,39 +48,21 @@ def _tagged_pdf(
     return build_pdf(objects)
 
 
-def _read_structure(pdf: bytes, *, threaded: bool = False) -> PdfStructure:
-    if threaded:
-        parser = DoclingThreadedPdfParser(
-            parser_config=ThreadedPdfParserConfig(loglevel="fatal", threads=1)
-        )
-        key = parser.load(BytesIO(pdf))
-        try:
-            annotations = parser.get_annotations(key)
-            assert annotations is not None
-            assert annotations.structure is not None
-            return annotations.structure
-        finally:
-            parser.unload(key)
-
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf))
-    try:
-        structure = doc.get_structure()
-        assert structure is not None
-        return structure
-    finally:
-        doc.unload()
+def _read_structure(pdf: bytes) -> dict:
+    structure = structure_tree(pdf)
+    assert structure is not None
+    return structure
 
 
-@pytest.mark.parametrize("threaded", [False, True], ids=["serial", "threaded"])
-def test_class_only_attributes_reach_public_structure(threaded: bool) -> None:
+def test_class_only_attributes_reach_public_structure() -> None:
     pdf = _tagged_pdf(
         "/C /HeadCell",
         "<< /HeadCell << /O /Table /Scope /Column /ColSpan 2 >> >>",
     )
-    (element,) = _read_structure(pdf, threaded=threaded).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {"/Table": {"/Scope": "/Column", "/ColSpan": 2}}
-    assert element.page_no == 1
+    assert element["attributes"] == {"/Table": {"/Scope": "/Column", "/ColSpan": 2}}
+    assert element["page_no"] == 1
 
 
 def test_classes_and_direct_attributes_merge_by_owner_and_attribute() -> None:
@@ -95,9 +77,9 @@ def test_classes_and_direct_attributes_merge_by_owner_and_attribute() -> None:
         "/Override [<< /O /Layout /TextAlign /Center >> "
         "<< /O /Table /ColSpan 3 >>] >>",
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {
+    assert element["attributes"] == {
         "/Layout": {"/TextAlign": "/Center", "/SpaceAfter": 12},
         "/Table": {"/ColSpan": 3, "/Scope": "/Column", "/Headers": ["direct"]},
     }
@@ -116,9 +98,9 @@ def test_attribute_objects_with_the_same_owner_merge_per_key(
         if class_defined
         else _tagged_pdf(f"/A [{first} 7 {second} 1]")
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {
+    assert element["attributes"] == {
         "/Layout": {"/TextAlign": "/End", "/SpaceAfter": 5, "/LineHeight": 12}
     }
 
@@ -129,9 +111,9 @@ def test_attribute_values_are_replaced_without_merging_their_contents() -> None:
         "<< /Base << /O /CustomApp "
         "/Settings << /Mode (old) /ClassOnly true >> /Values [1 2] >> >>",
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {
+    assert element["attributes"] == {
         "/CustomApp": {"/Settings": {"/Mode": "new"}, "/Values": [3]}
     }
 
@@ -160,7 +142,7 @@ def test_nso_attributes_do_not_mix_different_namespace_dictionaries(
         if class_and_direct
         else _tagged_pdf(f"/A [{first} {second}]", extra_objects=namespaces)
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
     # The owner-keyed public schema cannot retain two /NSO namespaces. Keep
     # its existing last-owner result for different namespaces, rather than
@@ -172,7 +154,7 @@ def test_nso_attributes_do_not_mix_different_namespace_dictionaries(
     }
     if same_namespace:
         expected["/OnlyFirst"] = True
-    assert element.attributes == {"/NSO": expected}
+    assert element["attributes"] == {"/NSO": expected}
 
 
 def test_null_dictionary_values_do_not_hide_class_attributes() -> None:
@@ -181,9 +163,9 @@ def test_null_dictionary_values_do_not_hide_class_attributes() -> None:
         "/C /Paragraph /A << /O /Layout /TextAlign null /SpaceAfter 5 >>",
         "<< /Paragraph << /O /Layout /TextAlign /Center >> >>",
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {
+    assert element["attributes"] == {
         "/Layout": {"/TextAlign": "/Center", "/SpaceAfter": 5}
     }
 
@@ -196,12 +178,12 @@ def test_direct_overrides_do_not_change_other_elements_using_the_same_class() ->
         ],
         "<< /Paragraph << /O /Layout /TextAlign /Center /LineHeight 12 >> >>",
     )
-    overridden, class_only = _read_structure(pdf).elements
+    overridden, class_only = _read_structure(pdf)["elements"]
 
-    assert overridden.attributes == {
+    assert overridden["attributes"] == {
         "/Layout": {"/TextAlign": "/End", "/LineHeight": 12}
     }
-    assert class_only.attributes == {
+    assert class_only["attributes"] == {
         "/Layout": {"/TextAlign": "/Center", "/LineHeight": 12}
     }
 
@@ -213,9 +195,9 @@ def test_direct_overrides_do_not_change_other_elements_using_the_same_class() ->
 )
 def test_unavailable_class_map_keeps_direct_attributes(class_map: str | None) -> None:
     pdf = _tagged_pdf("/C /Unknown /A << /O /Layout /TextAlign /Center >>", class_map)
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {"/Layout": {"/TextAlign": "/Center"}}
+    assert element["attributes"] == {"/Layout": {"/TextAlign": "/Center"}}
 
 
 def test_unknown_and_invalid_classes_do_not_discard_valid_classes() -> None:
@@ -223,9 +205,9 @@ def test_unknown_and_invalid_classes_do_not_discard_valid_classes() -> None:
         "/C [/Missing 2 /Broken (not a class name) /Paragraph]",
         "<< /Broken 42 /Paragraph << /O /Layout /TextAlign /End >> >>",
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {"/Layout": {"/TextAlign": "/End"}}
+    assert element["attributes"] == {"/Layout": {"/TextAlign": "/End"}}
 
 
 @pytest.mark.parametrize("class_reference", ["/Paragraph", "[/Paragraph 2]"])
@@ -239,9 +221,9 @@ def test_indirect_class_map_names_and_attribute_objects(class_reference: str) ->
             "<< /O /Layout /TextAlign /Center /LineHeight 12 >>",
         ],
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {
+    assert element["attributes"] == {
         "/Layout": {"/TextAlign": "/Center", "/LineHeight": 12}
     }
 
@@ -253,9 +235,9 @@ def test_class_names_are_resolved_as_pdf_names_before_transcoding() -> None:
         "/C /Absatz#fc",
         "<< /Absatz#fc << /O /Layout#e9 /Platzierung#e9 /Block >> >>",
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {"/Layouté": {"/Platzierungé": "/Block"}}
+    assert element["attributes"] == {"/Layouté": {"/Platzierungé": "/Block"}}
 
 
 def test_direct_bbox_overrides_the_class_bbox_before_coordinate_conversion() -> None:
@@ -263,12 +245,12 @@ def test_direct_bbox_overrides_the_class_bbox_before_coordinate_conversion() -> 
         "/C /Block /A << /O /Layout /BBox [95 95 135 115] >>",
         "<< /Block << /O /Layout /BBox [0 0 1 1] /Placement /Block >> >>",
     )
-    (element,) = _read_structure(pdf).elements
+    (element,) = _read_structure(pdf)["elements"]
 
-    assert element.attributes == {
+    assert element["attributes"] == {
         "/Layout": {"/BBox": [95, 95, 135, 115], "/Placement": "/Block"}
     }
-    bbox = element.bbox
+    bbox = structure_bbox(element)
     assert bbox is not None
     assert (bbox.l, bbox.b, bbox.r, bbox.t) == (85, 75, 125, 95)
 
@@ -280,28 +262,22 @@ def test_class_bbox_uses_the_page_cell_coordinate_frame(rotation: int) -> None:
         "<< /Block << /O /Layout /BBox [95 95 135 115] >> >>",
         rotation=rotation,
     )
-    doc = DoclingPdfParser(loglevel="fatal").load(BytesIO(pdf))
-    try:
-        structure = doc.get_structure()
-        assert structure is not None
-        (element,) = structure.elements
-        assert element.attributes == {
-            "/Layout": {"/BBox": [95, 95, 135, 115], "/Placement": "/Block"}
-        }
-        bbox = element.bbox
-        assert bbox is not None
-        width, height = (40, 20) if rotation in (0, 180) else (20, 40)
-        assert bbox.width == pytest.approx(width)
-        assert bbox.height == pytest.approx(height)
+    structure = _read_structure(pdf)
+    (element,) = structure["elements"]
+    assert element["attributes"] == {
+        "/Layout": {"/BBox": [95, 95, 135, 115], "/Placement": "/Block"}
+    }
+    bbox = structure_bbox(element)
+    assert bbox is not None
+    width, height = (40, 20) if rotation in (0, 180) else (20, 40)
+    assert bbox.width == pytest.approx(width)
+    assert bbox.height == pytest.approx(height)
 
-        tags = [tag for tag in doc.get_page_marked_content(1) if tag.mcid == 0]
-        assert "".join(tag.text for tag in tags) == "Box"
-        for tag in tags:
-            assert tag.rect is not None
-            cell = tag.rect.to_bounding_box()
-            cx, cy = (cell.l + cell.r) / 2, (cell.b + cell.t) / 2
-            assert bbox.l < cx < bbox.r and bbox.b < cy < bbox.t
-        if rotation == 0:
-            assert (bbox.l, bbox.b, bbox.r, bbox.t) == (85, 75, 125, 95)
-    finally:
-        doc.unload()
+    tags = [tag for tag in marked_content(parse_results(pdf)[1].page) if tag.mcid == 0]
+    assert "".join(tag.text for tag in tags) == "Box"
+    for tag in tags:
+        cell = tag.box
+        cx, cy = (cell.l + cell.r) / 2, (cell.b + cell.t) / 2
+        assert bbox.l < cx < bbox.r and bbox.b < cy < bbox.t
+    if rotation == 0:
+        assert (bbox.l, bbox.b, bbox.r, bbox.t) == (85, 75, 125, 95)

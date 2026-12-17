@@ -1,0 +1,95 @@
+# The installed prefix as a consumer sees it (ctest install_consumers, after the cli_install fixture):
+# cmake -DPREFIX=<prefix> -DLIBDIR=<lib> -DDATADIR=<share> -DRESOURCESDIR=<the folder holding pdf_resources>
+#       -DVERSION=<x.y.z> -DSOVERSION=<x.y> -DGENERATOR=<generator> -DPLATFORM=<-A value> -DC_COMPILER=<cc>
+#       -DCXX_COMPILER=<c++> -DCONFIG=<config> -DBINARY_DIR=<folder> -DPDF=<pages.pdf> -P check_install.cmake
+
+function(run)
+    execute_process(COMMAND ${ARGN} RESULT_VARIABLE status OUTPUT_VARIABLE out ERROR_VARIABLE out)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "failed (${status}): ${ARGN}\n${out}")
+    endif()
+    set(out "${out}" PARENT_SCOPE)
+endfunction()
+
+# GNUInstallDirs allows absolute folders; only the relative ones are below the prefix.
+foreach(dir LIBDIR DATADIR RESOURCESDIR)
+    if(NOT IS_ABSOLUTE "${${dir}}")
+        set(${dir} "${PREFIX}/${${dir}}")
+    endif()
+endforeach()
+
+foreach(path ${DATADIR}/doc/docling-pdf/LICENSE ${DATADIR}/doc/docling-pdf/licenses.md
+             ${DATADIR}/doc/docling-pdf/licenses/pdfium-jbig2/LICENSE ${RESOURCESDIR}/pdf_resources/glyphs
+             ${RESOURCESDIR}/pdf_resources/fonts/custom/TeX-OFL.txt)
+    if(NOT EXISTS "${path}")
+        message(FATAL_ERROR "not installed: ${path}")
+    endif()
+endforeach()
+
+# Both consumers, against the prefix only.
+file(REMOVE_RECURSE "${BINARY_DIR}")
+set(ENV{PKG_CONFIG_PATH} "${LIBDIR}/pkgconfig")
+set(configure -G "${GENERATOR}" "-DCMAKE_PREFIX_PATH=${PREFIX}" "-DCMAKE_C_COMPILER=${C_COMPILER}"
+              "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}" "-DCMAKE_BUILD_TYPE=${CONFIG}")
+if(PLATFORM)
+    list(APPEND configure -A "${PLATFORM}")
+endif()
+run("${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}" -B "${BINARY_DIR}" ${configure})
+if(CONFIG)
+    run("${CMAKE_COMMAND}" --build "${BINARY_DIR}" --config "${CONFIG}")
+else()
+    run("${CMAKE_COMMAND}" --build "${BINARY_DIR}")
+endif()
+set(bin "${BINARY_DIR}")
+if(CONFIG AND IS_DIRECTORY "${BINARY_DIR}/${CONFIG}")  # a multi-config generator
+    set(bin "${BINARY_DIR}/${CONFIG}")
+endif()
+if(CMAKE_HOST_WIN32)
+    set(ENV{PATH} "${PREFIX}/bin;$ENV{PATH}")
+    set(suffix .exe)
+endif()
+
+# DOCLING_PDF_RESOURCES is unset: the library finds the installed assets by itself.
+set(consumers "${bin}/cpp_consumer${suffix}")
+if(EXISTS "${bin}/c_consumer${suffix}")
+    list(APPEND consumers "${bin}/c_consumer${suffix}")
+else()
+    message(STATUS "pkg-config not found: the C consumer is not built")
+endif()
+foreach(consumer IN LISTS consumers)
+    run("${consumer}" "${PDF}")
+    if(NOT out STREQUAL "${VERSION} 5\n")
+        message(FATAL_ERROR "${consumer}: expected \"${VERSION} 5\", got \"${out}\"")
+    endif()
+endforeach()
+
+# The file name per 0.x minor, recorded in each consumer (L290 (b)).
+string(REPLACE "." "\\." so "${SOVERSION}")
+if(CMAKE_HOST_APPLE)
+    set(tool otool -L)
+    set(expected "@rpath/libdocling_pdf\\.${so}\\.dylib")
+elseif(CMAKE_HOST_WIN32)
+    file(GLOB dll "${PREFIX}/bin/*docling_pdf-${SOVERSION}.dll")
+    if(NOT dll)
+        message(FATAL_ERROR "no docling_pdf-${SOVERSION}.dll in ${PREFIX}/bin")
+    endif()
+else()
+    find_program(READELF readelf)
+    if(NOT READELF)
+        message(FATAL_ERROR "readelf not found (binutils)")
+    endif()
+    run("${READELF}" -d "${LIBDIR}/libdocling_pdf.so")
+    if(NOT out MATCHES "\\(SONAME\\)[^\n]*\\[libdocling_pdf\\.so\\.${so}\\]")
+        message(FATAL_ERROR "soname is not libdocling_pdf.so.${SOVERSION}:\n${out}")
+    endif()
+    set(tool "${READELF}" -d)
+    set(expected "\\(NEEDED\\)[^\n]*\\[libdocling_pdf\\.so\\.${so}\\]")
+endif()
+if(tool)
+    foreach(consumer IN LISTS consumers)
+        run(${tool} "${consumer}")
+        if(NOT out MATCHES "${expected}")
+            message(FATAL_ERROR "${consumer} does not record ${expected}:\n${out}")
+        endif()
+    endforeach()
+endif()

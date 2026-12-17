@@ -1,0 +1,11 @@
+[workspace]
+members = ["docling-pdf-sys", "docling-pdf"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+repository = "https://github.com/docling-project/docling-pdf"
+publish = false # crates.io publishing is 5c

@@ -28,6 +28,9 @@ namespace pdflib
 
     // Hyperlink-specific fields
     std::string uri;
+
+    // the position of its row in the page's annotation table; -1 from the page's /Annot key
+    std::int32_t annotation = -1;
   };
 
   page_item<PAGE_HYPERLINK>::page_item():

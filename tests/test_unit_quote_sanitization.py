@@ -15,6 +15,7 @@ quoteleft, quoteright, quotedblleft, quotedblright and 0x84 is quotedblbase in
 WinAnsi (PDF 32000-1, Annex D.2).
 """
 
+import docling_pdf as dp
 from tests.pdf_builder import (
     build_pdf,
     content_stream,
@@ -36,7 +37,7 @@ def _extract(text: str) -> list[str]:
         extra_objects=[HELVETICA_WINANSI],
     )
     page = parse_page(pdf)
-    return [cell.text for cell in page.textline_cells]
+    return page.cells(dp.CellKind.line_cells).text()
 
 
 def test_double_quotes_fold_to_double_quote():
@@ -52,19 +53,6 @@ def test_single_quotes_fold_to_apostrophe():
 def test_quote_family_folds_by_shape():
     # U+2018 a U+2019, U+201C b U+201D, U+201E c U+201C  ->  'a' "b" "c"
     assert _extract(r"\221a\222 \223b\224 \204c\223") == ['\'a\' "b" "c"']
-
-
-def test_orig_matches_folded_text():
-    pdf = simple_page_pdf(
-        r"BT /F1 18 Tf 10 100 Td (36\224) Tj ET",
-        resources="/Font << /F1 5 0 R >>",
-        media_box="[0 0 400 200]",
-        extra_objects=[HELVETICA_WINANSI],
-    )
-    page = parse_page(pdf)
-    (cell,) = page.textline_cells
-    assert cell.text == '36"'
-    assert cell.orig == cell.text
 
 
 # U+201B and U+201F have no WinAnsi code, so the full block goes through a
@@ -106,6 +94,6 @@ def test_whole_quote_block_via_tounicode():
         "/CapHeight 700 /StemV 80 >>",
     ]
     page = parse_page(build_pdf(objects))
-    text = "".join(cell.text for cell in page.textline_cells)
+    text = "".join(page.cells(dp.CellKind.line_cells).text())
     # U+2018 U+2019 U+201A U+201B U+201C U+201D U+201E U+201F
     assert text == "'" + "'" + "," + "'" + '"' + '"' + '"' + '"'

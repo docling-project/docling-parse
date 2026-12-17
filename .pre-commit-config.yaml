@@ -4,13 +4,13 @@ repos:
     hooks:
       - id: ruff-format
         name: Ruff formatter
-        entry: uv run ruff format docling_parse tests  scripts
+        entry: uv run ruff format docling_pdf tests  scripts
         pass_filenames: false
         language: system
         files: '\.py$'
       - id: ruff-lint
         name: Ruff linter
-        entry: uv run ruff check --fix docling_parse tests scripts
+        entry: uv run ruff check --fix docling_pdf tests scripts
         pass_filenames: false
         language: system
         files: '\.py$'
@@ -18,7 +18,7 @@ repos:
     hooks:
       - id: mypy
         name: MyPy
-        entry: uv run mypy docling_parse tests scripts
+        entry: uv run mypy docling_pdf tests scripts
         pass_filenames: false
         language: system
         files: '\.py$'
@@ -37,3 +37,11 @@ repos:
         entry: uv lock --check
         pass_filenames: false
         language: system
+  - repo: local
+    hooks:
+      - id: locale-safe-numbers
+        name: Locale-sensitive number parsing (use src/parse/utils/numeric.h)
+        language: pygrep
+        entry: '(\.|->)\s*(getNumericValue|getValueAsNumber|getArrayAsRectangle|getArrayAsMatrix|getRect)\s*\(|\b(stod|stof|stold|atof|strtod|strtof|strtold|sscanf)\s*\('
+        files: '^(src|app)/.*\.(h|hpp|c|cc|cpp)$'
+        exclude: '^src/(third_party/|parse/utils/numeric\.h$)'

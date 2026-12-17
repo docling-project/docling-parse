@@ -12,10 +12,20 @@ from io import BytesIO
 import pypdf
 import pytest
 
-from docling_parse import PdfEditor, PdfReader, PdfWriter, _pdf_output
-from docling_parse.pdf_errors import PdfWriteError
+import docling_pdf as dp
+from docling_pdf import PdfEditor
+from docling_pdf.compat.pypdf import PdfReader, PdfWriter
+from tests import editor_reads as er
 from tests.test_unit_pdf_compat import writer_bytes
 from tests.test_unit_pdf_editor import THREE
+
+ALGORITHMS = {
+    "RC4-40": dp.EncryptionAlgorithm.rc4_40,
+    "RC4-128": dp.EncryptionAlgorithm.rc4_128,
+    "AES-128": dp.EncryptionAlgorithm.aes_128,
+    "AES-256-R5": dp.EncryptionAlgorithm.aes_256_r5,
+    "AES-256": dp.EncryptionAlgorithm.aes_256,
+}
 
 
 class ShortStream(BytesIO):
@@ -27,7 +37,7 @@ def test_write_completes_short_stream_writes():
     with PdfEditor(source=THREE) as editor:
         stream = ShortStream()
         editor.write(target=stream)
-        assert stream.getvalue() == editor.to_bytes()
+        assert stream.getvalue() == bytes(editor.to_bytes())
         assert not stream.closed
 
 
@@ -39,7 +49,7 @@ def test_write_rejects_invalid_stream_write_counts(count):
 
     with PdfEditor(source=THREE) as editor:
         stream = StalledStream()
-        with pytest.raises(PdfWriteError, match="write count"):
+        with pytest.raises(dp.WriteError, match="write count"):
             editor.write(target=stream)
         assert not stream.closed
 
@@ -68,7 +78,7 @@ def test_path_write_follows_symlinks_including_dangling_links(tmp_path):
     with PdfEditor(source=THREE) as editor:
         editor.write(target=alias)
         assert alias.is_symlink()
-        assert target.read_bytes() == editor.to_bytes()
+        assert target.read_bytes() == bytes(editor.to_bytes())
         editor.add_metadata(infos={"Title": "New"})
         editor.write(target=alias)
     assert alias.is_symlink()
@@ -81,28 +91,10 @@ def test_path_write_rejects_a_multiply_linked_file(tmp_path):
     alias = tmp_path / "alias.pdf"
     os.link(target, alias)
     with PdfEditor(source=THREE) as editor:
-        with pytest.raises(PdfWriteError, match="multiple hard links"):
+        with pytest.raises(dp.WriteError, match="multiple hard links"):
             editor.write(target=target)
     assert target.read_bytes() == alias.read_bytes() == b"original"
     assert set(tmp_path.iterdir()) == {target, alias}
-
-
-@pytest.mark.parametrize("operation", ["fsync", "replace"])
-def test_failed_path_write_preserves_existing_file_and_cleans_up(
-    monkeypatch, tmp_path, operation
-):
-    target = tmp_path / "out.pdf"
-    target.write_bytes(b"original")
-
-    def fail(*args):
-        raise OSError(f"{operation} failed")
-
-    monkeypatch.setattr(_pdf_output.os, operation, fail)
-    with PdfEditor(source=THREE) as editor:
-        with pytest.raises(PdfWriteError, match=f"{operation} failed"):
-            editor.write(target=target)
-    assert target.read_bytes() == b"original"
-    assert list(tmp_path.iterdir()) == [target]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS extended ACL")
@@ -135,50 +127,6 @@ def test_path_write_preserves_posix_acl(tmp_path):
     with PdfEditor(source=THREE) as editor:
         editor.write(target=target)
     assert os.getxattr(target, "system.posix_acl_access") == before
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows file access descriptor")
-def test_windows_path_write_preserves_security_descriptor(tmp_path):
-    import ntsecuritycon  # type: ignore[import-untyped]
-    import win32security as security  # type: ignore[import-untyped]
-
-    target = tmp_path / "out.pdf"
-    flags = (
-        security.DACL_SECURITY_INFORMATION
-        | security.OWNER_SECURITY_INFORMATION
-        | security.GROUP_SECURITY_INFORMATION
-    )
-
-    def descriptor():
-        return security.GetNamedSecurityInfo(
-            str(target), security.SE_FILE_OBJECT, flags
-        )
-
-    def sddl():
-        return security.ConvertSecurityDescriptorToStringSecurityDescriptor(
-            descriptor(), 1, flags
-        )
-
-    with PdfEditor(source=THREE) as editor:
-        editor.write(target=target)
-        acl = descriptor().GetSecurityDescriptorDacl()
-        system = security.CreateWellKnownSid(security.WinLocalSystemSid, None)
-        acl.AddAccessAllowedAce(
-            security.ACL_REVISION, ntsecuritycon.FILE_GENERIC_READ, system
-        )
-        security.SetNamedSecurityInfo(
-            str(target),
-            security.SE_FILE_OBJECT,
-            security.DACL_SECURITY_INFORMATION
-            | security.PROTECTED_DACL_SECURITY_INFORMATION,
-            None,
-            None,
-            acl,
-            None,
-        )
-        before = sddl()
-        editor.write(target=target)
-        assert sddl() == before
 
 
 @pytest.mark.parametrize("writer_class", [PdfWriter, pypdf.PdfWriter])
@@ -242,7 +190,7 @@ def test_password_fallback_remains_available_when_cloning_and_importing(tmp_path
 
     with PdfEditor(source=path, password="clé") as source, PdfEditor() as editor:
         editor.append(source=source, page_nos=[1])
-        assert editor.extract_text(page_no=1) == "alpha"
+        assert er.text(editor, 1) == "alpha"
         source.rotate_page(page_no=1, angle=90)
         assert source.get_page(page_no=1).rotation == 90
 
@@ -252,21 +200,21 @@ def test_read_only_serialization_keeps_source_state_and_handles():
     writer.encrypt("secret", algorithm="AES-128")
     with PdfEditor(source=writer_bytes(writer), password="secret") as editor:
         page = editor.get_page(page_no=1)
-        before = editor.encryption
-        data = editor.to_bytes()
-        assert editor.to_bytes() == data
+        before = er.reader(editor).encryption
+        data = bytes(editor.to_bytes())
+        assert bytes(editor.to_bytes()) == data
         assert not editor.is_modified
-        assert editor.encryption == before
+        assert er.reader(editor).encryption == before
         assert editor.get_page_no(page=page) == 1
         assert not pypdf.PdfReader(BytesIO(data)).is_encrypted
 
-        editor.encrypt(user_password=b"other-\xf0", algorithm="AES-128")
-        pending = editor.encryption
+        editor.encrypt(user_password=b"other-\xf0", algorithm=ALGORITHMS["AES-128"])
+        pending = er.reader(editor).encryption
         assert pypdf.PdfReader(BytesIO(editor.to_bytes())).is_encrypted
         assert editor.is_modified
-        assert editor.encryption == pending
+        assert er.reader(editor).encryption == pending
         assert editor.get_page_no(page=page) == 1
-        assert editor.extract_text(page_no=1) == "alpha"
+        assert er.text(editor, 1) == "alpha"
 
 
 @pytest.mark.parametrize(
@@ -276,7 +224,7 @@ def test_live_encryption_metadata_matches_the_serialized_permissions(algorithm):
     with PdfEditor(source=THREE) as editor:
         editor.encrypt(
             user_password="secret",
-            algorithm=algorithm,
+            algorithm=ALGORITHMS[algorithm],
             allow_print="low",
             allow_modify=False,
             allow_accessibility=False,
@@ -286,15 +234,15 @@ def test_live_encryption_metadata_matches_the_serialized_permissions(algorithm):
             allow_assemble=False,
         )
         editor.add_metadata(infos={"Title": "Edited"})
-        assert editor.metadata["Title"] == "Edited"
-        projected = editor.encryption
+        assert er.metadata(editor)["Title"] == "Edited"
+        projected = er.reader(editor).encryption
         with PdfReader(editor.to_bytes(), password="secret") as output:
             assert output.encryption == projected
 
 
 def test_embedded_nul_password_is_rejected_instead_of_truncated():
     with PdfEditor(source=THREE) as editor:
-        with pytest.raises(ValueError, match="NUL"):
+        with pytest.raises(dp.InvalidArgumentError, match="NUL"):
             editor.encrypt(user_password=b"secret\0suffix")
         assert not editor.is_modified
     with pytest.raises(ValueError, match="NUL"):
@@ -302,18 +250,18 @@ def test_embedded_nul_password_is_rejected_instead_of_truncated():
 
 
 def test_slash_prefixed_annotation_text_stays_a_pdf_string():
-    with PdfEditor(source=THREE) as editor:
-        editor.add_uri(page_no=1, uri="/relative/path", rect=(1, 1, 10, 10))
-        editor.add_annotation(
-            page_no=1,
-            annotation={
+    with PdfWriter(THREE) as writer:
+        writer.add_uri(0, "/relative/path", (1, 1, 10, 10))
+        writer.add_annotation(
+            0,
+            {
                 "/Subtype": "/Text",
                 "/Rect": [1, 1, 10, 10],
                 "/Contents": "/review ✓",
                 "/Name": "/Comment",
             },
         )
-        pdf = pypdf.PdfReader(BytesIO(editor.to_bytes()))
+        pdf = pypdf.PdfReader(BytesIO(writer_bytes(writer)))
     link, note = [reference.get_object() for reference in pdf.pages[0]["/Annots"]]
     assert isinstance(link["/A"]["/URI"], pypdf.generic.TextStringObject)
     assert link["/A"]["/URI"] == "/relative/path"
@@ -327,7 +275,7 @@ def test_auto_javascript_names_fill_unused_slots():
         editor.add_js(javascript="custom", name="script-2")
         editor.add_js(javascript="first")
         editor.add_js(javascript="third")
-        assert editor.javascript == {
+        assert er.reader(editor).javascript == {
             "script-1": "first",
             "script-2": "custom",
             "script-3": "third",
@@ -345,6 +293,6 @@ def test_xmp_round_trip_respects_byte_order_and_xml_encoding(encoding, as_bytes)
     packet = xml.encode(encoding) if as_bytes else xml
     with PdfEditor(source=THREE) as editor:
         editor.set_xmp_metadata(packet=packet)
-        assert editor.xmp_metadata == xml
+        assert er.reader(editor).xmp_metadata == xml
         with PdfReader(editor.to_bytes()) as reader:
             assert reader.xmp_metadata == xml

@@ -3,22 +3,17 @@ message(STATUS "entering in extlib_jpeg.cmake")
 
 set(ext_name "jpeg")
 
-if(USE_SYSTEM_DEPS)
-    find_package(PkgConfig)
-    pkg_check_modules(libjpeg REQUIRED IMPORTED_TARGET libjpeg)
+if(DOCLING_PDF_SYSTEM_JPEG)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(libjpeg REQUIRED IMPORTED_TARGET libjpeg>=3.0.2)
 
     add_library(${ext_name} ALIAS PkgConfig::libjpeg)
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_LIBRARIES "${libjpeg_LIBRARIES}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_LINK_DIRECTORIES "${libjpeg_LIBRARY_DIRS}")
-    #set_target_properties(${ext_name} PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${libjpeg_INCLUDEDIR}")
 
 else()
     include(ExternalProject)
     include(CMakeParseArguments)
 
-    set(JPEG_URL https://github.com/libjpeg-turbo/libjpeg-turbo.git)
-    # set(JPEG_TAG 3.0.3)
-    set(JPEG_TAG 3.1.1)
+    dpdf_source(jpeg JPEG_SOURCE)
 
     # -A ARM64 (CMAKE_GENERATOR_PLATFORM) only sets the MSBuild target platform.
     # CMAKE_SYSTEM_PROCESSOR is a separate variable that CMake always resets to
@@ -30,14 +25,26 @@ else()
     if(WIN32 AND CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
         set(JPEG_EXTRA_CMAKE_ARGS -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=ARM64)
     endif()
+    if(MSVC)
+        # The static libraries default to the static CRT (/MT, LIBCMT); the module links /MD.
+        list(APPEND JPEG_EXTRA_CMAKE_ARGS -DWITH_CRT_DLL=ON)
+    endif()
+
+    # GCC/MinGW and MSVC name the installed static library differently:
+    # GCC/MinGW -> libjpeg.a, MSVC -> jpeg-static.lib. The Windows arm64 wheel
+    # builds with MSVC (Visual Studio generator), so pick the name per-toolchain.
+    if(MSVC)
+        set(JPEG_IMPORTED_LIB ${EXTERNALS_PREFIX_PATH}/lib/jpeg-static.lib)
+    else()
+        set(JPEG_IMPORTED_LIB ${EXTERNALS_PREFIX_PATH}/lib/libjpeg.a)
+    endif()
 
     ExternalProject_Add(extlib_jpeg
 
         PREFIX extlib_jpeg
 
         UPDATE_COMMAND ""
-        GIT_REPOSITORY ${JPEG_URL}
-        GIT_TAG ${JPEG_TAG}
+        ${JPEG_SOURCE}
 
         BUILD_ALWAYS OFF
 
@@ -55,16 +62,8 @@ else()
         BUILD_IN_SOURCE ON
         LOG_DOWNLOAD ON
         # LOG_BUILD ON
+        BUILD_BYPRODUCTS ${JPEG_IMPORTED_LIB}
     )
-
-    # GCC/MinGW and MSVC name the installed static library differently:
-    # GCC/MinGW -> libjpeg.a, MSVC -> jpeg-static.lib. The Windows arm64 wheel
-    # builds with MSVC (Visual Studio generator), so pick the name per-toolchain.
-    if(MSVC)
-        set(JPEG_IMPORTED_LIB ${EXTERNALS_PREFIX_PATH}/lib/jpeg-static.lib)
-    else()
-        set(JPEG_IMPORTED_LIB ${EXTERNALS_PREFIX_PATH}/lib/libjpeg.a)
-    endif()
 
     add_library(${ext_name} STATIC IMPORTED)
     add_dependencies(${ext_name} extlib_jpeg)

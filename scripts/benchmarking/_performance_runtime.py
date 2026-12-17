@@ -11,7 +11,7 @@ import platform
 import signal
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +19,7 @@ from _common import read_page_rows, safe_name, write_page_rows
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = (
-    "docling-parse",
-    "docling-core",
+    "docling-pdf",
     "pypdfium2",
     "pillow",
     "rtree",
@@ -49,9 +48,9 @@ def runtime_provenance() -> dict[str, Any]:
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
-    spec = importlib.util.find_spec("docling_parse.pdf_parsers")
+    spec = importlib.util.find_spec("docling_pdf._native")
     if spec is None or spec.origin is None:
-        raise RuntimeError("The installed docling-parse extension could not be located")
+        raise RuntimeError("The installed docling-pdf extension could not be located")
     packages = {}
     for name in PACKAGES:
         try:
@@ -171,7 +170,7 @@ class BenchmarkCheckpoints:
                 "schema_version": 1,
                 "fingerprint": self.fingerprint,
                 "provenance": self.provenance,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
                 "csv_sha256": digest(csv_path),
                 "complete": run.doc_errors == 0
                 and len(run.samples) == self.total_pages

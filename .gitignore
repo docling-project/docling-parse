@@ -5,6 +5,7 @@ build.log*
 dist
 extlib_*/
 scratch_*
+docling_pdf/licenses/
 scratch/
 perf/results/**
 perf/results_*
@@ -12,10 +13,13 @@ perf/viz*
 perf/*.html
 perf/*.bin
 tests/data/**
+# The conformance fixtures and their saved listing, from the regression dataset (cmake/conformance_fixtures.cmake).
+tests/conformance/*
+!tests/conformance/make_fixtures.py
 *.pdf
 *.json
+!docs/api/schemas/*.json
 *.png
-*.dclx
 *.csv
 # Source documents and comparison panels retained for this PR's evidence.
 .sessions/*
@@ -28,6 +32,8 @@ tests/data/**
 scratch*
 docs/performance_benchmarks/*.csv
 
+# The README figures.
+!docs/assets/*.png
 # Published benchmark figures and compact provenance.
 !docs/quality_benchmarks/rendering-examples/*.png
 !docs/quality_benchmarks/text/histogram-f1-layout.pdf
@@ -151,6 +157,11 @@ __pycache__/
 
 # C extensions
 *.so
+docling_pdf/*.dylib
+docling_pdf/*.dll
+docling_pdf/*.pyd
+docling_pdf/docling-pdf
+docling_pdf/docling-pdf.exe
 
 # Distribution / packaging
 .Python
@@ -319,6 +330,7 @@ pyrightconfig.json
 # http://iamzed.com/2009/05/07/a-primer-on-virtualenv/
 [Bb]in
 [Ii]nclude
+!/include/
 [Ll]ib
 [Ll]ib64
 [Ll]ocal

@@ -1,6 +1,6 @@
 [project]
-name = "docling-parse"
-version = "7.29.1"
+name = "docling-pdf"
+version = "0.1.0"
 description = "Simple package to extract text with coordinates from programmatic PDFs"
 license = "MIT"
 keywords = ["docling", "pdf", "parser"]
@@ -13,7 +13,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Programming Language :: C++",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -28,23 +27,22 @@ authors = [
     {name = "Panos Vagenas", email = "pva@zurich.ibm.com"},
     {name = "Maxim Lysak", email = "mly@zurich.ibm.com"},
 ]
-requires-python = ">=3.10"
-dependencies = [
-    "pillow>=10.0.0,<14.0.0",
-    "pydantic>=2.0.0",
-    "docling-core>=2.109.0,<3.0.0",
-    "pywin32>=305; sys_platform == 'win32'",
-]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Pillow, for Image.to_pil(), the editor's image import (add_image, from_images) and compat.pypdf's to_pil()
+pil = ["pillow>=10.0.0,<14.0.0"]
+
 [project.urls]
-Homepage = "https://github.com/docling-project/docling-parse"
-Repository = "https://github.com/docling-project/docling-parse"
+Homepage = "https://github.com/docling-project/docling-pdf"
+Repository = "https://github.com/docling-project/docling-pdf"
 
 [build-system]
 requires = [
     "setuptools>=77.0.3",
-    "pybind11>=2.13.6",
-    "cibuildwheel>=2.19.2,<3.0.0; python_version < '3.11'",
-    "cibuildwheel>=4.3.0,<5.0.0; python_version >= '3.11'",
+    "nanobind==3.1.0",
+    "cibuildwheel>=4.3.0,<5.0.0",
     "wheel>=0.43.0,<1.0.0",
     "delocate>=0.11.0,<1.0.0",
     "cmake>=3.27.0,<5.0.0; sys_platform != 'win32'",
@@ -55,18 +53,18 @@ build-backend = "setuptools.build_meta"
 [dependency-groups]
 build = [
     "setuptools>=77.0.3",
-    "pybind11>=2.13.6",
-    "cibuildwheel>=2.19.2,<3.0.0; python_version < '3.11'",
-    "cibuildwheel>=4.3.0,<5.0.0; python_version >= '3.11'",
+    "nanobind==3.1.0",
+    "cibuildwheel>=4.3.0,<5.0.0",
     "wheel>=0.43.0,<1.0.0",
     "delocate>=0.11.0,<1.0.0",
     "cmake>=3.27.0,<5.0.0; sys_platform != 'win32'",
     "cmake>=4.2.0,<5.0.0; sys_platform == 'win32'"
 ]
 dev = [
+    "pillow>=10.0.0,<14.0.0",
     "pytest>=9.0.3,<10.0.0",
     "pytest-xdist>=3.8.0,<4.0.0",
-    "pypdf>=6.21.4",
+    "pypdf==6.21.4",
     "pypdfium2==5.14.0",
     "ruff>=0.11,<1.0",
     "python-semantic-release>=7.32.2,<8.0.0",
@@ -74,7 +72,11 @@ dev = [
     "mypy>=1.13.0,<2.0.0",
     "tqdm>=4.67.0,<5.0.0",
     "huggingface-hub>=1.11.0",
-    "tabulate>=0.9.0,<1.0.0",    
+    "tabulate>=0.9.0,<1.0.0",
+    # tests/test_unit_pdf_editor.py checks docs/api/schemas against the converter (came with docling-core before)
+    "jsonschema>=4.0.0",
+    # tests/test_regression_parse.py reads the parse references (SegmentedPdfPage), as docling-parse did
+    "docling-core>=2.109.0,<3.0.0",
 ]
 perf = [
     "matplotlib>=3.10.8",
@@ -88,6 +90,12 @@ perf = [
     "huggingface-hub>=1.11.0",
     "tabulate>=0.9.0,<1.0.0",
 ]
+# The documentation site (mkdocs.yml), built with Zensical as Docling's.
+docs = [
+    "zensical>=0.0.40,<0.1",
+    "mkdocstrings[python]>=0.27,<2",
+    "pymdown-extensions>=10.0,<13",
+]
 
 
 [tool.uv]
@@ -98,22 +106,40 @@ default-groups = "all"
 include-package-data = true
 
 [tool.setuptools.packages.find]
-where = [".", "docling_parse*"]
-include = ["docling_parse*"]
+include = ["docling_pdf*"]
 
 [tool.setuptools.package-data]
-"docling_parse" = [
-    "*.so", "*.pyd", "*.dll",
-    "pdf_resources/*"
+"docling_pdf" = [
+    "*.so", "*.pyd", "*.dll", "*.dylib",
+    "*.pyi", "py.typed",
+    "pdf_resources/*",
+    # The licence files the build installs (CMakeLists.txt): ours and the bundled libraries'.
+    "licenses/*", "licenses/*/*",
 ]
 
 [tool.setuptools.exclude-package-data]
-"docling_parse" = ["*.pyc", "__pycache__"]
+"docling_pdf" = ["*.pyc", "__pycache__"]
+
+# The wheel test step (Q161): cibuildwheel installs each repaired wheel in a clean venv and runs, from a copy of
+# tests/ (not the checkout, so the installed package is the one imported) and with no DOCLING_PDF_RESOURCES, the
+# unit tests that need no dataset
+[tool.cibuildwheel]
+test-requires = ["pytest>=9.0.3,<10.0.0", "pypdf==6.21.4"]
+test-extras = ["pil"]
+test-sources = ["tests", "docs/migration/docling-parse.md"]
+test-command = "python -m pytest -p no:cacheprovider -ra tests/test_unit_native_conformance.py"
+
+[tool.cibuildwheel.linux]
+# The manylinux image has only DejaVu Sans; the render tests need the faces the other Linux test jobs
+# install for non-embedded fonts (wheels.yml source_release), and the German locale for the comma-locale tests.
+before-test = "dnf -y install glibc-langpack-de dejavu-sans-fonts dejavu-serif-fonts dejavu-sans-mono-fonts liberation-sans-fonts liberation-serif-fonts liberation-mono-fonts urw-base35-fonts google-noto-sans-fonts"
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 88
 respect-gitignore = true
+# Generated by nanobind.stubgen; the drift check compares it verbatim.
+extend-exclude = ["docling_pdf/_native.pyi"]
 
 [tool.ruff.format]
 skip-magic-trailing-comma = false
@@ -145,11 +171,6 @@ ignore = [
   "UP006",
   "UP007",
   "UP035",
-]
-
-[tool.ruff.lint.pep8-naming]
-classmethod-decorators = [
-  "pydantic.validator",
 ]
 
 [tool.ruff.lint.per-file-ignores]

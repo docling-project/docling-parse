@@ -1,5 +1,8 @@
 import hashlib
+import json
+from collections.abc import Iterator
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any, cast
 
@@ -12,12 +15,12 @@ from tests.data_utils import (
     RENDER_GROUNDTRUTH_PAGES_DIR,
 )
 from tests.groundtruth_io import (
+    _round_floats,
     dump_groundtruth_json,
     groundtruth_exists,
     load_groundtruth_json,
     resolve_groundtruth_path,
 )
-from tests.test_regression_parse import _round_floats
 
 RENDER_DELTA_FOLDER = Path("tests/data/groundtruth_delta/render/pages")
 RENDER_VISUALIZATION_FOLDER = Path("tests/data/visualizations")
@@ -71,6 +74,20 @@ def renderer_bitmaps_path(doc_name: str, page_no: int) -> Path:
     )
 
 
+def render_export(page) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """A renderable native page's render instructions and bitmap artifacts, read
+    through the private export (L158) in the legacy shapes: each artifact row
+    holds its decoded samples and its encoding at the keys the export leaves null."""
+    from docling_pdf import _native
+
+    instructions, bitmaps, buffers = _native._page_render_export(page)  # type: ignore[attr-defined]
+    artifacts = json.loads(bitmaps)
+    assert len(buffers) == 2 * len(artifacts)
+    for i, row in enumerate(artifacts):
+        row["raw_data"], row["encoded_data"] = buffers[2 * i], buffers[2 * i + 1]
+    return json.loads(instructions), artifacts
+
+
 def page_bitmap_artifacts(result) -> tuple[list[dict[str, Any]], int]:
     """Split the exported artifacts into page bitmaps and a Type3 glyph count.
 
@@ -83,7 +100,7 @@ def page_bitmap_artifacts(result) -> tuple[list[dict[str, Any]], int]:
     bitmaps = []
     glyphs = 0
 
-    for artifact in result._export_bitmap_artifacts():
+    for artifact in render_export(result.page)[1]:
         if artifact.get("source") == "type3_glyph":
             glyphs += 1
         else:
@@ -141,7 +158,7 @@ def _load_json(path: Path) -> Any:
 
 
 def normalized_render_instructions(result) -> dict[str, Any]:
-    return _round_floats(result._export_render_instructions_json(), ndigits=3)
+    return _round_floats(render_export(result.page)[0], ndigits=3)
 
 
 # The /Filter entries whose decoder inverse-transforms in floating point, so
@@ -306,7 +323,8 @@ def write_renderer_groundtruth(doc_name: str, page_no: int, result) -> None:
 def renderer_groundtruth_exists(doc_name: str, page_no: int) -> bool:
     """True when every renderer groundtruth artifact of this page is present.
 
-    A page whose groundtruth is incomplete is regenerated as a whole, so that
+    A page whose groundtruth is incomplete counts as missing (it fails, and
+    --update-groundtruth regenerates it as a whole), so that
     the png, the instructions and the bitmaps always describe the same render.
     The stored metadata names the retained bitmaps, so this answers without
     re-exporting the artifacts.
@@ -339,23 +357,78 @@ def compare_render_instructions(doc_name: str, page_no: int, result) -> None:
     if actual == expected:
         return
 
-    assert actual.get("size_instruction") == expected.get("size_instruction"), (
-        f"render size instruction mismatch: {path}"
+    # report a few differences rather than letting pytest inline both full
+    # instruction lists into the failure report
+    differences = list(islice(render_instruction_differences(actual, expected), 5))
+    assert not differences, (
+        f"render instructions differ from {path}; first differences:\n  "
+        + "\n  ".join(differences)
     )
-    actual_instructions = actual.get("instructions", [])
-    expected_instructions = expected.get("instructions", [])
-    len_actual_instructions = len(actual_instructions)
-    len_expected_instructions = len(expected_instructions)
-    assert len_actual_instructions == len_expected_instructions, (
-        f"render instruction count mismatch: {len_actual_instructions} != "
-        f"{len_expected_instructions} in {path}"
-    )
-    actual_types = [instruction.get("type") for instruction in actual_instructions]
-    expected_types = [instruction.get("type") for instruction in expected_instructions]
-    # compare through a local flag: pytest would otherwise inline both full
-    # instruction-type lists into the assertion failure report
-    types_match = actual_types == expected_types
-    assert types_match, f"render instruction type mismatch: {path}"
+
+
+# Floats are stored rounded to 3 decimals (normalized_render_instructions), so
+# a value that sits on a rounding boundary can come out one unit of the last
+# digit apart on another machine. The 1e-9 absorbs the binary representation
+# of that unit.
+RENDER_INSTRUCTION_FLOAT_TOLERANCE = 1e-3 + 1e-9
+
+# Colour channels are 0-255 levels converted from floating-point colour
+# arithmetic; a channel on a .5 boundary can round either way, as for
+# RAW_PROFILE_TOLERANCE. Every other integer (enums, character codes, path
+# operators, shapes) is compared exactly.
+RENDER_INSTRUCTION_COLOR_TOLERANCE = 1
+RENDER_INSTRUCTION_COLOR_KEYS = {"rgb", "rgb_stroking", "rgb_filling"}
+
+
+def render_instruction_differences(
+    actual: Any, expected: Any, path: str = "", color: bool = False
+) -> Iterator[str]:
+    """Every leaf where two instruction exports disagree, as "path: a != e".
+
+    Dicts must have the same keys and lists the same length; floats are held to
+    RENDER_INSTRUCTION_FLOAT_TOLERANCE, colour channels to
+    RENDER_INSTRUCTION_COLOR_TOLERANCE, everything else must be equal.
+    """
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        if actual.keys() != expected.keys():
+            yield f"{path}: keys {sorted(actual)} != {sorted(expected)}"
+            return
+        for key, value in expected.items():
+            yield from render_instruction_differences(
+                actual[key],
+                value,
+                f"{path}.{key}",
+                key in RENDER_INSTRUCTION_COLOR_KEYS,
+            )
+        return
+
+    if isinstance(actual, list) and isinstance(expected, list):
+        if len(actual) != len(expected):
+            yield f"{path}: length {len(actual)} != {len(expected)}"
+            return
+        for index, (a, e) in enumerate(zip(actual, expected)):
+            yield from render_instruction_differences(a, e, f"{path}[{index}]", color)
+        return
+
+    numbers = (int, float)
+    if (
+        isinstance(actual, numbers)
+        and isinstance(expected, numbers)
+        and not isinstance(actual, bool)
+        and not isinstance(expected, bool)
+        and (color or isinstance(actual, float) or isinstance(expected, float))
+    ):
+        tolerance = (
+            RENDER_INSTRUCTION_COLOR_TOLERANCE
+            if color
+            else RENDER_INSTRUCTION_FLOAT_TOLERANCE
+        )
+        if abs(actual - expected) <= tolerance:
+            return
+    elif type(actual) is type(expected) and actual == expected:
+        return
+
+    yield f"{path}: {actual!r} != {expected!r}"
 
 
 def _diff_artifact_path(doc_name: str, page_no: int, suffix: str) -> Path:
@@ -838,7 +911,7 @@ def write_comparison_visualization(
     delta: float,  # normalized_delta of the pair, used in the name and the label
     *,
     reference_label: str = "pypdfium2",
-    actual_label: str = "docling-parse",
+    actual_label: str = "docling-pdf",
     folder: Path = RENDER_VISUALIZATION_FOLDER,
     gap: int = 8,
     output_path: Path | None = None,
@@ -1046,15 +1119,14 @@ def region_image(result, box: tuple[float, float, float, float], *, scale: float
     """Render one page-coordinate box of an already-parsed page.
 
     `box` is (left, top, right, bottom) in PDF points from the top-left of the
-    page, matching how the renderer's crop is specified.
+    page; the native crop takes it in the cell frame, from the bottom-left.
     """
-    from docling_core.types.doc.base import BoundingBox, CoordOrigin
+    import docling_pdf as dp
 
     left, top, right, bottom = box
-    cropbox = BoundingBox(
-        l=left, t=top, r=right, b=bottom, coord_origin=CoordOrigin.TOPLEFT
-    )
-    return flatten_on_white(result.get_image(scale=scale, cropbox=cropbox))
+    height = result.page.geometry.height
+    crop = dp.Rect(left, height - bottom, right, height - top)
+    return flatten_on_white(result.get_image(scale=scale, crop=crop))
 
 
 def average_color(image: Image.Image) -> tuple[float, float, float]:

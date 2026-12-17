@@ -74,6 +74,7 @@ namespace pdflib
 
     diagnostics snapshot_diagnostics() const { return diagnostics_; }
     std::size_t size() const { return entries_.size(); }
+    std::size_t capacity() const { return capacity_; }
 
     // Returns false on a miss or when caching is disabled (capacity == 0).
     bool find(const std::string& face_key,

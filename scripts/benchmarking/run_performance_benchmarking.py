@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """
-Thread-scaling benchmark for docling-parse.
+Thread-scaling benchmark for docling-pdf.
 
-Runs DoclingThreadedPdfParser at increasing thread counts and prints a
+Runs the native docling_pdf.Parser at increasing thread counts and prints a
 scaling table.  Five modes are supported:
 
-  parse-without-bitmap  — decode-only (render_config=None); always includes a
-                          single-threaded DoclingPdfParser baseline and sets
-                          include_bitmap_bytes=False.
-  parse-with-bitmap     — decode-only (render_config=None); always includes a
-                          single-threaded DoclingPdfParser baseline and sets
-                          include_bitmap_bytes=True.
-  render                — decode + rasterise (RenderConfig.scale=...).
+  parse-without-bitmap  — decode-only (no render); keep_image_bytes=False.
+  parse-with-bitmap     — decode-only (no render); keep_image_bytes=True
+                          when bitmaps are kept.
+  render                — decode + eager rasterise (RenderConfig(scale=...)).
   default               — runs parse-without-bitmap and render.
   all                   — runs both parse variants plus render.
 
@@ -56,7 +53,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Dict, Iterable, Iterator, List, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Tuple
 
 from _common import (
     TASK_PARSE,
@@ -71,6 +68,7 @@ from _common import (
 )
 from _performance_memory import add_memory_arguments, run_measured
 from _performance_runtime import BenchmarkCheckpoints, digest, runtime_provenance
+from run_performance_analysis import _request_options
 from tabulate import tabulate
 
 DEFAULT_HF_REPO_ID = "docling-project/performance-dataset-bo767"
@@ -161,18 +159,16 @@ def filter_pdf_selection(pdf_paths: List[Path], selection: str) -> List[Path]:
 
 
 def page_counts(pdf_paths: List[Path]) -> List[Tuple[Path, int]]:
-    """Count pages per PDF using DoclingPdfParser."""
-    from docling_parse.pdf_parser import DoclingPdfParser
+    """Count pages per PDF without loading it; unreadable PDFs are left out."""
+    import docling_pdf as dp
 
-    parser = DoclingPdfParser(loglevel="fatal")
+    dp.set_log_level(dp.LogLevel.fatal)
     counts: List[Tuple[Path, int]] = []
     for pdf_path in ProgressBar(pdf_paths, desc="counting pages", unit="doc"):
         try:
-            d = parser.load(str(pdf_path), lazy=True)
-            counts.append((pdf_path, d.number_of_pages()))
-            d.unload()
-        except Exception:
-            pass
+            counts.append((pdf_path, dp.page_count(dp.Source.from_file(str(pdf_path)))))
+        except dp.Error:
+            continue
     return counts
 
 
@@ -221,7 +217,7 @@ def apply_max_pages(
 # Packages whose versions are pinned into every benchmark report, so a table
 # row can always be traced back to the exact stack that produced it.
 REPORTED_PACKAGES = [
-    "docling-parse",
+    "docling-pdf",
     "pymupdf",
     "pypdfium2",
     "pdfplumber",
@@ -460,49 +456,6 @@ def _materializes_page_data(materialization_options: dict[str, bool]) -> bool:
     )
 
 
-def _decode_config():
-    from docling_parse.pdf_parser import DecodeConfig
-
-    return DecodeConfig()
-
-
-def _content_config(
-    decode_options: dict[str, bool], materialization_options: dict[str, bool]
-):
-    from docling_parse.pdf_parser import ContentConfig, ContentLevel
-
-    def _level(keep: bool, materialize: bool) -> ContentLevel:
-        if materialize:
-            return ContentLevel.COMPUTE_AND_MATERIALIZE
-        if keep:
-            return ContentLevel.COMPUTE
-        return ContentLevel.SKIP
-
-    return ContentConfig(
-        char_cells_content_level=_level(
-            decode_options["keep_char_cells"],
-            materialization_options["materialize_char_cells"],
-        ),
-        word_cells_content_level=_level(
-            decode_options["create_word_cells"],
-            materialization_options["materialize_word_cells"],
-        ),
-        line_cells_content_level=_level(
-            decode_options["create_line_cells"],
-            materialization_options["materialize_line_cells"],
-        ),
-        shapes_content_level=_level(
-            decode_options["keep_shapes"],
-            materialization_options["materialize_shapes"],
-        ),
-        bitmaps_content_level=_level(
-            decode_options["keep_bitmaps"],
-            materialization_options["materialize_bitmaps"],
-        ),
-        include_bitmap_bytes=materialization_options["materialize_bitmap_bytes"],
-    )
-
-
 def _config_rows(values: dict[str, object], fields: List[str]) -> List[List[object]]:
     return [[field, values[field]] for field in fields]
 
@@ -519,30 +472,8 @@ def config_tables(
     Returned rather than printed so the terminal output and the markdown report
     always show the same values.
     """
-    from docling_parse.pdf_parsers import RenderConfig  # type: ignore[import]
+    import docling_pdf as dp
 
-    decode_fields = [
-        "do_sanitization",
-        "enforce_same_font",
-        "horizontal_cell_tolerance",
-        "word_space_width_factor_for_merge",
-        "line_space_width_factor_for_merge",
-        "line_space_width_factor_for_merge_with_space",
-        "max_num_lines",
-        "max_num_bitmaps",
-        "do_thread_safe",
-        "release_native_memory_every_n_pages",
-        "keep_glyphs",
-        "keep_qpdf_warnings",
-    ]
-    content_fields = [
-        "char_cells_content_level",
-        "word_cells_content_level",
-        "line_cells_content_level",
-        "shapes_content_level",
-        "bitmaps_content_level",
-        "include_bitmap_bytes",
-    ]
     render_fields = [
         "render_text",
         "min_stroke_width",
@@ -552,32 +483,25 @@ def config_tables(
         "fit_glyph_bbox_to_target",
         "resolve_fonts",
         "font_similarity_cutoff",
-        "glyph_bbox_cache_capacity",
         "scale",
         "canvas_width",
         "canvas_height",
     ]
 
+    request: Dict[str, object] = dict(
+        _request_options(decode_options, materialization_options)
+    )
+    if render:  # a renderable request keeps what the renderer draws
+        request.update(keep_shapes=True, keep_bitmaps=True)
     tables: List[Tuple[str, List[List[object]]]] = [
-        (
-            "Decode config",
-            _config_rows(_decode_config().model_dump(), decode_fields),
-        ),
-        (
-            "Content config",
-            _config_rows(
-                _content_config(decode_options, materialization_options).model_dump(),
-                content_fields,
-            ),
-        ),
+        ("Page request", _config_rows(request, list(request))),
     ]
 
     if not render:
         tables.append(("Render config", [["enabled", False]]))
         return tables
 
-    render_config = RenderConfig()
-    render_config.scale = scale
+    render_config = dp.RenderConfig(scale=scale)
     render_values = {field: getattr(render_config, field) for field in render_fields}
     tables.append(("Render config", _config_rows(render_values, render_fields)))
     return tables
@@ -590,62 +514,21 @@ def print_parameter_tables(tables: List[Tuple[str, List[List[object]]]]) -> None
         print()
 
 
-def _stage_timings(result) -> Dict[str, float]:
-    """C++ per-stage timings for one threaded page result."""
-    from docling_parse.pdf_parser import PageRenderTimings
+def _stage_timings(page) -> Dict[str, float]:
+    """Native per-stage timings of one page (`Page.timings()`, one sum per step).
 
-    if not result.success:
-        return {}
-    timings = result.timings
+    The native timing table has no make_page_decoder timing; it stays 0.
+    """
+    seconds = {timing.step: timing.seconds for timing in page.timings()}
     return {
-        "make_page_decoder_s": timings.make_page_decoder_s,
-        "decode_page_s": timings.decode_page_s,
-        "create_word_cells_s": timings.create_word_cells_s,
-        "create_line_cells_s": timings.create_line_cells_s,
-        "render_page_s": (
-            timings.render_page_s if isinstance(timings, PageRenderTimings) else 0.0
-        ),
+        "decode_page_s": seconds.get("decode_page", 0.0),
+        "create_word_cells_s": seconds.get("create_word_cells", 0.0),
+        "create_line_cells_s": seconds.get("create_line_cells", 0.0),
+        "render_page_s": seconds.get("render_page", 0.0),
     }
 
 
 # -------- Baselines --------
-
-
-def run_sequential_parse(
-    pdf_schedule: List[Tuple[Path, List[int] | None]],
-    decode_options: dict[str, bool],
-    materialization_options: dict[str, bool],
-) -> float:
-    """Sequential DoclingPdfParser decode (no render). Returns wall time in seconds."""
-    from docling_parse.pdf_parser import DoclingPdfParser
-
-    config = _decode_config()
-    config.do_thread_safe = False  # no need for isolated QPDF per page
-    content_config = _content_config(decode_options, materialization_options)
-
-    parser = DoclingPdfParser(loglevel="fatal")
-
-    t0 = time.perf_counter()
-    for pdf_path, page_numbers in ProgressBar(
-        pdf_schedule, desc="  sequential parse", unit="doc", leave=False
-    ):
-        try:
-            doc = parser.load(
-                str(pdf_path),
-                lazy=True,
-                decode_config=config,
-                content_config=content_config,
-            )
-            if page_numbers is None:
-                for _, _ in doc.iterate_pages():
-                    pass
-            else:
-                for page_number in page_numbers:
-                    _ = doc.get_page(page_number)
-            doc.unload()
-        except Exception as e:
-            print(f"  sequential error on {pdf_path}: {e}")
-    return time.perf_counter() - t0
 
 
 def run_pypdfium_parse(
@@ -883,7 +766,7 @@ def parse_other_arg(arg: str) -> List[str]:
 # tabulates and the only shape from which median / p95 / p99 per page mean
 # anything.
 #
-# docling-parse is measured once per requested thread count, because decoding
+# docling-pdf is measured once per requested thread count, because decoding
 # pages in parallel is precisely what sets it apart: none of the third-party
 # backends expose a thread-safe multi-page pipeline, so they are measured
 # single-threaded and reported with `threads = 1`.
@@ -894,9 +777,10 @@ def parse_other_arg(arg: str) -> List[str]:
 #   * the per-page distribution is the *cost of one page*, so it stays roughly
 #     flat as threads increase while `total time` drops.  For third-party
 #     backends it is a wall-clock timer around each page's work (document
-#     open/close excluded); for docling-parse it is the C++-reported page
-#     timing, since under concurrency no wall-clock interval belongs to a
-#     single page.
+#     open/close excluded); for docling-pdf it is the wall clock between
+#     result arrivals, because the native API reports no per-page total
+#     (Part A report, difference A-D5): under concurrency it is an arrival
+#     gap, not the cost of one page.
 #   * `parse` means "extract text with position for every page", so each
 #     backend uses its position-bearing extraction API, not a plain-text dump.
 #   * `parse+render` additionally rasterises the page at `--scale`
@@ -1050,6 +934,37 @@ def _page_indices(page_numbers: List[int] | None, num_pages: int) -> Iterable[in
     return [n - 1 for n in page_numbers if 1 <= n <= num_pages]
 
 
+_WARMED_UP = False
+
+
+def _warm_up_render(
+    schedule: List[Tuple[Path, List[int] | None]], scale: float
+) -> None:
+    """One untimed render before the first measured render series (L179 A-D7).
+
+    The first render initialises the renderer's font state; the old renderer
+    did that at construction, outside the wall clock.
+    """
+    global _WARMED_UP
+    if _WARMED_UP or not schedule:
+        return
+    _WARMED_UP = True
+    import docling_pdf as dp
+
+    path, pages = schedule[0]
+    try:
+        with dp.Parser(threads=1, max_pending_results=1) as parser:
+            doc = parser.load(dp.Source.from_file(str(path)))
+            request = dp.PageRequest.pages(
+                doc, (pages or [1])[:1], True, eager=dp.RenderConfig(scale=scale)
+            )
+            with parser.run([request]) as run:
+                for _ in run:
+                    pass
+    except Exception:  # the measured run reports a document that fails
+        pass
+
+
 def cmp_docling(
     schedule: List[Tuple[Path, List[int] | None]],
     total_pages: int,
@@ -1063,75 +978,87 @@ def cmp_docling(
     bytesio: bool = False,
     **_: object,
 ) -> BackendRun:
-    """docling-parse via DoclingThreadedPdfParser at `threads` worker threads.
+    """docling-pdf via the native Parser at `threads` worker threads.
 
-    The threaded parser is the only docling API with a render path, so both
-    tasks go through it and thread counts stay comparable across tasks.  Loads
-    are inside the wall clock, matching the third-party backends where opening
-    a document is also part of the total.
+    The parser is the only docling API with a render path, so both tasks go
+    through it and thread counts stay comparable across tasks.  Loads are
+    inside the wall clock, matching the third-party backends where opening a
+    document is also part of the total.  The run starts once every document is
+    loaded (a native parser cannot load while a run is running).  A
+    materialize switch computes its kind; the native page has no separate
+    materialize step.
     """
-    from io import BytesIO
+    from PIL import Image
 
-    from docling_parse.pdf_parsers import RenderConfig  # type: ignore[import]
+    import docling_pdf as dp
 
-    from docling_parse.pdf_parser import (
-        DoclingThreadedPdfParser,
-        ThreadedPdfParserConfig,
-    )
-
-    render_config = None
+    dp.set_log_level(dp.LogLevel.fatal)
     if render:
-        render_config = RenderConfig()
-        render_config.scale = scale
-
-    content_config = _content_config(decode_options, materialization_options)
-    materialize_page = _materializes_page_data(materialization_options)
-
-    parser = DoclingThreadedPdfParser(
-        parser_config=ThreadedPdfParserConfig(
-            loglevel="fatal",
-            threads=threads,
-            max_concurrent_results=max_concurrent_results,
-            render_config=render_config,
-            page_content_config=content_config,
-        ),
-        decode_config=_decode_config(),
+        _warm_up_render(schedule, scale)
+    eager = dp.RenderConfig(scale=scale) if render else None
+    options: Dict[str, Any] = dict(
+        _request_options(decode_options, materialization_options)
     )
+    if render:  # a renderable request keeps what the renderer draws
+        options.update(keep_shapes=True, keep_bitmaps=True)
+
+    parser = dp.Parser(threads=threads, max_pending_results=max_concurrent_results)
 
     c = _Collector(
-        "docling-parse",
+        "docling-pdf",
         TASK_RENDER if render else TASK_PARSE,
         total_pages,
         threads=threads,
-        per_page_source=PER_PAGE_INTERNAL,
+        per_page_source=PER_PAGE_WALL,
     )
+    names: Dict[int, str] = {}
+    requests = []
     for pdf_path, page_numbers in schedule:
         try:
-            source = BytesIO(pdf_path.read_bytes()) if bytesio else str(pdf_path)
-            parser.load(source, page_numbers=page_numbers)
+            source = (
+                dp.Source.from_bytes(pdf_path.read_bytes())
+                if bytesio
+                else dp.Source.from_file(str(pdf_path))
+            )
+            doc = parser.load(source)
+            if page_numbers is None:
+                request = dp.PageRequest.all(doc, render, eager=eager, **options)
+            else:
+                request = dp.PageRequest.pages(
+                    doc, page_numbers, render, eager=eager, **options
+                )
         except Exception as e:
             c.document_failed(str(pdf_path), e)
+            continue
+        names[doc] = str(pdf_path)
+        requests.append(request)
 
     previous = time.perf_counter()
-    for result in parser.iterate_results():
+    for result in parser.run(requests) if requests else ():
         image_size = None
-        if result.success:
-            if render:
-                image_size = result.get_image().size
-            if materialize_page:
-                result.get_page()
+        stage_timings: Dict[str, float] = {}
+        if result:
+            page = result.page
+            if eager is not None:
+                # The eager image, materialised as a PIL image as before.
+                with page.render(eager) as rendered:
+                    image_size = Image.frombytes(
+                        "RGBA",
+                        (rendered.width, rendered.height),
+                        rendered.pixels.tobytes(),
+                    ).size
+            stage_timings = _stage_timings(page)
         now = time.perf_counter()
         c.add(
-            # DoclingThreadedPdfParser keys documents as "key=<path>"; strip the
-            # prefix so samples join with the other backends on the plain path.
-            result.doc_key.removeprefix("key="),
+            names[result.document],
             result.page_number,
-            result.timings.total_s,
-            result.success,
+            # No native per-page total: the wall clock per page.
+            now - previous,
+            bool(result),
             wall_gap_s=now - previous,
             image_size=image_size,
-            stage_timings=_stage_timings(result),
-            error_message=result.error_message,
+            stage_timings=stage_timings,
+            error_message="" if result.error is None else str(result.error),
         )
         previous = now
     return c.finish()
@@ -1370,7 +1297,7 @@ def cmp_pypdf(
 # Registry for the comparison suite: name -> (runner, supported tasks).
 # Insertion order is the row order of the generated markdown table.
 COMPARISON_BACKENDS: Dict[str, Tuple[object, Tuple[str, ...]]] = {
-    "docling-parse": (cmp_docling, (TASK_PARSE, TASK_RENDER)),
+    "docling-pdf": (cmp_docling, (TASK_PARSE, TASK_RENDER)),
     "pymupdf": (cmp_pymupdf, (TASK_PARSE, TASK_RENDER)),
     "pypdfium2": (cmp_pypdfium2, (TASK_PARSE, TASK_RENDER)),
     "pdfplumber": (cmp_pdfplumber, (TASK_PARSE, TASK_RENDER)),
@@ -1381,23 +1308,21 @@ COMPARISON_BACKENDS: Dict[str, Tuple[object, Tuple[str, ...]]] = {
 # The threaded Docling runner belongs in COMPARISON_BACKENDS because the
 # collector helpers also use it.  The public CLI selects only third parties.
 THIRD_PARTY_BACKENDS = {
-    name: value
-    for name, value in COMPARISON_BACKENDS.items()
-    if name != "docling-parse"
+    name: value for name, value in COMPARISON_BACKENDS.items() if name != "docling-pdf"
 }
 
-# Only docling-parse has a thread-safe multi-page pipeline; every other backend
+# Only docling-pdf has a thread-safe multi-page pipeline; every other backend
 # is driven single-threaded and reported as such.
-THREADED_COMPARISON_BACKENDS = {"docling-parse"}
+THREADED_COMPARISON_BACKENDS = {"docling-pdf"}
 
 # Bare `--compare` reproduces the script's long-standing default pairing:
-# docling-parse measured against pypdfium2.
-DEFAULT_COMPARE = "docling-parse;pypdfium2"
+# docling-pdf measured against pypdfium2.
+DEFAULT_COMPARE = "docling-pdf;pypdfium2"
 
 # Ground truth for the rendered canvas, most-preferred first. PDFium is the
 # reference because it is the rasteriser three of the six packages ultimately
 # rely on, so its page geometry is the one to agree with.
-RENDER_SIZE_REFERENCE_ORDER = ("pypdfium2", "docling-parse", "pymupdf")
+RENDER_SIZE_REFERENCE_ORDER = ("pypdfium2", "docling-pdf", "pymupdf")
 
 # Row order of the printed and generated tables: registry order, then threads.
 _BACKEND_ORDER = {name: index for index, name in enumerate(COMPARISON_BACKENDS)}
@@ -2010,7 +1935,7 @@ def run_threaded(
     materialization_options: dict[str, bool],
     bytesio: bool = False,
 ) -> BackendRun:
-    """Run DoclingThreadedPdfParser; render=True enables rasterisation.
+    """Run the native Parser; render=True enables rasterisation.
 
     This is `cmp_docling` under a scaling-sweep name: the two used to be
     separate near-identical loops, which meant the sweep and the comparison
@@ -2052,12 +1977,12 @@ def _print_table(
     """Print one unified table.
 
     `baselines` is a list of (label, wall_time) for non-threaded reference
-    runs (sequential docling, plus selected 3rd-party backends).
+    runs (the selected 3rd-party backends).
     `threaded_results` is a list of (num_threads, wall_time) for the docling
     threaded scaling sweep.
 
     Columns: backend, threads, wall_time, speedup vs the threaded baseline, efficiency, one
-    `vs <baseline>` column per baseline (sequential docling and each selected
+    `vs <baseline>` column per baseline (each selected
     `--other`), then pages/sec and ms/page.  All `vs X` values are
     `X_time / row_time`, so higher means the row is faster than X.
 
@@ -2130,7 +2055,6 @@ def _run_one_mode(
     decode_options: dict[str, bool],
     materialization_options: dict[str, bool],
     bytesio: bool,
-    sequential: bool,
     collected_runs: List[BackendRun],
     checkpoints: BenchmarkCheckpoints | None = None,
     resume: bool = False,
@@ -2139,19 +2063,6 @@ def _run_one_mode(
     memory_directory: Path | None = None,
 ) -> Tuple[List[Tuple[str, float]], List[Tuple[int, float]]]:
     baselines: List[Tuple[str, float]] = []
-
-    # Sequential docling baseline is only meaningful for parse mode
-    # (DoclingPdfParser has no rendering path).
-    if sequential and not render:
-        print("Running sequential (DoclingPdfParser) ...")
-        t = run_sequential_parse(
-            pdf_schedule,
-            decode_options,
-            materialization_options,
-        )
-        print(f"  sequential: {t:.3f}s")
-        baselines.append(("sequential docling (1t)", t))
-        print()
 
     task = TASK_RENDER if render else TASK_PARSE
 
@@ -2283,7 +2194,7 @@ def _run_one_mode(
                 bytesio=bytesio,
             )
 
-        run = obtain("docling-parse", n, measure_threaded)
+        run = obtain("docling-pdf", n, measure_threaded)
         collected_runs.append(run)
         threaded_results.append((n, run.wall_s))
         print(f"  threads={n}: {run.wall_s:.3f}s")
@@ -2296,7 +2207,7 @@ def _run_one_mode(
 
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(
-        description="Thread-scaling benchmark for docling-parse (parse and/or render)"
+        description="Thread-scaling benchmark for docling-pdf (parse and/or render)"
     )
     ap.add_argument(
         "input",
@@ -2398,31 +2309,31 @@ def main(argv: List[str]) -> int:
         ap,
         "materialize-char-cells",
         default=False,
-        help="Materialize character cells into SegmentedPdfPage",
+        help="Materialize character cells (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-word-cells",
         default=False,
-        help="Materialize word cells into SegmentedPdfPage",
+        help="Materialize word cells (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-line-cells",
         default=True,
-        help="Materialize line cells into SegmentedPdfPage",
+        help="Materialize line cells (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-shapes",
         default=False,
-        help="Materialize vector shapes into SegmentedPdfPage",
+        help="Materialize vector shapes (native parser: computes them)",
     )
     _add_bool_value_arg(
         ap,
         "materialize-bitmaps",
         default=True,
-        help="Materialize bitmap locations into SegmentedPdfPage",
+        help="Materialize bitmap locations (native parser: computes them)",
     )
     ap.add_argument(
         "--3rd-party-backends",
@@ -2441,15 +2352,15 @@ def main(argv: List[str]) -> int:
         "--only-threaded",
         action="store_true",
         help=(
-            "Skip the single-threaded DoclingPdfParser parse baseline. "
-            "Third-party references remain controlled by "
-            "--3rd-party-backends."
+            "No effect, kept for recorded command lines: the sequential "
+            "single-threaded parse baseline it skipped was removed. "
+            "Third-party references are controlled by --3rd-party-backends."
         ),
     )
     ap.add_argument(
         "--bytesio",
         action="store_true",
-        help="(docling-parse only) Read PDFs into memory and load them as BytesIO",
+        help="(docling-pdf only) Read PDFs into memory and load them with Source.from_bytes",
     )
     ap.add_argument(
         "--suppress-config",
@@ -2620,7 +2531,6 @@ def main(argv: List[str]) -> int:
             decode_options=decode_options,
             materialization_options=mode_materialization_options,
             bytesio=args.bytesio,
-            sequential=not args.only_threaded,
             collected_runs=collected_runs,
             checkpoints=checkpoints,
             resume=args.resume,

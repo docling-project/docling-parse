@@ -14,7 +14,6 @@ namespace pdflib
   public:
 
     page_item();
-    ~page_item();
 
     nlohmann::json get();
     bool init_from(nlohmann::json& data);
@@ -47,9 +46,6 @@ namespace pdflib
     cells(0) // 0 elements; capacity grows on demand. No up-front reserve:
              // several of these containers live per decoded page, so a large
              // fixed reserve multiplies into gigabytes of committed memory.
-  {}
-
-  page_item<PAGE_CELLS>::~page_item()
   {}
 
   nlohmann::json page_item<PAGE_CELLS>::get()

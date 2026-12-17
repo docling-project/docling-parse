@@ -357,7 +357,7 @@
       "replay/r3/t8/report.json",
       "replay/r3/t12/report.json"
     ],
-    "source_bundle": "/Users/taa/Documents/projects/docling-org/docling-parse/scratch-performance-refresh-20261112-135818-khBWhl"
+    "source_bundle": "<dev>/docling-parse/scratch-performance-refresh-20261112-135818-khBWhl"
   },
   "repeats": 3,
   "run": "scratch-performance-recovery-8vumw3sy",

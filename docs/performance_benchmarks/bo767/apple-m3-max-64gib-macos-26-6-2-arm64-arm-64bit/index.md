@@ -4,6 +4,12 @@
 
 [Methodology and all setups](../../../performance_benchmarks.md).
 
+> **Legacy results from docling-parse.** The rows on this page were measured on
+> `docling-parse` 7.25.0, before the port to `docling-pdf`. The replay built
+> docling-core page models and released native memory every 128 pages, and the
+> native driver used an earlier workload (see the methodology above), so new runs
+> are not comparable with these rows.
+
 <!-- performance:setup:start -->
 ## Setup
 
@@ -55,7 +61,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
@@ -94,7 +100,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
@@ -145,7 +151,7 @@ Stage totals sum overlapping worker elapsed time, not corpus wall or CPU time. D
 
 ```bash
 set -euo pipefail
-PDF_ROOT=/Users/taa/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
+PDF_ROOT=~/.cache/huggingface/hub/datasets--docling-project--performance-dataset-bo767/snapshots/221c19e716d6ede5d18fd1560bc938ab19cc1a70/pdf
 REPRO_OUT=$(mktemp -d "$PWD/scratch-performance-reproduce-XXXXXX")
 observe() {
   local memory_output=$1; shift
