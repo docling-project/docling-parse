@@ -11,8 +11,6 @@ most of their calls.
 
 ### The package
 
-<!-- not-final: packaging | the package name, the Python versions and the system-library build target; recheck when 0.1.0 is published and with the packaging step (Q150) -->
-
 - Install `docling-pdf` instead of `docling-parse`.
 - `import docling_parse` becomes `import docling_pdf`; every remaining module moves with it. There is no
   `docling_parse` alias: an old import fails with `ModuleNotFoundError`.

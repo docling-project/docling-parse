@@ -1,7 +1,8 @@
 <!-- not-final: packaging | every repository link, image and badge below points at docling-project/docling-pdf on GitHub (renamed from docling-parse, L353); switch them to the docs site once its first deploy is checked (L379) -->
 # docling-pdf
 
-<!-- not-final: packaging | add the PyPI badges once 0.1.0 is on PyPI: [![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/) [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/) -->
+[![PyPI version](https://img.shields.io/pypi/v/docling-pdf)](https://pypi.org/project/docling-pdf/)
+[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/docling-pdf)](https://pypi.org/project/docling-pdf/)
 [![arXiv](https://img.shields.io/badge/arXiv-2408.09869-b31b1b.svg)](https://arxiv.org/abs/2408.09869)
 [![Platforms](https://img.shields.io/badge/platform-linux%20|%20macos%20|%20windows-blue)](https://github.com/docling-project/docling-pdf/blob/main/docs/getting_started/installation.md)
 [![License MIT](https://img.shields.io/github/license/docling-project/docling-pdf)](https://github.com/docling-project/docling-pdf/blob/main/LICENSE)
@@ -53,7 +54,6 @@ kinds, coordinates, hidden and clipped text, and rendering.
 
 ### Python
 
-<!-- not-final: packaging | 0.1.0 is not on PyPI yet: this line works once the first release is published; recheck then, with the platforms badge -->
 ```sh
 pip install docling-pdf
 ```
