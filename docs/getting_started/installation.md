@@ -2,18 +2,11 @@
 
 ## Python
 
-<!-- not-final: packaging | the first release (0.1.0) is not on PyPI yet, and the wheel platform list may change with the packaging step (Q150); recheck the command, the table and this note when 0.1.0 is published -->
-
 ```sh
 pip install docling-pdf
 ```
 
 `pip install "docling-pdf[pil]"` also installs Pillow, which `to_pil()` and the image import of `PdfEditor` need.
-
-<!-- not-final: packaging | workaround: install from a checkout until 0.1.0 is on PyPI; remove this note when it is published -->
-!!! warning "Workaround"
-    The first release, `0.1.0`, is not published on PyPI yet, so `pip install docling-pdf` does not work today.
-    Until it is, [install from a checkout](#from-a-checkout).
 
 The wheels need no compiler and bring everything with them: the library, its bundled libraries and its assets.
 They are built for CPython 3.11, 3.12, 3.13, 3.14 and 3.15 on:

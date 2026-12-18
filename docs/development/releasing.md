@@ -1,10 +1,9 @@
 # Releasing
 
-<!-- not-final: packaging | the release process changes with the packaging step (Q150) and with the merge of docling-project/docling-parse#513 (L305); recheck this page then -->
 <!-- not-final: versioning | how the version is chosen and where it is written (L290, L312); recheck at each 0.x minor and at 1.0.0 -->
 
-This page describes how a release is made today. It will change with the packaging step, which adds the native
-packages and the Rust crates.
+This page describes how a release is made today. The Rust crates are not published yet; their release will add to
+it.
 
 Releases are made from `main` by GitHub Actions:
 
@@ -30,13 +29,21 @@ every other tag in its own clone before it asks python-semantic-release, because
 version-like tag. During 0.x a breaking change raises the minor version, not the major (`major_on_zero = false`);
 1.0.0 is made on purpose.
 
-The first release is tagged by hand: `git tag dpdf-v0.1.0 <merge commit>`, `git push origin dpdf-v0.1.0`, then
-`gh release create dpdf-v0.1.0`, which publishes 0.1.0. CD refuses to run until that tag exists; the release tool
-counts on from there. The release script tags its own version commit (`--target`), and only `dpdf-v` tags publish.
+The first release, 0.1.0, was tagged by hand (`dpdf-v0.1.0`, then `gh release create dpdf-v0.1.0`). CD refuses to
+run without a `dpdf-v` tag; the release tool counts on from the last one. The release script tags its own version
+commit (`--target`), and only `dpdf-v` tags publish.
 
 CD also refuses to run when `project.version` in `pyproject.toml` differs from the last tag: a run pushed its version
 commit but did not create its release. Create that release by hand on that commit:
 `gh release create dpdf-v<version> --target <version commit>`.
+
+PyPI takes the packages by trusted publishing: the publisher on PyPI names the repository `docling-project/docling-pdf`,
+the workflow `wheels.yml` and the environment `pypi`. PyPI matches the workflow that holds the publish job, which is
+`wheels.yml`, not `release.yml`, which calls it. The `pypi` environment accepts only `dpdf-v*` tags.
+
+If a job of the release run fails, fix the cause and rerun only the failed jobs:
+`gh run rerun <run id> --failed`. The rerun takes the packages the run already built, and its uploads to the GitHub
+release replace the files of the same name.
 
 The version is written in `pyproject.toml`, `uv.lock`, `CMakeLists.txt` and the Rust manifests (`rust/Cargo.toml`,
 `rust/docling-pdf/Cargo.toml`, `rust/Cargo.lock`). The release script writes all of them and runs

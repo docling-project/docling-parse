@@ -483,6 +483,7 @@ jobs:
         run: >-
           gh release upload
           '${{ github.ref_name }}' dist/**
+          --clobber
           --repo '${{ github.repository }}'
       # PyPI does not accept .sigstore artifacts and
       # gh-action-pypi-publish has no option to ignore them.
@@ -491,8 +492,8 @@ jobs:
       - name: Publish distribution 📦 to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          # currently not working with reusable workflows
-          attestations: false
+          # PyPI's trusted publisher names wheels.yml, the workflow that holds this job (L381)
+          attestations: true
 
   publish-release-archives:
     name: Attach the release archives and the source release to the GitHub release
@@ -516,4 +517,4 @@ jobs:
         run: |
           sha256sum docling-pdf-* > SHA256SUMS
           cat SHA256SUMS
-          gh release upload '${{ github.ref_name }}' docling-pdf-* SHA256SUMS --repo '${{ github.repository }}'
+          gh release upload '${{ github.ref_name }}' docling-pdf-* SHA256SUMS --clobber --repo '${{ github.repository }}'
